@@ -7,7 +7,11 @@ class Stopped(Exception):
 
 
 OPERATIONS = {"+": "+", "−": "-", "×": "*", "=": "==", "⇔": "==", "≠": "!=", "<": "<", "≤": "<=", ">": ">", "≥": ">=",
-              "∧": "and", "∨": "or", "++": "+"}
+              "∧": "and", "∨": "or", "++": "+", "∪": "|", "∩": "&", "∖": "-", "△": "^", "⊆": "<="}
+# 集め方ごとの、始めの値と、要素ごとの文
+LOOPS = {"filter": ("Group()", "if {x}: {to}[{item}] = None"), "Set": ("Group()", "{to}[{x}] = None"), "Seq": ("()", "{to} += ({x},)"),
+         "→": ("Group()", "assert {x} not in {to}; {to}[{x}] = {y}"), "∑": ("0", "{to} += {x}"), "∏": ("1", "{to} *= {x}"),
+         "∀": ("True", "{to} = {to} and {x}"), "∃": ("False", "{to} = {to} or {x}")}
 ESCAPES = {"n": "\n", "t": "\t", "r": "\r", "0": "\0"}
 
 
@@ -25,6 +29,22 @@ def shown(ty):
             return "Text"
         case ("Node", "apply", [("Word", "Seq"), item]):
             return f"Seq[{shown(item)}]"
+        case ("Node", "apply", [head, item]):
+            return f"{shown(head)}[{shown(item)}]"
+        case ("Node", "in", [_, _, written]):
+            return shown(written)
+        case ("Node", ("→" | "⇀") as arrow, [a, b]):
+            return f"{shown(a)}{arrow}{shown(b)}"
+        case ("Node", "tuple", xs):
+            return f"({','.join(map(shown, xs))})"
+        case ("Node", ".", [a, b]):
+            return f"{shown(a)}.{shown(b)}"
+        case ("Node", "call", [f, a]):
+            return f"{shown(f)}({shown(a)})"
+        case ("Member", _, _, name):
+            return name
+        case ("Local", i):
+            return f"${i + 1}"
     raise ValueError(ty)
 
 
@@ -33,7 +53,8 @@ def characters(spelling):
 
 
 class Machine:
-    """値は int、bool、文字（str）、列（tuple）、ケース（名前で始まる tuple の Case）、レコード（dict の Record）。"""
+    """値は int、bool、文字（str）、列（tuple）、ケース（名前で始まる tuple の Case）、レコード（dict の Record）、
+    集合と写像（Group。集合の値はすべて None）。組はラベルが "0"、"1" のレコード。"""
 
     def __init__(self, program):
         self.fields, self.aliases = {}, {}
@@ -45,23 +66,31 @@ class Machine:
         self.types, self.lines = [], []
         self.names = {}
         self.env = {"Case": Case, "Record": Record, "Stopped": Stopped, "T": self.types, "member": self.member,
-                    "chars": characters, "shown": shown}
+                    "chars": characters, "Group": Group, "group": group, "domain": lambda m: Group.fromkeys(m)}
         self.subsets = {}
+        self.derived = {(str(d["ty"]), d["field"]): f"d{i}" for i, d in enumerate(program["derived"])}
+        for i, d in enumerate(program["derived"]):
+            self.side(f"d{i}", d["value"])
         for i, s in enumerate(program["subsets"]):
-            self.lines.append(f"def s{i}(v1): return {self.value(s['condition'])}")
+            self.side(f"s{i}", s["condition"])
             self.subsets[str(s["ty"])] = (s["base"], f"s{i}")
         for i, f in enumerate(program["functions"]):
             for place in [f["at"], *f["public"]]:
-                self.names[key(place)] = f"f{i}"
+                self.names[key(place), str(f["args"])] = f"f{i}"
         self.public = {}
         for f in program["functions"]:
             self.function(f)
-            name = self.names[key(f["at"])]
+            name = self.names[key(f["at"]), str(f["args"])]
             self.public[f["module"].removesuffix(".spec.wh"), f["name"]] = name
         exec(compile("\n".join(self.lines), "<wheel1>", "exec"), self.env)
 
     def call(self, module, name, args):
         return self.env[self.public[module, name]](*args)
+
+    def side(self, name, x):
+        self.lines.append(f"def {name}(v1):")
+        self.steps(x["steps"], 2)
+        self.put(2, f"return {self.value(x['value'])}")
 
     def member(self, ty, v):
         if ty == ("Word", "ℕ"):
@@ -100,12 +129,28 @@ class Machine:
                 return f"({v(a)} {OPERATIONS[w]} {v(b)})"
             case ("Items", _, xs):
                 return f"({''.join(v(a) + ', ' for a in xs)})"
+            case ("Group", ty, xs) if ty[1] == "apply":
+                return f"Group.fromkeys(({''.join(v(a) + ', ' for a in xs)}))"
+            case ("Group", _, xs):
+                return f"group(({''.join(f'({v(a)}, {v(b)}), ' for a, b in zip(xs[::2], xs[1::2]))}))"
+            case ("HasItem", _, a, b):
+                return f"({v(b)} in {v(a)})"
+            case ("ValueAt", _, a, b):
+                return f"{v(a)}[{v(b)}]"
+            case ("KeysOf", _, a):
+                return f"domain({v(a)})"
+            case ("IndicesOf", _, a):
+                return f"Group.fromkeys(range(len({v(a)})))"
+            case ("Replaced", _, a, b):
+                return f"Group({{**{v(a)}, **{v(b)}}})"
             case ("Fields", ty, xs):
-                names = self.fields.get(ty[2:], [])
+                names = [str(i) for i in range(len(xs))] if ty[1] == "tuple" else self.fields.get(ty[2:], [])
                 assert len(names) == len(xs)
                 return f"Record({{{', '.join(f'{n!r}: {v(a)}' for n, a in zip(names, xs))}}})"
             case ("CaseValue", _, name, xs):
                 return f"Case(({name!r}, {''.join(v(a) + ', ' for a in xs)}))"
+            case ("FieldAt", ty, a, name) if (str(ty), name) in self.derived:
+                return f"{self.derived[str(ty), name]}({v(a)})"
             case ("FieldAt", _, a, name):
                 return f"{v(a)}[{name!r}]"
             case ("PayloadAt", _, a, name, i):
@@ -132,7 +177,7 @@ class Machine:
 
     def function(self, f):
         params = ", ".join(f"v{p['id']}" for p in f["params"])
-        self.lines.append(f"def {self.names[key(f['at'])]}({params}):")
+        self.lines.append(f"def {self.names[key(f['at']), str(f['args'])]}({params}):")
         self.lines.append("  while True:")
         self.params = params
         self.block(f["body"], 4)
@@ -158,8 +203,8 @@ class Machine:
         v = self.value
         for s in steps:
             match s:
-                case ("Call", slot, target, args):
-                    self.put(depth, f"e{slot['id']} = {self.names[key(target)]}({', '.join(map(v, args))})")
+                case ("Call", slot, target, types, args):
+                    self.put(depth, f"e{slot['id']} = {self.names[key(target), str(types)]}({', '.join(map(v, args))})")
                 case ("Set", slot, a):
                     self.put(depth, f"v{slot['id']} = {v(a)}")
                 case ("Pick", slot, c, yes, no):
@@ -179,10 +224,16 @@ class Machine:
                     self.put(depth, f"e{slot['id']} = ({v(fails)}, {bool(given)}, {v(given[0]) if given else None})")
                 case ("Require", ty, a, place, exits):
                     given = "".join(f"e{n}[1] and " for n in exits)
-                    self.put(depth, f"if {given}not member({self.type(ty)}, {v(a)}): raise Stopped(({shown(ty)!r}, {key(place)!r}))")
+                    self.put(depth, f"if {given}not {v(a)}: raise Stopped(({shown(ty)!r}, {key(place)!r}))")
                 case ("Keep", n, kind, a, place):
                     test = {"post": f"e{n}[1] and not {v(a)}", "defined": f"e{n}[1] != {v(a)}", "failed": f"e{n}[0] != {v(a)}"}[kind]
                     self.put(depth, f"if {test}: raise Stopped(({kind!r}, {key(place)!r}))")
+                case ("Loop", slot, kind, _, a, item, inner, xs):
+                    to, start, line = f"v{slot['id']}", *LOOPS[kind]
+                    self.put(depth, f"{to} = {start}")
+                    self.put(depth, f"for v{item['id']} in {v(a)}:")
+                    self.steps(inner, depth + 1)
+                    self.put(depth + 1, line.format(to=to, item=f"v{item['id']}", x=v(xs[0]), y=v(xs[-1])))
                 case _:
                     raise ValueError(s)
 
@@ -194,7 +245,35 @@ class Case(tuple):
 
 
 class Record(dict):
-    pass
+    def __hash__(self):
+        return hash(tuple(self.items()))
+
+
+class Group(dict):
+    """取り出す順は加えた順。等しさは順によらない。"""
+
+    def __hash__(self):
+        return hash(frozenset(self.items()))
+
+    def __le__(self, other):
+        return all(x in other for x in self)
+
+    def __or__(self, other):
+        return Group.fromkeys([*self, *other])
+
+    def __and__(self, other):
+        return Group.fromkeys(x for x in self if x in other)
+
+    def __sub__(self, other):
+        return Group.fromkeys(x for x in self if x not in other)
+
+    def __xor__(self, other):
+        return (self - other) | (other - self)
+
+
+def group(pairs):
+    assert len({k for k, _ in pairs}) == len(pairs), pairs
+    return Group(pairs)
 
 
 def plain(v):

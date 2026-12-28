@@ -97,6 +97,7 @@ fn nodeShape(k: Known, t: names.Term, tag: Text, xs: Seq[names.Term], seen: Seq[
     failed ⇔ false
 {
     if tag = "." then element(k, t, seen)
+    else if tag = "in" ∧ 1 ∈ indices(xs) then One(xs[1])
     else if tag = "subset" ∧ 0 ∈ indices(xs) then shape(k, xs[0], seen)
     else if tag = "fn" ∧ 2 ∈ indices(xs) then functionShape(k, partsOf(xs[0]), partsOf(xs[1]), partsOf(xs[2]))
     else if tag = "call" ∧ 1 ∈ indices(xs) ∧ xs[0] = names.Word("indices") then One(names.Word("ℤ"))

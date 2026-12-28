@@ -24,9 +24,19 @@ record Condition {
     condition: typed.Expr
 }
 
+// 計算で決まる項目。Local(0) がそのレコード。
+record Derived {
+    module: Text
+    name: Text
+    field: Text
+    at: names.Place
+    value: typed.Expr
+}
+
 record Program {
     linked: pairing.Linked
     routines: Seq[Routine]
+    derived: Seq[Derived]
     conditions: Seq[Condition]
 }
 

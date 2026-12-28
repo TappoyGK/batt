@@ -203,6 +203,9 @@ WRITTEN = """
 (a: Pair[ℤ, Fun], b: Pair[ℤ, Fun]): Bool | a = b | NeedEq
 (a: Pair[ℤ, Text], b: Pair[ℤ, Text]): Bool | a = b | ok
 [T](a: T, b: T): Bool | a = b | NeedEq
+[T](s: Set[T], a: T, b: T): Bool | a = b ∨ a ∈ s | ok
+[K, V](m: K ⇀ V, a: K, b: K): Bool | a = b | ok
+[K, V](m: K ⇀ V, a: V, b: V): Bool | a = b | NeedEq
 [T: Eq](a: T, b: T): Bool | a = b | ok
 [T: Eq](a: T, b: T): Bool | same([a], [b]) | ok
 [T](a: T, b: T): Bool | same(a, b) | NeedEq

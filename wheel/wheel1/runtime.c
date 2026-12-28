@@ -33,6 +33,10 @@ typedef struct { bool failed, defined; bool value; } wh_exit_bool;
 typedef uint32_t wh_char;
 typedef struct { bool failed, defined; wh_char value; } wh_exit_char;
 
+// An individual of a kind declared with 'entity'. The number only tells them apart.
+typedef struct { int64_t id; } wh_entity;
+typedef struct { bool failed, defined; wh_entity value; } wh_exit_entity;
+
 // Room for the items of a sequence. Sequences that start with the same items share it: the
 // one that uses all that is in use can grow in place, unseen by the others.
 typedef struct { size_t used, size; } wh_room;
@@ -182,6 +186,7 @@ static wh_int wh_add_big(const wh_big *x, const wh_big *y, bool flip) {
 
 [[maybe_unused]] static bool wh_equal_int(wh_int a, wh_int b) { return wh_compare(a, b) == 0; }
 [[maybe_unused]] static bool wh_equal_bool(bool a, bool b) { return a == b; }
+[[maybe_unused]] static bool wh_equal_entity(wh_entity a, wh_entity b) { return a.id == b.id; }
 [[maybe_unused]] static bool wh_equal_char(wh_char a, wh_char b) { return a == b; }
 
 // "-" and digits. Returns false for anything else.
@@ -199,6 +204,43 @@ static wh_int wh_add_big(const wh_big *x, const wh_big *y, bool flip) {
     *out = wh_normal(b);
     return true;
 }
+
+// The start of *s, after spaces, is the token: go past it.
+[[maybe_unused]] static bool wh_token(const char **s, const char *token) {
+    const char *p = *s + strspn(*s, " ");
+    size_t n = strlen(token);
+    if (strncmp(p, token, n) != 0) return false;
+    *s = p + n;
+    return true;
+}
+
+[[maybe_unused]] static bool wh_parse_int(const char **s, wh_int *out) {
+    const char *p = *s + strspn(*s, " ");
+    size_t n = (*p == '-') + strspn(p + (*p == '-'), "0123456789");
+    char *digits = wh_alloc(n + 1);
+    memcpy(digits, p, n);
+    *s = p + n;
+    return wh_read_int(digits, out);
+}
+
+[[maybe_unused]] static bool wh_parse_bool(const char **s, bool *out) {
+    *out = wh_token(s, "true");
+    return *out || wh_token(s, "false");
+}
+
+[[maybe_unused]] static bool wh_parse_entity(const char **s, wh_entity *out) {
+    wh_int n;
+    if (!wh_token(s, "#") || !wh_parse_int(s, &n) || n.big != nullptr) return false;
+    *out = (wh_entity){ n.small };
+    return true;
+}
+
+// All of the argument.
+#define WH_READ(N, T) \
+    [[maybe_unused]] static bool wh_read_##N(const char *s, T *out) { \
+        return wh_parse_##N(&s, out) && s[strspn(s, " ")] == 0; \
+    }
+WH_READ(entity, wh_entity)
 
 [[maybe_unused]] static wh_int wh_literal(const char *s) {
     wh_int n;
@@ -221,6 +263,7 @@ static wh_int wh_add_big(const wh_big *x, const wh_big *y, bool flip) {
 }
 
 [[maybe_unused]] static void wh_print_bool(bool b) { printf("%s", b ? "true" : "false"); }
+[[maybe_unused]] static void wh_print_entity(wh_entity a) { printf("#%lld", (long long)a.id); }
 [[maybe_unused]] static void wh_print_char(wh_char c) { printf("Code(%u)", (unsigned)c); }
 
 static void wh_put_char(FILE *f, wh_char c) {
@@ -248,9 +291,8 @@ static void wh_put_char(FILE *f, wh_char c) {
     return true;
 }
 
-// The functions of the sequence type wh_t##N with items of type T, whose own functions
-// end in K.
-#define WH_SEQ(N, T, K) \
+// Room for the items of the type wh_t##N, which are of type T. wh_push adds one.
+#define WH_ITEMS(N, T) \
     static T *wh_items_##N(size_t used, size_t size, wh_room **room) { \
         size_t bytes; \
         if (ckd_mul(&bytes, size, sizeof(T))) wh_stop("out of memory"); \
@@ -258,6 +300,21 @@ static void wh_put_char(FILE *f, wh_char c) {
         **room = (wh_room){ used, size }; \
         return wh_alloc(bytes); \
     } \
+    [[maybe_unused]] static wh_t##N wh_push_##N(wh_t##N a, T x) { \
+        if (a.room == nullptr || a.room->used != a.len || a.room->size == a.len) { \
+            wh_room *room; \
+            T *items = wh_items_##N(a.len, a.len < 8 ? 16 : 2 * a.len, &room); \
+            if (a.len > 0) memcpy(items, a.items, a.len * sizeof(T)); \
+            a = (wh_t##N){ a.len, items, room }; \
+        } \
+        ((T *)a.items)[a.len] = x; \
+        a.room->used = ++a.len; \
+        return a; \
+    }
+
+// The functions of a sequence type. Those of its items end in K.
+#define WH_SEQ(N, T, K) \
+    WH_ITEMS(N, T) \
     [[maybe_unused]] static wh_t##N wh_seq_##N(size_t len, const T *from) { \
         wh_room *room; \
         T *items = wh_items_##N(len, len, &room); \
@@ -292,6 +349,131 @@ static void wh_put_char(FILE *f, wh_char c) {
             wh_print_##K(a.items[i]); \
         } \
         printf("]"); \
+    }
+
+// A set holds each item once, in an order that has no meaning.
+#define WH_SET(N, T, K) \
+    WH_ITEMS(N, T) \
+    [[maybe_unused]] static bool wh_has_##N(wh_t##N a, T x) { \
+        for (size_t i = 0; i < a.len; i++) \
+            if (wh_equal_##K(a.items[i], x)) return true; \
+        return false; \
+    } \
+    [[maybe_unused]] static wh_t##N wh_and_##N(wh_t##N a, T x) { return wh_has_##N(a, x) ? a : wh_push_##N(a, x); } \
+    [[maybe_unused]] static wh_t##N wh_set_##N(size_t len, const T *from) { \
+        wh_t##N a = { .len = 0 }; \
+        for (size_t i = 0; i < len; i++) a = wh_and_##N(a, from[i]); \
+        return a; \
+    } \
+    [[maybe_unused]] static wh_t##N wh_union_##N(wh_t##N a, wh_t##N b) { \
+        for (size_t i = 0; i < b.len; i++) a = wh_and_##N(a, b.items[i]); \
+        return a; \
+    } \
+    /* The items of a that b has, or those that it does not have. */ \
+    [[maybe_unused]] static wh_t##N wh_common_##N(wh_t##N a, wh_t##N b, bool has) { \
+        wh_t##N c = { .len = 0 }; \
+        for (size_t i = 0; i < a.len; i++) \
+            if (wh_has_##N(b, a.items[i]) == has) c = wh_push_##N(c, a.items[i]); \
+        return c; \
+    } \
+    [[maybe_unused]] static wh_t##N wh_differ_##N(wh_t##N a, wh_t##N b) { \
+        return wh_union_##N(wh_common_##N(a, b, false), wh_common_##N(b, a, false)); \
+    } \
+    [[maybe_unused]] static bool wh_within_##N(wh_t##N a, wh_t##N b) { \
+        for (size_t i = 0; i < a.len; i++) \
+            if (!wh_has_##N(b, a.items[i])) return false; \
+        return true; \
+    } \
+    [[maybe_unused]] static bool wh_equal_##N(wh_t##N a, wh_t##N b) { return a.len == b.len && wh_within_##N(a, b); } \
+    [[maybe_unused]] static void wh_print_##N(wh_t##N a) { \
+        printf("{"); \
+        for (size_t i = 0; i < a.len; i++) { \
+            if (i > 0) printf(", "); \
+            wh_print_##K(a.items[i]); \
+        } \
+        printf("}"); \
+    }
+
+// The positions of a sequence, from the first.
+#define WH_INDICES(N) \
+    [[maybe_unused]] static wh_t##N wh_indices_##N(size_t len) { \
+        wh_t##N a = { .len = 0 }; \
+        for (size_t i = 0; i < len; i++) a = wh_push_##N(a, wh_small((int64_t)i)); \
+        return a; \
+    }
+
+// A map from KT to VT is its pairs, with each key once. Its keys are the set wh_t##S.
+#define WH_MAP(N, KT, KK, VT, VK, S) \
+    WH_ITEMS(N, wh_p##N) \
+    [[maybe_unused]] static const wh_p##N *wh_find_##N(wh_t##N a, KT key) { \
+        for (size_t i = 0; i < a.len; i++) \
+            if (wh_equal_##KK(a.items[i].key, key)) return &a.items[i]; \
+        return nullptr; \
+    } \
+    [[maybe_unused]] static VT wh_at_##N(wh_t##N a, KT key) { \
+        const wh_p##N *p = wh_find_##N(a, key); \
+        if (p == nullptr) wh_stop("a key that was proved to be in a map is not there"); \
+        return p->value; \
+    } \
+    /* The key is a new one. */ \
+    [[maybe_unused]] static wh_t##N wh_put_##N(wh_t##N a, KT key, VT value) { return wh_push_##N(a, (wh_p##N){ key, value }); } \
+    [[maybe_unused]] static wh_t##N wh_over_##N(wh_t##N a, wh_t##N b) { \
+        wh_t##N c = { .len = 0 }; \
+        for (size_t i = 0; i < a.len; i++) { \
+            const wh_p##N *p = wh_find_##N(b, a.items[i].key); \
+            c = wh_push_##N(c, p != nullptr ? *p : a.items[i]); \
+        } \
+        return c; \
+    } \
+    [[maybe_unused]] static wh_t##S wh_keys_##N(wh_t##N a) { \
+        wh_t##S keys = { .len = 0 }; \
+        for (size_t i = 0; i < a.len; i++) keys = wh_push_##S(keys, a.items[i].key); \
+        return keys; \
+    } \
+    [[maybe_unused]] static bool wh_equal_##N(wh_t##N a, wh_t##N b) { \
+        if (a.len != b.len) return false; \
+        for (size_t i = 0; i < a.len; i++) { \
+            const wh_p##N *p = wh_find_##N(b, a.items[i].key); \
+            if (p == nullptr || !wh_equal_##VK(a.items[i].value, p->value)) return false; \
+        } \
+        return true; \
+    } \
+    [[maybe_unused]] static void wh_print_##N(wh_t##N a) { \
+        printf("{"); \
+        for (size_t i = 0; i < a.len; i++) { \
+            if (i > 0) printf(", "); \
+            wh_print_##KK(a.items[i].key); \
+            printf(" ↦ "); \
+            wh_print_##VK(a.items[i].value); \
+        } \
+        printf("}"); \
+    }
+
+// As they are printed. An item or a key that is there twice is an error.
+#define WH_PARSE_SET(N, T, K) \
+    [[maybe_unused]] static bool wh_parse_##N(const char **s, wh_t##N *out) { \
+        *out = (wh_t##N){ .len = 0 }; \
+        if (!wh_token(s, "{")) return false; \
+        if (wh_token(s, "}")) return true; \
+        do { \
+            T x; \
+            if (!wh_parse_##K(s, &x) || wh_has_##N(*out, x)) return false; \
+            *out = wh_push_##N(*out, x); \
+        } while (wh_token(s, ",")); \
+        return wh_token(s, "}"); \
+    }
+#define WH_PARSE_MAP(N, KK, VK) \
+    [[maybe_unused]] static bool wh_parse_##N(const char **s, wh_t##N *out) { \
+        *out = (wh_t##N){ .len = 0 }; \
+        if (!wh_token(s, "{")) return false; \
+        if (wh_token(s, "}")) return true; \
+        do { \
+            wh_p##N x; \
+            if (!wh_parse_##KK(s, &x.key) || !wh_token(s, "↦") || !wh_parse_##VK(s, &x.value)) return false; \
+            if (wh_find_##N(*out, x.key) != nullptr) return false; \
+            *out = wh_push_##N(*out, x); \
+        } while (wh_token(s, ",")); \
+        return wh_token(s, "}"); \
     }
 
 // The bytes of the file that is named after a '@'. A host makes the same from memory.

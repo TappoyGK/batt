@@ -1,0 +1,105 @@
+use names
+use pairing
+use scope
+use shape
+use solve
+use typed
+use typing
+
+impl fn argumentsOf(d: pairing.Declared, given: Seq[names.Term], returned: names.Term): Seq[names.Term] or none {
+    let n: ℕ ≔ count(d.signature.generics, 0)
+    let start: solve.Solved ≔ solve.Solved { all ≔ [], next ≔ 0 }
+    let vars: Seq[names.Term] ≔ solve.variables(start, n)
+    let groups: Seq[names.Term] ≔ shape.partsOf(d.inputs)
+    let inputs: names.Term ≔ if 1 ∈ indices(groups) then groups[1] else names.Node("", [])
+    let some: solve.Solved ≔ solve.unify(solve.advance(start, n), names.Node("", given), solve.instantiate(inputs, vars))?
+    solved(some, vars, 0, [])
+}
+
+fn count(xs: Seq[Bool], i: ℕ): ℕ
+    failed ⇔ false
+{
+    if i ∈ indices(xs) then count(xs, i + 1) else i
+}
+
+fn solved(s: solve.Solved, vars: Seq[names.Term], i: ℕ, out: Seq[names.Term]): Seq[names.Term] or none
+    failed ⇔ false
+{
+    if i ∉ indices(vars) then out
+    else
+        let t: names.Term ≔ solve.known(s, vars[i])
+        if solve.isOpen(t) then ret none else solved(s, vars, i + 1, out ++ [t])
+}
+
+impl fn routineWith(r: typing.Routine, args: Seq[names.Term]): typing.Routine {
+    let s: scope.Signature ≔ r.about.signature
+    typing.Routine {
+        about ≔ pairing.Declared {
+            at ≔ r.about.at, module ≔ r.about.module, name ≔ r.about.name
+            signature ≔ scope.Signature {
+                generics ≔ [], effects ≔ typesWith(s.effects, args, 0, []), values ≔ typesWith(s.values, args, 0, [])
+                returned ≔ typesWith(s.returned, args, 0, [])
+            }
+            inputs ≔ solve.instantiate(r.about.inputs, args)
+        }
+        clauses ≔ clausesWith(r.clauses, args, 0, []), body ≔ exprsWith(r.body, args, 0, [])
+    }
+}
+
+fn typesWith(xs: Seq[names.Term], args: Seq[names.Term], i: ℕ, out: Seq[names.Term]): Seq[names.Term]
+    failed ⇔ false
+{
+    if i ∉ indices(xs) then out else typesWith(xs, args, i + 1, out ++ [solve.instantiate(xs[i], args)])
+}
+
+fn clausesWith(xs: Seq[typing.Clause], args: Seq[names.Term], i: ℕ, out: Seq[typing.Clause]): Seq[typing.Clause]
+    failed ⇔ false
+{
+    if i ∉ indices(xs) then out
+    else clausesWith(xs, args, i + 1, out ++ [typing.Clause {
+        at ≔ xs[i].at, kind ≔ xs[i].kind, condition ≔ exprWith(xs[i].condition, args)
+    }])
+}
+
+fn exprsWith(xs: Seq[typed.Expr], args: Seq[names.Term], i: ℕ, out: Seq[typed.Expr]): Seq[typed.Expr]
+    failed ⇔ false
+{
+    if i ∉ indices(xs) then out else exprsWith(xs, args, i + 1, out ++ [exprWith(xs[i], args)])
+}
+
+fn exprWith(x: typed.Expr, args: Seq[names.Term]): typed.Expr
+    failed ⇔ false
+{
+    typed.Expr {
+        at ≔ x.at, kind ≔ kindWith(x.kind, args), ty ≔ solve.instantiate(x.ty, args), absent ≔ x.absent
+        parts ≔ exprsWith(x.parts, args, 0, [])
+    }
+}
+
+fn kindWith(x: typed.Kind, args: Seq[names.Term]): typed.Kind
+    failed ⇔ false
+{
+    match x {
+        typed.Belongs(w, t) ↦ typed.Belongs(w, solve.instantiate(t, args))
+        typed.TypeRange(t) ↦ typed.TypeRange(solve.instantiate(t, args))
+        typed.ChooseValue(p) ↦ typed.ChooseValue(patternWith(p, args))
+        typed.LetOf(p, passes) ↦ typed.LetOf(patternWith(p, args), passes)
+        typed.MatchOf(ps) ↦ typed.MatchOf(patternsWith(ps, args, 0, []))
+        _ ↦ x
+    }
+}
+
+fn patternWith(x: typed.Pattern, args: Seq[names.Term]): typed.Pattern
+    failed ⇔ false
+{
+    match x {
+        typed.Declared(types, flags) ↦ typed.Declared(typesWith(types, args, 0, []), flags)
+        _ ↦ x
+    }
+}
+
+fn patternsWith(xs: Seq[typed.Pattern], args: Seq[names.Term], i: ℕ, out: Seq[typed.Pattern]): Seq[typed.Pattern]
+    failed ⇔ false
+{
+    if i ∉ indices(xs) then out else patternsWith(xs, args, i + 1, out ++ [patternWith(xs[i], args)])
+}

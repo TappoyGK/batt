@@ -20,6 +20,8 @@ type Kind ≔
     | BuiltIn(Text)                       // indices、dom、Code
     | Construct(Text, Text, Text)         // ファイル、型、ケース
     | RecordOf(Seq[Text])                 // parts の順の項目名
+    | Updated                             // 元の値、Change の並び
+    | Change(Text, Way)                   // 項目名。全体なら値、一つのキーならキーと値、範囲なら範囲と値
     | FieldOf(Text)
     | IndexOf                             // 列か写像、添字
     | Operator(Text)
@@ -39,6 +41,8 @@ type Kind ≔
     | BodyOf                              // LetOf の並びと ExitOf
     | LetOf(Pattern, Bool)                // Bool は ? の有無
     | ExitOf(tree.Way)                    // none なら parts は空
+
+type Way ≔ Whole | OneKey | EachKey
 
 // named は、その位置に名前があって束縛の番号を一つ使うかどうか。
 type Pattern ≔

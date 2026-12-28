@@ -28,8 +28,31 @@ impl fn shown(ty: names.Term): Text {
     else match ty {
         names.Word(w) ↦ w
         names.Named(_, module, name) ↦ spelling.moduleOf(module) ++ "." ++ name
+        names.Member(_, _, name) ↦ name
+        names.Local(i) ↦ "$" ++ spelling.decimal(i + 1)
+        names.Node(tag, xs) ↦ shownNode(tag, xs)
         _ ↦ "?"
     }
+}
+
+// 値の集合を型に使ったところは、書いた名前で示す。
+fn shownNode(tag: Text, xs: Seq[names.Term]): Text
+    failed ⇔ false
+{
+    if tag = "in" ∧ 2 ∈ indices(xs) then shown(xs[2])
+    else if 0 ∉ indices(xs) ∨ 1 ∉ indices(xs) then "?"
+    else if tag = "." then shown(xs[0]) ++ "." ++ shown(xs[1])
+    else if tag ∈ {"→", "⇀"} then shown(xs[0]) ++ tag ++ shown(xs[1])
+    else if tag = "call" then shown(xs[0]) ++ "(" ++ shown(xs[1]) ++ ")"
+    else if tag = "apply" then shown(xs[0]) ++ "[" ++ shown(xs[1]) ++ "]"
+    else if tag = "tuple" then "(" ++ shownFrom(xs, 0, "") ++ ")"
+    else "?"
+}
+
+fn shownFrom(xs: Seq[names.Term], i: ℕ, out: Text): Text
+    failed ⇔ false
+{
+    if i ∉ indices(xs) then out else shownFrom(xs, i + 1, out ++ (if i = 0 then "" else ",") ++ shown(xs[i]))
 }
 
 impl fn problem(x: names.Problem): Text {

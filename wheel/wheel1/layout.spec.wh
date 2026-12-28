@@ -15,7 +15,9 @@ record Variant {
 }
 
 // Missing は、C での表し方がまだない型
-type Form ≔ Plain | Items(names.Term) | Members(Seq[Member]) | Variants(Seq[Variant]) | Missing
+// Elements は集合、Pairs は写像のキーと値。
+type Form ≔ Plain | Items(names.Term) | Elements(names.Term) | Pairs(names.Term, names.Term)
+    | Members(Seq[Member]) | Variants(Seq[Variant]) | Missing
 
 // key は C の型と補助の関数の名前に付ける。所属条件だけが違う型は、同じ key を持つ。
 // own なら、この型のために C の型を宣言する。
@@ -30,6 +32,7 @@ record Kind {
 record Layout {
     definitions: Seq[scope.Definition]
     subsets: Seq[code.Subset]
+    derived: Seq[code.Derived]
     kinds: Seq[Kind]
     count: ℕ
     literals: Seq[Text]
@@ -38,7 +41,7 @@ record Layout {
 
 type Arranged ≔ Ready(Layout) | Impossible(code.Function, names.Term)
 
-fn arrange(definitions: Seq[scope.Definition], subsets: Seq[code.Subset], functions: Seq[code.Function]): Arranged
+fn arrange(definitions: Seq[scope.Definition], subsets: Seq[code.Subset], derived: Seq[code.Derived], functions: Seq[code.Function]): Arranged
     failed ⇔ false
 
 // 集めた型の中から探す。
@@ -54,8 +57,10 @@ fn testAt(l: Layout, ty: names.Term): ℕ
 fn subsetAt(l: Layout, ty: names.Term): ℕ
     failed ⇔ false
 
-// 形のほかに、実行時に調べる条件がある。
-fn isTested(l: Layout, ty: names.Term): Bool
+fn derivedAt(l: Layout, ty: names.Term, field: Text): ℕ
+    failed ⇔ false
+
+fn setOf(item: names.Term): names.Term
     failed ⇔ false
 
 fn itemOf(ty: names.Term): names.Term or none

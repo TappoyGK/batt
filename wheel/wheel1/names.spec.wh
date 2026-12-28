@@ -14,7 +14,7 @@ type Term ≔
     | Named(Space, Text, Text)     // 宣言元のファイルと名前
     | Member(Text, Text, Text)     // 同じレコードの項目。ファイル、型、項目
     | Grid(Text, ℤ, ℤ)             // 刻みの基底型、分子、分母
-    | Node(Text, Seq[Term])
+    | Node(Text, Seq[Term])        // 意味層では、値の集合である型を in(値の番号, 要素の型, 書いた型) で表す
     | Unordered(Text, Seq[Term])   // 作用の上限と tx(…)。並びを問わない
 
 fn same(a: Term, b: Term): Bool

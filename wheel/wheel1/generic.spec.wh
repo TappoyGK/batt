@@ -1,0 +1,12 @@
+use names
+use pairing
+use typing
+
+// 型引数のある関数を、呼び出しごとの型に置き換える。
+
+// 引数と結果の型の形から決まる型引数。決まらなければ none。
+fn argumentsOf(d: pairing.Declared, given: Seq[names.Term], returned: names.Term): Seq[names.Term] or none
+    failed ⇔ false
+
+fn routineWith(r: typing.Routine, args: Seq[names.Term]): typing.Routine
+    failed ⇔ false

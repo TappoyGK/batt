@@ -25,6 +25,7 @@ record Program {
     definitions: Seq[scope.Definition]
     functions: Seq[code.Function]
     subsets: Seq[code.Subset]
+    derived: Seq[code.Derived]
     checks: Seq[Check]
     kept: Seq[Kept]
 }

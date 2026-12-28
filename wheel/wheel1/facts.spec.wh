@@ -34,6 +34,12 @@ type How ≔
     | RecordOf(Text, Text)
     | CaseOf(Text, Text, Text)
     | Called(names.Place)
+    | MemberOf                     // 要素と集合。真偽値
+    | DomainOf | ValueAt | IndicesOf
+    | SetOf | PairsOf              // 書いた要素。PairsOf はキーと値が交互に並ぶ
+    | SetJoin(Text)                // 二つの集合の演算
+    | Replaced                     // 写像と、置き換える対応の写像
+    | Gathered(ℕ)                  // 番号ごとに別の計算
 
 record Made {
     how: How
@@ -100,6 +106,10 @@ fn build(f: Facts, how: How, args: Seq[ℕ]): Valued
 
 // この作り方をしたと分かっている値の部分
 fn partsOf(f: Facts, v: ℕ, how: How): Seq[ℕ] or none
+    failed ⇔ false
+
+// この値そのものの作り方。同じと分かったほかの値のものは含めない。
+fn ownPartsOf(f: Facts, v: ℕ, how: How): Seq[ℕ] or none
     failed ⇔ false
 
 fn knownAs(f: Facts, how: How, args: Seq[ℕ]): ℕ or none

@@ -6,9 +6,13 @@
 行単位の出力を JSON に詰め替える。calls があれば、emit が出した C を Clang でビルドし、呼び出し
 ごとに起動して出口を読む。受理、拒否、検査、出口をここで決めない。ケース名は結果を返すキーに
 だけ使い、コンパイラには渡さない。知らない入力や出力は補わずに失敗させる。
+
+inspect が impact のケースは、個体名の付いた HP と弾の JSON を World などの引数の綴りに直し、返った World を
+JSON に直す。個体の番号は現れた順に付け、結果の計算はしない。
 """
 import json
 import os
+import re
 from pathlib import Path
 import subprocess
 import sys
@@ -66,8 +70,48 @@ def argument(value):
     raise ValueError(f"unsupported argument: {value!r}")
 
 
+def spelled_map(pairs):
+    return "{" + ", ".join(f"{k} ↦ {v}" for k, v in pairs) + "}"
+
+
+def impact_arguments(hp, target, power):
+    """引数の綴りと、番号から個体名への対応"""
+    players = {name: f"#{i}" for i, name in enumerate(hp)}
+    bullets = {name: f"#{i}" for i, (name, _) in enumerate(target)}
+    world = f"World {{ players ≔ {{{', '.join(players.values())}}}, hp ≔ {spelled_map((players[p], n) for p, n in hp.items())} }}"
+    return [world, "{" + ", ".join(bullets.values()) + "}", spelled_map((bullets[b], players[p]) for b, p in target),
+            spelled_map((bullets[b], n) for b, n in power)], {i: name for name, i in players.items()}
+
+
+WORLD = re.compile(r"World \{ players ≔ \{([^{}]*)\}, hp ≔ \{([^{}]*)\}, alive ≔ \{([^{}]*)\} \}")
+
+
+def items(text):
+    return text.split(", ") if text else []
+
+
+def impact_exit(line, names):
+    word, _, value = line.partition(" ")
+    worlds = []
+    for players, hp, alive in WORLD.findall(value):
+        pairs = [pair.split(" ↦ ") for pair in items(hp)]
+        if sorted(items(players)) != sorted(p for p, _ in pairs):
+            raise ValueError(f"hp is not defined on the players: {line}")
+        worlds.append({"hp": {names[p]: int(n) for p, n in pairs}, "alive": sorted(names[p] for p in items(alive))})
+    form = WORLD.sub("W", value)
+    if word != "ret" or form not in ("W", "(W, W)"):
+        raise ValueError(f"unexpected result: {line}")
+    return worlds[0] if form == "W" else worlds
+
+
+def impact_call(program, name, *args):
+    spelled, names = impact_arguments(*args)
+    line = ended(*run(program, name, *spelled))
+    return impact_exit(line, names) if isinstance(line, str) else line
+
+
 def observe(compiler, flags, case):
-    if not {"files", "inspect"} <= set(case) <= {"files", "inspect", "roots", "calls"} or case["inspect"] != "functions":
+    if not {"files", "inspect"} <= set(case) <= {"files", "inspect", "roots", "calls"} or case["inspect"] not in ("functions", "impact"):
         raise ValueError(f"unsupported request: {sorted(case)}, inspect {case['inspect']!r}")
     with tempfile.TemporaryDirectory(prefix="wheel-case-") as folder:
         package = Path(folder, "package")
@@ -88,6 +132,8 @@ def observe(compiler, flags, case):
         c_file, program = Path(folder, "program.c"), Path(folder, "program")
         c_file.write_text(source, encoding="utf-8")
         subprocess.run([CC, "-std=c23", "-Wall", "-Wextra", "-Werror", *flags, "-o", program, c_file], check=True)
+        if case["inspect"] == "impact":
+            return {"status": result["status"], "exits": [impact_call(program, *call) for call in case["calls"]]}
         return result | {"exits": [ended(*run(program, name, *map(argument, args))) for name, *args in case["calls"]]}
 
 

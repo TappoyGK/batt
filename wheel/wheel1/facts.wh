@@ -267,6 +267,18 @@ impl fn partsOf(f: Facts, v: ℕ, how: How): Seq[ℕ] or none {
     partsFrom(f, find(f, v), how, 0)
 }
 
+impl fn ownPartsOf(f: Facts, v: ℕ, how: How): Seq[ℕ] or none {
+    ownFrom(f, v, how, 0)
+}
+
+fn ownFrom(f: Facts, v: ℕ, how: How, i: ℕ): Seq[ℕ] or none
+    failed ⇔ false
+{
+    if i ∉ indices(f.made) then ret none
+    else if f.made[i].value = v ∧ f.made[i].how = how then f.made[i].args
+    else ownFrom(f, v, how, i + 1)
+}
+
 fn partsFrom(f: Facts, root: ℕ, how: How, i: ℕ): Seq[ℕ] or none
     failed ⇔ false
 {

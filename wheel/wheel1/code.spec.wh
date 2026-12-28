@@ -20,6 +20,12 @@ type Value ≔
     | IndexAt(names.Term, Value, Value)
     | IsIndex(names.Term, Value, Value)
     | IsMember(names.Term, Value)
+    | Group(names.Term, Seq[Value])               // 集合の要素か、写像のキーと値の交互の並び
+    | HasItem(names.Term, Value, Value)           // 集合の型、集合、要素
+    | ValueAt(names.Term, Value, Value)           // 写像の型、写像、キー
+    | KeysOf(names.Term, Value)                   // 写像の型
+    | IndicesOf(names.Term, Value)                // 列の型
+    | Replaced(names.Term, Value, Value)          // 写像の型、元の写像、置き換える対応
     | NumberOf(Value)
     | CharOf(Value)
     | ExitValue(ℕ)
@@ -42,13 +48,14 @@ record Block {
 }
 
 type Step ≔
-    Call(Slot, names.Place, Seq[Value])           // 出口、選んだ宣言、実引数
+    Call(Slot, names.Place, Seq[names.Term], Seq[Value])   // 出口、選んだ宣言、型引数、実引数
     | Set(Slot, Value)
     | Pick(Slot, Value, Side, Side)               // どちらか一方を実行して続ける
     | Leave(Value, Block)                         // 条件が偽ならここで終わる
     | Take(ℕ, Slot, Seq[Block])                   // 出口の値を受け取る。値がなければここで終わる
     | Make(Slot, Value, Seq[Value])               // 出口、異常かどうか、値
-    | Require(names.Term, Value, names.Place, Seq[ℕ])   // 最後は値が属する出口。値がなければ調べない
+    | Require(names.Term, Value, names.Place, Seq[ℕ])   // 型、属する条件。最後は値が属する出口。値がなければ調べない
+    | Loop(Slot, Text, names.Term, Value, Slot, Seq[Step], Seq[Value])   // 結果、集め方、範囲の型と値、要素、要素ごとの計算
     | Keep(ℕ, Text, Value, names.Place)           // 出口に対する契約の節
 
 type End ≔
@@ -56,20 +63,35 @@ type End ≔
     | Again(Seq[Value])                           // 後に処理の残らない自分の呼び出し
     | Branch(Value, Block, Block)
 
-// value は Variable(1) についての条件
+// Loop の集め方は次のどれか。
+//   filter  値が真の要素の集合      Set  値の集合      Seq  範囲の順の値の列      →  要素から値への写像
+//   ∑ ∏  総和と総積      ∀ ∃  条件の全部、どれか
+
+// condition は Variable(1) についての条件
 record Subset {
     ty: names.Term
     base: names.Term
-    condition: Value
+    condition: Side
 }
 
-// public は公開宣言の位置。非公開なら空。
+// 計算で決まる項目。value は Variable(1) のレコードから計算する。
+record Derived {
+    ty: names.Term
+    field: Text
+    returns: names.Term
+    value: Side
+}
+
+// public は公開宣言の位置。非公開なら空。args は型引数。
+// accepts は、外から受け取った引数がすべて仮引数の型に属する条件。調べられなければ空。
 record Function {
     module: Text
     name: Text
     at: names.Place
     public: Seq[names.Place]
+    args: Seq[names.Term]
     params: Seq[Slot]
     returns: names.Term
+    accepts: Seq[Side]
     body: Block
 }

@@ -8,6 +8,7 @@ use spelling
 // 呼び出し先の宣言の位置と、C の関数の名前
 record Target {
     at: names.Place
+    args: Seq[names.Term]
     label: Text
 }
 
@@ -18,7 +19,7 @@ record Context {
 }
 
 impl fn program(p: meaning.Program): Emitted {
-    match layout.arrange(p.definitions, p.subsets, p.functions) {
+    match layout.arrange(p.definitions, p.subsets, p.derived, p.functions) {
         layout.Ready(l) ↦ Written(whole(Context { plan ≔ l, targets ≔ targetsFrom(p.functions, 0, []), params ≔ [] }, p.functions))
         layout.Impossible(f, ty) ↦ Unwritten(names.Problem {
             reason ≔ names.Unsupported, what ≔ report.shown(ty) ++ " in a generated program", at ≔ f.at, other ≔ []
@@ -32,21 +33,22 @@ fn targetsFrom(xs: Seq[code.Function], i: ℕ, out: Seq[Target]): Seq[Target]
     if i ∉ indices(xs) then out
     else
         let label: Text ≔ "f" ++ spelling.decimal(i)
-        targetsFrom(xs, i + 1, publicFrom(xs[i].public, label, 0, out ++ [Target { at ≔ xs[i].at, label ≔ label }]))
+        targetsFrom(xs, i + 1, publicFrom(xs[i], label, 0, out ++ [Target { at ≔ xs[i].at, args ≔ xs[i].args, label ≔ label }]))
 }
 
-fn publicFrom(xs: Seq[names.Place], label: Text, i: ℕ, out: Seq[Target]): Seq[Target]
+fn publicFrom(f: code.Function, label: Text, i: ℕ, out: Seq[Target]): Seq[Target]
     failed ⇔ false
 {
-    if i ∉ indices(xs) then out else publicFrom(xs, label, i + 1, out ++ [Target { at ≔ xs[i], label ≔ label }])
+    if i ∉ indices(f.public) then out
+    else publicFrom(f, label, i + 1, out ++ [Target { at ≔ f.public[i], args ≔ f.args, label ≔ label }])
 }
 
-fn targetOf(xs: Seq[Target], at: names.Place, i: ℕ): Text
+fn targetOf(xs: Seq[Target], at: names.Place, args: Seq[names.Term], i: ℕ): Text
     failed ⇔ false
 {
     if i ∉ indices(xs) then "missing"
-    else if xs[i].at.at.byte = at.at.byte ∧ xs[i].at.file = at.file then xs[i].label
-    else targetOf(xs, at, i + 1)
+    else if xs[i].at.at.byte = at.at.byte ∧ xs[i].at.file = at.file ∧ names.allSame(xs[i].args, args) then xs[i].label
+    else targetOf(xs, at, args, i + 1)
 }
 
 fn whole(c: Context, functions: Seq[code.Function]): Text
@@ -55,7 +57,7 @@ fn whole(c: Context, functions: Seq[code.Function]): Text
     let types: Text ≔ defineTypes(c, declareTypes(c, "\n"))
     let tests: Text ≔ readers(c, defineTests(c, defineLiterals(c, types)))
     let heads: Text ≔ headsFrom(c, functions, 0, tests)
-    let bodies: Text ≔ subsetsFrom(c, functionsFrom(c, functions, 0, heads), 0)
+    let bodies: Text ≔ acceptsFrom(c, functions, 0, derivedFrom(c, subsetsFrom(c, functionsFrom(c, functions, 0, heads), 0), 0))
     dispatch(c, functions, aliasesFrom(functions, 0, bodies))
 }
 
@@ -92,7 +94,7 @@ fn typeNamed(key: Text): Text
     failed ⇔ false
 {
     if key = "bool" then "bool"
-    else if key ∈ {"int", "char"} then "wh_" ++ key
+    else if key ∈ {"int", "char", "entity"} then "wh_" ++ key
     else "wh_t" ++ key
 }
 
@@ -175,7 +177,16 @@ fn value(c: Context, x: code.Value): Text
         code.CaseValue(ty, label, xs) ↦
             if 0 ∉ indices(xs) then "(" ++ typeOf(c, ty) ++ "){ .which = " ++ whichOf(c, ty, label) ++ " }"
             else "wh_case_" ++ keyOf(c, ty) ++ "_" ++ whichOf(c, ty, label) ++ "(" ++ valuesFrom(c, xs, 0, "") ++ ")"
-        code.FieldAt(ty, a, label) ↦ value(c, a) ++ "." ++ memberAt(membersOf(c, ty), label, 0)
+        code.FieldAt(ty, a, label) ↦
+            let k: ℕ ≔ layout.derivedAt(c.plan, ty, label)
+            if k ∈ indices(c.plan.derived) then "d" ++ spelling.decimal(k) ++ "(" ++ value(c, a) ++ ")"
+            else value(c, a) ++ "." ++ memberAt(membersOf(c, ty), label, 0)
+        code.Group(ty, xs) ↦ group(c, ty, xs)
+        code.HasItem(ty, a, b) ↦ applied(c, "wh_has_", ty, a, b)
+        code.ValueAt(ty, a, b) ↦ applied(c, "wh_at_", ty, a, b)
+        code.Replaced(ty, a, b) ↦ applied(c, "wh_over_", ty, a, b)
+        code.KeysOf(ty, a) ↦ "wh_keys_" ++ keyOf(c, ty) ++ "(" ++ value(c, a) ++ ")"
+        code.IndicesOf(_, a) ↦ "wh_indices_" ++ keyOf(c, layout.setOf(names.Word("ℤ"))) ++ "(" ++ value(c, a) ++ ".len)"
         code.PayloadAt(ty, a, label, i) ↦
             "((const wh_t" ++ keyOf(c, ty) ++ "_" ++ whichOf(c, ty, label) ++ " *)" ++ value(c, a) ++ ".parts)->p" ++ spelling.decimal(i)
         code.IsCase(ty, a, label) ↦ "(" ++ value(c, a) ++ ".which == " ++ whichOf(c, ty, label) ++ ")"
@@ -188,6 +199,33 @@ fn value(c: Context, x: code.Value): Text
         code.ExitDefined(n) ↦ exit(n) ++ ".defined"
         code.ExitFailed(n) ↦ exit(n) ++ ".failed"
     }
+}
+
+fn applied(c: Context, name: Text, ty: names.Term, a: code.Value, b: code.Value): Text
+    failed ⇔ false
+{
+    name ++ keyOf(c, ty) ++ "(" ++ value(c, a) ++ ", " ++ value(c, b) ++ ")"
+}
+
+// 書いた集合か写像
+fn group(c: Context, ty: names.Term, xs: Seq[code.Value]): Text
+    failed ⇔ false
+{
+    let x: layout.Kind ≔ layout.kindOf(c.plan, ty)
+    if 0 ∉ indices(xs) then "(" ++ typeNamed(x.key) ++ "){ .len = 0 }"
+    else match x.form {
+        layout.Elements(item) ↦
+            "wh_set_" ++ x.key ++ "(" ++ spelling.decimal(countFrom(xs, 0)) ++ ", (const " ++ typeOf(c, item) ++ "[]){ "
+                ++ valuesFrom(c, xs, 0, "") ++ " })"
+        _ ↦ paired(c, x.key, xs, 0, "(" ++ typeNamed(x.key) ++ "){ .len = 0 }")
+    }
+}
+
+fn paired(c: Context, key: Text, xs: Seq[code.Value], i: ℕ, out: Text): Text
+    failed ⇔ false
+{
+    if i ∉ indices(xs) ∨ i + 1 ∉ indices(xs) then out
+    else paired(c, key, xs, i + 2, "wh_put_" ++ key ++ "(" ++ out ++ ", " ++ value(c, xs[i]) ++ ", " ++ value(c, xs[i + 1]) ++ ")")
 }
 
 fn textType(): names.Term
@@ -255,7 +293,12 @@ fn itemType(c: Context, ty: names.Term): Text
 fn operation(w: Text, key: Text, x: Text, y: Text): Text
     failed ⇔ false
 {
-    if w = "++" then "wh_join_" ++ key ++ "(" ++ x ++ ", " ++ y ++ ")"
+    if w = "∪" then "wh_union_" ++ key ++ "(" ++ x ++ ", " ++ y ++ ")"
+    else if w = "∩" then "wh_common_" ++ key ++ "(" ++ x ++ ", " ++ y ++ ", true)"
+    else if w = "∖" then "wh_common_" ++ key ++ "(" ++ x ++ ", " ++ y ++ ", false)"
+    else if w = "△" then "wh_differ_" ++ key ++ "(" ++ x ++ ", " ++ y ++ ")"
+    else if w = "⊆" then "wh_within_" ++ key ++ "(" ++ x ++ ", " ++ y ++ ")"
+    else if w = "++" then "wh_join_" ++ key ++ "(" ++ x ++ ", " ++ y ++ ")"
     else if w = "+" then "wh_add(" ++ x ++ ", " ++ y ++ ")"
     else if w = "−" then "wh_sub(" ++ x ++ ", " ++ y ++ ")"
     else if w = "×" then "wh_mul(" ++ x ++ ", " ++ y ++ ")"
@@ -308,8 +351,8 @@ fn step(c: Context, x: code.Step, d: ℕ, out: Text): Text
     failed ⇔ false
 {
     match x {
-        code.Call(slot, target, args) ↦
-            line(out, d, exitOf(c, slot.ty) ++ " " ++ exit(slot.id) ++ " = " ++ targetOf(c.targets, target, 0) ++ "("
+        code.Call(slot, target, types, args) ↦
+            line(out, d, exitOf(c, slot.ty) ++ " " ++ exit(slot.id) ++ " = " ++ targetOf(c.targets, target, types, 0) ++ "("
                 ++ valuesFrom(c, args, 0, "") ++ ");")
         code.Set(slot, a) ↦ line(out, d, declared(c, slot) ++ " = " ++ value(c, a) ++ ";")
         code.Pick(slot, a, yes, no) ↦
@@ -323,14 +366,42 @@ fn step(c: Context, x: code.Step, d: ℕ, out: Text): Text
             let head: Text ≔ exitOf(c, slot.ty) ++ " " ++ exit(slot.id) ++ " = { .failed = " ++ value(c, fails)
             line(out, d, head ++ (if 0 ∈ indices(given) then ", .defined = true, .value = " ++ value(c, given[0]) else "") ++ " };")
         code.Require(ty, a, at, exits) ↦
-            let broken: Text ≔ "!" ++ member(c, ty, value(c, a))
+            let broken: Text ≔ "!" ++ value(c, a)
             let head: Text ≔ if 0 ∈ indices(exits) then exit(exits[0]) ++ ".defined && " ++ broken else broken
             line(out, d, "if (" ++ head ++ ") " ++ violation(report.shown(ty), at))
+        code.Loop(slot, kind, ty, a, item, inner, xs) ↦ loop(c, slot, kind, ty, value(c, a), item, inner, xs, d, out)
         code.Keep(n, kind, a, at) ↦
             let broken: Text ≔ if kind = "post" then exit(n) ++ ".defined && !" ++ value(c, a)
                 else exit(n) ++ "." ++ kind ++ " != " ++ value(c, a)
             line(out, d, "if (" ++ broken ++ ") " ++ violation(kind, at))
     }
+}
+
+// 範囲は一度だけ計算し、要素を一つずつ取り出す。
+fn loop(c: Context, slot: code.Slot, kind: Text, ty: names.Term, range: Text, item: code.Slot, inner: Seq[code.Step], xs: Seq[code.Value], d: ℕ, out: Text): Text
+    failed ⇔ false
+{
+    let n: Text ≔ spelling.decimal(slot.id)
+    let start: Text ≔ if kind = "∑" then "wh_small(0)" else if kind = "∏" then "wh_small(1)" else if kind = "∀" then "true"
+        else if kind = "∃" then "false" else "{ .len = 0 }"
+    let first: Text ≔ line(line(out, d, declared(c, slot) ++ " = " ++ start ++ ";"), d, "const " ++ typeOf(c, ty) ++ " r" ++ n ++ " = " ++ range ++ ";")
+    let head: Text ≔ line(first, d, "for (size_t i" ++ n ++ " = 0; i" ++ n ++ " < r" ++ n ++ ".len; i" ++ n ++ "++) {")
+    let taken: Text ≔ line(head, d + 1, declared(c, item) ++ " = r" ++ n ++ ".items[i" ++ n ++ "];")
+    let body: Text ≔ stepsFrom(c, inner, d + 1, 0, taken)
+    line(line(body, d + 1, gathered(keyOf(c, slot.ty), kind, variable(slot.id), variable(item.id), valuesFrom(c, xs, 0, ""))), d, "}")
+}
+
+fn gathered(key: Text, kind: Text, to: Text, item: Text, x: Text): Text
+    failed ⇔ false
+{
+    if kind = "filter" then "if (" ++ x ++ ") " ++ to ++ " = wh_push_" ++ key ++ "(" ++ to ++ ", " ++ item ++ ");"
+    else if kind = "Set" then to ++ " = wh_and_" ++ key ++ "(" ++ to ++ ", " ++ x ++ ");"
+    else if kind = "Seq" then to ++ " = wh_push_" ++ key ++ "(" ++ to ++ ", " ++ x ++ ");"
+    else if kind = "→" then to ++ " = wh_put_" ++ key ++ "(" ++ to ++ ", " ++ x ++ ");"
+    else if kind = "∑" then to ++ " = wh_add(" ++ to ++ ", " ++ x ++ ");"
+    else if kind = "∏" then to ++ " = wh_mul(" ++ to ++ ", " ++ x ++ ");"
+    else if kind = "∀" then "if (!" ++ x ++ ") { " ++ to ++ " = false; break; }"
+    else "if (" ++ x ++ ") { " ++ to ++ " = true; break; }"
 }
 
 fn declared(c: Context, slot: code.Slot): Text
@@ -449,7 +520,24 @@ fn shortFrom(xs: Seq[layout.Kind], i: ℕ, out: Text): Text
 {
     if i ∉ indices(xs) then out
     else if ¬xs[i].own then shortFrom(xs, i + 1, out)
-    else shortFrom(xs, i + 1, line(out, 0, "typedef struct wh_t" ++ xs[i].key ++ " wh_t" ++ xs[i].key ++ ";"))
+    else
+        let first: Text ≔ line(out, 0, "typedef struct wh_t" ++ xs[i].key ++ " wh_t" ++ xs[i].key ++ ";")
+        shortFrom(xs, i + 1, if isPairs(xs[i].form) then line(first, 0, "typedef struct wh_p" ++ xs[i].key ++ " wh_p" ++ xs[i].key ++ ";") else first)
+}
+
+fn isPairs(form: layout.Form): Bool
+    failed ⇔ false
+{
+    match form {
+        layout.Pairs(_, _) ↦ true
+        _ ↦ false
+    }
+}
+
+fn listHead(key: Text, item: Text, out: Text): Text
+    failed ⇔ false
+{
+    line(out, 0, "struct wh_t" ++ key ++ " { size_t len; const " ++ item ++ " *items; wh_room *room; };")
 }
 
 fn pointersFrom(c: Context, xs: Seq[layout.Kind], i: ℕ, out: Text): Text
@@ -459,8 +547,9 @@ fn pointersFrom(c: Context, xs: Seq[layout.Kind], i: ℕ, out: Text): Text
     else if ¬xs[i].own then pointersFrom(c, xs, i + 1, out)
     else match xs[i].form {
         layout.Items(item) ↦
-            pointersFrom(c, xs, i + 1, line(out, 0, "struct wh_t" ++ xs[i].key ++ " { size_t len; const " ++ typeOf(c, item)
-                ++ " *items; wh_room *room; };"))
+            pointersFrom(c, xs, i + 1, listHead(xs[i].key, typeOf(c, item), out))
+        layout.Elements(item) ↦ pointersFrom(c, xs, i + 1, listHead(xs[i].key, typeOf(c, item), out))
+        layout.Pairs(_, _) ↦ pointersFrom(c, xs, i + 1, listHead(xs[i].key, "wh_p" ++ xs[i].key, out))
         layout.Variants(_) ↦ pointersFrom(c, xs, i + 1, line(out, 0, "struct wh_t" ++ xs[i].key ++ " { int which; const void *parts; };"))
         _ ↦ pointersFrom(c, xs, i + 1, out)
     }
@@ -528,7 +617,16 @@ fn exitsFrom(c: Context, xs: Seq[layout.Kind], i: ℕ, out: Text): Text
     else
         let key: Text ≔ xs[i].key
         let start: Text ≔ line(out, 0, "typedef struct { bool failed, defined; wh_t" ++ key ++ " value; } wh_exit_" ++ key ++ ";")
-        exitsFrom(c, xs, i + 1, payloadsFrom(c, variantsOf(xs[i]), key, 0, start))
+        exitsFrom(c, xs, i + 1, payloadsFrom(c, variantsOf(xs[i]), key, 0, pairOf(c, xs[i], start)))
+}
+
+fn pairOf(c: Context, k: layout.Kind, out: Text): Text
+    failed ⇔ false
+{
+    match k.form {
+        layout.Pairs(key, item) ↦ line(out, 0, "struct wh_p" ++ k.key ++ " { " ++ typeOf(c, key) ++ " key; " ++ typeOf(c, item) ++ " value; };")
+        _ ↦ out
+    }
 }
 
 fn payloadsFrom(c: Context, xs: Seq[layout.Variant], key: Text, i: ℕ, out: Text): Text
@@ -545,18 +643,81 @@ fn payloadsFrom(c: Context, xs: Seq[layout.Variant], key: Text, i: ℕ, out: Tex
 fn defineTypes(c: Context, out: Text): Text
     failed ⇔ false
 {
-    definedFrom(c, c.plan.kinds, 0, prototypesFrom(c.plan.kinds, 0, out))
+    definedFrom(c, c.plan.kinds, 0, derivedHeads(c, 0, prototypesFrom(c, c.plan.kinds, 0, out)))
 }
 
-fn prototypesFrom(xs: Seq[layout.Kind], i: ℕ, out: Text): Text
+fn derivedHead(c: Context, x: code.Derived, i: ℕ): Text
+    failed ⇔ false
+{
+    "[[maybe_unused]] static " ++ typeOf(c, x.returns) ++ " d" ++ spelling.decimal(i) ++ "([[maybe_unused]] " ++ typeOf(c, x.ty) ++ " v1)"
+}
+
+// 使うレコードの項目だけを作る。
+fn isUsed(c: Context, ty: names.Term): Bool
+    failed ⇔ false
+{
+    let x: layout.Kind ≔ layout.kindOf(c.plan, ty)
+    x.form ≠ layout.Missing
+}
+
+fn derivedHeads(c: Context, i: ℕ, out: Text): Text
+    failed ⇔ false
+{
+    let xs: Seq[code.Derived] ≔ c.plan.derived
+    if i ∉ indices(xs) then out
+    else if ¬isUsed(c, xs[i].ty) then derivedHeads(c, i + 1, out)
+    else derivedHeads(c, i + 1, line(out, 0, derivedHead(c, xs[i], i) ++ ";"))
+}
+
+fn derivedFrom(c: Context, out: Text, i: ℕ): Text
+    failed ⇔ false
+{
+    let xs: Seq[code.Derived] ≔ c.plan.derived
+    if i ∉ indices(xs) then out
+    else if ¬isUsed(c, xs[i].ty) then derivedFrom(c, out, i + 1)
+    else
+        let start: Text ≔ line(out ++ "\n", 0, derivedHead(c, xs[i], i) ++ " { // " ++ xs[i].field)
+        derivedFrom(c, line(given(c, xs[i].value, start), 0, "}"), i + 1)
+}
+
+fn given(c: Context, x: code.Side, out: Text): Text
+    failed ⇔ false
+{
+    line(stepsFrom(c, x.steps, 1, 0, out), 1, "return " ++ value(c, x.value) ++ ";")
+}
+
+// 外から受け取った引数が、仮引数の型に属すること
+fn acceptsFrom(c: Context, xs: Seq[code.Function], i: ℕ, out: Text): Text
     failed ⇔ false
 {
     if i ∉ indices(xs) then out
-    else if ¬xs[i].own then prototypesFrom(xs, i + 1, out)
+    else if ¬isCallable(c, xs[i]) ∨ 0 ∉ indices(xs[i].accepts) then acceptsFrom(c, xs, i + 1, out)
+    else
+        let start: Text ≔ line(out ++ "\n", 0, "[[maybe_unused]] static bool g" ++ spelling.decimal(i) ++ "("
+            ++ (if 0 ∈ indices(xs[i].params) then paramsFrom(c, xs[i].params, 0, "") else "void") ++ ") {")
+        acceptsFrom(c, xs, i + 1, line(given(c, xs[i].accepts[0], start), 0, "}"))
+}
+
+fn prototypesFrom(c: Context, xs: Seq[layout.Kind], i: ℕ, out: Text): Text
+    failed ⇔ false
+{
+    if i ∉ indices(xs) then out
+    else if ¬xs[i].own then prototypesFrom(c, xs, i + 1, out)
     else
         let key: Text ≔ xs[i].key
         let first: Text ≔ line(out, 0, "static bool wh_equal_" ++ key ++ "(wh_t" ++ key ++ " a, wh_t" ++ key ++ " b);")
-        prototypesFrom(xs, i + 1, line(first, 0, "static void wh_print_" ++ key ++ "(wh_t" ++ key ++ " a);"))
+        let second: Text ≔ line(first, 0, "static void wh_print_" ++ key ++ "(wh_t" ++ key ++ " a);")
+        prototypesFrom(c, xs, i + 1, pushHead(c, xs[i], second))
+}
+
+// 写像からキーの集合を作るときに使う。
+fn pushHead(c: Context, k: layout.Kind, out: Text): Text
+    failed ⇔ false
+{
+    match k.form {
+        layout.Elements(item) ↦ line(out, 0, "static wh_t" ++ k.key ++ " wh_push_" ++ k.key ++ "(wh_t" ++ k.key ++ " a, " ++ typeOf(c, item) ++ " x);")
+        _ ↦ out
+    }
 }
 
 fn definedFrom(c: Context, xs: Seq[layout.Kind], i: ℕ, out: Text): Text
@@ -572,10 +733,19 @@ fn definition(c: Context, k: layout.Kind, out: Text): Text
 {
     match k.form {
         layout.Items(item) ↦ line(out, 0, "WH_SEQ(" ++ k.key ++ ", " ++ typeOf(c, item) ++ ", " ++ keyOf(c, item) ++ ")")
+        layout.Elements(item) ↦
+            let set: Text ≔ line(out, 0, "WH_SET(" ++ k.key ++ ", " ++ typeOf(c, item) ++ ", " ++ keyOf(c, item) ++ ")")
+            if keyOf(c, item) = "int" then line(set, 0, "WH_INDICES(" ++ k.key ++ ")") else set
+        layout.Pairs(key, item) ↦
+            line(out, 0, "WH_MAP(" ++ k.key ++ ", " ++ typeOf(c, key) ++ ", " ++ keyOf(c, key) ++ ", " ++ typeOf(c, item) ++ ", "
+                ++ keyOf(c, item) ++ ", " ++ keyOf(c, layout.setOf(key)) ++ ")")
         layout.Members(xs) ↦
             let equal: Text ≔ equalFields(c, typesOf(xs, 0, []), "a.", "b.", 1, 0, equalHead(k.key, out))
-            let print: Text ≔ line(printHead(k.key, closed(equal)), 1, "printf(" ++ spelling.quoted(shortName(k.ty) ++ " { ") ++ ");")
-            line(line(printFields(c, xs, 0, print), 1, "printf(\" }\");"), 0, "}")
+            let tuple: Bool ≔ shortName(k.ty) = "?"
+            let print: Text ≔ line(printHead(k.key, closed(equal)), 1,
+                "printf(" ++ spelling.quoted(if tuple then "(" else shortName(k.ty) ++ " { ") ++ ");")
+            let fields: Text ≔ printDerived(c, k.ty, 0, 0 ∈ indices(xs), printFields(c, xs, tuple, 0, print))
+            line(line(fields, 1, if tuple then "printf(\")\");" else "printf(\" }\");"), 0, "}")
         layout.Variants(xs) ↦
             let start: Text ≔ if isChoice(xs, 0) then reader(k.key, xs, out) else casesFrom(c, k.key, xs, 0, out)
             let equal: Text ≔ line(equalHead(k.key, start), 1, "if (a.which != b.which) return false;")
@@ -622,13 +792,26 @@ fn equalFields(c: Context, xs: Seq[names.Term], a: Text, b: Text, d: ℕ, i: ℕ
             line(out, d, "if (!wh_equal_" ++ keyOf(c, xs[i]) ++ "(" ++ a ++ p ++ ", " ++ b ++ p ++ ")) return false;"))
 }
 
-fn printFields(c: Context, xs: Seq[layout.Member], i: ℕ, out: Text): Text
+// 計算で決まる項目も値の一部として表示する。
+fn printDerived(c: Context, ty: names.Term, i: ℕ, more: Bool, out: Text): Text
+    failed ⇔ false
+{
+    let xs: Seq[code.Derived] ≔ c.plan.derived
+    if i ∉ indices(xs) then out
+    else if ¬names.same(xs[i].ty, ty) then printDerived(c, ty, i + 1, more, out)
+    else
+        let start: Text ≔ line(out, 1, "printf(" ++ spelling.quoted((if more then ", " else "") ++ xs[i].field ++ " ≔ ") ++ ");")
+        printDerived(c, ty, i + 1, true, line(start, 1, "wh_print_" ++ keyOf(c, xs[i].returns) ++ "(d" ++ spelling.decimal(i) ++ "(a));"))
+}
+
+fn printFields(c: Context, xs: Seq[layout.Member], tuple: Bool, i: ℕ, out: Text): Text
     failed ⇔ false
 {
     if i ∉ indices(xs) then out
     else
-        let start: Text ≔ line(out, 1, "printf(" ++ spelling.quoted((if i = 0 then "" else ", ") ++ xs[i].label ++ " ≔ ") ++ ");")
-        printFields(c, xs, i + 1, line(start, 1, "wh_print_" ++ keyOf(c, xs[i].ty) ++ "(a.p" ++ spelling.decimal(i) ++ ");"))
+        let label: Text ≔ (if i = 0 then "" else ", ") ++ (if tuple then "" else xs[i].label ++ " ≔ ")
+        let start: Text ≔ if label = "" then out else line(out, 1, "printf(" ++ spelling.quoted(label) ++ ");")
+        printFields(c, xs, tuple, i + 1, line(start, 1, "wh_print_" ++ keyOf(c, xs[i].ty) ++ "(a.p" ++ spelling.decimal(i) ++ ");"))
 }
 
 fn isChoice(xs: Seq[layout.Variant], i: ℕ): Bool
@@ -790,8 +973,8 @@ fn subsetsFrom(c: Context, out: Text, i: ℕ): Text
     if i ∉ indices(xs) then out
     else
         let start: Text ≔ line(out ++ "\n", 0, subsetHead(c, i, xs[i].base) ++ " {")
-        let body: Text ≔ line(start, 1, "return " ++ member(c, xs[i].base, "v1") ++ " && " ++ value(c, xs[i].condition) ++ ";")
-        subsetsFrom(c, line(body, 0, "}"), i + 1)
+        let base: Text ≔ line(start, 1, "if (!" ++ member(c, xs[i].base, "v1") ++ ") return false;")
+        subsetsFrom(c, line(given(c, xs[i].condition, base), 0, "}"), i + 1)
 }
 
 fn eachFrom(c: Context, i: ℕ, out: Text): Text
@@ -825,10 +1008,105 @@ fn readers(c: Context, out: Text): Text
 {
     let bytes: layout.Kind ≔ layout.kindOf(c.plan, bytesType())
     let files: layout.Kind ≔ layout.kindOf(c.plan, sequenceOf(bytesType()))
-    if bytes.form = layout.Missing then out
+    let parsers: Text ≔ parsersFrom(c, c.plan.kinds, 0, parserHeads(c, c.plan.kinds, 0, out))
+    if bytes.form = layout.Missing then parsers
     else
-        let start: Text ≔ line(out, 0, "WH_BYTES(" ++ bytes.key ++ ")")
+        let start: Text ≔ line(parsers, 0, "WH_BYTES(" ++ bytes.key ++ ")")
         if files.form = layout.Missing then start else line(start, 0, "WH_FILES(" ++ files.key ++ ", " ++ bytes.key ++ ")")
+}
+
+// 引数の綴りから読める型。表示と同じ形で書き、計算で決まる項目は書かない。
+fn isParsed(c: Context, ty: names.Term, within: Seq[names.Term]): Bool
+    failed ⇔ false
+{
+    let x: layout.Kind ≔ layout.kindOf(c.plan, ty)
+    match x.form {
+        layout.Plain ↦ x.key ≠ "char"
+        layout.Elements(item) ↦ isParsed(c, item, within)
+        layout.Pairs(key, item) ↦ isParsed(c, key, within) ∧ isParsed(c, item, within)
+        layout.Members(xs) ↦ if isAmong(within, ty, 0) then false else areParsed(c, xs, within ++ [ty], 0)
+        _ ↦ false
+    }
+}
+
+fn isAmong(types: Seq[names.Term], t: names.Term, i: ℕ): Bool
+    failed ⇔ false
+{
+    if i ∉ indices(types) then false
+    else if names.same(types[i], t) then true
+    else isAmong(types, t, i + 1)
+}
+
+fn areParsed(c: Context, xs: Seq[layout.Member], within: Seq[names.Term], i: ℕ): Bool
+    failed ⇔ false
+{
+    if i ∉ indices(xs) then true
+    else if isParsed(c, xs[i].ty, within) then areParsed(c, xs, within, i + 1)
+    else false
+}
+
+fn parserHead(key: Text): Text
+    failed ⇔ false
+{
+    "[[maybe_unused]] static bool wh_parse_" ++ key ++ "(const char **s, wh_t" ++ key ++ " *out)"
+}
+
+fn parserHeads(c: Context, xs: Seq[layout.Kind], i: ℕ, out: Text): Text
+    failed ⇔ false
+{
+    if i ∉ indices(xs) then out
+    else if ¬xs[i].own ∨ ¬isParsed(c, xs[i].ty, []) then parserHeads(c, xs, i + 1, out)
+    else parserHeads(c, xs, i + 1, line(out, 0, parserHead(xs[i].key) ++ ";"))
+}
+
+fn parsersFrom(c: Context, xs: Seq[layout.Kind], i: ℕ, out: Text): Text
+    failed ⇔ false
+{
+    if i ∉ indices(xs) then out
+    else if ¬xs[i].own ∨ ¬isParsed(c, xs[i].ty, []) then parsersFrom(c, xs, i + 1, out)
+    else
+        let key: Text ≔ xs[i].key
+        parsersFrom(c, xs, i + 1, line(parser(c, xs[i], out), 0, "WH_READ(" ++ key ++ ", wh_t" ++ key ++ ")"))
+}
+
+fn parser(c: Context, k: layout.Kind, out: Text): Text
+    failed ⇔ false
+{
+    match k.form {
+        layout.Elements(item) ↦ line(out, 0, "WH_PARSE_SET(" ++ k.key ++ ", " ++ typeOf(c, item) ++ ", " ++ keyOf(c, item) ++ ")")
+        layout.Pairs(key, item) ↦ line(out, 0, "WH_PARSE_MAP(" ++ k.key ++ ", " ++ keyOf(c, key) ++ ", " ++ keyOf(c, item) ++ ")")
+        layout.Members(xs) ↦
+            let tuple: Bool ≔ shortName(k.ty) = "?"
+            let start: Text ≔ line(out, 0, parserHead(k.key) ++ " {")
+            let open: Text ≔ if tuple then expected("(", start) else expected("{", expected(shortName(k.ty), start))
+            let body: Text ≔ parseFields(c, xs, tuple, 0, open)
+            line(line(body, 1, "return wh_token(s, " ++ spelling.quoted(if tuple then ")" else "}") ++ ");"), 0, "}")
+        _ ↦ out
+    }
+}
+
+fn expected(token: Text, out: Text): Text
+    failed ⇔ false
+{
+    line(out, 1, "if (!wh_token(s, " ++ spelling.quoted(token) ++ ")) return false;")
+}
+
+fn parseFields(c: Context, xs: Seq[layout.Member], tuple: Bool, i: ℕ, out: Text): Text
+    failed ⇔ false
+{
+    if i ∉ indices(xs) then out
+    else
+        let comma: Text ≔ if i = 0 then out else expected(",", out)
+        let named: Text ≔ if tuple then comma else expected("≔", expected(xs[i].label, comma))
+        parseFields(c, xs, tuple, i + 1,
+            line(named, 1, "if (!wh_parse_" ++ keyOf(c, xs[i].ty) ++ "(s, &out->p" ++ spelling.decimal(i) ++ ")) return false;"))
+}
+
+// 型引数のない公開関数だけをコマンドから呼べる。
+fn isCallable(c: Context, f: code.Function): Bool
+    failed ⇔ false
+{
+    0 ∈ indices(f.public) ∧ 0 ∉ indices(f.args) ∧ 0 ∈ indices(f.accepts) ∧ isReadable(c, f.params, 0)
 }
 
 // ホストの C から公開関数を呼ぶ名前。重ねた関数には付けない。
@@ -843,7 +1121,7 @@ fn aliasesFrom(xs: Seq[code.Function], i: ℕ, out: Text): Text
 fn isShared(xs: Seq[code.Function], f: code.Function, i: ℕ, count: ℕ): Bool
     failed ⇔ false
 {
-    if 0 ∉ indices(f.public) ∨ ¬spelling.isPlain(f.name) ∨ ¬spelling.isPlain(spelling.moduleOf(f.module)) then false
+    if 0 ∉ indices(f.public) ∨ 0 ∈ indices(f.args) ∨ ¬spelling.isPlain(f.name) ∨ ¬spelling.isPlain(spelling.moduleOf(f.module)) then false
     else if i ∉ indices(xs) then count = 1
     else if xs[i].name = f.name ∧ xs[i].module = f.module ∧ 0 ∈ indices(xs[i].public) then isShared(xs, f, i + 1, count + 1)
     else isShared(xs, f, i + 1, count)
@@ -862,7 +1140,7 @@ fn callsFrom(c: Context, xs: Seq[code.Function], i: ℕ, out: Text): Text
     failed ⇔ false
 {
     if i ∉ indices(xs) then out
-    else if 0 ∉ indices(xs[i].public) ∨ ¬isReadable(c, xs[i].params, 0) then callsFrom(c, xs, i + 1, out)
+    else if ¬isCallable(c, xs[i]) then callsFrom(c, xs, i + 1, out)
     else callsFrom(c, xs, i + 1, callOf(c, xs[i], i, out))
 }
 
@@ -873,7 +1151,7 @@ fn isReadable(c: Context, xs: Seq[code.Slot], i: ℕ): Bool
     if i ∉ indices(xs) then true
     else
         let x: layout.Kind ≔ layout.kindOf(c.plan, xs[i].ty)
-        if isKnownTest(c, xs[i].ty) ∧ (x.key ∈ {"int", "bool"} ∨ isFile(c, x.key) ∨ isChoice(variantsOf(x), 0)) then isReadable(c, xs, i + 1)
+        if isParsed(c, xs[i].ty, []) ∨ isFile(c, x.key) ∨ isChoice(variantsOf(x), 0) then isReadable(c, xs, i + 1)
         else false
 }
 
@@ -885,22 +1163,13 @@ fn isFile(c: Context, key: Text): Bool
     key = bytes.key ∨ key = files.key
 }
 
-// 形のほかの条件がないか、その条件を実行時に調べられる。刻みの型は調べられない。
-fn isKnownTest(c: Context, ty: names.Term): Bool
-    failed ⇔ false
-{
-    let x: layout.Kind ≔ layout.kindOf(c.plan, ty)
-    if x.own ∨ ty ∈ {names.Word("ℤ"), names.Word("Bool"), names.Word("ℕ")} then true
-    else if let item: names.Term ≔ layout.itemOf(ty) then isKnownTest(c, item)
-    else layout.isTested(c.plan, ty)
-}
-
 fn callOf(c: Context, f: code.Function, i: ℕ, out: Text): Text
     failed ⇔ false
 {
     let start: Text ≔ line(out, 1, "if (strcmp(argv[1], " ++ spelling.quoted(labelOf(f)) ++ ") == 0 && argc == "
         ++ spelling.decimal(slotCount(f.params, 0) + 2) ++ ") {")
-    let test: Text ≔ line(readsFrom(c, f.params, 0, start), 2, "if (" ++ testsFrom(c, f.params, 0, "true") ++ ") {")
+    let test: Text ≔ line(readsFrom(c, f.params, 0, start), 2, "if (" ++ testsFrom(c, f.params, 0, "true") ++ " && g" ++ spelling.decimal(i) ++ "("
+        ++ argumentsFrom(f.params, 0, "") ++ ")) {")
     let done: Text ≔ line(test, 3, exitOf(c, f.returns) ++ " e = f" ++ spelling.decimal(i) ++ "(" ++ argumentsFrom(f.params, 0, "") ++ ");")
     let way: Text ≔ line(done, 3, "printf(e.failed ? \"fail \" : \"ret \");")
     let print: Text ≔ line(way, 3, "if (e.defined) wh_print_" ++ keyOf(c, f.returns) ++ "(e.value);")
@@ -928,7 +1197,7 @@ fn testsFrom(c: Context, xs: Seq[code.Slot], i: ℕ, out: Text): Text
     else
         let a: Text ≔ "a" ++ spelling.decimal(i)
         let read: Text ≔ out ++ " && wh_read_" ++ keyOf(c, xs[i].ty) ++ "(argv[" ++ spelling.decimal(i + 2) ++ "], &" ++ a ++ ")"
-        testsFrom(c, xs, i + 1, read ++ " && " ++ member(c, xs[i].ty, a))
+        testsFrom(c, xs, i + 1, read)
 }
 
 fn argumentsFrom(xs: Seq[code.Slot], i: ℕ, out: Text): Text
