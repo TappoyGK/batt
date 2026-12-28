@@ -2,6 +2,7 @@ use lexer
 use source
 
 // 仕様 02 と 03 の構文木。名前の解決と型はまだ調べていない。
+// ソースの位置は字句が持つ。字句の残らない if、match、列、出口は先頭の位置を持つ。
 // 省略できる一つの部分も Seq[Tree] で持ち、なければ空にする。
 type Tree ≔
     // 名前、数、文字列、_、true や result などの語。値を渡さない出口では none
@@ -22,14 +23,14 @@ type Tree ≔
     | Aggregate(lexer.Token, lexer.Token, Tree, Seq[Tree], Tree)     // ∑(名前 ∈ 範囲 | 条件) 項
     | Quantified(lexer.Token, Seq[Tree], lexer.Token, Tree, Tree)    // ∀名前 ∈ 範囲. 条件
     | Lambda(Seq[Tree], Tree)
-    | If(Tree, Tree, Tree)                         // 条件は式か Let
-    | Match(Tree, Seq[Tree])
+    | If(source.Pos, Tree, Tree, Tree)             // 条件は式か Let
+    | Match(source.Pos, Tree, Seq[Tree])
     | Arm(Tree, Tree)
     | Transaction(Tree)
     | Created(Tree)
     | Fresh(Tree)
     | Tuple(Seq[Tree])                             // 組の値、型、パターン、束縛
-    | List(Seq[Tree])
+    | List(source.Pos, Seq[Tree])
     | Set(Seq[Tree])
     | Map(Seq[Tree])                               // Pair の並び
     | Pair(Tree, Tree)
@@ -40,7 +41,7 @@ type Tree ≔
     // 本体。Let は let の位置、束縛、右辺、? の有無
     | Body(Seq[Tree], Tree)
     | Let(source.Pos, Tree, Tree, Bool)
-    | Exit(Way, Tree)
+    | Exit(source.Pos, Way, Tree)
     | Case(Tree, Seq[Tree])                        // 中身のあるケースのパターンと宣言
 
     // 型。Typed は「名前: 型」と「型引数: Eq」

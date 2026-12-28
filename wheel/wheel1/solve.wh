@@ -1,0 +1,136 @@
+use names
+
+impl fn known(s: Solved, t: names.Term): names.Term {
+    match t {
+        names.Var(i) ↦ if let x: names.Term ≔ valueOf(s.all, i, 0) then known(s, x) else t
+        names.Node(tag, xs) ↦ names.Node(tag, knownAll(s, xs, 0, []))
+        _ ↦ t
+    }
+}
+
+fn knownAll(s: Solved, xs: Seq[names.Term], i: ℕ, out: Seq[names.Term]): Seq[names.Term]
+    failed ⇔ false
+{
+    if i ∉ indices(xs) then out else knownAll(s, xs, i + 1, out ++ [known(s, xs[i])])
+}
+
+fn valueOf(all: Seq[Solution], var: ℕ, i: ℕ): names.Term or none
+    failed ⇔ false
+{
+    if i ∉ indices(all) then ret none
+    else if all[i].var = var then all[i].value
+    else valueOf(all, var, i + 1)
+}
+
+impl fn isOpen(t: names.Term): Bool {
+    match t {
+        names.Var(_) ↦ true
+        names.Node(_, xs) ↦ anyOpen(xs, 0)
+        _ ↦ false
+    }
+}
+
+fn anyOpen(xs: Seq[names.Term], i: ℕ): Bool
+    failed ⇔ false
+{
+    if i ∉ indices(xs) then false
+    else if isOpen(xs[i]) then true
+    else anyOpen(xs, i + 1)
+}
+
+impl fn unify(s: Solved, a: names.Term, b: names.Term): Solved or none {
+    unifyKnown(s, known(s, a), known(s, b))
+}
+
+fn unifyKnown(s: Solved, a: names.Term, b: names.Term): Solved or none
+    failed ⇔ false
+{
+    if names.same(a, b) then s
+    else match a {
+        names.Var(i) ↦ assign(s, i, b)
+        names.Node(tag, xs) ↦ unifyNode(s, a, tag, xs, b)
+        _ ↦ unifyRight(s, a, b)
+    }
+}
+
+fn unifyRight(s: Solved, a: names.Term, b: names.Term): Solved or none
+    failed ⇔ false
+{
+    match b {
+        names.Var(i) ↦ assign(s, i, a)
+        _ ↦ ret none
+    }
+}
+
+fn unifyNode(s: Solved, a: names.Term, tag: Text, xs: Seq[names.Term], b: names.Term): Solved or none
+    failed ⇔ false
+{
+    match b {
+        names.Node(other, ys) ↦ if tag = other then unifyParts(s, xs, ys, 0) else ret none
+        _ ↦ unifyRight(s, a, b)
+    }
+}
+
+fn unifyParts(s: Solved, xs: Seq[names.Term], ys: Seq[names.Term], i: ℕ): Solved or none
+    failed ⇔ false
+{
+    if i ∉ indices(xs) ∧ i ∉ indices(ys) then s
+    else if i ∉ indices(xs) ∨ i ∉ indices(ys) then ret none
+    else
+        let more: Solved ≔ unify(s, xs[i], ys[i])?
+        unifyParts(more, xs, ys, i + 1)
+}
+
+// 自身を含む型は代入しない。
+fn assign(s: Solved, var: ℕ, t: names.Term): Solved or none
+    failed ⇔ false
+{
+    if mentions(t, var) then ret none
+    else Solved { all ≔ s.all ++ [Solution { var ≔ var, value ≔ t }], next ≔ s.next }
+}
+
+fn mentions(t: names.Term, var: ℕ): Bool
+    failed ⇔ false
+{
+    match t {
+        names.Var(i) ↦ i = var
+        names.Node(_, xs) ↦ anyMentions(xs, var, 0)
+        _ ↦ false
+    }
+}
+
+fn anyMentions(xs: Seq[names.Term], var: ℕ, i: ℕ): Bool
+    failed ⇔ false
+{
+    if i ∉ indices(xs) then false
+    else if mentions(xs[i], var) then true
+    else anyMentions(xs, var, i + 1)
+}
+
+impl fn instantiate(t: names.Term, args: Seq[names.Term]): names.Term {
+    match t {
+        names.Generic(i) ↦ if i ∈ indices(args) then args[i] else t
+        names.Node(tag, xs) ↦ names.Node(tag, instantiateAll(xs, args, 0, []))
+        _ ↦ t
+    }
+}
+
+fn instantiateAll(xs: Seq[names.Term], args: Seq[names.Term], i: ℕ, out: Seq[names.Term]): Seq[names.Term]
+    failed ⇔ false
+{
+    if i ∉ indices(xs) then out else instantiateAll(xs, args, i + 1, out ++ [instantiate(xs[i], args)])
+}
+
+impl fn variables(s: Solved, n: ℕ): Seq[names.Term] {
+    variablesFrom(s.next, n, 0, [])
+}
+
+fn variablesFrom(first: ℕ, n: ℕ, i: ℕ, out: Seq[names.Term]): Seq[names.Term]
+    failed ⇔ false
+{
+    if i ≥ n then out else variablesFrom(first, n, i + 1, out ++ [names.Var(first + i)])
+}
+
+impl fn advance(s: Solved, n: ℕ): Solved {
+    Solved { all ≔ s.all, next ≔ s.next + n }
+}

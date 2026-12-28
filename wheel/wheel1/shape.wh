@@ -12,6 +12,21 @@ impl fn inputs(all: Seq[scope.Definition], signature: scope.Signature): Shaped {
     One(names.Node("inputs", xs))
 }
 
+impl fn of(all: Seq[scope.Definition], assigned: Seq[names.Term], t: names.Term): Shaped {
+    shape(Known { all ≔ all, assigned ≔ assigned }, t, [])
+}
+
+impl fn ofField(all: Seq[scope.Definition], module: Text, name: Text, field: Text): Shaped {
+    fieldType(Known { all ≔ all, assigned ≔ [] }, names.Member(module, name, field), names.Named(names.TypeName, module, name), field, [])
+}
+
+impl fn partsOf(x: names.Term): Seq[names.Term] {
+    match x {
+        names.Node(_, xs) ↦ xs
+        _ ↦ []
+    }
+}
+
 // 作用の列と値の列を分けて返す。
 fn arguments(k: Known, effects: Seq[names.Term], values: Seq[names.Term]): Shaped
     failed ⇔ false
@@ -38,12 +53,10 @@ fn seenIn(xs: Seq[names.Term], x: names.Term, i: ℕ): Bool
     else seenIn(xs, x, i + 1)
 }
 
-fn definitionOf(all: Seq[scope.Definition], module: Text, name: Text, field: Text, derived: Bool, i: ℕ): names.Term or none
-    failed ⇔ false
-{
+impl fn definitionOf(all: Seq[scope.Definition], module: Text, name: Text, field: Text, meaning: scope.Meaning, i: ℕ): names.Term or none {
     if i ∉ indices(all) then ret none
-    else if all[i].name = name ∧ all[i].field = field ∧ all[i].module = module ∧ all[i].derived = derived then all[i].body
-    else definitionOf(all, module, name, field, derived, i + 1)
+    else if all[i].name = name ∧ all[i].field = field ∧ all[i].module = module ∧ all[i].meaning = meaning then all[i].body
+    else definitionOf(all, module, name, field, meaning, i + 1)
 }
 
 fn shape(k: Known, t: names.Term, seen: Seq[names.Term]): Shaped
@@ -63,7 +76,7 @@ fn shape(k: Known, t: names.Term, seen: Seq[names.Term]): Shaped
 fn expanded(k: Known, t: names.Term, module: Text, name: Text, seen: Seq[names.Term]): Shaped
     failed ⇔ false
 {
-    if let x: names.Term ≔ definitionOf(k.all, module, name, "", false, 0) then
+    if let x: names.Term ≔ definitionOf(k.all, module, name, "", scope.Alias, 0) then
         if seenIn(seen, t, 0) then Unclear(name) else shape(k, x, seen ++ [t])
     else One(t)
 }
@@ -100,15 +113,6 @@ fn shapes(k: Known, xs: Seq[names.Term], i: ℕ, seen: Seq[names.Term], out: Seq
     else
         let One(x) ≔ shape(k, xs[i], seen)?
         shapes(k, xs, i + 1, seen, out ++ [x])
-}
-
-fn partsOf(x: names.Term): Seq[names.Term]
-    failed ⇔ false
-{
-    match x {
-        names.Node(_, xs) ↦ xs
-        _ ↦ []
-    }
 }
 
 // 受け取る関数では、入力と結果の型を残す。or none、作用、契約は区別に使わない。
@@ -180,9 +184,9 @@ fn fieldType(k: Known, x: names.Term, owner: names.Term, field: Text, seen: Seq[
 {
     match owner {
         names.Named(_, module, name) ↦
-            if let y: names.Term ≔ definitionOf(k.all, module, name, field, true, 0) then
+            if let y: names.Term ≔ definitionOf(k.all, module, name, field, scope.Computed, 0) then
                 derivedType(k, y, field, seen ++ [x])
-            else if let y: names.Term ≔ definitionOf(k.all, module, name, field, false, 0) then shape(k, y, seen ++ [x])
+            else if let y: names.Term ≔ definitionOf(k.all, module, name, field, scope.Stored, 0) then shape(k, y, seen ++ [x])
             else Unclear(field)
         _ ↦ Unclear(field)
     }

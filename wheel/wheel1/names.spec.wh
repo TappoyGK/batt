@@ -10,6 +10,7 @@ type Term ≔
     | Generic(ℕ)
     | Shared(ℕ)                    // entry[…] の名前。実体が決まる前
     | Bound(ℕ)                     // パターンの中で導入する名前
+    | Var(ℕ)                       // 型検査の途中で未知の型
     | Named(Space, Text, Text)     // 宣言元のファイルと名前
     | Member(Text, Text, Text)     // 同じレコードの項目。ファイル、型、項目
     | Grid(Text, ℤ, ℤ)             // 刻みの基底型、分子、分母
@@ -31,6 +32,8 @@ type Reason ≔
     Syntax | MissingFile | AmbiguousUse | PlatformMismatch | PlatformRequired
     | Duplicate | Unknown | Arity | WrongKind | Binder | ZeroDivisor | BadStep
     | Domain | EntryArguments | Operator
+    | NoMatch | Ambiguous | TypeMismatch | NeedType | NeedEq | NeedValue | NoAbsence
+    | Arguments | BadPattern | LeavesOut | Unsupported
     | MissingImpl | MissingMarker | UndeclaredImpl | Mismatch
 
 // what は問題の名前。other は比べた相手の位置で、なければ空。

@@ -85,6 +85,7 @@ struct Checker {
     // The path has conditions that wheel0 cannot use. A membership that seems open may
     // follow from them.
     unclear: bool,
+    omitted: bool, // whether the value just read may be absent
 }
 
 fn Checker.#stop(p: report.Problem) {
@@ -221,6 +222,21 @@ fn Checker.#match_data(own: ast.Unit) {
             for c in cases {
                 if is_taken(own, c.name, own.data.len(), 0) {
                     self->#reject("duplicate", c.pos, "'#{c.name}' names a value of #{own.file} already")
+                }
+            }
+        }
+    }
+}
+
+// Several functions may share a name, but not with a case.
+fn Checker.#match_cases_of(own: ast.Unit) {
+    for r in self->unit.routines {
+        for d in own.data {
+            if let ast.DataKind.Variants(cases) = d.kind {
+                for c in cases {
+                    if r.name.eq(c.name) {
+                        self->#reject("duplicate", r.pos, "'#{r.name}' is a case in #{own.file} already")
+                    }
                 }
             }
         }
@@ -515,7 +531,7 @@ fn Checker.#infer_index(x: ast.IndexExpr, names: binding_list.ChunkChain) -> Typ
 }
 
 fn Checker.#infer_record(x: ast.RecordExpr, names: binding_list.ChunkChain) -> Typed {
-    let ty: text = self->#type_at(x.name.pos, dotted(x.name.path))
+    let ty: text = self->#type_at(x.name.pos, dotted(x.name.path), names)
     let fields = self->table.fields(ty) else {
         self->#reject("type", x.pos, "#{types.show(ty)} is no record")
         return self->#nothing()
@@ -920,6 +936,14 @@ fn Checker.find_case(n: ast.NameExpr) -> CaseRef or none {
     return none
 }
 
+// A value of the same name hides the case, or the module that has it.
+fn Checker.pattern_case(n: ast.NameExpr, names: binding_list.ChunkChain) -> CaseRef or none {
+    if let _ = lookup(names, n.path[0]) {
+        return none
+    }
+    return self->find_case(n)
+}
+
 fn case_key(c: CaseRef) -> text {
     return "case #{c.ty}.#{c.name}"
 }
@@ -1038,7 +1062,11 @@ fn Checker.#code_of(c: Typed) -> Typed {
 
 // Types
 
-fn Checker.#type_at(pos: report.Pos, ty: text) -> text {
+fn Checker.#type_at(pos: report.Pos, ty: text, names: binding_list.ChunkChain) -> text {
+    if let _ = lookup(names, types.head_of(ty)) {
+        self->#reject("name", pos, "'#{types.head_of(ty)}' is a value here")
+        return "ℤ"
+    }
     match types.type_of(self->units, self->unit, pos, ty) {
         types.TypeResult.Ok(t) => { return t }
         types.TypeResult.Err(p) => { self->#stop(p) }
@@ -1580,10 +1608,14 @@ fn Checker.#value_of(e: ast.Expr*, names: binding_list.ChunkChain, absence_ok: b
             let called = self->#call(c, names, absence_ok) else {
                 return self->#nothing()
             }
-            return self->#take(called)
+            let v: Typed = self->#take(called)
+            self->omitted = called.optional
+            return v
         }
     }
-    return self->#infer(e, names)
+    let v: Typed = self->#infer(e, names)
+    self->omitted = false
+    return v
 }
 
 fn has_pre(r: ast.Routine) -> bool {
@@ -1670,12 +1702,15 @@ fn Checker.#block(b: ast.Body, outer: binding_list.ChunkChain) -> code.Block {
             self->#reject("absence", l.pos, "'?' needs 'or none' in the declaration of '#{self->routine.name}'")
         }
         let mut v: Typed = self->#value_of(l.value, names, l.propagates)
+        if l.propagates && !self->omitted {
+            self->#reject("absence", l.pos, "'?' has nothing to pass on: this always gives a value")
+        }
         let mut ty: text = "ℕ"
         if l.of_code {
             self->#need(v.ty, "Char", l.pos)
             v = self->#code_of(v)
         } else {
-            ty = self->#type_at(l.pos, l.ty)
+            ty = self->#type_at(l.pos, l.ty, names)
             v = self->coerced(v, ty)
         }
         self->#receive(v, ty, "let", l.pos, code.OptExit.None)
@@ -1804,7 +1839,7 @@ fn Checker.#choose(c: ast.If, names: binding_list.ChunkChain) -> code.End {
 
 // 'if let': the other branch is for a call that gives no value.
 fn Checker.#choose_value(c: ast.If, names: binding_list.ChunkChain) -> code.End {
-    let ty: text = self->#type_at(c.pos, c.ty)
+    let ty: text = self->#type_at(c.pos, c.ty, names)
     let ast.Expr.Call(call) = *c.cond else {
         self->#unsupported(c.pos, "'if let' of anything but a call")
         return code.End.Return(0)
@@ -1884,7 +1919,7 @@ fn Checker.#match_cases(m: ast.Match, names: binding_list.ChunkChain) -> code.En
             rest = true
             which.#push(-1)
         } else {
-            let c = self->find_case(a.name) else {
+            let c = self->pattern_case(a.name, names) else {
                 self->#reject("name", a.pos, "no case here is named '#{dotted(a.name.path)}'")
                 return code.End.Return(0)
             }
@@ -1961,7 +1996,7 @@ fn Checker.#open_let(l: ast.Let, names: binding_list.ChunkChain) -> Binding[] {
     if self->failed {
         return new []
     }
-    let c = self->find_case(l.pattern) else {
+    let c = self->pattern_case(l.pattern, names) else {
         self->#reject("name", l.pattern.pos, "no case here is named '#{dotted(l.pattern.path)}'")
         return new []
     }
@@ -2097,6 +2132,7 @@ fn check_units(units: ast.Unit[]) -> CheckResult {
         reached: true,
         called: false,
         unclear: false,
+        omitted: false,
     }
     let own: ast.Unit = c.own_header() or ast.Unit {
         file: "#{unit.module}.spec.wh",
@@ -2107,6 +2143,7 @@ fn check_units(units: ast.Unit[]) -> CheckResult {
     }
     c.#match_header(own)
     c.#match_data(own)
+    c.#match_cases_of(own)
     let subsets: code.Subset[] = c.#subsets()
     let mut functions: function_list.ChunkChain = function_list.make()
     for r in unit.routines {

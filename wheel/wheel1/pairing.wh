@@ -6,17 +6,6 @@ use shape
 use source
 use tree
 
-type Way ≔ Declaration | Supply | Helper | OperationWay
-
-record Routine {
-    way: Way
-    proves: Bool
-    scope: scope.Scope
-    env: scope.Env
-    body: Seq[tree.Tree]
-    about: Declared
-}
-
 // 入口ファイルで impl[…] に選んだもの
 record Choice {
     module: Text
@@ -25,7 +14,7 @@ record Choice {
 }
 
 type Stage ≔ Scopes(Seq[scope.Scope]) | Shared(Seq[scope.Binding]) | Choices(Seq[Choice]) | Definitions(Seq[scope.Definition])
-    | Routines(Seq[Routine]) | Pairs(Seq[Pair]) | Done | Failed(names.Problem)
+    | Routines(Seq[Routine]) | Pairs(Seq[Pair]) | Whole(Linked) | Done | Failed(names.Problem)
 
 fn failure(reason: names.Reason, what: Text, at: names.Place, other: Seq[names.Place]): Stage
     failed ⇔ false
@@ -34,68 +23,46 @@ fn failure(reason: names.Reason, what: Text, at: names.Place, other: Seq[names.P
 }
 
 impl fn check(files: Seq[package.File], roots: Seq[Text]): Checked {
+    match resolve(files, roots) {
+        Resolved(x) ↦ Matched(x.pairs, declarations(x.routines, 0, []))
+        Unresolved(problem) ↦ Rejected(problem)
+    }
+}
+
+impl fn resolve(files: Seq[package.File], roots: Seq[Text]): Resolution {
     let all: Bool ≔ 0 ∉ indices(roots)
     match package.open(files, if all then paths(files, 0, []) else roots) {
-        package.Ready(p) ↦ checkPackage(p, all)
-        package.Wrong(x) ↦ Rejected(x)
-        _ ↦ Matched([], [])
+        package.Ready(p) ↦ resolved(linked(p, all))
+        package.Wrong(x) ↦ Unresolved(x)
+        _ ↦ Resolved(Linked { scopes ≔ [], definitions ≔ [], routines ≔ [], pairs ≔ [] })
     }
+}
+
+fn resolved(x: Stage): Resolution
+    failed ⇔ false
+{
+    match x {
+        Whole(y) ↦ Resolved(y)
+        Failed(problem) ↦ Unresolved(problem)
+        _ ↦ Resolved(Linked { scopes ≔ [], definitions ≔ [], routines ≔ [], pairs ≔ [] })
+    }
+}
+
+fn linked(p: package.Package, all: Bool): Stage
+    failed ⇔ false
+{
+    let Choices(choices) ≔ choicesFrom(p, 0, [])?
+    let Scopes(scopes) ≔ scopesFrom(p, choices, 0, [])?
+    let Definitions(definitions) ≔ definitionsFrom(scopes, 0, [])?
+    let Routines(routines) ≔ routinesFrom(scopes, definitions, 0, [])?
+    let Pairs(pairs) ≔ paired(p, all, routines)?
+    Whole(Linked { scopes ≔ scopes, definitions ≔ definitions, routines ≔ routines, pairs ≔ pairs })
 }
 
 fn paths(files: Seq[package.File], i: ℕ, out: Seq[Text]): Seq[Text]
     failed ⇔ false
 {
     if i ∉ indices(files) then out else paths(files, i + 1, out ++ [files[i].path])
-}
-
-fn checkPackage(p: package.Package, all: Bool): Checked
-    failed ⇔ false
-{
-    match choicesFrom(p, 0, []) {
-        Choices(choices) ↦ withScopes(p, all, scopesFrom(p, choices, 0, []))
-        Failed(x) ↦ Rejected(x)
-        _ ↦ Matched([], [])
-    }
-}
-
-fn withScopes(p: package.Package, all: Bool, given: Stage): Checked
-    failed ⇔ false
-{
-    match given {
-        Scopes(scopes) ↦ withDefinitions(p, all, scopes, definitionsFrom(scopes, 0, []))
-        Failed(x) ↦ Rejected(x)
-        _ ↦ Matched([], [])
-    }
-}
-
-fn withDefinitions(p: package.Package, all: Bool, scopes: Seq[scope.Scope], given: Stage): Checked
-    failed ⇔ false
-{
-    match given {
-        Definitions(definitions) ↦ withRoutines(p, all, routinesFrom(scopes, definitions, 0, []))
-        Failed(x) ↦ Rejected(x)
-        _ ↦ Matched([], [])
-    }
-}
-
-fn withRoutines(p: package.Package, all: Bool, given: Stage): Checked
-    failed ⇔ false
-{
-    match given {
-        Routines(routines) ↦ finished(routines, paired(p, all, routines))
-        Failed(x) ↦ Rejected(x)
-        _ ↦ Matched([], [])
-    }
-}
-
-fn finished(routines: Seq[Routine], given: Stage): Checked
-    failed ⇔ false
-{
-    match given {
-        Pairs(pairs) ↦ Matched(pairs, declarations(routines, 0, []))
-        Failed(x) ↦ Rejected(x)
-        _ ↦ Matched([], [])
-    }
 }
 
 fn declarations(routines: Seq[Routine], i: ℕ, out: Seq[Declared]): Seq[Declared]
@@ -122,7 +89,7 @@ fn choicesFrom(p: package.Package, i: ℕ, out: Seq[Choice]): Stage
         else if ¬onlyPlatform(p.files, f.module, 0) then failure(names.PlatformMismatch, f.platform, first(f.path), [])
         else if 0 ∉ indices(f.unit.shared) then choicesFrom(p, i + 1, out)
         else if 0 ∈ indices(out) then failure(names.Duplicate, "impl[…]", first(f.path), [out[0].at])
-        else match scope.types(scope.Scope { package ≔ p, file ≔ f, shared ≔ [], about ≔ source.start() }, f.unit.shared) {
+        else match scope.types(scope.Scope { whole ≔ p, file ≔ f, shared ≔ [], about ≔ source.start() }, f.unit.shared) {
             scope.Many(terms) ↦ choicesFrom(p, i + 1, out ++ [Choice { module ≔ f.module, at ≔ first(f.path), terms ≔ terms }])
             scope.Wrong(x) ↦ Failed(x)
             _ ↦ Done
@@ -152,7 +119,7 @@ fn scopesFrom(p: package.Package, choices: Seq[Choice], i: ℕ, out: Seq[scope.S
     else
         let Shared(shared) ≔ sharedIn(p, choices, p.files[i])?
         scopesFrom(p, choices, i + 1, out ++ [scope.Scope {
-            package ≔ p, file ≔ p.files[i], shared ≔ shared, about ≔ source.start()
+            whole ≔ p, file ≔ p.files[i], shared ≔ shared, about ≔ source.start()
         }])
 }
 
@@ -245,7 +212,7 @@ fn dataPos(d: tree.Tree): source.Pos
 fn at(s: scope.Scope, about: source.Pos): scope.Scope
     failed ⇔ false
 {
-    scope.Scope { package ≔ s.package, file ≔ s.file, shared ≔ s.shared, about ≔ about }
+    scope.Scope { whole ≔ s.whole, file ≔ s.file, shared ≔ s.shared, about ≔ about }
 }
 
 // 関数、証明、操作
@@ -292,36 +259,36 @@ fn signed(s: scope.Scope, definitions: Seq[scope.Definition], head: tree.Head, n
 {
     match scope.sign(s, x, clauses) {
         scope.Signed(signature, env) ↦ shaped(definitions, Routine {
-            way ≔ wayOf(head, body), proves ≔ head ∈ {tree.Proof, tree.ImplProof}, scope ≔ s, env ≔ env, body ≔ body
+            way ≔ wayOf(head, body), proves ≔ head ∈ {tree.Proof, tree.ImplProof}, within ≔ s, env ≔ env, clauses ≔ clauses, body ≔ body, source ≔ x
             about ≔ Declared {
                 module ≔ s.file.module, name ≔ name, at ≔ names.Place { file ≔ s.file.path, at ≔ s.about }
                 signature ≔ signature, inputs ≔ names.Word("")
             }
-        }, clauses, out)
+        }, out)
         scope.Wrong(problem) ↦ Failed(problem)
         _ ↦ Done
     }
 }
 
-fn shaped(definitions: Seq[scope.Definition], r: Routine, clauses: Seq[tree.Tree], out: Seq[Routine]): Stage
+fn shaped(definitions: Seq[scope.Definition], r: Routine, out: Seq[Routine]): Stage
     failed ⇔ false
 {
     let d: Declared ≔ r.about
     if r.way = OperationWay then Routines(out ++ [r])
     else match shape.inputs(definitions, d.signature) {
         shape.One(x) ↦ added(Routine {
-            way ≔ r.way, proves ≔ r.proves, scope ≔ r.scope, env ≔ r.env, body ≔ r.body
+            way ≔ r.way, proves ≔ r.proves, within ≔ r.within, env ≔ r.env, clauses ≔ r.clauses, body ≔ r.body, source ≔ r.source
             about ≔ Declared { module ≔ d.module, name ≔ d.name, at ≔ d.at, signature ≔ d.signature, inputs ≔ x }
-        }, clauses, out)
+        }, out)
         shape.Unclear(what) ↦ failure(names.Domain, what, d.at, [])
         shape.Many(_) ↦ Done
     }
 }
 
-fn added(r: Routine, clauses: Seq[tree.Tree], out: Seq[Routine]): Stage
+fn added(r: Routine, out: Seq[Routine]): Stage
     failed ⇔ false
 {
-    if r.about.name ∈ {"+", "−"} ∧ ¬isOperator(r, clauses) then failure(names.Operator, r.about.name, r.about.at, [])
+    if r.about.name ∈ {"+", "−"} ∧ ¬isOperator(r) then failure(names.Operator, r.about.name, r.about.at, [])
     else if let y: Routine ≔ partner(out, r, r.way, 0) then failure(names.Duplicate, r.about.name, r.about.at, [y.about.at])
     else Routines(out ++ [r])
 }
@@ -337,14 +304,14 @@ fn partner(all: Seq[Routine], r: Routine, way: Way, i: ℕ): Routine or none
 }
 
 // 演算子は左の型の宣言元に置く。作用も不在も失敗も持てない。
-fn isOperator(r: Routine, clauses: Seq[tree.Tree]): Bool
+fn isOperator(r: Routine): Bool
     failed ⇔ false
 {
     let xs: Seq[names.Term] ≔ r.about.signature.values
     let ys: Seq[names.Term] ≔ r.about.signature.returned
     if 0 ∈ indices(r.about.signature.effects) ∨ 1 ∉ indices(xs) ∨ 2 ∈ indices(xs) ∨ 1 ∉ indices(ys) then false
     else if ownerOf(r.about.inputs) ≠ r.about.module ∨ isOptional(ys[0]) ∨ ys[1] ≠ names.Unordered("limit", []) then false
-    else r.way = Supply ∨ neverFails(clauses, 0)
+    else r.way = Supply ∨ neverFails(r.clauses, 0)
 }
 
 fn isOptional(x: names.Term): Bool
@@ -463,7 +430,7 @@ fn bodiesFrom(routines: Seq[Routine], i: ℕ): Stage
 {
     if i ∉ indices(routines) then Done
     else if 0 ∉ indices(routines[i].body) then bodiesFrom(routines, i + 1)
-    else match scope.inside(routines[i].scope, routines[i].body[0], routines[i].env) {
+    else match scope.inside(routines[i].within, routines[i].body[0], routines[i].env) {
         scope.Wrong(x) ↦ Failed(x)
         _ ↦ bodiesFrom(routines, i + 1)
     }

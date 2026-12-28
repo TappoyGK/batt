@@ -1,13 +1,27 @@
 use package
 use pairing
 use source
+use typing
 
 // パスが UTF-8 でないか、中身と数が合わなければ none。
+
 impl fn check(paths: Seq[source.Byte], contents: Seq[Seq[source.Byte]], roots: Seq[source.Byte]): pairing.Checked or none {
-    let all: Seq[Text] ≔ lines(paths)?
     let some: Seq[Text] ≔ lines(roots)?
-    let files: Seq[package.File] ≔ filesFrom(all, contents, 0, [])?
+    let files: Seq[package.File] ≔ filesOf(paths, contents)?
     pairing.check(files, some)
+}
+
+impl fn typing(paths: Seq[source.Byte], contents: Seq[Seq[source.Byte]], roots: Seq[source.Byte]): typing.Verdict or none {
+    let some: Seq[Text] ≔ lines(roots)?
+    let files: Seq[package.File] ≔ filesOf(paths, contents)?
+    typing.check(files, some)
+}
+
+fn filesOf(paths: Seq[source.Byte], contents: Seq[Seq[source.Byte]]): Seq[package.File] or none
+    failed ⇔ false
+{
+    let all: Seq[Text] ≔ lines(paths)?
+    filesFrom(all, contents, 0, [])
 }
 
 fn lines(bytes: Seq[source.Byte]): Seq[Text] or none

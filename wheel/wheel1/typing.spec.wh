@@ -1,0 +1,46 @@
+use names
+use package
+use pairing
+use typed
+
+record Clause {
+    kind: Text
+    condition: typed.Expr
+}
+
+// 関数一つ。公開宣言なら契約だけ、実装なら本体だけを持つ。
+record Routine {
+    about: pairing.Declared
+    clauses: Seq[Clause]
+    body: Seq[typed.Expr]
+}
+
+// 部分型の条件。Local(0) がその値。
+record Condition {
+    at: names.Place
+    condition: typed.Expr
+}
+
+record Program {
+    linked: pairing.Linked
+    routines: Seq[Routine]
+    conditions: Seq[Condition]
+}
+
+record Selection {
+    at: names.Place
+    target: names.Place
+}
+
+// Unsupported はまだ調べられない構文で、誤りではない。
+type Verdict ≔ Accepted(Seq[Selection]) | Rejected(names.Problem) | Unsupported(names.Problem)
+
+type Typed ≔ Whole(Program) | Unfit(names.Problem)
+
+// 仕様 05 の型の形、候補の選択、値の有無を調べる。所属、契約、出口が守られるかは調べない。
+// Accepted は選んだ宣言を、式を読む順に並べる。
+fn check(files: Seq[package.File], roots: Seq[Text]): Verdict
+    failed ⇔ false
+
+fn program(files: Seq[package.File], roots: Seq[Text]): Typed
+    failed ⇔ false

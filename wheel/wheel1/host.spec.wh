@@ -1,7 +1,11 @@
 use pairing
 use source
+use typing
 
 // ホストがファイルから読んだバイト列を渡す入口。paths は論理パスを一行に一つ、contents はその順の中身。
 // roots は調べるファイルを同じ形で書いたもので、空なら全ファイル。
 fn check(paths: Seq[source.Byte], contents: Seq[Seq[source.Byte]], roots: Seq[source.Byte]): pairing.Checked or none
+    failed ⇔ false
+
+fn typing(paths: Seq[source.Byte], contents: Seq[Seq[source.Byte]], roots: Seq[source.Byte]): typing.Verdict or none
     failed ⇔ false

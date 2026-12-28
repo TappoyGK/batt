@@ -316,3 +316,27 @@ test "check: a number that 'if' chooses" {
     assert with_types("fn f(n: ℤ): ℕ", "let m: ℕ ≔ if n > 2 then n − 2 else 0\nm").eq("accept")
     assert with_types("fn f(n: ℤ): ℕ", "let m: ℕ ≔ if n > 2 then n − 4 else 0\nm").starts_with("unsupported")
 }
+
+test "check: a value hides the module of its name" {
+    let head: text = "use reading as r\n"
+    let read: text = "record P { x: ℤ }\ntype K ≔ One | Two"
+    assert outcome(read, "", "#{head}record Q { r: r.P }").starts_with("name")
+    assert outcome(read, "", "#{head}record Q { r: ℤ, q: Seq[r.P] }").starts_with("name")
+    assert outcome(read, "", "#{head}record Q { s: r.P, q: r.P }").eq("accept")
+    assert outcome(read, "", "#{head}fn g(r: r.P): ℤ ≔ r.x").eq("accept")
+    assert outcome(read, "", "#{head}fn g(r: r.P, q: r.P): ℤ ≔ q.x").starts_with("name")
+    assert outcome(read, "", "#{head}fn g(r: r.P): r.P ≔ r").starts_with("name")
+    assert outcome(read, "", "#{head}fn g(r: r.P): ℤ {\n let q: r.P ≔ r\n q.x\n}").starts_with("name")
+    assert outcome(read, "", "#{head}fn g(r: r.K): ℤ {\n match r {\n r.One ↦ 1\n _ ↦ 2\n }\n}").starts_with("name")
+    assert outcome("", "type S ≔ A | B", "fn g(S: ℤ): S ≔ A").starts_with("name")
+    assert outcome("", "type S ≔ A | B", "fn g(S: S): S ≔ S").starts_with("name")
+    assert outcome("", "type S ≔ A | B", "fn g(s: S): S ≔ s").eq("accept")
+    assert outcome("", "type S ≔ A | B", "fn A(s: S): S ≔ s").starts_with("duplicate")
+    assert outcome(read, "", "#{head}fn g(k: r.K): ℤ {\n match k {\n r.One ↦ 1\n _ ↦ 2\n }\n}").eq("accept")
+}
+
+test "check: '?' needs a value that may be absent" {
+    let two: text = "fn g(n: ℤ): ℤ ≔ n\nfn f(n: ℤ): ℤ or none {\nlet x: ℤ ≔"
+    assert outcome("", "", "#{two} n?\nx\n}").starts_with("absence")
+    assert outcome("", "", "#{two} g(n)?\nx\n}").starts_with("absence")
+}

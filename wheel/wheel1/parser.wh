@@ -400,13 +400,13 @@ fn step(p: phrase.Input, i: ℕ): phrase.Parse
             if ¬phrase.is(p, k, "else") then phrase.missing(p, k, "else")
             else
                 let phrase.One(no, m) ≔ step(p, k + 1)?
-                phrase.One(tree.If(c, yes, no), m)
+                phrase.One(tree.If(phrase.at(p, i).start, c, yes, no), m)
     else if phrase.is(p, i, "match") then
         let phrase.One(x, j) ≔ phrase.expr(p, i + 1)?
         if ¬phrase.is(p, j, "{") then phrase.missing(p, j, "{")
         else
             let phrase.Many(arms, k) ≔ stepsFrom(p, j + 1, true, [])?
-            phrase.One(tree.Match(x, arms), k)
+            phrase.One(tree.Match(phrase.at(p, i).start, x, arms), k)
     else
         let phrase.One(x, j) ≔ phrase.path(p, i)?
         if ¬phrase.is(p, j, "(") then phrase.missing(p, j, "(")

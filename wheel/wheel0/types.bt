@@ -25,6 +25,26 @@ fn failure(rule: text, unit: ast.Unit, pos: report.Pos, message: text) -> TypeRe
     return TypeResult.Err(report.rejected(rule, unit.file, pos, message))
 }
 
+impl fn head_of(ty: text) -> text {
+    if let inner = element(ty) {
+        return head_of(inner)
+    }
+    if let dot = ty.index_byte('.') {
+        return ty[0:dot]
+    }
+    return ty
+}
+
+// The first 'count' names are values, and hide a module or a type of the same name.
+fn Resolver.#visible(pos: report.Pos, ty: text, all: ast.Param[], count: i64) {
+    for i, p in all {
+        if i < count && !self->failed && p.name.eq(head_of(ty)) {
+            self->failed = true
+            self->problem = report.rejected("name", self->unit.file, pos, "'#{p.name}' is a value here")
+        }
+    }
+}
+
 impl fn type_of(units: ast.Unit[], unit: ast.Unit, pos: report.Pos, ty: text) -> TypeResult {
     if let inner = element(ty) {
         let TypeResult.Ok(t) = type_of(units, unit, pos, inner)?
@@ -85,9 +105,15 @@ fn Resolver.#ty(pos: report.Pos, ty: text) -> text {
     }
 }
 
-fn Resolver.#params(all: ast.Param[]) -> ast.Param[] {
+// A field sees every field of its record, and a parameter those before it.
+fn Resolver.#params(all: ast.Param[], fields: bool) -> ast.Param[] {
     let mut out: param_list.ChunkChain = param_list.make()
-    for p in all {
+    for i, p in all {
+        let mut count: i64 = i
+        if fields {
+            count = all.len()
+        }
+        self->#visible(p.pos, p.ty, all, count)
         out.#push(ast.Param { pos: p.pos, name: p.name, ty: self->#ty(p.pos, p.ty) })
     }
     return out.to_slice()
@@ -104,7 +130,7 @@ fn Resolver.#resolve_data(d: ast.Data) -> ast.Data {
             }
         }
         ast.DataKind.Record(fields) => {
-            return ast.Data { pos: d.pos, name: d.name, kind: ast.DataKind.Record(self->#params(fields)) }
+            return ast.Data { pos: d.pos, name: d.name, kind: ast.DataKind.Record(self->#params(fields, true)) }
         }
         ast.DataKind.Variants(cases) => {
             let mut out: case_list.ChunkChain = case_list.make()
@@ -127,12 +153,13 @@ fn Resolver.#resolved() -> ast.Unit {
     }
     let mut routines: routine_list.ChunkChain = routine_list.make()
     for r in self->unit.routines {
+        self->#visible(r.pos, r.sig.returns, r.sig.params, r.sig.params.len())
         routines.#push(ast.Routine {
             pos: r.pos,
             kind: r.kind,
             name: r.name,
             sig: ast.Signature {
-                params: self->#params(r.sig.params),
+                params: self->#params(r.sig.params, false),
                 returns: self->#ty(r.pos, r.sig.returns),
                 optional: r.sig.optional,
             },

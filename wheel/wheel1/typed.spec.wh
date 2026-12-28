@@ -1,0 +1,48 @@
+use names
+use source
+use tree
+
+// 型と宣言を決めた式。ty は型の形、absent は値のない出口があり得ること。
+// parts の並びは Kind ごとに決まる。
+record Expr {
+    at: source.Pos
+    kind: Kind
+    ty: names.Term
+    absent: Bool
+    parts: Seq[Expr]
+}
+
+type Kind ≔
+    Literal(Text)
+    | LocalValue(ℕ)
+    | ResultValue
+    | CallOf(names.Place)                 // 選んだ公開宣言か、モジュール内の関数
+    | BuiltIn(Text)                       // indices、dom、Code
+    | Construct(Text, Text, Text)         // ファイル、型、ケース
+    | RecordOf(Seq[Text])                 // parts の順の項目名
+    | FieldOf(Text)
+    | IndexOf                             // 列か写像、添字
+    | Operator(Text)
+    | Belongs(Text, names.Term)           // ∈ か ∉ と、右の型
+    | Returns                             // f(x)↓
+    | TupleOf | SequenceOf | SetOf
+    | MapOf                               // キーと値が交互に並ぶ
+    | OrElse
+    | Quantify(Text, Text, ℕ)             // ∀ か ∃、∈ か ⊆、名前の数。範囲、条件
+    | Combine(Text, Bool)                 // ∑ など。Bool は絞り込みの有無。範囲、絞り込み、項
+    | Filter(Text, Bool)                  // 集まりの種類。範囲、導入に続く条件、条件
+    | Build(Text, Bool)                   // 範囲、導入に続く条件、要素。写像ならキーと値
+    | TypeRange(names.Term)               // 量化の範囲に書いた型
+    | Choose                              // 条件、二つの本体
+    | ChooseValue(Pattern)                // if let の右辺、二つの本体
+    | MatchOf(Seq[Pattern])               // 対象、各枝の本体
+    | BodyOf                              // LetOf の並びと ExitOf
+    | LetOf(Pattern, Bool)                // Bool は ? の有無
+    | ExitOf(tree.Way)                    // none なら parts は空
+
+// named は、その位置に名前があって束縛の番号を一つ使うかどうか。
+type Pattern ≔
+    Anything
+    | Declared(Seq[names.Term], Seq[Bool])            // 書いた型。二つ以上なら組
+    | OfCase(Text, Text, Text, Seq[Bool])
+    | OfCode(Seq[Bool])

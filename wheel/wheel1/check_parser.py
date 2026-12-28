@@ -7,6 +7,7 @@
 """
 from concurrent.futures import ThreadPoolExecutor
 import contextlib
+from dataclasses import replace
 import io
 import os
 from pathlib import Path
@@ -90,9 +91,9 @@ def step(node):
     match node:
         case ("Assert", x):
             return ("assert", tree(x))
-        case ("If", c, yes, no):
+        case ("If", _, c, yes, no):
             return ("if", tree(c), step(yes), step(no))
-        case ("Match", x, arms):
+        case ("Match", _, x, arms):
             return ("match", tree(x), *(("↦", tree(p), step(y)) for _, p, y in arms))
         case ("Call", f, args):
             return ("proof", tree(f), *many(args))
@@ -147,9 +148,9 @@ def tree(node):
             return (spelling(t), (spelling(among), *many(names), tree(domain)), tree(condition))
         case ("Lambda", names, b):
             return ("lambda", *many(names), tree(b))
-        case ("If", c, yes, no):
+        case ("If", _, c, yes, no):
             return ("if", tree(c), tree(yes), tree(no))
-        case ("Match", x, arms):
+        case ("Match", _, x, arms):
             return ("match", tree(x), *many(arms))
         case ("Arm" | "Pair", x, y):
             return ("↦", tree(x), tree(y))
@@ -159,7 +160,7 @@ def tree(node):
             return (node[0].lower(), tree(x))
         case ("Tuple" | "Set" | "Map", xs):
             return (node[0].lower(), *many(xs))
-        case ("List", xs):
+        case ("List", _, xs):
             return ("seq", *many(xs))
         case ("Chosen", x, condition):
             return (*tree(x), ("|", tree(condition)))
@@ -167,7 +168,7 @@ def tree(node):
             return ("record", tree(x), *many(fields))
         case ("Field", x, y):
             return ("≔", tree(x), tree(y))
-        case ("Body", lets, (_, (way,), x)):
+        case ("Body", lets, (_, _, (way,), x)):
             return ("body", *many(lets), (way.lower(), tree(x)))
         case ("Let", _, x, y, passes):
             return ("let?" if passes else "let", tree(x), tree(y))
@@ -245,9 +246,8 @@ def got(text, raw):
             many(unit["shared"]), tuple(map(declaration, unit["declarations"])))
 
 
-# 誤りの位置は仕様にない。モデルは次の二つで wheel1 と違う位置を選ぶ。
-EARLY = ("expected name", "reserved word", "discard as value")    # 構文を読む前に全字句を調べる
-LATE = ("uniform collection", "sequence of calls", "at most one trace")    # 並びや式を読み終えた位置
+# 誤りの位置は仕様にない。モデルは予約語の位置を構文より先に調べ、次の三つは並びや式を読み終えた位置で報告する。
+LATE = ("uniform collection", "sequence of calls", "at most one trace")
 
 
 def same_error(role, raw, at):
@@ -255,11 +255,8 @@ def same_error(role, raw, at):
     check = expressions.check_positions
 
     def dots_only(tokens):
-        try:
-            check(tokens)
-        except Invalid as error:
-            if error.reason not in EARLY:
-                raise
+        # 予約語と _ を名前とみなすと、点の接続だけが残る。
+        check([replace(t, kind="name") if t.kind in ("keyword", "discard") else t for t in tokens])
 
     expressions.check_positions = dots_only
     try:

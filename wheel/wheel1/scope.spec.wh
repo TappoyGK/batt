@@ -19,7 +19,7 @@ record Env {
 // 一ファイルから見える名前。shared はプラットフォームの entry[…]。
 // about は、式に位置が残らない問題を報告する場所。
 record Scope {
-    package: package.Package
+    whole: package.Package
     file: package.Loaded
     shared: Seq[Binding]
     about: source.Pos
@@ -32,20 +32,37 @@ record Signature {
     returned: Seq[names.Term]       // 戻り型と作用の上限。証明なら空
 }
 
-// 部分型と刻みの型なら field は空で body はその定義。レコードは項目ごとに置く。
+// Alias は部分型と刻みの型の定義。Computed は計算で決まる項目、CaseOf は中身の型を並べた Node。
+// Parameters は型引数の個数。Alias と Parameters の field は空。
+type Meaning ≔ Alias | Parameters | Stored | Computed | CaseOf
+
 record Definition {
     module: Text
     name: Text
     field: Text
-    derived: Bool                   // 計算で決まる項目
+    meaning: Meaning
     body: names.Term
 }
 
 type Found ≔ One(names.Term) | Many(Seq[names.Term]) | Scoped(names.Term, Env) | Opened(Env)
-    | Parameters(Seq[names.Term], Env) | Pattern(names.Term, Seq[Text]) | Patterns(Seq[names.Term], Seq[Text])
+    | Given(Seq[names.Term], Env) | Pattern(names.Term, Seq[Text]) | Patterns(Seq[names.Term], Seq[Text])
     | Signed(Signature, Env) | Defined(Seq[Definition]) | Wrong(names.Problem)
 
 fn empty(): Env
+    failed ⇔ false
+
+// ty は宣言した型。ないときは空。
+fn bind(e: Env, name: Text, value: names.Term, ty: Seq[names.Term]): Env
+    failed ⇔ false
+
+fn term(s: Scope, x: tree.Tree, e: Env, space: names.Space): Found
+    failed ⇔ false
+
+// ∈ の右と量化の範囲。isRangeType なら型、そうでなければ値の集合。
+fn domain(s: Scope, x: tree.Tree, e: Env): Found
+    failed ⇔ false
+
+fn isRangeType(s: Scope, x: tree.Tree, e: Env): Bool
     failed ⇔ false
 
 // 型の並び、または impl[…] に書いた型と作用の上限

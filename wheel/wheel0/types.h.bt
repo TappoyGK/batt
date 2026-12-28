@@ -22,6 +22,8 @@ enum Resolved {
 // are left to type_of(). 'units' has the header of every module that one of them uses.
 fn resolve(units: ast.Unit[]) -> Resolved
 fn table(units: ast.Unit[]) -> Table
+// The first name in the type: a module, or the type itself. Inside of 'Seq[…]'.
+fn head_of(ty: text) -> text
 fn type_of(units: ast.Unit[], unit: ast.Unit, pos: report.Pos, ty: text) -> TypeResult
 
 enum TypeResult {
