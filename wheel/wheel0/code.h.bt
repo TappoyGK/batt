@@ -13,9 +13,43 @@ enum Term {
     Bool(bool),
     Unary(UnaryTerm),
     Binary(BinaryTerm),
+    Text(text), // as in the source, with its quotes
+    Seq(SeqTerm),
+    Record(BuildTerm),
+    Case(BuildTerm),
+    Field(PartTerm),
+    Payload(PartTerm),
+    IsCase(PartTerm),
+    Index(IndexTerm),
+    IsIndex(IndexTerm), // whether it is an index of the sequence
+    Code(Term*), // the number of a Char
+    Char(Term*), // the Char of a number that is one
     ExitValue(i64),
     ExitDefined(i64),
     ExitFailed(i64),
+}
+
+struct SeqTerm {
+    item: text, // the type of the items
+    items: Term[],
+}
+
+struct BuildTerm {
+    ty: text,
+    which: i64, // the case
+    parts: Term[], // the fields as they are declared, or the payload
+}
+
+struct PartTerm {
+    ty: text, // of 'whole'
+    whole: Term*,
+    which: i64, // the case; 0 for a field
+    part: i64, // the field, or the place in the payload
+}
+
+struct IndexTerm {
+    base: Term*,
+    index: Term*,
 }
 
 struct UnaryTerm {
@@ -25,14 +59,14 @@ struct UnaryTerm {
 
 struct BinaryTerm {
     op: text,
-    operands: ast.Ty, // the shape of both
+    operands: text, // the shape of both
     left: Term*,
     right: Term*,
 }
 
 struct Variable {
     id: i64,
-    ty: ast.Ty,
+    ty: text,
 }
 
 struct Place {
@@ -44,6 +78,24 @@ struct CallStep {
     exit: Variable, // ty is that of the value
     callee: text, // routine_id() of the declaration that the call chose
     args: Term[],
+}
+
+struct SetStep {
+    to: Variable,
+    term: Term*,
+}
+
+// Goes on after one of the two, with its value.
+struct PickStep {
+    to: Variable,
+    cond: Term*,
+    yes: Side,
+    no: Side,
+}
+
+struct Side {
+    steps: Step[],
+    value: Term*,
 }
 
 // Receives the value of an exit. When there is none, the function ends as 'absent' says.
@@ -61,7 +113,7 @@ struct MakeStep {
 
 struct RequireStep {
     term: Term*,
-    ty: ast.Ty,
+    ty: text,
     place: Place,
     // The exit that the term belongs to: without a value there is nothing to test.
     of_exit: OptExit,
@@ -92,6 +144,8 @@ enum OptExit {
 
 enum Step {
     Call(CallStep),
+    Set(SetStep),
+    Pick(PickStep),
     Take(TakeStep),
     Make(MakeStep),
     Require(RequireStep),
@@ -106,6 +160,9 @@ struct Branch {
 
 enum End {
     Return(i64), // the exit
+    // The function starts again with these arguments: a call of itself that has nothing
+    // left to do after it. It takes no stack, whatever the C compiler does.
+    Again(Term[]),
     If(Branch),
 }
 
@@ -114,13 +171,21 @@ struct Block {
     end: End,
 }
 
+// A type that is the values of another for which a condition holds.
+struct Subset {
+    ty: text,
+    base: text,
+    value: i64, // the variable that the condition is about
+    cond: Term*,
+}
+
 struct Function {
     id: text,
     public_id: text, // that of the declaration in the header, "" for a private function
     name: text, // "client.narrow"
     place: Place,
     params: Variable[],
-    returns: ast.Ty,
+    returns: text,
     body: Block*,
 }
 

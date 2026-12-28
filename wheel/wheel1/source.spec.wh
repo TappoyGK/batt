@@ -1,0 +1,24 @@
+// ソースの原文と、その中の位置。
+
+type Byte ≔ { b ∈ ℕ | b < 256 }
+
+// バイトは 0、行と列は 1 から数える。列は一文字ごとに 1 進む。
+record Pos {
+    byte: ℕ
+    line: ℕ
+    column: ℕ
+}
+
+// 不正な UTF-8 なら、正しく読めた最長の先頭部分を返す。
+type Decoded ≔ Valid(Text) | Broken(Text)
+
+fn decode(bytes: Seq[Byte]): Decoded
+    failed ⇔ false
+
+fn start(): Pos
+    failed ⇔ false
+    post result = Pos { byte ≔ 0, line ≔ 1, column ≔ 1 }
+
+// c を読み終えた位置。LF の次は新しい行の先頭になる。
+fn advance(at: Pos, c: Char): Pos
+    failed ⇔ false

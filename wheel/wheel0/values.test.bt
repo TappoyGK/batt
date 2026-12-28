@@ -63,3 +63,13 @@ test "values: a copy goes its own way" {
     w->#set_natural(a)
     assert w->is_natural(a) && !v->is_natural(a)
 }
+
+test "values: what equals a literal is known" {
+    let v: mut Values* = make()
+    let c: i64 = v->#computed()
+    v->#unite(c, v->#literal("false"))
+    assert !v->is_computed(c) && !v->is_computed(v->#literal("false"))
+    let d: i64 = v->#computed()
+    v->#unite(d, v->#add())
+    assert v->is_computed(d)
+}

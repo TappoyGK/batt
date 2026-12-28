@@ -30,6 +30,13 @@ typedef struct {
 typedef struct { bool failed, defined; wh_int value; } wh_exit_int;
 typedef struct { bool failed, defined; bool value; } wh_exit_bool;
 
+typedef uint32_t wh_char;
+typedef struct { bool failed, defined; wh_char value; } wh_exit_char;
+
+// Room for the items of a sequence. Sequences that start with the same items share it: the
+// one that uses all that is in use can grow in place, unseen by the others.
+typedef struct { size_t used, size; } wh_room;
+
 [[noreturn]] static void wh_stop(const char *message) {
     fflush(stdout);
     fprintf(stderr, "%s\n", message);
@@ -42,11 +49,32 @@ typedef struct { bool failed, defined; bool value; } wh_exit_bool;
     exit(1);
 }
 
+// Zeroed. Small pieces come from a larger one.
+static void *wh_alloc(size_t size) {
+    static char *next;
+    static size_t left;
+    enum { PIECE = 1 << 20, ALIGN = 16 };
+    if (size > PIECE / 4) {
+        void *p = calloc(1, size);
+        if (p == nullptr) wh_stop("out of memory");
+        return p;
+    }
+    size = (size + ALIGN - 1) / ALIGN * ALIGN;
+    if (size > left) {
+        next = calloc(1, PIECE);
+        if (next == nullptr) wh_stop("out of memory");
+        left = PIECE;
+    }
+    void *p = next;
+    next += size;
+    left -= size;
+    return p;
+}
+
 static wh_big *wh_new(size_t len) {
     size_t size;
     if (ckd_mul(&size, len, sizeof(uint32_t)) || ckd_add(&size, size, sizeof(wh_big))) wh_stop("out of memory");
-    wh_big *b = calloc(1, size);
-    if (b == nullptr) wh_stop("out of memory");
+    wh_big *b = wh_alloc(size);
     b->len = len;
     return b;
 }
@@ -146,6 +174,16 @@ static wh_int wh_add_big(const wh_big *x, const wh_big *y, bool flip) {
 
 [[maybe_unused]] static bool wh_is_negative(wh_int a) { return a.big != nullptr ? a.big->negative : a.small < 0; }
 
+[[maybe_unused]] static bool wh_is_natural(wh_int a) { return !wh_is_negative(a); }
+
+[[maybe_unused]] static bool wh_is_index(wh_int i, size_t len) {
+    return i.big == nullptr && i.small >= 0 && (uint64_t)i.small < len;
+}
+
+[[maybe_unused]] static bool wh_equal_int(wh_int a, wh_int b) { return wh_compare(a, b) == 0; }
+[[maybe_unused]] static bool wh_equal_bool(bool a, bool b) { return a == b; }
+[[maybe_unused]] static bool wh_equal_char(wh_char a, wh_char b) { return a == b; }
+
 // "-" and digits. Returns false for anything else.
 [[maybe_unused]] static bool wh_read_int(const char *s, wh_int *out) {
     bool negative = *s == '-';
@@ -183,3 +221,78 @@ static wh_int wh_add_big(const wh_big *x, const wh_big *y, bool flip) {
 }
 
 [[maybe_unused]] static void wh_print_bool(bool b) { printf("%s", b ? "true" : "false"); }
+[[maybe_unused]] static void wh_print_char(wh_char c) { printf("Code(%u)", (unsigned)c); }
+
+[[maybe_unused]] static bool wh_print_text(const wh_char *s, size_t len) {
+    putchar('"');
+    for (size_t i = 0; i < len; i++) {
+        wh_char c = s[i];
+        const char *plain = "\n\r\t\"\\", *at = c != 0 && c < 128 ? strchr(plain, (int)c) : nullptr;
+        if (c == 0) printf("\\0");
+        else if (at != nullptr) printf("\\%c", "nrt\"\\"[at - plain]);
+        else if (c < 0x80) putchar((int)c);
+        else if (c < 0x800) printf("%c%c", (int)(0xC0 | c >> 6), (int)(0x80 | (c & 63)));
+        else if (c < 0x10000) printf("%c%c%c", (int)(0xE0 | c >> 12), (int)(0x80 | (c >> 6 & 63)), (int)(0x80 | (c & 63)));
+        else printf("%c%c%c%c", (int)(0xF0 | c >> 18), (int)(0x80 | (c >> 12 & 63)), (int)(0x80 | (c >> 6 & 63)), (int)(0x80 | (c & 63)));
+    }
+    putchar('"');
+    return true;
+}
+
+// The functions of the sequence type wh_t##N with items of type T, whose own functions
+// end in K.
+#define WH_SEQ(N, T, K) \
+    static T *wh_items_##N(size_t used, size_t size, wh_room **room) { \
+        size_t bytes; \
+        if (ckd_mul(&bytes, size, sizeof(T))) wh_stop("out of memory"); \
+        *room = wh_alloc(sizeof(wh_room)); \
+        **room = (wh_room){ used, size }; \
+        return wh_alloc(bytes); \
+    } \
+    [[maybe_unused]] static wh_t##N wh_seq_##N(size_t len, const T *from) { \
+        wh_room *room; \
+        T *items = wh_items_##N(len, len, &room); \
+        memcpy(items, from, len * sizeof(T)); \
+        return (wh_t##N){ len, items, room }; \
+    } \
+    [[maybe_unused]] static wh_t##N wh_join_##N(wh_t##N a, wh_t##N b) { \
+        if (b.len == 0) return a; \
+        if (a.len == 0) return b; \
+        size_t len = a.len + b.len; \
+        if (a.room == nullptr || a.room->used != a.len || a.room->size < len) { \
+            wh_room *room; \
+            T *items = wh_items_##N(a.len, len < 8 ? 16 : 2 * len, &room); \
+            memcpy(items, a.items, a.len * sizeof(T)); \
+            a = (wh_t##N){ a.len, items, room }; \
+        } \
+        memcpy((T *)a.items + a.len, b.items, b.len * sizeof(T)); \
+        a.room->used = len; \
+        return (wh_t##N){ len, a.items, a.room }; \
+    } \
+    [[maybe_unused]] static bool wh_equal_##N(wh_t##N a, wh_t##N b) { \
+        if (a.len != b.len) return false; \
+        for (size_t i = 0; i < a.len; i++) \
+            if (!wh_equal_##K(a.items[i], b.items[i])) return false; \
+        return true; \
+    } \
+    [[maybe_unused]] static void wh_print_##N(wh_t##N a) { \
+        if (_Generic((T){ 0 }, wh_char: wh_print_text((const void *)a.items, a.len), default: false)) return; \
+        printf("["); \
+        for (size_t i = 0; i < a.len; i++) { \
+            if (i > 0) printf(", "); \
+            wh_print_##K(a.items[i]); \
+        } \
+        printf("]"); \
+    }
+
+// The bytes of the file that is named after a '@'.
+#define WH_BYTES(N) \
+    [[maybe_unused]] static bool wh_read_##N(const char *s, wh_t##N *out) { \
+        *out = (wh_t##N){ .len = 0 }; \
+        FILE *f = *s == '@' ? fopen(s + 1, "rb") : nullptr; \
+        if (f == nullptr) return false; \
+        for (int c; (c = getc(f)) != EOF;) *out = wh_join_##N(*out, wh_seq_##N(1, (wh_int[]){ wh_small(c) })); \
+        bool ok = !ferror(f); \
+        fclose(f); \
+        return ok; \
+    }

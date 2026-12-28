@@ -1,4 +1,5 @@
 use ast
+use code
 use parser
 use report
 
@@ -10,7 +11,7 @@ fn parsed(file: text, src: text) -> ast.Unit {
     match parser.parse(file, src) {
         parser.ParseResult.Ok(unit) => { return unit }
         parser.ParseResult.Err(_) => {
-            return ast.Unit { file: "unreadable", module: "", uses: new [], routines: new [] }
+            return ast.Unit { file: "unreadable", module: "", uses: new [], data: new [], routines: new [] }
         }
     }
 }
@@ -85,9 +86,11 @@ test "check: a public contract carries what is known of an argument" {
 test "check: what is not decided is not accepted" {
     let read: text = reading("ℤ", contract())
     assert body(read, "let v: ℕ ≔ r.read(−1, p, p)?\nv").eq("unsupported client.wh 3")
-    assert body(read, "let v: ℕ ≔ r.read(n, false, p)?\nv").eq("unsupported client.wh 3")
-    assert body(read, "let v: ℕ ≔ m + 1\nv").eq("unsupported client.wh 3")
-    assert body(reading("ℤ", "    post result ≥ 0\n"), "let v: ℕ ≔ r.read(n, p, p)?\nv").eq("unsupported client.wh 3")
+    // There is never a value here.
+    assert body(read, "let v: ℕ ≔ r.read(n, false, p)?\nv").eq("accept")
+    assert body(read, "let v: ℕ ≔ m + 1\nv").eq("accept")
+    assert body(read, "let v: ℕ ≔ n + 1\nv").eq("unsupported client.wh 3")
+    assert body(reading("ℤ", "    post result ≥ 0\n"), "let v: ℕ ≔ r.read(n, p, p)?\nv").eq("accept")
     assert body(reading("ℤ", "    pre n > 0\n"), "r.read(n, p, p)").eq("unsupported reading.spec.wh 2")
     assert body(read, "let v: ℤ ≔ m + 1\nv").eq("accept")
 }
@@ -178,8 +181,8 @@ test "check: a contract is shown on each path" {
     assert provided(all, "if p then if q then ret n else ret n else if q then fail none else none").eq("contract client.spec.wh 3")
     assert provided(all, "if q then if p then fail n else none else if p then n else none").eq("contract client.spec.wh 3")
     assert provided("defined ⇔ p", "if ¬p then none else n").eq("accept")
-    assert provided("defined ⇔ p ∧ q", "if p ∧ q then n else none").starts_with("unsupported client.spec.wh")
-    assert provided("post result = n", "n + 1").starts_with("unsupported client.spec.wh")
+    assert provided("defined ⇔ p ∧ q", "if p ∧ q then n else none").eq("accept")
+    assert provided("post result = n", "n + 1").eq("contract client.spec.wh 2")
     assert provided("post result = n", "7").eq("contract client.spec.wh 2")
     assert provided("post result = n", "if n = 7 then 7 else none").eq("accept")
 }
@@ -195,6 +198,100 @@ test "check: what a branch knows stays in it" {
     assert body(read, "if n = 3 then let a: ℕ ≔ n\na else 0").eq("accept")
     // Nothing is known yet from 'n ≠ 3'.
     assert body(read, "if n = 3 then 0 else let a: ℕ ≔ n\na").starts_with("unsupported")
-    assert body(read, "if n > 3 then let a: ℕ ≔ n\na else 0").starts_with("unsupported")
+    assert body(read, "if n > 3 then let a: ℕ ≔ n\na else 0").eq("accept")
+    assert body(read, "if n > −3 then let a: ℕ ≔ n\na else 0").starts_with("unsupported")
     assert body(read, "if n then 1 else 2").eq("type client.wh 3")
+}
+
+fn starts_again(b: code.Block*) -> bool {
+    match b->end {
+        code.End.Return(_) => { return false }
+        code.End.Again(_) => { return true }
+        code.End.If(c) => { return starts_again(c.yes) || starts_again(c.no) }
+    }
+}
+
+// Whether the first function of the file calls itself without coming back.
+fn loops(header: text, src: text) -> bool {
+    match check(parsed("client.wh", src), new [parsed("client.spec.wh", header)]) {
+        CheckResult.Err(_) => { return false }
+        CheckResult.Ok(checked) => { return starts_again(checked.functions[0].body) }
+    }
+}
+
+test "check: a call of itself at the tail with nothing left to do" {
+    let sig: text = "fn f(n: ℤ, m: ℤ): ℤ"
+    let down: text = "impl #{sig} { if n = 0 then m else f(n − 1, m + 1) }"
+    assert loops(sig, down)
+    assert loops("#{sig}\n    failed ⇔ false", down)
+    assert loops("#{sig} or none\n    failed ⇔ false", "impl #{sig} or none { if n = 0 then none else f(n − 1, m) }")
+    assert loops("", "fn f(n: ℤ): ℤ { if n = 0 then 0 else f(n − 1) }")
+    // Each exit has something to test.
+    assert !loops("#{sig}\n    post result = m", "impl #{sig} { if n = 0 then m else f(n − 1, m + 1) }")
+    assert loops("#{sig}\n    post result = m", "impl #{sig} { if n = 0 then m else f(n − 1, m) }")
+    assert !loops("fn f(n: ℤ): ℤ\n    failed ⇔ n = 0", "impl fn f(n: ℤ): ℤ { if n = 0 then fail 0 else f(n − 1) }")
+    // Not at the tail, or received and given back as a normal exit.
+    assert !loops(sig, "impl #{sig} { if n = 0 then m else ret f(n − 1, m) }")
+    assert !loops(sig, "impl #{sig} {\nlet v: ℤ ≔ f(n, m)\nv\n}")
+    // An overload is another function.
+    assert !loops("#{sig}\nfn f(n: ℤ): ℤ", "impl #{sig} { f(n) }\nimpl fn f(n: ℤ): ℤ { f(n, n) }")
+}
+
+fn data_types() -> text {
+    return """
+        type Low ≔ { n ∈ ℕ | n < 10 }
+        type Shape ≔ Dot | Box(ℕ, Low) | Row(Seq[Shape])
+        record Pair {
+            a: ℕ
+            b: Text
+        }
+        """
+}
+
+// A function in a file that declares these types.
+fn with_types(sig: text, lines: text) -> text {
+    return outcome("", "", "#{data_types()}\n#{sig} {\n#{lines}\n}\nfn len(s: Text): ℕ\n    failed ⇔ false\n{ 1 }")
+}
+
+test "check: integers and conditions" {
+    assert with_types("fn f(n: ℤ): Low", "if n ≥ 0 ∧ n < 10 then n else 9").eq("accept")
+    assert with_types("fn f(n: ℤ): Low", "if n < 0 ∨ n > 9 then 0 else n").eq("accept")
+    assert with_types("fn f(n: ℤ): Low", "if n ≥ 0 ∧ n ≤ 10 then n else 9").starts_with("unsupported")
+    assert with_types("fn f(n: Low): Low", "9 − n").eq("accept")
+    assert with_types("fn f(n: Low): Low", "n + 1").starts_with("unsupported")
+    assert with_types("fn f(n: ℕ, m: ℕ): ℕ", "3 × n + m − 0").eq("accept")
+    assert with_types("fn f(n: ℕ): ℕ", "if 2 × n = 1 then −1 else n").eq("accept")
+    assert with_types("fn f(): Low", "10").starts_with("membership")
+}
+
+test "check: an index is shown to be in its sequence" {
+    assert with_types("fn f(s: Text, i: ℕ): Bool", "i ∈ indices(s) ∧ s[i] = \"a\"[0]").eq("accept")
+    assert with_types("fn f(s: Text, i: ℕ): Bool", "i ∉ indices(s) ∨ s[i] = \"a\"[0]").eq("accept")
+    assert with_types("fn f(s: Text, i: ℕ): Bool", "i ∈ indices(s) ∨ s[i] = \"a\"[0]").starts_with("unsupported")
+    assert with_types("fn f(s: Text, i: ℕ): Char", "if i + 1 ∈ indices(s) then s[i] else \"日本\"[1]").eq("accept")
+    assert with_types("fn f(s: Text, i: ℕ): Char", "if i ∈ indices(s) then ([s[i]] ++ s)[i + 1] else \"日本\"[2]").starts_with("unsupported")
+    assert with_types("fn f(s: Seq[Low], i: ℕ): Low", "if i ∈ indices(s) then s[i] else 0").eq("accept")
+}
+
+test "check: records and cases" {
+    assert with_types("fn f(p: Pair): Pair", "Pair { b ≔ [], a ≔ p.a + 1 }").eq("accept")
+    assert with_types("fn f(p: Pair): Pair", "Pair { a ≔ 1 }").starts_with("type")
+    assert with_types("fn f(p: Pair): Pair", "Pair { a ≔ −1, b ≔ p.b }").starts_with("membership")
+    assert with_types("fn f(p: Pair): ℕ", "p.c").starts_with("type")
+    assert with_types("fn f(s: Shape): Low", "match s {\nDot ↦ 0\nBox(_, n) ↦ n\nRow(_) ↦ 1\n}").eq("accept")
+    assert with_types("fn f(s: Shape): Low", "match s {\nDot ↦ 0\nBox(n, _) ↦ n\n_ ↦ 1\n}").starts_with("unsupported")
+    assert with_types("fn f(s: Shape): ℕ", "match s {\nDot ↦ 0\nBox(n, _) ↦ n\n}").starts_with("type")
+    assert with_types("fn f(s: Shape): ℕ", "match s {\nDot ↦ 0\nDot ↦ 1\n_ ↦ 2\n}").starts_with("type")
+    assert with_types("fn f(s: Shape): Shape", "Box(1, 10)").starts_with("membership")
+    assert with_types("fn f(s: Shape): Shape", "Row([Dot, s])").eq("accept")
+    assert with_types("fn f(c: Char): Char", "let Code(n) ≔ c\nCode(n)").eq("accept")
+    assert with_types("fn f(n: ℕ): Char", "Code(n)").starts_with("unsupported")
+    assert outcome("", "record R { r: R }", "").starts_with("type")
+}
+
+test "check: calls inside an expression" {
+    assert with_types("fn f(s: Text): ℕ", "len(s) + len(s)").eq("accept")
+    assert with_types("fn f(s: Text): Low", "len(s)").starts_with("accept client.f tail ")
+    assert with_types("fn f(s: Text): ℕ", "f(s) + 1").starts_with("unsupported")
+    assert with_types("fn f(s: Text): Bool", "len(s) > 1 ∧ len(s) − 2 ∈ {0, 1}").eq("accept")
 }

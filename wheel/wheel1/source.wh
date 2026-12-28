@@ -1,0 +1,71 @@
+// Code に渡せる整数。
+type Scalar ≔ { n ∈ ℕ | n < 55296 ∨ (57344 ≤ n ∧ n < 1114112) }
+
+impl fn start(): Pos {
+    Pos { byte ≔ 0, line ≔ 1, column ≔ 1 }
+}
+
+impl fn advance(at: Pos, c: Char): Pos {
+    let Code(n) ≔ c
+    let byte: ℕ ≔ at.byte + width(n)
+    if n = 10 then Pos { byte ≔ byte, line ≔ at.line + 1, column ≔ 1 }
+    else Pos { byte ≔ byte, line ≔ at.line, column ≔ at.column + 1 }
+}
+
+// UTF-8 で書いたときのバイト数。
+fn width(n: ℕ): ℕ
+    failed ⇔ false
+{
+    if n < 128 then 1 else if n < 2048 then 2 else if n < 65536 then 3 else 4
+}
+
+impl fn decode(bytes: Seq[Byte]): Decoded {
+    decodeFrom(bytes, 0, [])
+}
+
+fn decodeFrom(bytes: Seq[Byte], i: ℕ, out: Text): Decoded
+    failed ⇔ false
+{
+    if i ∉ indices(bytes) then Valid(out)
+    else if let n: Scalar ≔ scalar(bytes, i, bytes[i])
+        then decodeFrom(bytes, i + width(n), out ++ [Code(n)])
+    else Broken(out)
+}
+
+// i から始まる一文字。first はその先頭のバイト。
+fn scalar(bytes: Seq[Byte], i: ℕ, first: Byte): Scalar or none
+    failed ⇔ false
+{
+    if first < 128 then first
+    else if first < 192 then none
+    else if first < 224 then
+        let n: ℕ ≔ join(first − 192, bytes, i + 1)?
+        atLeast(128, n)
+    else if first < 240 then
+        let m: ℕ ≔ join(first − 224, bytes, i + 1)?
+        let n: ℕ ≔ join(m, bytes, i + 2)?
+        atLeast(2048, n)
+    else if first < 248 then
+        let k: ℕ ≔ join(first − 240, bytes, i + 1)?
+        let m: ℕ ≔ join(k, bytes, i + 2)?
+        let n: ℕ ≔ join(m, bytes, i + 3)?
+        atLeast(65536, n)
+    else none
+}
+
+// 続きのバイトの 6 ビットを上位の値につなぐ。
+fn join(high: ℕ, bytes: Seq[Byte], i: ℕ): ℕ or none
+    failed ⇔ false
+{
+    if i ∉ indices(bytes) then none
+    else
+        let b: ℕ ≔ bytes[i]
+        if 128 ≤ b ∧ b < 192 then high × 64 + (b − 128) else none
+}
+
+// 必要より長い書き方、サロゲート、Unicode の範囲外を除く。
+fn atLeast(least: ℕ, n: ℕ): Scalar or none
+    failed ⇔ false
+{
+    if n < least ∨ (55296 ≤ n ∧ n < 57344) ∨ 1114112 ≤ n then none else n
+}

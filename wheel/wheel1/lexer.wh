@@ -1,0 +1,184 @@
+use source
+
+// 一つの字句の種類とその直後の添字。または誤りの理由とその添字。
+type Piece ≔ Found(Kind, ℕ) | Bad(Reason, ℕ)
+
+impl fn lex(bytes: Seq[source.Byte]): Lexed {
+    match source.decode(bytes) {
+        source.Valid(src) ↦ scan(src, 0, source.start(), false, [])
+        source.Broken(src) ↦ Invalid(Encoding, move(src, 0, source.start()))
+    }
+}
+
+// 添字 i、位置 at から先を読む。filled はこの行に字句があるかどうか。
+fn scan(src: Text, i: ℕ, at: source.Pos, filled: Bool, out: Seq[Token]): Lexed
+    failed ⇔ false
+{
+    if i ∉ indices(src) then
+        let end: Token ≔ Token { kind ≔ End, spelling ≔ "", start ≔ at, end ≔ at.byte }
+        Tokens(if filled then out ++ [newline(at, at), end] else out ++ [end])
+    else
+        let c: Char ≔ src[i]
+        let next: source.Pos ≔ source.advance(at, c)
+        if [c] ∈ {" ", "\t"} then scan(src, i + 1, next, filled, out)
+        else if [c] = "\n" then scan(src, i + 1, next, false, endLine(filled, at, next, out))
+        else if [c] = "\r" then
+            if ¬has(src, i + 1, "\n") then Invalid(CarriageReturn, at)
+            else
+                let last: source.Pos ≔ source.advance(next, src[i + 1])
+                scan(src, i + 2, last, false, endLine(filled, at, last, out))
+        else if [c] = "/" ∧ has(src, i + 1, "/") then
+            let j: ℕ ≔ lineEnd(src, i)
+            scan(src, j, move(slice(src, i, j, []), 0, at), filled, out)
+        else match piece(src, i, c) {
+            Bad(reason, j) ↦ Invalid(reason, move(slice(src, i, j, []), 0, at))
+            Found(kind, j) ↦
+                let s: Text ≔ slice(src, i, j, [])
+                let end: source.Pos ≔ move(s, 0, at)
+                let token: Token ≔ Token { kind ≔ wordKind(kind, s), spelling ≔ s, start ≔ at, end ≔ end.byte }
+                scan(src, j, end, true, out ++ [token])
+        }
+}
+
+// 字句がある行だけ、改行の字句で終える。
+fn endLine(filled: Bool, at: source.Pos, last: source.Pos, out: Seq[Token]): Seq[Token]
+    failed ⇔ false
+{
+    if filled then out ++ [newline(at, last)] else out
+}
+
+// CR LF でもファイル末尾でも、綴りは LF にそろえる。
+fn newline(at: source.Pos, last: source.Pos): Token
+    failed ⇔ false
+{
+    Token { kind ≔ Newline, spelling ≔ "\n", start ≔ at, end ≔ last.byte }
+}
+
+// s の添字 i から最後まで読んだ位置。
+fn move(s: Text, i: ℕ, at: source.Pos): source.Pos
+    failed ⇔ false
+{
+    if i ∉ indices(s) then at else move(s, i + 1, source.advance(at, s[i]))
+}
+
+// 添字 i から j の直前までを out に続ける。
+fn slice(src: Text, i: ℕ, j: ℕ, out: Text): Text
+    failed ⇔ false
+{
+    if i ≥ j ∨ i ∉ indices(src) then out else slice(src, i + 1, j, out ++ [src[i]])
+}
+
+fn has(src: Text, i: ℕ, s: Text): Bool
+    failed ⇔ false
+    post result ⇒ i ∈ indices(src)
+{
+    i ∈ indices(src) ∧ [src[i]] = s
+}
+
+fn lineEnd(src: Text, i: ℕ): ℕ
+    failed ⇔ false
+{
+    if i ∉ indices(src) ∨ has(src, i, "\n") ∨ has(src, i, "\r") then i else lineEnd(src, i + 1)
+}
+
+// 添字 i の文字 c で始まる最長の字句。予約語はまだ名前として扱う。
+fn piece(src: Text, i: ℕ, c: Char): Piece
+    failed ⇔ false
+{
+    if letter(c) then Found(Name, wordEnd(src, i + 1))
+    else if digit(c) then number(src, digitsEnd(src, i + 1))
+    else if [c] = "\"" then string(src, i, i + 1)
+    else if [c] = "." then
+        if i + 1 ∈ indices(src) ∧ letter(src[i + 1]) then Found(Select, i + 1) else Found(Separator, i + 1)
+    else if [c] = "_" then
+        if joins(src, i − 1) ∨ joins(src, i + 1) then Bad(Character, i) else Found(Discard, i + 1)
+    else if [c] = "+" ∧ has(src, i + 1, "+") then Found(Symbol, i + 2)
+    else if symbol([c]) then Found(Symbol, i + 1)
+    else Bad(Character, i)
+}
+
+fn letter(c: Char): Bool
+    failed ⇔ false
+{
+    let Code(n) ≔ c
+    (65 ≤ n ∧ n ≤ 90) ∨ (97 ≤ n ∧ n ≤ 122)
+}
+
+fn digit(c: Char): Bool
+    failed ⇔ false
+{
+    let Code(n) ≔ c
+    48 ≤ n ∧ n ≤ 57
+}
+
+// 添字 i に、隣の _ を名前の一部に見せる文字があるか。
+fn joins(src: Text, i: ℤ): Bool
+    failed ⇔ false
+{
+    i ∈ indices(src) ∧ (letter(src[i]) ∨ digit(src[i]) ∨ [src[i]] = "_")
+}
+
+fn wordEnd(src: Text, i: ℕ): ℕ
+    failed ⇔ false
+{
+    if i ∈ indices(src) ∧ (letter(src[i]) ∨ digit(src[i])) then wordEnd(src, i + 1) else i
+}
+
+fn digitsEnd(src: Text, i: ℕ): ℕ
+    failed ⇔ false
+{
+    if i ∈ indices(src) ∧ digit(src[i]) then digitsEnd(src, i + 1) else i
+}
+
+fn upperEnd(src: Text, i: ℕ): ℕ
+    failed ⇔ false
+{
+    if i ∈ indices(src) ∧ [src[i]] ∈ {"⁰", "¹", "²", "³", "⁴", "⁵", "⁶", "⁷", "⁸", "⁹"}
+        then upperEnd(src, i + 1)
+    else i
+}
+
+// 整数部分は添字 i の直前で終わる。
+fn number(src: Text, i: ℕ): Piece
+    failed ⇔ false
+{
+    let upper: ℕ ≔ upperEnd(src, i + 1)
+    if has(src, i, "⁻") ∧ upper > i + 1 then Found(Step, upper)
+    else if has(src, i, ".") ∧ i + 1 ∈ indices(src) ∧ digit(src[i + 1])
+        then Found(Decimal, digitsEnd(src, i + 1))
+    else Found(Integer, i)
+}
+
+// start は開始の引用符、i は次に読む文字の添字。
+fn string(src: Text, start: ℕ, i: ℕ): Piece
+    failed ⇔ false
+{
+    if i ∉ indices(src) ∨ has(src, i, "\n") ∨ has(src, i, "\r") then Bad(Unterminated, start)
+    else if has(src, i, "\"") then Found(String, i + 1)
+    else if ¬has(src, i, "\\") then string(src, start, i + 1)
+    else if i + 1 ∈ indices(src) ∧ [src[i + 1]] ∈ {"\"", "\\", "n", "r", "t", "0"}
+        then string(src, start, i + 2)
+    else Bad(Escape, i)
+}
+
+fn symbol(s: Text): Bool
+    failed ⇔ false
+{
+    s ∈ {
+        "(", ")", "[", "]", "{", "}", ",", ";", ":", "!", "?", "|",
+        "≔", "=", "≠", "<", "≤", ">", "≥", "+", "−", "×", "÷",
+        "¬", "∧", "∨", "⇒", "⇔", "∀", "∃", "∈", "∉", "⊆", "∅", "∪", "∩", "∖", "△",
+        "∑", "∏", "⋃", "⋂", "ℕ", "ℤ", "ℚ", "→", "⇀", "↦", "↓"
+    }
+}
+
+fn wordKind(kind: Kind, s: Text): Kind
+    failed ⇔ false
+{
+    if kind = Name ∧ s ∈ {
+        "as", "effect", "entity", "entry", "final", "fn", "impl", "on", "record", "type", "use",
+        "else", "fail", "false", "fresh", "if", "let", "match", "none", "or", "ret", "then", "true",
+        "tx", "with", "after", "before", "by", "created", "defined", "failed", "post", "pre", "proof",
+        "result", "trace", "assert"
+    } then Keyword else kind
+}

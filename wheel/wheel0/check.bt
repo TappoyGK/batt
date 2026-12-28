@@ -1,6 +1,7 @@
 use ast
 use code
 use report
+use types
 use values
 use util.chunk_chain(T = Check) as check_list
 use util.chunk_chain(T = Binding) as binding_list
@@ -11,18 +12,22 @@ use util.chunk_chain(T = code.Step) as step_list
 use util.chunk_chain(T = code.Term) as term_list
 use util.chunk_chain(T = code.Variable) as variable_list
 use util.chunk_chain(T = code.Function) as function_list
+use util.chunk_chain(T = code.Subset) as subset_list
+use util.chunk_chain(T = ast.Unit) as unit_list
+use util.chunk_chain(T = Target) as target_list
 
 struct Binding {
     name: text,
-    ty: ast.Ty,
-    value: i64,
-    term: code.Term*,
+    ty: text,
+    got: Typed,
 }
 
 struct Typed {
-    ty: ast.Ty, // a shape
+    ty: text, // a shape
     value: i64, // in Checker.known
     term: code.Term*,
+    // For a Bool, the condition that it is true.
+    formula: values.Formula*,
 }
 
 // How a call or a body ended. The rest are values in Checker.known.
@@ -31,15 +36,21 @@ struct Ended {
     defined: i64,
     failed: i64,
     value: i64,
+    formula: values.Formula*, // of the value
 }
 
 // A call that was made.
 struct Called {
     exit: i64,
     optional: bool,
-    ty: ast.Ty,
+    ty: text,
     value: i64,
-    // What was known before the call. It is all that holds where the call gives no value.
+    callee: text, // routine_id()
+    args: code.Term[],
+    // The exit itself, and what is known of it whether it has a value or not.
+    defined: i64,
+    failed: i64,
+    never_fails: bool, // as its declaration says
     before: mut values.Values*,
 }
 
@@ -52,6 +63,8 @@ struct Target {
 struct Checker {
     unit: ast.Unit,
     headers: ast.Unit[],
+    units: ast.Unit[], // both
+    table: types.Table,
     checks: check_list.ChunkChain,
     clauses: clause_list.ChunkChain,
     failed: bool,
@@ -62,6 +75,7 @@ struct Checker {
     declared: Target, // where the contract of the routine is
     inputs: Binding[], // the parameters, under their names in 'declared'
     steps: step_list.ChunkChain, // of the block being made
+    plain: bool, // in a condition that has to be one expression: no steps
     numbers: i64, // variables and exits so far
     known: mut values.Values*,
     // Some inputs do get here: all those that 'known' allows.
@@ -101,12 +115,12 @@ fn find_header(headers: ast.Unit[], module: text) -> ast.Unit or none {
 
 // Whether both take the same shapes in the same order, so that a call cannot tell them
 // apart and an implementation of one belongs to the other.
-fn same_inputs(a: ast.Routine, b: ast.Routine) -> bool {
+fn same_inputs(t: types.Table, a: ast.Routine, b: ast.Routine) -> bool {
     if !a.name.eq(b.name) || a.sig.params.len() != b.sig.params.len() {
         return false
     }
     for i, p in a.sig.params {
-        if ast.shape(p.ty) != ast.shape(b.sig.params[i].ty) {
+        if !t.shape(p.ty).eq(t.shape(b.sig.params[i].ty)) {
             return false
         }
     }
@@ -117,21 +131,21 @@ fn same_signature(a: ast.Signature, b: ast.Signature) -> bool
     requires a.params.len() == b.params.len()
 {
     for i, p in a.params {
-        if p.ty != b.params[i].ty {
+        if !p.ty.eq(b.params[i].ty) {
             return false
         }
     }
-    return a.returns == b.returns && a.optional == b.optional
+    return a.returns.eq(b.returns) && a.optional == b.optional
 }
 
 fn line_of(pos: report.Pos) -> text {
     return "line #{pos.line}"
 }
 
-fn duplicate_in(unit: ast.Unit) -> report.Problem or none {
+fn duplicate_in(t: types.Table, unit: ast.Unit) -> report.Problem or none {
     for i, r in unit.routines {
         for j in 0..<i {
-            if same_inputs(r, unit.routines[j]) {
+            if same_inputs(t, r, unit.routines[j]) {
                 return report.rejected("duplicate", unit.file, r.pos, "'#{r.name}' takes the same inputs as the one at #{line_of(unit.routines[j].pos)}")
             }
         }
@@ -139,6 +153,29 @@ fn duplicate_in(unit: ast.Unit) -> report.Problem or none {
             for m in 0..<k {
                 if p.name.eq(r.sig.params[m].name) {
                     return report.rejected("duplicate", unit.file, p.pos, "'#{p.name}' is already a parameter")
+                }
+            }
+        }
+    }
+    for i, d in unit.data {
+        for j in 0..<i {
+            if d.name.eq(unit.data[j].name) {
+                return report.rejected("duplicate", unit.file, d.pos, "'#{d.name}' is already a type at #{line_of(unit.data[j].pos)}")
+            }
+        }
+        if let ast.DataKind.Record(fields) = d.kind {
+            for k, f in fields {
+                for m in 0..<k {
+                    if f.name.eq(fields[m].name) {
+                        return report.rejected("duplicate", unit.file, f.pos, "'#{f.name}' is already a field")
+                    }
+                }
+            }
+        }
+        if let ast.DataKind.Variants(cases) = d.kind {
+            for k, c in cases {
+                if is_taken(unit, c.name, i, k) {
+                    return report.rejected("duplicate", unit.file, c.pos, "'#{c.name}' already names a value here")
                 }
             }
         }
@@ -153,11 +190,48 @@ fn duplicate_in(unit: ast.Unit) -> report.Problem or none {
     return none
 }
 
+// Whether a routine or an earlier case has the name of case k of the i-th type.
+fn is_taken(unit: ast.Unit, name: text, i: i64, k: i64) -> bool {
+    for r in unit.routines {
+        if r.name.eq(name) {
+            return true
+        }
+    }
+    for j, d in unit.data {
+        if let ast.DataKind.Variants(cases) = d.kind {
+            for m, c in cases {
+                if (j < i || j == i && m < k) && c.name.eq(name) {
+                    return true
+                }
+            }
+        }
+    }
+    return false
+}
+
+// A module has one set of names for its data, public and private.
+fn Checker.#match_data(own: ast.Unit) {
+    for d in self->unit.data {
+        for o in own.data {
+            if o.name.eq(d.name) {
+                self->#reject("duplicate", d.pos, "'#{d.name}' is a type of #{own.file} already")
+            }
+        }
+        if let ast.DataKind.Variants(cases) = d.kind {
+            for c in cases {
+                if is_taken(own, c.name, own.data.len(), 0) {
+                    self->#reject("duplicate", c.pos, "'#{c.name}' names a value of #{own.file} already")
+                }
+            }
+        }
+    }
+}
+
 fn Checker.#match_header(own: ast.Unit) {
     for r in self->unit.routines {
         let mut found: bool = false
         for d in own.routines {
-            if !same_inputs(r, d) {
+            if !same_inputs(self->table, r, d) {
                 continue
             }
             found = true
@@ -174,7 +248,7 @@ fn Checker.#match_header(own: ast.Unit) {
     for d in own.routines {
         let mut found: bool = false
         for r in self->unit.routines {
-            if same_inputs(r, d) {
+            if same_inputs(self->table, r, d) {
                 found = true
             }
         }
@@ -198,18 +272,65 @@ fn lookup(names: binding_list.ChunkChain, name: text) -> Binding or none {
     return none
 }
 
-fn is_number(ty: ast.Ty) -> bool {
-    return ty == ast.Ty.Integer || ty == ast.Ty.Rational
+fn is_number(ty: text) -> bool {
+    return ty.eq("ℤ") || ty.eq("ℚ")
+}
+
+fn true_of(value: i64) -> values.Formula* {
+    return new values.Formula.Is(values.Is { value: value, truth: true })
+}
+
+// A value of which only what self->known has is known.
+fn typed(ty: text, value: i64, term: code.Term*) -> Typed {
+    return Typed { ty: ty, value: value, term: term, formula: true_of(value) }
 }
 
 fn Checker.#nothing() -> Typed {
-    return Typed { ty: ast.Ty.Integer, value: self->known->#computed(), term: new code.Term.Bool(false) }
+    return typed("ℤ", self->known->#computed(), new code.Term.Bool(false))
 }
 
-fn Checker.#need(got: ast.Ty, want: ast.Ty, pos: report.Pos) {
-    if got != ast.shape(want) {
-        self->#reject("type", pos, "expected #{ast.ty_name(want)}, got #{ast.ty_name(got)}")
+fn fits(got: text, shape: text) -> bool {
+    if types.is_empty_seq(got) {
+        if let _ = types.element(shape) {
+            return true
+        }
     }
+    return got.eq(shape)
+}
+
+// An empty literal is of the type that is wanted.
+fn Checker.coerced(got: Typed, want: text) -> Typed {
+    if types.is_empty_seq(got.ty) {
+        if let item = types.element(self->table.shape(want)) {
+            let term: code.Term* = new code.Term.Seq(code.SeqTerm { item: item, items: new [] })
+            return typed("Seq[#{item}]", got.value, term)
+        }
+    }
+    return got
+}
+
+fn Checker.#need(got: text, want: text, pos: report.Pos) {
+    if !fits(got, self->table.shape(want)) {
+        self->#reject("type", pos, "expected #{types.show(want)}, got #{types.show(got)}")
+    }
+}
+
+fn Checker.#push_step(s: code.Step, pos: report.Pos) {
+    if self->plain {
+        self->#unsupported(pos, "this in a condition of a contract or a type")
+    }
+    self->steps.#push(s)
+}
+
+// Keeps a value in a variable, so that its term is not computed again at each use.
+fn Checker.#bind(t: Typed, pos: report.Pos) -> Typed {
+    match *t.term {
+        code.Term.Var(_) | code.Term.Integer(_) | code.Term.Bool(_) | code.Term.Text(_) => { return t }
+        _ => {}
+    }
+    let v: code.Variable = code.Variable { id: self->#number(), ty: t.ty }
+    self->#push_step(code.Step.Set(code.SetStep { to: v, term: t.term }), pos)
+    return Typed { ty: t.ty, value: t.value, term: new code.Term.Var(v.id), formula: t.formula }
 }
 
 // The type is a shape: what is known of the value itself is in self->known.
@@ -219,41 +340,296 @@ fn Checker.#infer(e: ast.Expr*, names: binding_list.ChunkChain) -> Typed {
     }
     match *e {
         ast.Expr.Integer(w) => {
-            return Typed { ty: ast.Ty.Integer, value: self->known->#literal(w.word), term: new code.Term.Integer(w.word) }
+            return typed("ℤ", self->known->#literal(w.word), new code.Term.Integer(w.word))
+        }
+        ast.Expr.Text(w) => {
+            let v: i64 = self->known->#built(w.word, new [])
+            self->#set_length(v, self->known->#literal("#{text_len(w.word)}"))
+            return typed("Seq[Char]", v, new code.Term.Text(w.word))
         }
         ast.Expr.Word(w) => {
             if w.word.eq("true") || w.word.eq("false") {
                 return self->#truth(w.word.eq("true"), new code.Term.Bool(w.word.eq("true")))
             }
             if let b = lookup(names, w.word) {
-                return Typed { ty: ast.shape(b.ty), value: b.value, term: b.term }
+                return b.got
             }
             self->#reject("name", w.pos, "'#{w.word}' has no meaning here")
         }
         ast.Expr.Name(n) => {
             if let b = lookup(names, n.path[0]) {
-                if n.path.len() == 1 {
-                    return Typed { ty: ast.shape(b.ty), value: b.value, term: b.term }
+                let mut t: Typed = b.got
+                for i, name in n.path {
+                    if i > 0 && !self->failed {
+                        t = self->#field(t, name, n.pos)
+                    }
                 }
-                self->#reject("type", n.pos, "#{ast.ty_name(b.ty)} has no field '#{n.path[1]}'")
-            } else if self->names_routine(n) {
+                return t
+            }
+            if let c = self->find_case(n) {
+                if !c.payload.is_empty() {
+                    self->#reject("type", n.pos, "'#{c.name}' needs its arguments")
+                }
+                return self->#build(c, new [])
+            }
+            if self->names_routine(n) {
                 self->#unsupported(n.pos, "a function as a value")
             } else {
                 self->#reject("name", n.pos, "nothing here is named '#{n.path[0]}'")
             }
         }
+        ast.Expr.Seq(l) => { return self->#infer_seq(l, names) }
+        ast.Expr.Set(l) => { self->#unsupported(l.pos, "a set anywhere but after '∈'") }
+        ast.Expr.Index(i) => { return self->#infer_index(i, names) }
+        ast.Expr.Field(f) => { return self->#field(self->#infer(f.base, names), f.name, f.pos) }
+        ast.Expr.Record(x) => { return self->#infer_record(x, names) }
+        ast.Expr.If(i) => { return self->#infer_if(i, names) }
         ast.Expr.Unary(u) => {
             return self->#infer_unary(u, names)
         }
         ast.Expr.Binary(b) => {
+            if one_of(b.op, new ["∧", "∨", "⇒"]) {
+                return self->#infer_short(b, names)
+            }
+            if one_of(b.op, new ["∈", "∉"]) {
+                return self->#infer_in(b, names)
+            }
             return self->#infer_binary(b, names)
         }
-        ast.Expr.Call(c) => {
-            // It would have to be shown that the call does not fail.
-            self->#unsupported(c.pos, "a call inside an expression")
-        }
+        ast.Expr.Call(c) => { return self->#infer_call(c, names) }
     }
     return self->#nothing()
+}
+
+fn text_len(spelling: text) -> i64 {
+    let mut n: i64 = -2
+    let mut escaped: bool = false
+    for b in spelling {
+        let v: i64 = b.to_i64()
+        if b == '\\' && !escaped {
+            escaped = true
+        } else if v < 128 || v > 191 {
+            escaped = false
+            n = n + 1
+        }
+    }
+    return n
+}
+
+fn Checker.#length(seq: i64) -> i64
+    ensures result >= 0
+{
+    let n: i64 = self->known->#built("len", new [seq])
+    self->known->#set_natural(n)
+    return n
+}
+
+fn Checker.#set_length(seq: i64, n: i64)
+    requires n >= 0
+{
+    self->known->#unite(self->#length(seq), n)
+}
+
+fn Checker.#in_range(i: i64, seq: i64) -> values.Formula*
+    requires i >= 0
+{
+    let n: i64 = self->#length(seq)
+    return values.both(self->known->at_least(i, self->#zero(), 0), self->known->at_least(n, i, 1))
+}
+
+fn Checker.#zero() -> i64
+    ensures result >= 0
+{
+    return self->known->#literal("0")
+}
+
+fn Checker.#field(t: Typed, name: text, pos: report.Pos) -> Typed {
+    if self->failed {
+        return self->#nothing()
+    }
+    let fields: ast.Param[] = self->table.fields(t.ty) or new []
+    for i, f in fields {
+        if f.name.eq(name) {
+            let mut v: i64 = 0
+            if let parts = self->known->parts_of(t.value, "record #{t.ty}") {
+                v = parts[i]
+            } else {
+                v = self->known->#built(".#{name}", new [t.value])
+            }
+            self->#learn(v, f.ty)
+            let term: code.Term* = new code.Term.Field(code.PartTerm { ty: t.ty, whole: t.term, which: 0, part: i })
+            return typed(self->table.shape(f.ty), v, term)
+        }
+    }
+    self->#reject("type", pos, "#{types.show(t.ty)} has no field '#{name}'")
+    return self->#nothing()
+}
+
+fn Checker.#infer_seq(l: ast.ListExpr, names: binding_list.ChunkChain) -> Typed {
+    let mut item: text = ""
+    let mut ids: value_list.ChunkChain = value_list.make()
+    let mut terms: term_list.ChunkChain = term_list.make()
+    for i, e* in l.items {
+        let mut t: Typed = self->#infer(e, names)
+        if i == 0 {
+            item = t.ty
+        } else {
+            t = self->coerced(t, item)
+            self->#need(t.ty, item, ast.expr_pos(e))
+        }
+        ids.#push(t.value)
+        terms.#push(*t.term)
+    }
+    if types.is_empty_seq(item) {
+        self->#unsupported(l.pos, "an empty sequence in another one")
+    }
+    let v: i64 = self->known->#built("[]", ids.to_slice())
+    self->#set_length(v, self->known->#literal("#{l.items.len()}"))
+    return typed("Seq[#{item}]", v, new code.Term.Seq(code.SeqTerm { item: item, items: terms.to_slice() }))
+}
+
+fn Checker.#infer_index(x: ast.IndexExpr, names: binding_list.ChunkChain) -> Typed {
+    let base: Typed = self->#infer(x.base, names)
+    let index: Typed = self->#infer(x.index, names)
+    if self->failed {
+        return self->#nothing()
+    }
+    self->#need(index.ty, "ℤ", ast.expr_pos(x.index))
+    let item = types.element(base.ty) else {
+        self->#reject("type", x.pos, "#{types.show(base.ty)} has no items")
+        return self->#nothing()
+    }
+    if index.value < 0 || !self->known->proves(self->#in_range(index.value, base.value)) {
+        self->#unsupported(x.pos, "deciding whether this index is one of the sequence")
+        return self->#nothing()
+    }
+    let v: i64 = self->known->#built("index", new [base.value, index.value])
+    if base.value >= 0 {
+        for ty in self->known->types_of(base.value) {
+            if let t = types.element(ty) {
+                self->#learn(v, t)
+            }
+        }
+    }
+    return typed(item, v, new code.Term.Index(code.IndexTerm { base: base.term, index: index.term }))
+}
+
+fn Checker.#infer_record(x: ast.RecordExpr, names: binding_list.ChunkChain) -> Typed {
+    let ty: text = self->#type_at(x.name.pos, dotted(x.name.path))
+    let fields = self->table.fields(ty) else {
+        self->#reject("type", x.pos, "#{types.show(ty)} is no record")
+        return self->#nothing()
+    }
+    let got: mut Typed[] = new [; x.fields.len() + 1]
+    let place: mut i64[] = new [; x.fields.len() + 1]
+    for f in x.fields {
+        let mut at: i64 = -1
+        for i, d in fields {
+            if d.name.eq(f.name) {
+                at = i
+            }
+        }
+        for p in place {
+            if p == at {
+                self->#reject("type", f.pos, "'#{f.name}' has a value already")
+            }
+        }
+        if at < 0 {
+            self->#reject("type", f.pos, "#{types.show(ty)} has no field '#{f.name}'")
+            return self->#nothing()
+        }
+        got.#push(self->coerced(self->#infer(f.value, names), fields[at].ty))
+        place.#push(at)
+    }
+    if got.len() != fields.len() {
+        self->#reject("type", x.pos, "#{types.show(ty)} has #{fields.len()} fields, and #{got.len()} are given")
+    }
+    if self->failed {
+        return self->#nothing()
+    }
+    // The conditions are those of the finished record.
+    for k, g in got {
+        self->#receive(g, fields[place[k]].ty, "field", ast.expr_pos(x.fields[k].value), code.OptExit.None)
+    }
+    let mut ids: value_list.ChunkChain = value_list.make()
+    let mut terms: term_list.ChunkChain = term_list.make()
+    for i in 0..<fields.len() {
+        for k, p in place {
+            if p == i {
+                ids.#push(got[k].value)
+                terms.#push(*got[k].term)
+            }
+        }
+    }
+    let v: i64 = self->known->#built("record #{ty}", ids.to_slice())
+    return typed(ty, v, new code.Term.Record(code.BuildTerm { ty: ty, which: 0, parts: terms.to_slice() }))
+}
+
+fn dotted(path: text[]) -> text {
+    let mut s: text = path[0]
+    for i, p in path {
+        if i > 0 {
+            s = "#{s}.#{p}"
+        }
+    }
+    return s
+}
+
+// What was set aside while a part of an expression that may not be evaluated is checked.
+struct Aside {
+    known: mut values.Values*,
+    steps: step_list.ChunkChain,
+    reached: bool,
+    unclear: bool,
+}
+
+fn Checker.#enter(cond: values.Formula*) -> Aside {
+    let a: Aside = Aside { known: self->known, steps: self->steps, reached: self->reached, unclear: self->unclear }
+    self->known = a.known->copy()
+    self->steps = step_list.make()
+    self->#assume(cond)
+    self->reached = false
+    return a
+}
+
+// Returns the steps of the part.
+fn Checker.#leave(#a: Aside) -> code.Step[] {
+    let steps: code.Step[] = self->steps.to_slice()
+    let path: mut values.Values* = self->known
+    self->known = a.known
+    self->known->#leave(path)
+    self->steps = a.steps
+    self->reached = a.reached && !self->called
+    self->unclear = a.unclear
+    return steps
+}
+
+fn Checker.#infer_if(x: ast.IfExpr, names: binding_list.ChunkChain) -> Typed {
+    let cond: Typed = self->#infer(x.cond, names)
+    self->#need(cond.ty, "Bool", ast.expr_pos(x.cond))
+    let aside: Aside = self->#enter(cond.formula)
+    let mut yes: Typed = self->#infer(x.yes, names)
+    let mut natural: bool = yes.value >= 0 && self->known->is_natural(yes.value)
+    let yes_steps: code.Step[] = self->#leave(#aside)
+    let other: Aside = self->#enter(values.negation(cond.formula))
+    let mut no: Typed = self->#infer(x.no, names)
+    natural = natural && no.value >= 0 && self->known->is_natural(no.value)
+    let no_steps: code.Step[] = self->#leave(#other)
+    yes = self->coerced(yes, no.ty)
+    no = self->coerced(no, yes.ty)
+    self->#need(no.ty, yes.ty, ast.expr_pos(x.no))
+    let v: code.Variable = code.Variable { id: self->#number(), ty: yes.ty }
+    self->#push_step(code.Step.Pick(code.PickStep {
+        to: v,
+        cond: cond.term,
+        yes: code.Side { steps: yes_steps, value: yes.term },
+        no: code.Side { steps: no_steps, value: no.term },
+    }), x.pos)
+    let value: i64 = self->known->#computed()
+    if natural {
+        self->known->#set_natural(value)
+    }
+    return typed(yes.ty, value, new code.Term.Var(v.id))
 }
 
 fn Checker.#bool(b: bool) -> i64
@@ -266,7 +642,7 @@ fn Checker.#bool(b: bool) -> i64
 }
 
 fn Checker.#truth(b: bool, term: code.Term*) -> Typed {
-    return Typed { ty: ast.Ty.Bool, value: self->#bool(b), term: term }
+    return Typed { ty: "Bool", value: self->#bool(b), term: term, formula: new values.Formula.Truth(b) }
 }
 
 fn Checker.#is_known(v: i64, b: bool) -> bool
@@ -275,23 +651,41 @@ fn Checker.#is_known(v: i64, b: bool) -> bool
     return self->known->compare(v, self->#bool(b)) == values.Relation.Same
 }
 
+// A Bool with this condition. Its value is a literal when that is plain from the operands.
+fn Checker.#condition(f: values.Formula*, term: code.Term*) -> Typed {
+    if let values.Formula.Truth(b) = *f {
+        return self->#truth(b, term)
+    }
+    if let values.Formula.Is(i) = *f {
+        if i.value >= 0 && (self->#is_known(i.value, true) || self->#is_known(i.value, false)) {
+            return self->#truth(self->#is_known(i.value, i.truth), term)
+        }
+        if i.truth {
+            return Typed { ty: "Bool", value: i.value, term: term, formula: f }
+        }
+    }
+    return Typed { ty: "Bool", value: self->known->#computed(), term: term, formula: f }
+}
+
 fn Checker.#infer_unary(u: ast.UnaryExpr, names: binding_list.ChunkChain) -> Typed {
     if u.op.eq("−") {
         if let ast.Expr.Integer(w) = *u.operand {
-            return Typed { ty: ast.Ty.Integer, value: self->known->#literal("-#{w.word}"), term: new code.Term.Integer("-#{w.word}") }
+            return typed("ℤ", self->known->#literal("-#{w.word}"), new code.Term.Integer("-#{w.word}"))
         }
     }
     let x: Typed = self->#infer(u.operand, names)
-    if u.op.eq("¬") {
-        self->#need(x.ty, ast.Ty.Bool, u.pos)
-    } else if !is_number(x.ty) {
-        self->#reject("type", u.pos, "'−' needs a number, got #{ast.ty_name(x.ty)}")
-    }
     let term: code.Term* = new code.Term.Unary(code.UnaryTerm { op: u.op, operand: x.term })
-    if self->#is_known(x.value, true) || self->#is_known(x.value, false) {
-        return self->#truth(self->#is_known(x.value, false), term)
+    if u.op.eq("¬") {
+        self->#need(x.ty, "Bool", u.pos)
+        return self->#condition(values.negation(x.formula), term)
     }
-    return Typed { ty: x.ty, value: self->known->#computed(), term: term }
+    if !is_number(x.ty) {
+        self->#reject("type", u.pos, "'−' needs a number, got #{types.show(x.ty)}")
+    }
+    if !x.ty.eq("ℤ") {
+        return typed(x.ty, self->known->#computed(), term)
+    }
+    return typed(x.ty, self->known->#sum(self->#zero(), x.value, -1), term)
 }
 
 fn one_of(op: text, all: text[]) -> bool {
@@ -303,44 +697,403 @@ fn one_of(op: text, all: text[]) -> bool {
     return false
 }
 
-fn Checker.#infer_binary(b: ast.BinaryExpr, names: binding_list.ChunkChain) -> Typed {
+// The right side is evaluated only when the left does not settle the result.
+fn Checker.#infer_short(b: ast.BinaryExpr, names: binding_list.ChunkChain) -> Typed {
     let x: Typed = self->#infer(b.left, names)
+    let mut goes_on: values.Formula* = x.formula
+    if b.op.eq("∨") {
+        goes_on = values.negation(x.formula)
+    }
+    let aside: Aside = self->#enter(goes_on)
     let y: Typed = self->#infer(b.right, names)
-    let mut ty: ast.Ty = ast.Ty.Bool
-    let mut fits: bool = false
-    if one_of(b.op, new ["+", "−", "×"]) {
-        fits = is_number(x.ty) && is_number(y.ty)
-        ty = ast.Ty.Integer
-        if x.ty == ast.Ty.Rational || y.ty == ast.Ty.Rational {
-            ty = ast.Ty.Rational
+    let steps: code.Step[] = self->#leave(#aside)
+    if !self->failed && (!x.ty.eq("Bool") || !y.ty.eq("Bool")) {
+        self->#wrong_operands(b, x, y)
+    }
+    let mut f: values.Formula* = values.both(x.formula, y.formula)
+    if b.op.eq("∨") {
+        f = values.either(x.formula, y.formula)
+    } else if b.op.eq("⇒") {
+        f = values.either(values.negation(x.formula), y.formula)
+    }
+    if steps.is_empty() {
+        let term: code.Term* = new code.Term.Binary(code.BinaryTerm { op: b.op, operands: "Bool", left: x.term, right: y.term })
+        return self->#condition(f, term)
+    }
+    let v: code.Variable = code.Variable { id: self->#number(), ty: "Bool" }
+    let right: code.Side = code.Side { steps: steps, value: y.term }
+    let mut yes: code.Side = right
+    let mut no: code.Side = code.Side { steps: new [], value: new code.Term.Bool(!b.op.eq("∧")) }
+    if b.op.eq("∨") {
+        yes = no
+        no = right
+    }
+    self->#push_step(code.Step.Pick(code.PickStep { to: v, cond: x.term, yes: yes, no: no }), b.pos)
+    return self->#condition(f, new code.Term.Var(v.id))
+}
+
+fn Checker.#wrong_operands(b: ast.BinaryExpr, x: Typed, y: Typed) {
+    self->#reject("type", b.pos, "'#{b.op}' does not take #{types.show(x.ty)} and #{types.show(y.ty)}")
+}
+
+// 'x ∈ indices(xs)' and 'x ∈ {a, b}'
+fn Checker.#infer_in(b: ast.BinaryExpr, names: binding_list.ChunkChain) -> Typed {
+    let mut x: Typed = self->#infer(b.left, names)
+    let inside: bool = b.op.eq("∈")
+    let mut f: values.Formula* = new values.Formula.Truth(false)
+    let mut term: code.Term* = new code.Term.Bool(false)
+    if let ast.Expr.Set(l) = *b.right {
+        x = self->#bind(x, b.pos)
+        let mut open: bool = false
+        for e* in l.items {
+            let y: Typed = self->coerced(self->#infer(e, names), x.ty)
+            if self->failed {
+                return self->#nothing()
+            }
+            if !fits(x.ty, y.ty) {
+                self->#wrong_operands(b, x, y)
+            }
+            let same: values.Relation = self->known->compare(x.value, y.value)
+            if same == values.Relation.Same {
+                f = new values.Formula.Truth(true)
+            }
+            open = open || same == values.Relation.Open
+            let equal: code.Term* = new code.Term.Binary(code.BinaryTerm { op: "=", operands: x.ty, left: x.term, right: y.term })
+            term = new code.Term.Binary(code.BinaryTerm { op: "∨", operands: "Bool", left: term, right: equal })
         }
-    } else if one_of(b.op, new ["∧", "∨", "⇒", "⇔"]) {
-        fits = x.ty == ast.Ty.Bool && y.ty == ast.Ty.Bool
+        if let values.Formula.Truth(t) = *f {
+            if !t && open {
+                f = true_of(self->known->#computed())
+            }
+        }
+    } else if let ast.Expr.Call(c) = *b.right {
+        if !self->is_builtin(c.callee, names, "indices") || c.args.len() != 1 {
+            self->#unsupported(c.pos, "a computed set")
+            return self->#nothing()
+        }
+        let seq: Typed = self->#infer(&c.args[0], names)
+        self->#need(x.ty, "ℤ", b.pos)
+        if self->failed {
+            return self->#nothing()
+        }
+        let _ = types.element(seq.ty) else {
+            self->#reject("type", c.pos, "'indices' needs a sequence, got #{types.show(seq.ty)}")
+            return self->#nothing()
+        }
+        f = self->#in_range(x.value, seq.value)
+        term = new code.Term.IsIndex(code.IndexTerm { base: seq.term, index: x.term })
+    } else {
+        self->#unsupported(b.pos, "'#{b.op}' with this on its right")
+    }
+    if !inside {
+        f = values.negation(f)
+        term = new code.Term.Unary(code.UnaryTerm { op: "¬", operand: term })
+    }
+    return self->#condition(f, term)
+}
+
+fn Checker.#infer_binary(b: ast.BinaryExpr, names: binding_list.ChunkChain) -> Typed {
+    let mut x: Typed = self->#infer(b.left, names)
+    let mut y: Typed = self->#infer(b.right, names)
+    if self->failed {
+        return self->#nothing()
+    }
+    x = self->coerced(x, y.ty)
+    y = self->coerced(y, x.ty)
+    let term: code.Term* = new code.Term.Binary(code.BinaryTerm { op: b.op, operands: x.ty, left: x.term, right: y.term })
+    let whole: bool = x.ty.eq("ℤ") && y.ty.eq("ℤ")
+    if one_of(b.op, new ["+", "−", "×"]) {
+        if !is_number(x.ty) || !is_number(y.ty) {
+            self->#wrong_operands(b, x, y)
+        } else if !whole {
+            return typed("ℚ", self->known->#computed(), term)
+        } else if b.op.eq("+") {
+            return typed("ℤ", self->known->#sum(x.value, y.value, 1), term)
+        } else if b.op.eq("−") {
+            return typed("ℤ", self->known->#sum(x.value, y.value, -1), term)
+        } else {
+            return typed("ℤ", self->known->#product(x.value, y.value), term)
+        }
+    } else if b.op.eq("++") {
+        if let _ = types.element(x.ty) {
+            if x.ty.eq(y.ty) {
+                let v: i64 = self->known->#built("++", new [x.value, y.value])
+                self->#set_length(v, self->known->#sum(self->#length(x.value), self->#length(y.value), 1))
+                return typed(x.ty, v, term)
+            }
+        }
+        self->#wrong_operands(b, x, y)
+    } else if b.op.eq("⇔") {
+        if x.ty.eq("Bool") && y.ty.eq("Bool") {
+            return self->#condition(self->same(x, y), term)
+        }
+        self->#wrong_operands(b, x, y)
     } else if one_of(b.op, new ["=", "≠"]) {
-        fits = x.ty == y.ty
+        if x.ty.eq(y.ty) {
+            let mut f: values.Formula* = self->same(x, y)
+            if b.op.eq("≠") {
+                f = values.negation(f)
+            }
+            return self->#condition(f, term)
+        }
+        self->#wrong_operands(b, x, y)
     } else if one_of(b.op, new ["<", "≤", ">", "≥"]) {
-        fits = is_number(x.ty) && x.ty == y.ty
+        if !is_number(x.ty) || !x.ty.eq(y.ty) {
+            self->#wrong_operands(b, x, y)
+        } else if !whole {
+            return self->#condition(true_of(self->known->#computed()), term)
+        } else if b.op.eq("<") {
+            return self->#condition(self->known->at_least(y.value, x.value, 1), term)
+        } else if b.op.eq("≤") {
+            return self->#condition(self->known->at_least(y.value, x.value, 0), term)
+        } else if b.op.eq(">") {
+            return self->#condition(self->known->at_least(x.value, y.value, 1), term)
+        } else {
+            return self->#condition(self->known->at_least(x.value, y.value, 0), term)
+        }
     } else {
         self->#unsupported(b.pos, "'#{b.op}'")
     }
-    if !fits {
-        self->#reject("type", b.pos, "'#{b.op}' does not take #{ast.ty_name(x.ty)} and #{ast.ty_name(y.ty)}")
+    return self->#nothing()
+}
+
+fn Checker.same(x: Typed, y: Typed) -> values.Formula* {
+    match self->known->compare(x.value, y.value) {
+        values.Relation.Same => { return new values.Formula.Truth(true) }
+        values.Relation.Different => { return new values.Formula.Truth(false) }
+        values.Relation.Open => {}
     }
-    let term: code.Term* = new code.Term.Binary(code.BinaryTerm { op: b.op, operands: x.ty, left: x.term, right: y.term })
-    let same: values.Relation = self->known->compare(x.value, y.value)
-    let is_true: bool = self->#is_known(x.value, true) || self->#is_known(y.value, true)
-    let is_false: bool = self->#is_known(x.value, false) || self->#is_known(y.value, false)
-    let both: bool = same == values.Relation.Same
-    if one_of(b.op, new ["=", "⇔", "≠"]) && same != values.Relation.Open {
-        return self->#truth(both != b.op.eq("≠"), term)
+    if x.ty.eq("Bool") && !(is_value(x) && is_value(y)) {
+        return values.iff(x.formula, y.formula)
     }
-    if b.op.eq("∧") && (is_false || is_true && both) {
-        return self->#truth(!is_false, term)
+    return new values.Formula.Same(values.Pair { a: x.value, b: y.value, same: true, integers: x.ty.eq("ℤ") })
+}
+
+// Whether all that is known of a Bool is in its value.
+fn is_value(t: Typed) -> bool {
+    match *t.formula {
+        values.Formula.Truth(_) => { return true }
+        values.Formula.Is(i) => { return i.truth && i.value == t.value }
+        _ => { return false }
     }
-    if b.op.eq("∨") && (is_true || is_false && both) {
-        return self->#truth(is_true, term)
+}
+
+// Constructors and what is built in
+
+struct CaseRef {
+    ty: text,
+    which: i64,
+    name: text,
+    payload: text[],
+}
+
+fn Checker.find_case(n: ast.NameExpr) -> CaseRef or none {
+    let mut module: text = self->unit.module
+    if n.path.len() > 2 {
+        return none
     }
-    return Typed { ty: ty, value: self->known->#computed(), term: term }
+    if n.path.len() == 2 {
+        let h = self->used_header(n.path[0])?
+        module = h.module
+    }
+    for d in self->table.defs {
+        let own: bool = n.path.len() == 1 && d.unit.file.eq(self->unit.file)
+        if !d.unit.module.eq(module) || !own && !d.unit.file.ends_with(".spec.wh") {
+            continue
+        }
+        if let ast.DataKind.Variants(cases) = d.data.kind {
+            for i, c in cases {
+                if c.name.eq(n.path[n.path.len() - 1]) {
+                    return CaseRef { ty: d.ty, which: i, name: c.name, payload: c.payload }
+                }
+            }
+        }
+    }
+    return none
+}
+
+fn case_key(c: CaseRef) -> text {
+    return "case #{c.ty}.#{c.name}"
+}
+
+fn Checker.#build(c: CaseRef, parts: Typed[]) -> Typed {
+    let mut ids: value_list.ChunkChain = value_list.make()
+    let mut terms: term_list.ChunkChain = term_list.make()
+    for p in parts {
+        ids.#push(p.value)
+        terms.#push(*p.term)
+    }
+    let v: i64 = self->known->#built(case_key(c), ids.to_slice())
+    return typed(c.ty, v, new code.Term.Case(code.BuildTerm { ty: c.ty, which: c.which, parts: terms.to_slice() }))
+}
+
+fn Checker.is_builtin(n: ast.NameExpr, names: binding_list.ChunkChain, name: text) -> bool {
+    if n.path.len() != 1 || !n.path[0].eq(name) || self->names_routine(n) {
+        return false
+    }
+    if let _ = lookup(names, name) {
+        return false
+    }
+    if let _ = self->find_case(n) {
+        return false
+    }
+    return true
+}
+
+// Whether the call is of a function, not of a constructor or of what is built in.
+fn Checker.calls_function(c: ast.CallExpr, names: binding_list.ChunkChain) -> bool {
+    if self->is_builtin(c.callee, names, "Code") {
+        return false
+    }
+    if let _ = lookup(names, c.callee.path[0]) {
+        return true
+    }
+    if let _ = self->find_case(c.callee) {
+        return false
+    }
+    return true
+}
+
+fn Checker.#infer_call(c: ast.CallExpr, names: binding_list.ChunkChain) -> Typed {
+    if self->calls_function(c, names) {
+        if self->plain {
+            self->#unsupported(c.pos, "a call in a condition of a contract or a type")
+            return self->#nothing()
+        }
+        let called = self->#call(c, names, false) else {
+            return self->#nothing()
+        }
+        if !called.never_fails {
+            self->#unsupported(c.pos, "a call inside an expression of a function not declared with 'failed ⇔ false'")
+        }
+        return self->#take(called)
+    }
+    if self->is_builtin(c.callee, names, "Code") {
+        return self->#infer_code(c, names)
+    }
+    let which = self->find_case(c.callee) else {
+        return self->#nothing()
+    }
+    if which.payload.len() != c.args.len() {
+        self->#reject("arguments", c.pos, "'#{which.name}' takes #{which.payload.len()} arguments, not #{c.args.len()}")
+        return self->#nothing()
+    }
+    let mut parts: typed_list.ChunkChain = typed_list.make()
+    for i, a* in c.args {
+        let t: Typed = self->coerced(self->#infer(a, names), which.payload[i])
+        self->#receive(t, which.payload[i], "argument", ast.expr_pos(a), code.OptExit.None)
+        parts.#push(t)
+    }
+    if self->failed {
+        return self->#nothing()
+    }
+    return self->#build(which, parts.to_slice())
+}
+
+// That a number is one of a Char: 0 to 0x10FFFF without the surrogates.
+fn Checker.#is_scalar(n: i64) -> values.Formula*
+    requires n >= 0
+{
+    let mut limits: value_list.ChunkChain = value_list.make()
+    for l in new ["55295", "57344", "1114111"] {
+        limits.#push(self->known->#literal(l))
+    }
+    let at: i64[] = limits.to_slice()
+    let low: values.Formula* = self->known->at_least(at[0], n, 0)
+    let high: values.Formula* = self->known->at_least(n, at[1], 0)
+    let range: values.Formula* = values.both(self->known->at_least(n, self->#zero(), 0), self->known->at_least(at[2], n, 0))
+    return values.both(range, values.either(low, high))
+}
+
+fn Checker.#infer_code(c: ast.CallExpr, names: binding_list.ChunkChain) -> Typed {
+    if c.args.len() != 1 {
+        self->#reject("arguments", c.pos, "'Code' takes one integer")
+        return self->#nothing()
+    }
+    let n: Typed = self->#infer(&c.args[0], names)
+    self->#need(n.ty, "ℤ", c.pos)
+    if self->failed {
+        return self->#nothing()
+    }
+    if !self->known->proves(self->#is_scalar(n.value)) {
+        self->#unsupported(c.pos, "deciding whether this is the number of a Char")
+    }
+    return typed("Char", self->known->#built("char", new [n.value]), new code.Term.Char(n.term))
+}
+
+fn Checker.#code_of(c: Typed) -> Typed {
+    let v: i64 = self->known->#built("code", new [c.value])
+    self->known->#set_natural(v)
+    self->known->#assume(self->#is_scalar(v))
+    return typed("ℤ", v, new code.Term.Code(c.term))
+}
+
+// Types
+
+fn Checker.#type_at(pos: report.Pos, ty: text) -> text {
+    match types.type_of(self->units, self->unit, pos, ty) {
+        types.TypeResult.Ok(t) => { return t }
+        types.TypeResult.Err(p) => { self->#stop(p) }
+    }
+    return "ℤ"
+}
+
+// The condition of a type that is a subset, about this value.
+fn Checker.#subset_condition(d: types.Def, s: ast.Subset, t: Typed) -> Typed {
+    let mut names: binding_list.ChunkChain = binding_list.make()
+    names.#push(Binding { name: s.name, ty: s.base, got: t })
+    let unit: ast.Unit = self->unit
+    let plain: bool = self->plain
+    self->unit = d.unit
+    self->plain = true
+    let cond: Typed = self->#infer(s.cond, names)
+    self->#need(cond.ty, "Bool", d.data.pos)
+    self->unit = unit
+    self->plain = plain
+    return cond
+}
+
+// The value is known to belong to the type.
+fn Checker.#learn(v: i64, ty: text) {
+    if v < 0 || self->failed || self->table.shape(ty).eq(ty) {
+        return
+    }
+    if ty.eq("ℕ") {
+        self->known->#set_natural(v)
+        return
+    }
+    self->known->#set_member(v, ty)
+    if let d = self->table.def(ty) {
+        if let ast.DataKind.Subset(s) = d.data.kind {
+            self->#learn(v, s.base)
+            let t: Typed = typed(self->table.shape(ty), v, new code.Term.Bool(false))
+            self->known->#assume(self->#subset_condition(d, s, t).formula)
+        }
+    }
+}
+
+// What it takes to belong to the type, beyond the shape.
+fn Checker.#membership(t: Typed, ty: text) -> values.Formula* {
+    if t.value < 0 || self->failed || self->table.shape(ty).eq(ty) || self->known->is_member(t.value, ty) {
+        return new values.Formula.Truth(true)
+    }
+    if ty.eq("ℕ") {
+        if self->known->is_natural(t.value) {
+            return new values.Formula.Truth(true)
+        }
+        return self->known->at_least(t.value, self->#zero(), 0)
+    }
+    if let d = self->table.def(ty) {
+        if let ast.DataKind.Subset(s) = d.data.kind {
+            let base: values.Formula* = self->#membership(t, s.base)
+            return values.both(base, self->#subset_condition(d, s, t).formula)
+        }
+    }
+    if self->known->compare(self->#length(t.value), self->#zero()) == values.Relation.Same {
+        return new values.Formula.Truth(true)
+    }
+    // Items with a condition
+    return true_of(self->known->#computed())
 }
 
 // Calls
@@ -373,21 +1126,20 @@ fn Checker.names_routine(n: ast.NameExpr) -> bool {
     return false
 }
 
-fn accepts(r: ast.Routine, args: Typed[]) -> bool {
+fn Checker.accepts(r: ast.Routine, args: Typed[]) -> bool {
     if r.sig.params.len() != args.len() {
         return false
     }
     for i, p in r.sig.params {
-        if ast.shape(p.ty) != args[i].ty {
+        if !fits(args[i].ty, self->table.shape(p.ty)) {
             return false
         }
     }
     return true
 }
 
-// Shapes alone choose the routine. Two in one file never accept the same ones: that is a
-// duplicate.
-fn Checker.#resolve(c: ast.CallExpr, args: Typed[]) -> Target or none {
+// The declarations that the name of the call may stand for.
+fn Checker.#candidates(c: ast.CallExpr) -> Target[] {
     let path: text[] = c.callee.path
     let name: text = path[path.len() - 1]
     let mut places: ast.Unit[] = new [self->unit]
@@ -399,35 +1151,63 @@ fn Checker.#resolve(c: ast.CallExpr, args: Typed[]) -> Target or none {
     } else {
         let header = self->used_header(path[0]) else {
             self->#reject("name", c.pos, "nothing here is named '#{path[0]}'")
-            return none
+            return new []
         }
         if path.len() > 2 {
             self->#reject("name", c.pos, "a module has only one level of names")
-            return none
+            return new []
         }
         places = new [header]
     }
-    let mut named: bool = false
+    let mut found: target_list.ChunkChain = target_list.make()
     for u in places {
-        for r in u.routines {
-            if r.name.eq(name) {
-                named = true
-                if accepts(r, args) {
-                    return Target { unit: u, routine: r }
+        for t in u.routines {
+            // An implementation is no declaration of its own.
+            if t.name.eq(name) && t.kind != ast.RoutineKind.Impl {
+                found.#push(Target { unit: u, routine: t })
+            }
+        }
+    }
+    if found.len() == 0 {
+        if path.len() == 2 {
+            self->#reject("visibility", c.pos, "#{places[0].file} declares no '#{name}'")
+        } else if one_of(name, new ["indices", "dom", "Code"]) {
+            self->#unsupported(c.pos, "'#{name}' here")
+        } else {
+            self->#reject("name", c.pos, "nothing here is named '#{name}'")
+        }
+    }
+    return found.to_slice()
+}
+
+// Shapes alone choose the routine. Two in one file never accept the same ones: that is a
+// duplicate.
+fn Checker.#resolve(c: ast.CallExpr, all: Target[], args: Typed[]) -> Target or none {
+    for t in all {
+        if self->accepts(t.routine, args) {
+            return t
+        }
+    }
+    self->#reject("arguments", c.pos, "no '#{c.callee.path[c.callee.path.len() - 1]}' takes these arguments")
+    return none
+}
+
+fn never_fails(t: ast.Routine) -> bool {
+    for c in t.clauses {
+        if let ast.Expr.Word(w) = *c.cond {
+            if c.kind == ast.ClauseKind.Failed && w.word.eq("false") {
+                return true
+            }
+        }
+        if let ast.Expr.Unary(u) = *c.cond {
+            if let ast.Expr.Word(w) = *u.operand {
+                if c.kind == ast.ClauseKind.Post && u.op.eq("¬") && w.word.eq("failed") {
+                    return true
                 }
             }
         }
     }
-    if named {
-        self->#reject("arguments", c.pos, "no '#{name}' takes these arguments")
-    } else if path.len() == 2 {
-        self->#reject("visibility", c.pos, "#{places[0].file} declares no '#{name}'")
-    } else if one_of(name, new ["indices", "dom", "Code"]) {
-        self->#unsupported(c.pos, "'#{name}'")
-    } else {
-        self->#reject("name", c.pos, "nothing here is named '#{name}'")
-    }
-    return none
+    return false
 }
 
 // Steps
@@ -448,32 +1228,54 @@ fn Checker.function_name() -> text {
 // Where the call ends, it has kept its contract; what that says of a value holds from here.
 fn Checker.#call(c: ast.CallExpr, names: binding_list.ChunkChain, absence_ok: bool) -> Called or none {
     if let b = lookup(names, c.callee.path[0]) {
-        self->#reject("type", c.pos, "#{ast.ty_name(b.ty)} is not a function")
+        self->#reject("type", c.pos, "#{types.show(b.ty)} is not a function")
         return none
     }
-    let mut typed: typed_list.ChunkChain = typed_list.make()
-    let mut ids: value_list.ChunkChain = value_list.make()
-    let mut terms: term_list.ChunkChain = term_list.make()
-    for a* in c.args {
-        let t: Typed = self->#infer(a, names)
-        typed.#push(t)
-        ids.#push(t.value)
-        terms.#push(*t.term)
+    let all: Target[] = self->#candidates(c)
+    // Each argument is received before the next is evaluated. That takes its type, which
+    // depends on all of them when the name is overloaded.
+    let single: bool = all.len() == 1 && all[0].routine.sig.params.len() == c.args.len()
+    let at_start: i64 = self->steps.len()
+    let got: mut Typed[] = new [; c.args.len()]
+    for i, a* in c.args {
+        let mut t: Typed = self->#infer(a, names)
+        if self->failed {
+            return none
+        }
+        if single {
+            let ty: text = all[0].routine.sig.params[i].ty
+            t = self->coerced(t, ty)
+            if t.ty.eq(self->table.shape(ty)) {
+                self->#receive(t, ty, "argument", ast.expr_pos(a), code.OptExit.None)
+            }
+        }
+        got.#push(t)
     }
     if self->failed {
         return none
     }
-    let args: Typed[] = typed.to_slice()
-    let target: Target = self->#resolve(c, args)?
+    let target: Target = self->#resolve(c, all, got)?
     let sig: ast.Signature = target.routine.sig
     if sig.optional && !absence_ok {
         self->#reject("valueRequired", c.pos, "'#{target.routine.name}' may give no value, and one is needed here")
         return none
     }
-    for i, a in args {
-        self->#receive(a, sig.params[i].ty, "argument", ast.expr_pos(&c.args[i]), code.OptExit.None)
+    if !single {
+        let evaluated: i64 = self->steps.len()
+        for i, a in got {
+            got[i] = self->coerced(a, sig.params[i].ty)
+            self->#receive(got[i], sig.params[i].ty, "argument", ast.expr_pos(&c.args[i]), code.OptExit.None)
+        }
+        if evaluated > at_start && self->steps.len() > evaluated {
+            self->#unsupported(c.pos, "testing the arguments of this overloaded call in order")
+        }
     }
+    let args: Typed[] = got
+    let mut ids: value_list.ChunkChain = value_list.make()
+    let mut terms: term_list.ChunkChain = term_list.make()
     for a in args {
+        ids.#push(a.value)
+        terms.#push(*a.term)
         if self->known->is_computed(a.value) {
             self->unclear = true
         }
@@ -482,132 +1284,170 @@ fn Checker.#call(c: ast.CallExpr, names: binding_list.ChunkChain, absence_ok: bo
     self->called = true
     let exit: i64 = self->#number()
     let callee: text = code.routine_id(target.unit.file, target.routine.pos)
-    self->steps.#push(code.Step.Call(code.CallStep {
-        exit: code.Variable { id: exit, ty: ast.shape(sig.returns) },
+    self->#push_step(code.Step.Call(code.CallStep {
+        exit: code.Variable { id: exit, ty: self->table.shape(sig.returns) },
         callee: callee,
         args: terms.to_slice(),
-    }))
+    }), c.pos)
     let value: i64 = self->known->known_call(callee, ids.to_slice()) or self->known->#add()
+    let defined: i64 = self->known->#add()
+    let failed: i64 = self->known->#add()
+    let ended: Ended = Ended { exit: 0, defined: defined, failed: failed, value: value, formula: true_of(value) }
+    self->#use_contract(target, args, ended, false)
     let before: mut values.Values* = self->known->copy()
+    self->known->#unite(defined, self->#bool(true))
     self->known->#remember_call(callee, ids.to_slice(), value)
-    if sig.returns == ast.Ty.Natural {
-        self->known->#set_natural(value)
+    self->#learn(value, sig.returns)
+    self->#use_contract(target, args, ended, true)
+    return Called {
+        exit: exit,
+        optional: sig.optional,
+        ty: self->table.shape(sig.returns),
+        value: value,
+        callee: callee,
+        args: terms.to_slice(),
+        defined: defined,
+        failed: failed,
+        never_fails: never_fails(target.routine),
+        before: before,
     }
-    self->#use_contract(target, args, value)
-    return Called { exit: exit, optional: sig.optional, ty: ast.shape(sig.returns), value: value, before: before }
 }
 
-fn Checker.#use_contract(target: Target, args: Typed[], value: i64) {
+// Learns what the contract says of how the call ended, or with 'of_value' what more it says
+// where there is a value.
+fn Checker.#use_contract(target: Target, args: Typed[], e: Ended, of_value: bool) {
     let r: ast.Routine = target.routine
     let mut inputs: binding_list.ChunkChain = binding_list.make()
     for i, p in r.sig.params {
-        inputs.#push(Binding { name: p.name, ty: p.ty, value: args[i].value, term: args[i].term })
+        inputs.#push(Binding { name: p.name, ty: p.ty, got: args[i] })
     }
-    let e: Ended = Ended { exit: 0, defined: self->#bool(true), failed: self->known->#add(), value: value }
     // A problem in the contract is in the file of the contract.
     let caller: ast.Unit = self->unit
+    let plain: bool = self->plain
     self->unit = target.unit
+    self->plain = true
     for c in r.clauses {
         if c.kind == ast.ClauseKind.Pre {
             self->#unsupported(c.pos, "a call of a function with 'pre'")
         }
-        let names: binding_list.ChunkChain = clause_names(c.kind, inputs.to_slice(), r.sig.returns, e)
+        let names: binding_list.ChunkChain = clause_names(self->table, c.kind, inputs.to_slice(), r.sig.returns, e)
         let cond: Typed = self->#infer(c.cond, names)
-        self->#need(cond.ty, ast.Ty.Bool, c.pos)
-        // 'failed' may be either where there is a value.
-        if c.kind != ast.ClauseKind.Failed {
-            self->#assume(c.cond, names, true)
+        self->#need(cond.ty, "Bool", c.pos)
+        if of_value && c.kind != ast.ClauseKind.Failed {
+            self->#assume(cond.formula)
+        } else if !of_value && c.kind != ast.ClauseKind.Post && !self->known->is_computed(cond.value) {
+            if c.kind == ast.ClauseKind.Defined {
+                self->known->#unite(e.defined, cond.value)
+            } else {
+                self->known->#unite(e.failed, cond.value)
+            }
         }
     }
     self->unit = caller
+    self->plain = plain
 }
 
 // A clause sees the inputs and the parts of the exit that are settled before it.
-fn clause_names(kind: ast.ClauseKind, inputs: Binding[], returns: ast.Ty, e: Ended) -> binding_list.ChunkChain {
+fn exit_part(value: i64, term: code.Term*) -> Typed {
+    return typed("Bool", value, term)
+}
+
+fn clause_names(t: types.Table, kind: ast.ClauseKind, inputs: Binding[], returns: text, e: Ended) -> binding_list.ChunkChain {
     let mut names: binding_list.ChunkChain = binding_list.make()
     for b in inputs {
         names.#push(b)
     }
     if kind == ast.ClauseKind.Failed || kind == ast.ClauseKind.Post {
-        names.#push(Binding { name: "defined", ty: ast.Ty.Bool, value: e.defined, term: new code.Term.ExitDefined(e.exit) })
+        names.#push(Binding { name: "defined", ty: "Bool", got: exit_part(e.defined, new code.Term.ExitDefined(e.exit)) })
     }
     if kind == ast.ClauseKind.Post {
-        names.#push(Binding { name: "failed", ty: ast.Ty.Bool, value: e.failed, term: new code.Term.ExitFailed(e.exit) })
-        names.#push(Binding { name: "result", ty: returns, value: e.value, term: new code.Term.ExitValue(e.exit) })
+        names.#push(Binding { name: "failed", ty: "Bool", got: exit_part(e.failed, new code.Term.ExitFailed(e.exit)) })
+        names.#push(Binding {
+            name: "result",
+            ty: returns,
+            got: Typed { ty: t.shape(returns), value: e.value, term: new code.Term.ExitValue(e.exit), formula: e.formula },
+        })
     }
     return names
 }
 
-// From here on the condition is known to be 'truth'.
-fn Checker.#assume(e: ast.Expr*, names: binding_list.ChunkChain, truth: bool) {
+// From here on the condition holds.
+fn Checker.#assume(f: values.Formula*) {
     if self->failed {
         return
     }
-    if let ast.Expr.Unary(u) = *e {
-        if u.op.eq("¬") {
-            self->#assume(u.operand, names, !truth)
-            return
-        }
-    }
-    if let ast.Expr.Binary(b) = *e {
-        if b.op.eq("∧") && truth || b.op.eq("∨") && !truth {
-            self->#assume(b.left, names, truth)
-            self->#assume(b.right, names, truth)
-            return
-        }
-        if one_of(b.op, new ["=", "⇔"]) && truth || b.op.eq("≠") && !truth {
-            let x: Typed = self->#infer(b.left, names)
-            let y: Typed = self->#infer(b.right, names)
-            self->#unite(x.value, y.value)
-            return
-        }
-    }
-    let v: Typed = self->#infer(e, names)
-    self->#unite(v.value, self->#bool(truth))
-}
-
-fn Checker.#unite(a: i64, b: i64)
-    requires a >= 0 && b >= 0
-{
-    let settled: bool = self->known->compare(a, b) == values.Relation.Same
-    if !settled && (self->known->is_computed(a) || self->known->is_computed(b)) {
+    if self->known->is_obscure(f) {
         self->unclear = true
+    }
+    if !self->keeps_reached(f) {
         self->reached = false
     }
-    self->known->#unite(a, b)
+    self->known->#assume(f)
     if self->known->is_contradictory() {
         self->reached = false
     }
 }
 
+// Whether some of the inputs that get here surely meet the condition too, unless it
+// contradicts what is known.
+fn Checker.keeps_reached(f: values.Formula*) -> bool {
+    match *f {
+        values.Formula.Truth(b) => { return b }
+        values.Formula.Is(i) => { return i.value >= 0 && !self->known->is_derived(i.value) }
+        values.Formula.Same(p) => {
+            if p.a < 0 || p.b < 0 || !p.same || !self->known->is_free() {
+                return false
+            }
+            return !self->known->is_derived(p.a) && !self->known->is_derived(p.b)
+        }
+        values.Formula.Both(t) => { return self->keeps_reached(t.left) && self->keeps_reached(t.right) }
+        _ => { return false }
+    }
+}
+
 // Memberships
 
-fn Checker.#receive(got: Typed, ty: ast.Ty, kind: text, pos: report.Pos, of_exit: code.OptExit) {
+fn Checker.#receive(got: Typed, ty: text, kind: text, pos: report.Pos, of_exit: code.OptExit) {
     self->#need(got.ty, ty, pos)
-    if self->failed || ty != ast.Ty.Natural || self->known->is_natural(got.value) {
+    if self->failed || got.value < 0 {
         return
     }
-    if self->reached && !self->known->is_computed(got.value) {
-        // A value is a constant or an input here, and nothing limits an input of type ℤ.
-        if self->known->is_negative(got.value) {
-            self->#reject("membership", pos, "a negative number is not in ℕ")
-        } else {
-            self->#reject("membership", pos, "this input can be −1, which is not in ℕ")
+    let f: values.Formula* = self->#membership(got, ty)
+    if let values.Formula.Truth(b) = *f {
+        if b {
+            return
         }
+    }
+    let derived: bool = self->known->is_derived(got.value)
+    if self->reached {
+        // A value that is not derived is a constant or an input here, and nothing limits an
+        // input of type ℤ.
+        if ty.eq("ℕ") && !derived && !self->known->is_negative(got.value) && self->known->is_free() {
+            self->#reject("membership", pos, "this input can be −1, which is not in ℕ")
+            return
+        }
+        if self->known->proves(values.negation(f)) {
+            self->#reject("membership", pos, "this value is never in #{types.show(ty)}")
+            return
+        }
+    }
+    if self->known->proves(f) {
+        self->#learn(got.value, ty)
         return
     }
-    if self->known->is_negative(got.value) || self->known->is_computed(got.value) || self->unclear || self->known->is_contradictory() {
-        self->#unsupported(pos, "deciding whether this value is in ℕ")
+    let obscure: bool = self->unclear || self->known->is_obscure(f)
+    if !self->called || obscure || self->known->is_contradictory() || self->known->proves(values.negation(f)) {
+        self->#unsupported(pos, "deciding whether this value is in #{types.show(ty)}")
         return
     }
     self->checks.#push(Check { function: self->function_name(), kind: kind, ty: ty, file: self->unit.file, pos: pos })
-    self->steps.#push(code.Step.Require(code.RequireStep {
+    self->#push_step(code.Step.Require(code.RequireStep {
         term: got.term,
         ty: ty,
         place: self->place(pos),
         of_exit: of_exit,
-    }))
-    self->known->#set_natural(got.value)
+    }), pos)
+    self->#learn(got.value, ty)
 }
 
 // Contracts
@@ -628,33 +1468,37 @@ fn Checker.#keep_contract(e: Ended, of_value: bool) {
     let own: ast.Unit = self->unit
     let function: text = self->function_name()
     self->unit = self->declared.unit
+    self->plain = true
     for c in r.clauses {
         if c.kind == ast.ClauseKind.Pre || of_value != (c.kind == ast.ClauseKind.Post) {
             continue
         }
-        let names: binding_list.ChunkChain = clause_names(c.kind, self->inputs, r.sig.returns, e)
+        let names: binding_list.ChunkChain = clause_names(self->table, c.kind, self->inputs, r.sig.returns, e)
         let cond: Typed = self->#infer(c.cond, names)
-        self->#need(cond.ty, ast.Ty.Bool, c.pos)
+        self->#need(cond.ty, "Bool", c.pos)
         if self->failed {
             break
         }
         // The clause says that these two are the same.
         let mut x: i64 = cond.value
         let mut y: i64 = self->#bool(true)
+        let mut f: values.Formula* = cond.formula
         if c.kind == ast.ClauseKind.Defined {
             y = e.defined
+            f = values.iff(f, self->#condition(true_of(y), cond.term).formula)
         } else if c.kind == ast.ClauseKind.Failed {
             y = e.failed
-        } else if let ast.Expr.Binary(b) = *c.cond {
-            if b.op.eq("=") {
-                x = self->#infer(b.left, names).value
-                y = self->#infer(b.right, names).value
+            f = values.iff(f, self->#condition(true_of(y), cond.term).formula)
+        } else if let values.Formula.Same(p) = *f {
+            if p.same && p.a >= 0 && p.b >= 0 {
+                x = p.a
+                y = p.b
             }
         }
-        if self->known->compare(x, y) == values.Relation.Same || self->known->is_contradictory() {
+        if self->known->compare(x, y) == values.Relation.Same || self->known->is_contradictory() || self->known->proves(f) {
             continue
         }
-        let computed: bool = self->known->is_computed(x) || self->known->is_computed(y)
+        let computed: bool = self->known->is_derived(x) || self->known->is_derived(y) || !self->known->is_free()
         let differ: bool = self->known->compare(x, y) == values.Relation.Different
         if self->reached && (differ || !computed) {
             self->#reject("contract", c.pos, "'#{r.name}' does not keep this for every input")
@@ -673,6 +1517,7 @@ fn Checker.#keep_contract(e: Ended, of_value: bool) {
         self->#note_clause(function, c)
     }
     self->unit = own
+    self->plain = false
 }
 
 fn Checker.#note_clause(function: text, c: ast.Clause) {
@@ -686,6 +1531,10 @@ fn Checker.#note_clause(function: text, c: ast.Clause) {
 
 // Bodies
 
+fn no_value(exit: i64, defined: i64, failed: i64) -> Ended {
+    return Ended { exit: exit, defined: defined, failed: failed, value: 0, formula: true_of(0) }
+}
+
 // Receives the value of the call. Without one, the function ends the way the call did.
 fn Checker.#take(c: Called) -> Typed {
     let mut absent: code.OptBlock = code.OptBlock.None
@@ -696,19 +1545,20 @@ fn Checker.#take(c: Called) -> Typed {
         self->known = c.before->copy()
         let exit: i64 = self->#number()
         self->#make_exit(exit, new code.Term.ExitFailed(c.exit), code.OptTerm.None)
-        self->#keep_contract(Ended { exit: exit, defined: self->#bool(false), failed: self->known->#add(), value: 0 }, false)
+        self->known->#unite(c.defined, self->#bool(false))
+        self->#keep_contract(no_value(exit, c.defined, c.failed), false)
         absent = code.OptBlock.Some(new code.Block { steps: self->steps.to_slice(), end: code.End.Return(exit) })
         self->steps = outer
         self->known = known
     }
     let v: code.Variable = code.Variable { id: self->#number(), ty: c.ty }
     self->steps.#push(code.Step.Take(code.TakeStep { exit: c.exit, to: v, absent: absent }))
-    return Typed { ty: c.ty, value: c.value, term: new code.Term.Var(v.id) }
+    return typed(c.ty, c.value, new code.Term.Var(v.id))
 }
 
 fn Checker.#make_exit(exit: i64, failed: code.Term*, value: code.OptTerm) {
     self->steps.#push(code.Step.Make(code.MakeStep {
-        exit: code.Variable { id: exit, ty: ast.shape(self->routine.sig.returns) },
+        exit: code.Variable { id: exit, ty: self->table.shape(self->routine.sig.returns) },
         failed: failed,
         value: value,
     }))
@@ -718,10 +1568,12 @@ fn Checker.#make_exit(exit: i64, failed: code.Term*, value: code.OptTerm) {
 // receives the value takes it all the same.
 fn Checker.#value_of(e: ast.Expr*, names: binding_list.ChunkChain, absence_ok: bool) -> Typed {
     if let ast.Expr.Call(c) = *e {
-        let called = self->#call(c, names, absence_ok) else {
-            return self->#nothing()
+        if self->calls_function(c, names) {
+            let called = self->#call(c, names, absence_ok) else {
+                return self->#nothing()
+            }
+            return self->#take(called)
         }
-        return self->#take(called)
     }
     return self->#infer(e, names)
 }
@@ -739,7 +1591,7 @@ fn has_pre(r: ast.Routine) -> bool {
 fn Checker.declaration_of(r: ast.Routine) -> Target {
     if let own = self->own_header() {
         for d in own.routines {
-            if same_inputs(r, d) {
+            if same_inputs(self->table, r, d) {
                 return Target { unit: own, routine: d }
             }
         }
@@ -760,14 +1612,12 @@ fn Checker.#check_routine(r: ast.Routine) -> code.Function {
     let mut params: variable_list.ChunkChain = variable_list.make()
     for i, p in r.sig.params {
         let v: i64 = self->known->#add()
-        if p.ty == ast.Ty.Natural {
-            self->known->#set_natural(v)
-        }
+        self->#learn(v, p.ty)
         let id: i64 = self->#number()
         params.#push(code.Variable { id: id, ty: p.ty })
-        let term: code.Term* = new code.Term.Var(id)
-        names.#push(Binding { name: p.name, ty: p.ty, value: v, term: term })
-        inputs.#push(Binding { name: self->declared.routine.sig.params[i].name, ty: p.ty, value: v, term: term })
+        let got: Typed = typed(self->table.shape(p.ty), v, new code.Term.Var(id))
+        names.#push(Binding { name: p.name, ty: p.ty, got: got })
+        inputs.#push(Binding { name: self->declared.routine.sig.params[i].name, ty: p.ty, got: got })
     }
     self->inputs = inputs.to_slice()
     let body: code.Block* = new self->#block(r.body, names)
@@ -784,7 +1634,7 @@ fn Checker.#check_routine(r: ast.Routine) -> code.Function {
         name: self->function_name(),
         place: self->place(r.pos),
         params: params.to_slice(),
-        returns: ast.shape(r.sig.returns),
+        returns: self->table.shape(r.sig.returns),
         body: body,
     }
 }
@@ -802,10 +1652,18 @@ fn Checker.#block(b: ast.Body, outer: binding_list.ChunkChain) -> code.Block {
         if l.propagates && !sig.optional {
             self->#reject("absence", l.pos, "'?' needs 'or none' in the declaration of '#{self->routine.name}'")
         }
-        let v: Typed = self->#value_of(l.value, names, l.propagates)
-        self->#receive(v, l.ty, "let", l.pos, code.OptExit.None)
-        if !l.name.is_empty() {
-            names.#push(Binding { name: l.name, ty: l.ty, value: v.value, term: v.term })
+        let mut v: Typed = self->#value_of(l.value, names, l.propagates)
+        let mut ty: text = "ℕ"
+        if l.of_code {
+            self->#need(v.ty, "Char", l.pos)
+            v = self->#code_of(v)
+        } else {
+            ty = self->#type_at(l.pos, l.ty)
+            v = self->coerced(v, ty)
+        }
+        self->#receive(v, ty, "let", l.pos, code.OptExit.None)
+        if !l.name.is_empty() && !self->failed {
+            names.#push(Binding { name: l.name, ty: ty, got: self->#bind(v, l.pos) })
         }
         if self->failed {
             break
@@ -830,15 +1688,20 @@ fn Checker.#end(exit: ast.Exit, names: binding_list.ChunkChain) -> code.End {
                 self->#reject("absence", exit.pos, "'none' needs 'or none' in the declaration of '#{self->routine.name}'")
             }
             self->#make_exit(id, new code.Term.Bool(fails), code.OptTerm.None)
-            self->#keep_contract(Ended { exit: id, defined: self->#bool(false), failed: self->#bool(fails), value: 0 }, false)
+            self->#keep_contract(no_value(id, self->#bool(false), self->#bool(fails)), false)
         }
         ast.ExitValue.Choice(c) => {
             return self->#choose(c, names)
         }
+        ast.ExitValue.Match(m) => {
+            return self->#match_cases(m, names)
+        }
         ast.ExitValue.Given(e) => {
             if exit.kind == ast.ExitKind.Tail {
                 if let ast.Expr.Call(c) = *e {
-                    return self->#hand_on(c, exit.pos, names)
+                    if self->calls_function(c, names) {
+                        return self->#hand_on(c, exit.pos, names)
+                    }
                 }
             }
             let mut kind: text = "tail"
@@ -847,10 +1710,10 @@ fn Checker.#end(exit: ast.Exit, names: binding_list.ChunkChain) -> code.End {
             } else if fails {
                 kind = "fail"
             }
-            let v: Typed = self->#value_of(e, names, false)
+            let v: Typed = self->coerced(self->#value_of(e, names, false), sig.returns)
             self->#receive(v, sig.returns, kind, exit.pos, code.OptExit.None)
             self->#make_exit(id, new code.Term.Bool(fails), code.OptTerm.Some(v.term))
-            let ended: Ended = Ended { exit: id, defined: self->#bool(true), failed: self->#bool(fails), value: v.value }
+            let ended: Ended = Ended { exit: id, defined: self->#bool(true), failed: self->#bool(fails), value: v.value, formula: v.formula }
             self->#keep_contract(ended, false)
             self->#keep_contract(ended, true)
         }
@@ -863,46 +1726,218 @@ fn Checker.#hand_on(c: ast.CallExpr, pos: report.Pos, names: binding_list.ChunkC
     let called = self->#call(c, names, self->routine.sig.optional) else {
         return code.End.Return(0)
     }
-    let v: Typed = Typed { ty: called.ty, value: called.value, term: new code.Term.ExitValue(called.exit) }
+    let steps: i64 = self->steps.len()
+    let v: Typed = typed(called.ty, called.value, new code.Term.ExitValue(called.exit))
     self->#receive(v, self->routine.sig.returns, "tail", pos, code.OptExit.Some(called.exit))
     let given: mut values.Values* = self->known
-    let mut defined: i64 = self->#bool(true)
+    let ended: Ended = Ended { exit: called.exit, defined: called.defined, failed: called.failed, value: called.value, formula: v.formula }
     if called.optional {
         // These clauses are for an exit without a value too.
         self->known = called.before->copy()
-        defined = self->known->#add()
     }
-    self->#keep_contract(Ended { exit: called.exit, defined: defined, failed: self->known->#add(), value: called.value }, false)
+    self->#keep_contract(ended, false)
     self->known = given
-    self->#keep_contract(Ended { exit: called.exit, defined: self->#bool(true), failed: self->known->#add(), value: called.value }, true)
+    self->#keep_contract(ended, true)
+    let own: text = code.routine_id(self->declared.unit.file, self->declared.routine.pos)
+    if called.callee.eq(own) && self->steps.len() == steps && !self->failed {
+        // The call is the last step.
+        self->steps.#drop()
+        return code.End.Again(called.args)
+    }
     return code.End.Return(called.exit)
 }
 
+// What a branch may change and the next one must not see.
+struct Fork {
+    known: mut values.Values*,
+    reached: bool,
+    called: bool,
+    unclear: bool,
+}
+
+fn Checker.#fork() -> Fork {
+    return Fork { known: self->known, reached: self->reached, called: self->called, unclear: self->unclear }
+}
+
+fn Checker.#go_back(#f: Fork, last: bool) {
+    self->known = f.known
+    if !last {
+        self->known = f.known->copy()
+    }
+    self->reached = f.reached
+    self->called = f.called
+    self->unclear = f.unclear
+}
+
 fn Checker.#choose(c: ast.If, names: binding_list.ChunkChain) -> code.End {
+    if c.binds {
+        return self->#choose_value(c, names)
+    }
     let cond: Typed = self->#value_of(c.cond, names, false)
-    self->#need(cond.ty, ast.Ty.Bool, ast.expr_pos(c.cond))
-    let known: mut values.Values* = self->known
-    let reached: bool = self->reached
-    let called: bool = self->called
-    let unclear: bool = self->unclear
-    self->known = known->copy()
-    self->#assume_cond(c.cond, cond, names, true)
+    self->#need(cond.ty, "Bool", ast.expr_pos(c.cond))
+    let fork: Fork = self->#fork()
+    self->#go_back(#fork, false)
+    self->#assume(cond.formula)
     let yes: code.Block* = new self->#block(*c.yes, names)
-    self->known = known
-    self->reached = reached
-    self->called = called
-    self->unclear = unclear
-    self->#assume_cond(c.cond, cond, names, false)
+    self->#go_back(#fork, true)
+    self->#assume(values.negation(cond.formula))
     let no: code.Block* = new self->#block(*c.no, names)
     return code.End.If(code.Branch { cond: cond.term, yes: yes, no: no })
 }
 
-fn Checker.#assume_cond(e: ast.Expr*, got: Typed, names: binding_list.ChunkChain, truth: bool) {
-    if let ast.Expr.Call(_) = *e {
-        self->#unite(got.value, self->#bool(truth))
-        return
+// 'if let': the other branch is for a call that gives no value.
+fn Checker.#choose_value(c: ast.If, names: binding_list.ChunkChain) -> code.End {
+    let ty: text = self->#type_at(c.pos, c.ty)
+    let ast.Expr.Call(call) = *c.cond else {
+        self->#unsupported(c.pos, "'if let' of anything but a call")
+        return code.End.Return(0)
     }
-    self->#assume(e, names, truth)
+    if !self->calls_function(call, names) {
+        self->#unsupported(c.pos, "'if let' of anything but a call")
+        return code.End.Return(0)
+    }
+    let called = self->#call(call, names, true) else {
+        return code.End.Return(0)
+    }
+    if !called.optional {
+        self->#unsupported(c.pos, "'if let' of a function that always gives a value")
+    }
+    let fork: Fork = self->#fork()
+    self->#go_back(#fork, false)
+    let v: Typed = typed(called.ty, called.value, new code.Term.ExitValue(called.exit))
+    let outer: step_list.ChunkChain = self->steps
+    self->steps = step_list.make()
+    self->#receive(v, ty, "let", c.pos, code.OptExit.None)
+    let tests: code.Step[] = self->steps.to_slice()
+    self->steps = outer
+    let mut inner: binding_list.ChunkChain = binding_list.make()
+    for n in names.to_slice() {
+        inner.#push(n)
+    }
+    if !c.name.is_empty() {
+        inner.#push(Binding { name: c.name, ty: ty, got: v })
+    }
+    let mut yes: code.Block = self->#block(*c.yes, inner)
+    if !tests.is_empty() {
+        let mut steps: step_list.ChunkChain = step_list.make()
+        for t in tests {
+            steps.#push(t)
+        }
+        for t in yes.steps {
+            steps.#push(t)
+        }
+        yes = code.Block { steps: steps.to_slice(), end: yes.end }
+    }
+    self->#go_back(#fork, true)
+    self->known = called.before->copy()
+    self->known->#unite(called.defined, self->#bool(false))
+    let no: code.Block* = new self->#block(*c.no, names)
+    return code.End.If(code.Branch { cond: new code.Term.ExitDefined(called.exit), yes: new yes, no: no })
+}
+
+fn Checker.#match_cases(m: ast.Match, names: binding_list.ChunkChain) -> code.End {
+    let mut v: Typed = self->#value_of(m.subject, names, false)
+    if self->failed {
+        return code.End.Return(0)
+    }
+    let cases = self->table.cases(v.ty) else {
+        self->#unsupported(m.pos, "'match' on #{types.show(v.ty)}")
+        return code.End.Return(0)
+    }
+    v = self->#bind(v, m.pos)
+    let taken: mut bool[] = new [; cases.len()]
+    for _ in cases {
+        taken.#push(false)
+    }
+    let mut rest: bool = false // whether '_' has come
+    let fork: Fork = self->#fork()
+    let blocks: mut code.Block[] = new [; m.arms.len()]
+    let which: mut i64[] = new [; m.arms.len()]
+    for a in m.arms {
+        self->#go_back(#fork, false)
+        self->reached = false
+        if rest {
+            self->#reject("type", a.pos, "'_' has taken every case before this")
+        }
+        let mut inner: binding_list.ChunkChain = binding_list.make()
+        for n in names.to_slice() {
+            inner.#push(n)
+        }
+        if a.any {
+            rest = true
+            which.#push(-1)
+        } else {
+            let c = self->find_case(a.name) else {
+                self->#reject("name", a.pos, "no case here is named '#{dotted(a.name.path)}'")
+                return code.End.Return(0)
+            }
+            if !c.ty.eq(v.ty) || c.payload.len() != a.binds.len() {
+                self->#reject("type", a.pos, "this is no pattern for #{types.show(v.ty)}")
+                return code.End.Return(0)
+            }
+            if taken[c.which] {
+                self->#reject("type", a.pos, "'#{c.name}' has been taken before")
+            }
+            taken[c.which] = true
+            which.#push(c.which)
+            for n in self->#open_case(c, v, a) {
+                inner.#push(n)
+            }
+        }
+        if self->failed {
+            return code.End.Return(0)
+        }
+        blocks.#push(self->#block(*a.body, inner))
+    }
+    for i, c in cases {
+        if !rest && !taken[i] {
+            self->#reject("type", m.pos, "'match' leaves out '#{c.name}'")
+        }
+    }
+    if self->failed || blocks.is_empty() {
+        return code.End.Return(0)
+    }
+    // The last one is what is left.
+    let mut i: i64 = blocks.len() - 1
+    let mut out: code.Block = blocks[i]
+    while i > 0 {
+        i = i - 1
+        let is_case: code.Term* = new code.Term.IsCase(code.PartTerm { ty: v.ty, whole: v.term, which: which[i], part: 0 })
+        let end: code.End = code.End.If(code.Branch { cond: is_case, yes: new blocks[i], no: new out })
+        out = code.Block { steps: new [], end: end }
+    }
+    if !out.steps.is_empty() {
+        for t in out.steps {
+            self->#push_step(t, m.pos)
+        }
+    }
+    return out.end
+}
+
+// Gives the parts of the value their names.
+fn Checker.#open_case(c: CaseRef, v: Typed, a: ast.Arm) -> Binding[] {
+    let mut names: binding_list.ChunkChain = binding_list.make()
+    let mut ids: value_list.ChunkChain = value_list.make()
+    let known: i64[] = self->known->parts_of(v.value, case_key(c)) or new []
+    for i, ty in c.payload {
+        let mut id: i64 = 0
+        if i < known.len() {
+            id = known[i]
+        } else {
+            id = self->known->#add()
+        }
+        self->#learn(id, ty)
+        ids.#push(id)
+        if !a.binds[i].is_empty() {
+            let term: code.Term* = new code.Term.Payload(code.PartTerm { ty: v.ty, whole: v.term, which: c.which, part: i })
+            let got: Typed = typed(self->table.shape(ty), id, term)
+            names.#push(Binding { name: a.binds[i], ty: ty, got: got })
+        }
+    }
+    if known.is_empty() {
+        self->known->#unite(v.value, self->known->#built(case_key(c), ids.to_slice()))
+    }
+    return names.to_slice()
 }
 
 // Stands in until the first body is checked.
@@ -911,24 +1946,57 @@ fn no_routine() -> ast.Routine {
         pos: report.start(),
         kind: ast.RoutineKind.Private,
         name: "",
-        sig: ast.Signature { params: new [], returns: ast.Ty.Integer, optional: true },
+        sig: ast.Signature { params: new [], returns: "ℤ", optional: true },
         clauses: new [],
         body: ast.no_body(),
     }
 }
 
-impl fn check(unit: ast.Unit, headers: ast.Unit[]) -> CheckResult {
+// The conditions of the types, each about a variable 1.
+fn Checker.#subsets() -> code.Subset[] {
+    let mut out: subset_list.ChunkChain = subset_list.make()
+    for d in self->table.defs {
+        if let ast.DataKind.Subset(s) = d.data.kind {
+            self->known = values.make()
+            let v: i64 = self->known->#add()
+            self->#learn(v, s.base)
+            let t: Typed = typed(self->table.shape(s.base), v, new code.Term.Var(1))
+            let cond: Typed = self->#subset_condition(d, s, t)
+            out.#push(code.Subset { ty: d.ty, base: s.base, value: 1, cond: cond.term })
+        }
+    }
+    return out.to_slice()
+}
+
+impl fn check(source: ast.Unit, sources: ast.Unit[]) -> CheckResult {
+    let mut together: unit_list.ChunkChain = unit_list.make()
+    for h in sources {
+        together.#push(h)
+    }
+    together.#push(source)
+    match types.resolve(together.to_slice()) {
+        types.Resolved.Err(p) => { return CheckResult.Err(p) }
+        types.Resolved.Ok(units) => { return check_units(units) }
+    }
+}
+
+fn check_units(units: ast.Unit[]) -> CheckResult {
+    let unit: ast.Unit = units[units.len() - 1]
+    let headers: ast.Unit[] = units[0:units.len() - 1]
+    let all: types.Table = types.table(units)
     for h in headers {
-        if let p = duplicate_in(h) {
+        if let p = duplicate_in(all, h) {
             return CheckResult.Err(p)
         }
     }
-    if let p = duplicate_in(unit) {
+    if let p = duplicate_in(all, unit) {
         return CheckResult.Err(p)
     }
     let mut c: Checker = Checker {
         unit: unit,
         headers: headers,
+        units: units,
+        table: all,
         checks: check_list.make(),
         clauses: clause_list.make(),
         failed: false,
@@ -937,6 +2005,7 @@ impl fn check(unit: ast.Unit, headers: ast.Unit[]) -> CheckResult {
         declared: Target { unit: unit, routine: no_routine() },
         inputs: new [],
         steps: step_list.make(),
+        plain: false,
         numbers: 0,
         known: values.make(),
         reached: true,
@@ -947,9 +2016,12 @@ impl fn check(unit: ast.Unit, headers: ast.Unit[]) -> CheckResult {
         file: "#{unit.module}.spec.wh",
         module: unit.module,
         uses: new [],
+        data: new [],
         routines: new [],
     }
     c.#match_header(own)
+    c.#match_data(own)
+    let subsets: code.Subset[] = c.#subsets()
     let mut functions: function_list.ChunkChain = function_list.make()
     for r in unit.routines {
         if !c.failed {
@@ -963,5 +2035,6 @@ impl fn check(unit: ast.Unit, headers: ast.Unit[]) -> CheckResult {
         checks: c.checks.to_slice(),
         clauses: c.clauses.to_slice(),
         functions: functions.to_slice(),
+        subsets: subsets,
     })
 }

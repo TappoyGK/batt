@@ -3,17 +3,9 @@ use report
 // The part of the wheel syntax that wheel0 reads so far. The parser reports the rest as
 // unsupported.
 
-enum Ty {
-    Natural = 0,
-    Integer = 1,
-    Rational = 2,
-    Bool = 3,
-    Text = 4,
-}
-
-fn ty_name(ty: Ty) -> text
-// The type without its membership condition: calls are chosen by it. ℕ has the shape ℤ.
-fn shape(ty: Ty) -> Ty
+// A type is held as text. The parser writes down what the source says, without spaces:
+// "ℕ", "Text", "Seq[source.Byte]". After types.resolve() it has one spelling wherever it is
+// used: "Seq[Char]" for Text, and "source.Byte" in source.wh too.
 
 struct Use {
     pos: report.Pos,
@@ -24,12 +16,12 @@ struct Use {
 struct Param {
     pos: report.Pos,
     name: text,
-    ty: Ty,
+    ty: text,
 }
 
 struct Signature {
     params: Param[],
-    returns: Ty,
+    returns: text,
     optional: bool, // 'or none'
 }
 
@@ -69,9 +61,10 @@ struct Body {
 struct Let {
     pos: report.Pos, // the 'let'
     name: text, // "" for '_'
-    ty: Ty,
+    ty: text,
     value: Expr*,
     propagates: bool, // '?'
+    of_code: bool, // 'let Code(name) ≔ value', which has no type
 }
 
 enum ExitKind {
@@ -89,22 +82,67 @@ struct Exit {
 enum ExitValue {
     Absent, // 'none'
     Given(Expr*),
-    Choice(If), // only for a Tail: the branch then ends the function
+    // Only for a Tail: the branch then ends the function.
+    Choice(If),
+    Match(Match),
 }
 
 struct If {
     pos: report.Pos,
+    // 'if let name: ty ≔ cond' when it binds. The name is "" for '_'.
+    binds: bool,
+    name: text,
+    ty: text,
     cond: Expr*,
     yes: Body*,
     no: Body*,
 }
 
+struct Match {
+    pos: report.Pos,
+    subject: Expr*,
+    arms: Arm[],
+}
+
+struct Arm {
+    pos: report.Pos,
+    any: bool, // '_'
+    name: NameExpr, // the case, when not any
+    binds: text[], // "" for '_'
+    body: Body*,
+}
+
 fn no_body() -> Body
+
+struct Case {
+    pos: report.Pos,
+    name: text,
+    payload: text[], // types
+}
+
+struct Subset {
+    name: text,
+    base: text, // a type
+    cond: Expr*,
+}
+
+enum DataKind {
+    Subset(Subset),
+    Record(Param[]),
+    Variants(Case[]),
+}
+
+struct Data {
+    pos: report.Pos,
+    name: text,
+    kind: DataKind,
+}
 
 struct Unit {
     file: text,
     module: text,
     uses: Use[],
+    data: Data[],
     routines: Routine[],
 }
 
@@ -137,9 +175,52 @@ struct CallExpr {
     args: Expr[],
 }
 
+struct ListExpr {
+    pos: report.Pos,
+    items: Expr[],
+}
+
+struct IndexExpr {
+    pos: report.Pos,
+    base: Expr*,
+    index: Expr*,
+}
+
+struct FieldExpr {
+    pos: report.Pos,
+    base: Expr*,
+    name: text,
+}
+
+struct FieldValue {
+    pos: report.Pos,
+    name: text,
+    value: Expr*,
+}
+
+struct RecordExpr {
+    pos: report.Pos,
+    name: NameExpr,
+    fields: FieldValue[],
+}
+
+struct IfExpr {
+    pos: report.Pos,
+    cond: Expr*,
+    yes: Expr*,
+    no: Expr*,
+}
+
 enum Expr {
-    Name(NameExpr),
+    Name(NameExpr), // with the fields after it: 'r.items' is one path
     Integer(WordExpr), // the digits
+    Text(WordExpr), // with its quotes
+    Seq(ListExpr),
+    Set(ListExpr),
+    Index(IndexExpr),
+    Field(FieldExpr),
+    Record(RecordExpr),
+    If(IfExpr),
     Word(WordExpr), // true, false, result, defined, failed
     Unary(UnaryExpr),
     Binary(BinaryExpr),

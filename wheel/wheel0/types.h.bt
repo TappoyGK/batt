@@ -1,0 +1,41 @@
+use ast
+use report
+
+// The data that files declare, and the types built from it. A type is text in the one
+// spelling that resolve() gives it, so equal types are equal text. See ast.h.bt.
+struct Table {
+    defs: Def[],
+}
+
+struct Def {
+    ty: text, // "source.Pos"
+    unit: ast.Unit, // resolved; the names in a condition are looked up from here
+    data: ast.Data,
+}
+
+enum Resolved {
+    Ok(ast.Unit[]),
+    Err(report.Problem),
+}
+
+// Gives the types in signatures and data declarations their one spelling. Those in bodies
+// are left to type_of(). 'units' has the header of every module that one of them uses.
+fn resolve(units: ast.Unit[]) -> Resolved
+fn table(units: ast.Unit[]) -> Table
+fn type_of(units: ast.Unit[], unit: ast.Unit, pos: report.Pos, ty: text) -> TypeResult
+
+enum TypeResult {
+    Ok(text),
+    Err(report.Problem),
+}
+
+fn Table.def(ty: text) -> Def or none
+// The type without its membership conditions: calls are chosen by it. ℕ has the shape ℤ.
+fn Table.shape(ty: text) -> text
+fn Table.fields(ty: text) -> ast.Param[] or none
+fn Table.cases(ty: text) -> ast.Case[] or none
+// T for Seq[T], none for what is no sequence. "" for "Seq[]", the shape of an empty
+// literal, which fits every sequence.
+fn element(ty: text) -> text or none
+fn is_empty_seq(ty: text) -> bool
+fn show(ty: text) -> text

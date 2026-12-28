@@ -1,5 +1,6 @@
-// What is known about the values on one path through a body: which are the same, and which
-// are natural numbers. Knowledge is only added, and only as the path goes on.
+// What is known about the values on one path through a body: which are the same, which are
+// natural numbers, and which conditions hold. Knowledge is only added, and only as the
+// path goes on.
 //
 // Values are named by numbers from add(). Two that turn out to be the same value share
 // everything known about either.
@@ -8,6 +9,9 @@ opaque struct Values
 fn make() -> mut Values*
 // For another path that starts from the same knowledge.
 fn Values.copy() -> mut Values*
+// Goes on from this knowledge after a path that ended: the values made on it still have
+// their numbers, but what was learned on it is not kept.
+fn Values.#leave(path: Values*)
 fn Values.#add() -> i64
     ensures result >= 0
 // The value of a literal: the digits, "-" and the digits, "true" or "false". The same
@@ -17,7 +21,28 @@ fn Values.#literal(spelling: text) -> i64
 // A value that comes from an operation wheel0 does not reason about.
 fn Values.#computed() -> i64
     ensures result >= 0
+// The integer a + b × times.
+fn Values.#sum(a: i64, b: i64, times: i64) -> i64
+    requires a >= 0 && b >= 0
+    ensures result >= 0
+// The integer a × b.
+fn Values.#product(a: i64, b: i64) -> i64
+    requires a >= 0 && b >= 0
+    ensures result >= 0
+// What a total operation makes of these values: the same ones always make the same.
+fn Values.#built(how: text, parts: i64[]) -> i64
+    ensures result >= 0
+// The parts of a value that is known to be built this way.
+fn Values.parts_of(v: i64, how: text) -> i64[] or none
+    requires v >= 0
 fn Values.#set_natural(v: i64)
+    requires v >= 0
+// The value belongs to a type that has a condition of its own.
+fn Values.#set_member(v: i64, ty: text)
+    requires v >= 0
+fn Values.is_member(v: i64, ty: text) -> bool
+    requires v >= 0
+fn Values.types_of(v: i64) -> text[]
     requires v >= 0
 fn Values.#unite(a: i64, b: i64)
     requires a >= 0 && b >= 0
@@ -40,5 +65,64 @@ fn Values.is_negative(v: i64) -> bool
     requires v >= 0
 fn Values.is_computed(v: i64) -> bool
     requires v >= 0
+// Whether it comes from an operation, one that wheel0 reasons about or not. An input or
+// the result of a call can be any value of its type; this cannot.
+fn Values.is_derived(v: i64) -> bool
+    requires v >= 0
+// Whether no condition is known but that some values are the same.
+fn Values.is_free() -> bool
 // Whether what is known contradicts itself: no input leads here.
 fn Values.is_contradictory() -> bool
+
+// Conditions
+
+struct Is {
+    value: i64, // a Bool
+    truth: bool,
+}
+
+struct Pair {
+    a: i64,
+    b: i64,
+    same: bool,
+    integers: bool,
+}
+
+struct Part {
+    value: i64,
+    times: i64,
+}
+
+// plus + the sum of value × times
+struct Linear {
+    parts: Part[],
+    plus: i64,
+}
+
+struct Two {
+    left: Formula*,
+    right: Formula*,
+}
+
+enum Formula {
+    Truth(bool),
+    Is(Is),
+    Same(Pair),
+    AtLeast(Linear), // it is ≥ 0
+    Both(Two),
+    Either(Two),
+}
+
+fn negation(f: Formula*) -> Formula*
+fn both(a: Formula*, b: Formula*) -> Formula*
+fn either(a: Formula*, b: Formula*) -> Formula*
+// The two are both true or both false.
+fn iff(a: Formula*, b: Formula*) -> Formula*
+// a ≥ b + plus, for integers.
+fn Values.at_least(a: i64, b: i64, plus: i64) -> Formula*
+    requires a >= 0 && b >= 0
+// Whether the condition says something about a value that wheel0 does not reason about.
+fn Values.is_obscure(f: Formula*) -> bool
+fn Values.#assume(f: Formula*)
+// Whether the condition follows from what is known. false when wheel0 does not find out.
+fn Values.proves(f: Formula*) -> bool

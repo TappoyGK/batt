@@ -1,0 +1,20 @@
+use source
+
+// 仕様 01 の字句。Select は項目を選ぶ点、Separator は量化を区切る点。
+type Kind ≔ Name | Keyword | Integer | Decimal | Step | String | Discard | Symbol
+    | Select | Separator | Newline | End
+
+record Token {
+    kind: Kind
+    spelling: Text
+    start: source.Pos
+    end: ℕ
+}
+
+type Reason ≔ Encoding | Character | CarriageReturn | Escape | Unterminated
+
+type Lexed ≔ Tokens(Seq[Token]) | Invalid(Reason, source.Pos)
+
+// 正しく読めれば最後の字句は End。誤りは最初の一件を返す。
+fn lex(bytes: Seq[source.Byte]): Lexed
+    failed ⇔ false

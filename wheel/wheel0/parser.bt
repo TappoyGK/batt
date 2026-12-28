@@ -10,6 +10,10 @@ use util.chunk_chain(T = ast.Clause) as clause_list
 use util.chunk_chain(T = ast.Let) as let_list
 use util.chunk_chain(T = ast.Routine) as routine_list
 use util.chunk_chain(T = ast.Expr) as expr_list
+use util.chunk_chain(T = ast.FieldValue) as field_list
+use util.chunk_chain(T = ast.Case) as case_list
+use util.chunk_chain(T = ast.Data) as data_list
+use util.chunk_chain(T = ast.Arm) as arm_list
 
 struct Parser {
     file: text,
@@ -211,8 +215,9 @@ fn Parser.#whole_expr() -> ast.Expr* {
 
 fn Parser.#expr() -> ast.Expr* {
     if self->at("if") {
-        self->#unsupported("'if' inside an expression")
-    } else if self->at("∀") || self->at("∃") {
+        return self->#inner_if()
+    }
+    if self->at("∀") || self->at("∃") {
         self->#unsupported("a quantified condition")
     } else if self->is_kind(token.Kind.Name) && self->peek(1).spelling.eq("↦") {
         self->#unsupported("an anonymous function")
@@ -266,52 +271,105 @@ fn Parser.#operation(minimum: i64) -> ast.Expr* {
 }
 
 fn Parser.#postfix() -> ast.Expr* {
-    let e: ast.Expr* = self->#atom()
-    if self->at("(") {
-        let ast.Expr.Name(callee) = *e else {
-            self->#unsupported("a call of a computed function")
-            return e
+    let mut e: ast.Expr* = self->#atom()
+    while !self->failed {
+        let t: token.Token = self->cur()
+        if self->at("(") {
+            let ast.Expr.Name(callee) = *e else {
+                self->#unsupported("a call of a computed function")
+                return e
+            }
+            let args: ast.Expr[] = self->#args()
+            if self->at("fail") {
+                self->#unsupported("a failure conversion")
+            } else if self->at("by") {
+                self->#unsupported("'by'")
+            }
+            e = new ast.Expr.Call(ast.CallExpr { pos: callee.pos, callee: callee, args: args })
+        } else if self->#eat("[") {
+            let index: ast.Expr* = self->#expr()
+            self->#take("]")
+            e = new ast.Expr.Index(ast.IndexExpr { pos: t.pos, base: e, index: index })
+        } else if self->is_kind(token.Kind.Select) {
+            let _ = self->#next()
+            e = new ast.Expr.Field(ast.FieldExpr { pos: t.pos, base: e, name: self->#name() })
+        } else {
+            break
         }
-        let args: ast.Expr[] = self->#args()
-        if self->at("fail") {
-            self->#unsupported("a failure conversion")
-        } else if self->at("by") {
-            self->#unsupported("'by'")
-        }
-        self->#no_more_postfix()
-        return new ast.Expr.Call(ast.CallExpr { pos: callee.pos, callee: callee, args: args })
     }
-    self->#no_more_postfix()
-    return e
-}
-
-fn Parser.#no_more_postfix() {
-    if self->at("[") {
-        self->#unsupported("an index")
-    } else if self->at("!") {
+    if self->at("!") {
         self->#unsupported("an effect")
     } else if self->at("with") {
         self->#unsupported("'with'")
     } else if self->at("↓") {
         self->#unsupported("'↓'")
-    } else if self->at("(") {
-        self->#unsupported("a call of a computed function")
-    } else if self->is_kind(token.Kind.Select) {
-        self->#unsupported("a field of a computed value")
     }
+    return e
+}
+
+// The branches may be bodies with 'let'; wheel0 reads those only at the end of a body.
+fn Parser.#inner_if() -> ast.Expr* {
+    let pos: report.Pos = self->#next().pos
+    self->branches = self->branches + 1
+    if self->branches > max_branches() {
+        self->#unsupported("'if' inside more than #{max_branches()} others")
+    }
+    if self->failed {
+        return self->dummy()
+    }
+    if self->at("let") {
+        self->#unsupported("'if let' inside an expression")
+    }
+    let cond: ast.Expr* = self->#expr()
+    self->#take("then")
+    let yes: ast.Expr* = self->#inner_branch()
+    self->#take("else")
+    let no: ast.Expr* = self->#inner_branch()
+    self->branches = self->branches - 1
+    return new ast.Expr.If(ast.IfExpr { pos: pos, cond: cond, yes: yes, no: no })
+}
+
+fn Parser.#inner_branch() -> ast.Expr* {
+    if has(new ["let", "ret", "fail", "none"], self->cur().spelling) {
+        self->#unsupported("'#{self->cur().spelling}' inside an expression")
+    }
+    return self->#expr()
+}
+
+fn Parser.#list(close: text) -> ast.Expr[] {
+    let mut items: expr_list.ChunkChain = expr_list.make()
+    if !self->at(close) {
+        items.#push(*self->#expr())
+        while self->#eat(",") {
+            items.#push(*self->#expr())
+        }
+    }
+    if self->at("|") || self->at("↦") {
+        self->#unsupported("a comprehension or a map")
+    }
+    self->#take(close)
+    return items.to_slice()
+}
+
+fn Parser.#record(name: ast.NameExpr) -> ast.Expr* {
+    let mut fields: field_list.ChunkChain = field_list.make()
+    self->#take("{")
+    while !self->failed {
+        let pos: report.Pos = self->cur().pos
+        let field: text = self->#name()
+        self->#take("≔")
+        fields.#push(ast.FieldValue { pos: pos, name: field, value: self->#expr() })
+        if !self->#eat(",") {
+            break
+        }
+    }
+    self->#take("}")
+    return new ast.Expr.Record(ast.RecordExpr { pos: name.pos, name: name, fields: fields.to_slice() })
 }
 
 fn Parser.#args() -> ast.Expr[] {
-    let mut args: expr_list.ChunkChain = expr_list.make()
     self->#take("(")
-    if !self->at(")") {
-        args.#push(*self->#expr())
-        while self->#eat(",") {
-            args.#push(*self->#expr())
-        }
-    }
-    self->#take(")")
-    return args.to_slice()
+    return self->#list(")")
 }
 
 fn Parser.#path() -> ast.NameExpr {
@@ -330,7 +388,7 @@ fn Parser.#atom() -> ast.Expr* {
     if t.kind == token.Kind.Name {
         let name: ast.NameExpr = self->#path()
         if self->at("{") && self->peek(2).spelling.eq("≔") {
-            self->#unsupported("a record")
+            return self->#record(name)
         }
         return new ast.Expr.Name(name)
     }
@@ -350,9 +408,19 @@ fn Parser.#atom() -> ast.Expr* {
         self->#take(")")
         return e
     }
-    if t.kind == token.Kind.Decimal || t.kind == token.Kind.Step || t.kind == token.Kind.String {
+    if t.kind == token.Kind.String {
+        let _ = self->#next()
+        return new ast.Expr.Text(ast.WordExpr { pos: t.pos, word: t.spelling })
+    }
+    if self->#eat("[") {
+        return new ast.Expr.Seq(ast.ListExpr { pos: t.pos, items: self->#list("]") })
+    }
+    if self->#eat("{") {
+        return new ast.Expr.Set(ast.ListExpr { pos: t.pos, items: self->#list("}") })
+    }
+    if t.kind == token.Kind.Decimal || t.kind == token.Kind.Step {
         self->#unsupported("this literal")
-    } else if has(new ["[", "{", "∅", "ℕ", "ℤ", "ℚ", "∑", "∏", "⋃", "⋂", "before", "after", "created", "fresh", "match", "tx"], t.spelling) {
+    } else if has(new ["∅", "ℕ", "ℤ", "ℚ", "∑", "∏", "⋃", "⋂", "before", "after", "created", "fresh", "match", "tx"], t.spelling) {
         self->#unsupported("'#{t.spelling}' in an expression")
     } else {
         self->#reject("expression", "an expression")
@@ -362,27 +430,33 @@ fn Parser.#atom() -> ast.Expr* {
 
 // Declarations
 
-fn Parser.#ty() -> ast.Ty {
+fn Parser.#ty() -> text {
     let t: token.Token = self->cur()
-    let mut ty: ast.Ty = ast.Ty.Integer
-    if self->#eat("ℕ") {
-        ty = ast.Ty.Natural
-    } else if self->#eat("ℤ") {
-        ty = ast.Ty.Integer
-    } else if self->#eat("ℚ") {
-        ty = ast.Ty.Rational
-    } else if self->#eat("Bool") {
-        ty = ast.Ty.Bool
-    } else if self->#eat("Text") {
-        ty = ast.Ty.Text
-    } else if t.kind == token.Kind.Name || t.kind == token.Kind.Integer || t.kind == token.Kind.Decimal || t.kind == token.Kind.Step || has(new ["(", "{", "−", "fn"], t.spelling) {
+    let mut ty: text = ""
+    if has(new ["ℕ", "ℤ", "ℚ"], t.spelling) {
+        ty = self->#next().spelling
+    } else if t.kind == token.Kind.Name {
+        ty = self->#name()
+        if self->is_kind(token.Kind.Select) {
+            let _ = self->#next()
+            ty = "#{ty}.#{self->#name()}"
+        }
+        if self->at("[") {
+            if !ty.eq("Seq") {
+                self->#unsupported("this type")
+            }
+            let _ = self->#next()
+            ty = "Seq[#{self->#ty()}]"
+            self->#take("]")
+        }
+    } else if t.kind == token.Kind.Integer || t.kind == token.Kind.Decimal || t.kind == token.Kind.Step || has(new ["(", "{", "−", "fn"], t.spelling) {
         self->#unsupported("this type")
     } else {
         self->#reject("syntax", "a type")
     }
     if self->at("→") || self->at("⇀") {
         self->#unsupported("the type of a map")
-    } else if self->is_kind(token.Kind.Select) || self->at("[") || t.kind == token.Kind.Name && self->at("(") {
+    } else if self->is_kind(token.Kind.Select) || self->at("(") {
         self->#unsupported("this type")
     }
     return ty
@@ -412,7 +486,7 @@ fn Parser.#signature() -> ast.Signature {
     }
     self->#take(")")
     self->#take(":")
-    let returns: ast.Ty = self->#ty()
+    let returns: text = self->#ty()
     let optional: bool = self->#eat("or")
     if optional {
         self->#take("none")
@@ -449,35 +523,62 @@ fn Parser.#clauses() -> ast.Clause[] {
     return out.to_slice()
 }
 
+fn Parser.#bound_name() -> text {
+    if self->#eat("_") {
+        return ""
+    }
+    return self->#name()
+}
+
 fn Parser.#let_binding() -> ast.Let {
     let pos: report.Pos = self->#next().pos
-    let mut name: text = ""
-    if !self->#eat("_") {
-        if self->at("(") {
-            self->#unsupported("a tuple in 'let'")
-        } else if self->is_kind(token.Kind.Name) && !self->peek(1).spelling.eq(":") {
-            self->#unsupported("a case in 'let'")
-        }
-        name = self->#name()
+    if self->at("(") {
+        self->#unsupported("a tuple in 'let'")
     }
-    self->#take(":")
-    let ty: ast.Ty = self->#ty()
+    let of_code: bool = self->at("Code") && self->peek(1).spelling.eq("(")
+    let mut name: text = ""
+    let mut ty: text = ""
+    if of_code {
+        let _ = self->#next()
+        self->#take("(")
+        name = self->#bound_name()
+        self->#take(")")
+    } else if self->is_kind(token.Kind.Name) && !self->peek(1).spelling.eq(":") {
+        self->#unsupported("a case in 'let'")
+    } else {
+        name = self->#bound_name()
+        self->#take(":")
+        ty = self->#ty()
+    }
     self->#take("≔")
     let value: ast.Expr* = self->#whole_expr()
     let propagates: bool = self->#eat("?")
     self->#take("\n")
-    return ast.Let { pos: pos, name: name, ty: ty, value: value, propagates: propagates }
+    return ast.Let {
+        pos: pos,
+        name: name,
+        ty: ty,
+        value: value,
+        propagates: propagates,
+        of_code: of_code,
+    }
 }
 
 fn Parser.#choice() -> ast.If {
     let pos: report.Pos = self->cur().pos
     self->#take("if")
-    if self->at("let") {
-        self->#unsupported("'if let'")
-    }
-    self->branches = self->branches + 1
-    if self->branches > max_branches() {
-        self->#unsupported("'if' inside more than #{max_branches()} others")
+    self->#go_in()
+    let binds: bool = self->#eat("let")
+    let mut name: text = ""
+    let mut ty: text = ""
+    if binds {
+        if self->at("(") || !self->at("_") && !self->peek(1).spelling.eq(":") {
+            self->#unsupported("a pattern in 'if let'")
+        }
+        name = self->#bound_name()
+        self->#take(":")
+        ty = self->#ty()
+        self->#take("≔")
     }
     let cond: ast.Expr* = self->#whole_expr()
     self->#take("then")
@@ -485,7 +586,68 @@ fn Parser.#choice() -> ast.If {
     self->#take("else")
     let no: ast.Body* = new self->#body()
     self->branches = self->branches - 1
-    return ast.If { pos: pos, cond: cond, yes: yes, no: no }
+    return ast.If {
+        pos: pos,
+        binds: binds,
+        name: name,
+        ty: ty,
+        cond: cond,
+        yes: yes,
+        no: no,
+    }
+}
+
+fn Parser.#go_in() {
+    self->branches = self->branches + 1
+    if self->branches > max_branches() {
+        self->#unsupported("'if' inside more than #{max_branches()} others")
+    }
+}
+
+fn Parser.#match_body() -> ast.Match {
+    let pos: report.Pos = self->#next().pos
+    self->#go_in()
+    let subject: ast.Expr* = self->#whole_expr()
+    self->#take("{")
+    let mut arms: arm_list.ChunkChain = arm_list.make()
+    while !self->failed && !self->at("}") {
+        arms.#push(self->#arm())
+        if !self->#eat("\n") && !self->at("}") {
+            self->#reject("syntax", "the end of the line")
+        }
+    }
+    self->#take("}")
+    self->branches = self->branches - 1
+    return ast.Match { pos: pos, subject: subject, arms: arms.to_slice() }
+}
+
+fn Parser.#arm() -> ast.Arm {
+    let pos: report.Pos = self->cur().pos
+    let any: bool = self->#eat("_")
+    let mut name: ast.NameExpr = ast.NameExpr { pos: pos, path: new ["_"] }
+    let mut binds: text_list.ChunkChain = text_list.make()
+    if !any {
+        if !self->is_kind(token.Kind.Name) {
+            self->#unsupported("this pattern")
+        }
+        name = self->#path()
+        if self->#eat("(") {
+            binds.#push(self->#payload_name())
+            while self->#eat(",") {
+                binds.#push(self->#payload_name())
+            }
+            self->#take(")")
+        }
+    }
+    self->#take("↦")
+    return ast.Arm { pos: pos, any: any, name: name, binds: binds.to_slice(), body: new self->#body() }
+}
+
+fn Parser.#payload_name() -> text {
+    if !self->at("_") && !has(new [")", ","], self->peek(1).spelling) {
+        self->#unsupported("a pattern inside a pattern")
+    }
+    return self->#bound_name()
 }
 
 fn Parser.#body() -> ast.Body {
@@ -504,6 +666,9 @@ fn Parser.#exit() -> ast.Exit {
     if self->at("if") {
         return ast.Exit { pos: pos, kind: ast.ExitKind.Tail, value: ast.ExitValue.Choice(self->#choice()) }
     }
+    if self->at("match") {
+        return ast.Exit { pos: pos, kind: ast.ExitKind.Tail, value: ast.ExitValue.Match(self->#match_body()) }
+    }
     let mut kind: ast.ExitKind = ast.ExitKind.Tail
     if self->#eat("ret") {
         kind = ast.ExitKind.Ret
@@ -516,6 +681,79 @@ fn Parser.#exit() -> ast.Exit {
     return ast.Exit { pos: pos, kind: kind, value: ast.ExitValue.Given(self->#whole_expr()) }
 }
 
+fn Parser.is_data() -> bool {
+    return self->at("record") || self->at("type")
+}
+
+fn Parser.#data() -> ast.Data {
+    let pos: report.Pos = self->cur().pos
+    let is_record: bool = self->#next().spelling.eq("record")
+    let name: text = self->#name()
+    if self->at("[") {
+        self->#unsupported("a type parameter")
+    }
+    let mut kind: ast.DataKind = ast.DataKind.Record(new [])
+    if is_record {
+        kind = ast.DataKind.Record(self->#fields())
+    } else {
+        self->#take("≔")
+        kind = self->#type_kind()
+    }
+    self->#take("\n")
+    return ast.Data { pos: pos, name: name, kind: kind }
+}
+
+fn Parser.#fields() -> ast.Param[] {
+    let mut fields: param_list.ChunkChain = param_list.make()
+    self->#take("{")
+    while !self->failed && !self->at("}") {
+        fields.#push(self->#parameter())
+        if self->at("≔") {
+            self->#unsupported("a computed field")
+        }
+        if !self->#eat("\n") && !self->#eat(",") && !self->at("}") {
+            self->#reject("syntax", "the end of the line")
+        }
+    }
+    self->#take("}")
+    return fields.to_slice()
+}
+
+fn Parser.#type_kind() -> ast.DataKind {
+    if self->#eat("{") {
+        let name: text = self->#name()
+        self->#take("∈")
+        let base: text = self->#ty()
+        self->#take("|")
+        let cond: ast.Expr* = self->#whole_expr()
+        self->#take("}")
+        return ast.DataKind.Subset(ast.Subset { name: name, base: base, cond: cond })
+    }
+    if !self->is_kind(token.Kind.Name) {
+        self->#unsupported("this type")
+    }
+    let mut cases: case_list.ChunkChain = case_list.make()
+    cases.#push(self->#variant())
+    while self->#eat("|") {
+        cases.#push(self->#variant())
+    }
+    return ast.DataKind.Variants(cases.to_slice())
+}
+
+fn Parser.#variant() -> ast.Case {
+    let pos: report.Pos = self->cur().pos
+    let name: text = self->#name()
+    let mut payload: text_list.ChunkChain = text_list.make()
+    if self->#eat("(") {
+        payload.#push(self->#ty())
+        while self->#eat(",") {
+            payload.#push(self->#ty())
+        }
+        self->#take(")")
+    }
+    return ast.Case { pos: pos, name: name, payload: payload.to_slice() }
+}
+
 fn Parser.#routine(header: bool) -> ast.Routine {
     let pos: report.Pos = self->cur().pos
     let mut kind: ast.RoutineKind = ast.RoutineKind.Private
@@ -526,7 +764,7 @@ fn Parser.#routine(header: bool) -> ast.Routine {
     }
     if self->at("proof") {
         self->#unsupported("'proof'")
-    } else if kind != ast.RoutineKind.Impl && (self->at("entity") || self->at("record") || self->at("type")) {
+    } else if kind != ast.RoutineKind.Impl && self->at("entity") {
         self->#unsupported("a data declaration")
     }
     self->#take("fn")
@@ -581,14 +819,20 @@ fn Parser.#unit() -> ast.Unit {
         self->#take("\n")
         uses.#push(ast.Use { pos: pos, module: module, alias: alias })
     }
+    let mut data: data_list.ChunkChain = data_list.make()
     let mut routines: routine_list.ChunkChain = routine_list.make()
     while !self->failed && !self->is_kind(token.Kind.Eof) {
-        routines.#push(self->#routine(is_header(self->file)))
+        if self->is_data() {
+            data.#push(self->#data())
+        } else {
+            routines.#push(self->#routine(is_header(self->file)))
+        }
     }
     return ast.Unit {
         file: self->file,
         module: module_of(self->file),
         uses: uses.to_slice(),
+        data: data.to_slice(),
         routines: routines.to_slice(),
     }
 }

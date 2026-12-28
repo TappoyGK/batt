@@ -5,8 +5,8 @@ use report
 // A membership that the program has to test when it runs.
 struct Check {
     function: text, // "client.narrow"
-    kind: text, // where the value is received: let, argument, tail, ret, fail
-    ty: ast.Ty,
+    kind: text, // where the value is received: let, argument, field, tail, ret, fail
+    ty: text,
     file: text,
     pos: report.Pos,
 }
@@ -23,6 +23,7 @@ struct Checked {
     checks: Check[],
     clauses: KeptClause[],
     functions: code.Function[],
+    subsets: code.Subset[], // the types with a condition, of every module in sight
 }
 
 enum CheckResult {

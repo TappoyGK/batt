@@ -1,0 +1,271 @@
+use ast
+use report
+use util.chunk_chain(T = ast.Unit) as unit_list
+use util.chunk_chain(T = ast.Data) as data_list
+use util.chunk_chain(T = ast.Param) as param_list
+use util.chunk_chain(T = ast.Case) as case_list
+use util.chunk_chain(T = ast.Routine) as routine_list
+use util.chunk_chain(T = Def) as def_list
+use util.chunk_chain(T = text) as text_list
+
+fn has_data(unit: ast.Unit, name: text) -> bool {
+    for d in unit.data {
+        if d.name.eq(name) {
+            return true
+        }
+    }
+    return false
+}
+
+fn is_header(unit: ast.Unit) -> bool {
+    return unit.file.ends_with(".spec.wh")
+}
+
+fn failure(rule: text, unit: ast.Unit, pos: report.Pos, message: text) -> TypeResult {
+    return TypeResult.Err(report.rejected(rule, unit.file, pos, message))
+}
+
+impl fn type_of(units: ast.Unit[], unit: ast.Unit, pos: report.Pos, ty: text) -> TypeResult {
+    if let inner = element(ty) {
+        let TypeResult.Ok(t) = type_of(units, unit, pos, inner)?
+        return TypeResult.Ok("Seq[#{t}]")
+    }
+    if let dot = ty.index_byte('.') {
+        let alias: text = ty[0:dot]
+        let name: text = ty[dot + 1:]
+        for u in unit.uses {
+            if !u.alias.eq(alias) {
+                continue
+            }
+            for h in units {
+                if is_header(h) && h.module.eq(u.module) && has_data(h, name) {
+                    return TypeResult.Ok("#{h.module}.#{name}")
+                }
+            }
+            return failure("visibility", unit, pos, "#{u.module}.spec.wh declares no type '#{name}'")
+        }
+        return failure("name", unit, pos, "nothing here is named '#{alias}'")
+    }
+    for u in units {
+        // A header does not see what its implementation keeps to itself.
+        let visible: bool = u.file.eq(unit.file) || is_header(u) && u.module.eq(unit.module)
+        if visible && has_data(u, ty) {
+            return TypeResult.Ok("#{unit.module}.#{ty}")
+        }
+    }
+    if ty.eq("Text") {
+        return TypeResult.Ok("Seq[Char]")
+    }
+    if ty.eq("ℕ") || ty.eq("ℤ") || ty.eq("ℚ") || ty.eq("Bool") || ty.eq("Char") {
+        return TypeResult.Ok(ty)
+    }
+    if ty.eq("Set") || ty.eq("Seq") {
+        return TypeResult.Err(report.unsupported(unit.file, pos, "this type"))
+    }
+    return failure("name", unit, pos, "no type here is named '#{ty}'")
+}
+
+struct Resolver {
+    units: ast.Unit[],
+    unit: ast.Unit,
+    failed: bool,
+    problem: report.Problem,
+}
+
+fn Resolver.#ty(pos: report.Pos, ty: text) -> text {
+    match type_of(self->units, self->unit, pos, ty) {
+        TypeResult.Ok(t) => { return t }
+        TypeResult.Err(p) => {
+            if !self->failed {
+                self->failed = true
+                self->problem = p
+            }
+            return "ℤ"
+        }
+    }
+}
+
+fn Resolver.#params(all: ast.Param[]) -> ast.Param[] {
+    let mut out: param_list.ChunkChain = param_list.make()
+    for p in all {
+        out.#push(ast.Param { pos: p.pos, name: p.name, ty: self->#ty(p.pos, p.ty) })
+    }
+    return out.to_slice()
+}
+
+fn Resolver.#resolve_data(d: ast.Data) -> ast.Data {
+    match d.kind {
+        ast.DataKind.Subset(s) => {
+            let base: text = self->#ty(d.pos, s.base)
+            return ast.Data {
+                pos: d.pos,
+                name: d.name,
+                kind: ast.DataKind.Subset(ast.Subset { name: s.name, base: base, cond: s.cond }),
+            }
+        }
+        ast.DataKind.Record(fields) => {
+            return ast.Data { pos: d.pos, name: d.name, kind: ast.DataKind.Record(self->#params(fields)) }
+        }
+        ast.DataKind.Variants(cases) => {
+            let mut out: case_list.ChunkChain = case_list.make()
+            for c in cases {
+                let mut payload: text_list.ChunkChain = text_list.make()
+                for t in c.payload {
+                    payload.#push(self->#ty(c.pos, t))
+                }
+                out.#push(ast.Case { pos: c.pos, name: c.name, payload: payload.to_slice() })
+            }
+            return ast.Data { pos: d.pos, name: d.name, kind: ast.DataKind.Variants(out.to_slice()) }
+        }
+    }
+}
+
+fn Resolver.#resolved() -> ast.Unit {
+    let mut data: data_list.ChunkChain = data_list.make()
+    for d in self->unit.data {
+        data.#push(self->#resolve_data(d))
+    }
+    let mut routines: routine_list.ChunkChain = routine_list.make()
+    for r in self->unit.routines {
+        routines.#push(ast.Routine {
+            pos: r.pos,
+            kind: r.kind,
+            name: r.name,
+            sig: ast.Signature {
+                params: self->#params(r.sig.params),
+                returns: self->#ty(r.pos, r.sig.returns),
+                optional: r.sig.optional,
+            },
+            clauses: r.clauses,
+            body: r.body,
+        })
+    }
+    return ast.Unit {
+        file: self->unit.file,
+        module: self->unit.module,
+        uses: self->unit.uses,
+        data: data.to_slice(),
+        routines: routines.to_slice(),
+    }
+}
+
+// Whether a value of the type holds one of 'ty' in itself: a record in a record, or a
+// type that a subset is taken from. Cases and sequences may be recursive.
+fn Table.contains(from: text, ty: text, depth: i64) -> bool {
+    if depth > self->defs.len() {
+        return false
+    }
+    let d = self->def(from) else {
+        return false
+    }
+    match d.data.kind {
+        ast.DataKind.Subset(s) => { return s.base.eq(ty) || self->contains(s.base, ty, depth + 1) }
+        ast.DataKind.Record(fields) => {
+            for f in fields {
+                if f.ty.eq(ty) || self->contains(f.ty, ty, depth + 1) {
+                    return true
+                }
+            }
+            return false
+        }
+        ast.DataKind.Variants(_) => { return false }
+    }
+}
+
+impl fn resolve(units: ast.Unit[]) -> Resolved {
+    let mut out: unit_list.ChunkChain = unit_list.make()
+    for u in units {
+        let mut r: Resolver = Resolver {
+            units: units,
+            unit: u,
+            failed: false,
+            problem: report.unsupported(u.file, report.start(), ""),
+        }
+        let done: ast.Unit = r.#resolved()
+        if r.failed {
+            return Resolved.Err(r.problem)
+        }
+        out.#push(done)
+    }
+    let all: Table = table(out.to_slice())
+    for d in all.defs {
+        if all.contains(d.ty, d.ty, 0) {
+            return Resolved.Err(report.rejected("type", d.unit.file, d.data.pos, "'#{d.data.name}' contains itself"))
+        }
+    }
+    return Resolved.Ok(out.to_slice())
+}
+
+impl fn table(units: ast.Unit[]) -> Table {
+    let mut defs: def_list.ChunkChain = def_list.make()
+    for u in units {
+        for d in u.data {
+            defs.#push(Def { ty: "#{u.module}.#{d.name}", unit: u, data: d })
+        }
+    }
+    return Table { defs: defs.to_slice() }
+}
+
+impl fn Table.def(ty: text) -> Def or none {
+    for d in self->defs {
+        if d.ty.eq(ty) {
+            return d
+        }
+    }
+    return none
+}
+
+impl fn Table.shape(ty: text) -> text {
+    if ty.eq("ℕ") {
+        return "ℤ"
+    }
+    if let inner = element(ty) {
+        if inner.is_empty() {
+            return ty
+        }
+        return "Seq[#{self->shape(inner)}]"
+    }
+    if let d = self->def(ty) {
+        if let ast.DataKind.Subset(s) = d.data.kind {
+            return self->shape(s.base)
+        }
+    }
+    return ty
+}
+
+impl fn Table.fields(ty: text) -> ast.Param[] or none {
+    let d = self->def(ty)?
+    if let ast.DataKind.Record(fields) = d.data.kind {
+        return fields
+    }
+    return none
+}
+
+impl fn Table.cases(ty: text) -> ast.Case[] or none {
+    let d = self->def(ty)?
+    if let ast.DataKind.Variants(cases) = d.data.kind {
+        return cases
+    }
+    return none
+}
+
+impl fn element(ty: text) -> text or none {
+    if ty.starts_with("Seq[") && ty.ends_with("]") {
+        return ty[4:ty.len() - 1]
+    }
+    return none
+}
+
+impl fn is_empty_seq(ty: text) -> bool {
+    return ty.eq("Seq[]")
+}
+
+impl fn show(ty: text) -> text {
+    if ty.eq("Seq[Char]") {
+        return "Text"
+    }
+    if let inner = element(ty) {
+        return "Seq[#{show(inner)}]"
+    }
+    return ty
+}

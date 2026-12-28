@@ -1,13 +1,13 @@
-use ast
 use code
 use report
+use types
 
 fn place() -> code.Place {
     return code.Place { file: "m.wh", pos: report.start() }
 }
 
 // m.f(n) that ends normally with the term.
-fn giving(ty: ast.Ty, t: code.Term*) -> text {
+fn giving(ty: text, t: code.Term*) -> text {
     let make: code.Step = code.Step.Make(code.MakeStep {
         exit: code.Variable { id: 2, ty: ty },
         failed: new code.Term.Bool(false),
@@ -22,19 +22,19 @@ fn giving(ty: ast.Ty, t: code.Term*) -> text {
         returns: ty,
         body: new code.Block { steps: new [make], end: code.End.Return(2) },
     }
-    match emit(new [f]) {
+    match emit(new [f], types.table(new []), new []) {
         EmitResult.Ok(c) => { return c }
         EmitResult.Err(_) => { return "unsupported" }
     }
 }
 
 test "emit: integers have no bounds" {
-    assert giving(ast.Ty.Integer, new code.Term.Integer("7")).contains(".value = wh_small(7)")
-    assert giving(ast.Ty.Integer, new code.Term.Integer("-0010")).contains(".value = wh_small(-10)")
-    assert giving(ast.Ty.Integer, new code.Term.Integer("123456789012345678901")).contains("wh_literal(\"123456789012345678901\")")
+    assert giving("ℤ", new code.Term.Integer("7")).contains(".value = wh_small(7)")
+    assert giving("ℤ", new code.Term.Integer("-0010")).contains(".value = wh_small(-10)")
+    assert giving("ℤ", new code.Term.Integer("123456789012345678901")).contains("wh_literal(\"123456789012345678901\")")
 }
 
-test "emit: ℚ and Text have no form in C yet" {
-    assert giving(ast.Ty.Rational, new code.Term.Var(1)).eq("unsupported")
-    assert giving(ast.Ty.Bool, new code.Term.Var(1)).contains(".value = v1 }")
+test "emit: ℚ has no form in C yet" {
+    assert giving("ℚ", new code.Term.Var(1)).eq("unsupported")
+    assert giving("Bool", new code.Term.Var(1)).contains(".value = v1 }")
 }

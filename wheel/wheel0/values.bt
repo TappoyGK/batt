@@ -1,4 +1,20 @@
 use util.chunk_chain(T = Call) as call_list
+use util.chunk_chain(T = text) as text_list
+use util.chunk_chain(T = Part) as part_list
+use util.chunk_chain(T = Linear) as row_list
+use util.chunk_chain(T = Two) as two_list
+use util.chunk_chain(T = Pair) as pair_list
+
+// What a value is by the way it was made, whatever the path.
+struct Origin {
+    natural: bool,
+    negative: bool,
+    computed: bool,
+    derived: bool,
+    literal: text, // "" when there is none
+    // The integer that it is, in terms of values without such a form. No parts for none.
+    form: Linear,
+}
 
 struct Value {
     parent: i64, // itself for the one that stands for all the same values
@@ -6,24 +22,42 @@ struct Value {
     natural: bool,
     negative: bool,
     computed: bool,
-    literal: text, // "" when there is none
+    derived: bool,
+    literal: text,
+    types: text[],
+    origin: Origin,
 }
 
 struct Call {
     callee: text,
     args: i64[],
     value: i64,
+    built: bool, // by a total operation, so it holds on every path
 }
 
 impl struct Values {
     // The first 'count' are used.
     items: mut Value[],
     calls: call_list.ChunkChain,
+    rows: row_list.ChunkChain, // each is ≥ 0
+    choices: two_list.ChunkChain, // one of each two holds
+    apart: pair_list.ChunkChain, // these differ
     contradictory: bool,
 }
 
+fn no_form() -> Linear {
+    return Linear { parts: new [], plus: 0 }
+}
+
 impl fn make() -> mut Values* {
-    return new Values { items: new [; 16], calls: call_list.make(), contradictory: false }
+    return new Values {
+        items: new [; 16],
+        calls: call_list.make(),
+        rows: row_list.make(),
+        choices: two_list.make(),
+        apart: pair_list.make(),
+        contradictory: false,
+    }
 }
 
 impl fn Values.copy() -> mut Values* {
@@ -35,10 +69,43 @@ impl fn Values.copy() -> mut Values* {
     for c in self->calls.to_slice() {
         calls.#push(c)
     }
-    return new Values { items: items, calls: calls, contradictory: self->contradictory }
+    let mut rows: row_list.ChunkChain = row_list.make()
+    for r in self->rows.to_slice() {
+        rows.#push(r)
+    }
+    let mut choices: two_list.ChunkChain = two_list.make()
+    for c in self->choices.to_slice() {
+        choices.#push(c)
+    }
+    let mut apart: pair_list.ChunkChain = pair_list.make()
+    for p in self->apart.to_slice() {
+        apart.#push(p)
+    }
+    return new Values {
+        items: items,
+        calls: calls,
+        rows: rows,
+        choices: choices,
+        apart: apart,
+        contradictory: self->contradictory,
+    }
 }
 
-fn Values.#push(natural: bool, negative: bool, computed: bool, literal: text) -> i64
+impl fn Values.#leave(path: Values*) {
+    let count: i64 = self->items.len()
+    for i, v in path->items {
+        if i >= count {
+            let _ = self->#push(v.origin)
+        }
+    }
+    for c in path->calls.to_slice() {
+        if c.built && c.value >= count {
+            self->calls.#push(c)
+        }
+    }
+}
+
+fn Values.#push(o: Origin) -> i64
     ensures result >= 0
 {
     let n: i64 = self->items.len()
@@ -49,16 +116,29 @@ fn Values.#push(natural: bool, negative: bool, computed: bool, literal: text) ->
         }
         self->items = more
     }
-    self->items.#push(Value { parent: n, natural: natural, negative: negative, computed: computed, literal: literal })
+    self->items.#push(Value {
+        parent: n,
+        natural: o.natural,
+        negative: o.negative,
+        computed: o.computed,
+        derived: o.derived,
+        literal: o.literal,
+        types: new [],
+        origin: o,
+    })
     return n
 }
 
+fn plain() -> Origin {
+    return Origin { natural: false, negative: false, computed: false, derived: false, literal: "", form: no_form() }
+}
+
 impl fn Values.#add() -> i64 {
-    return self->#push(false, false, false, "")
+    return self->#push(plain())
 }
 
 impl fn Values.#computed() -> i64 {
-    return self->#push(false, false, true, "")
+    return self->#push(Origin { natural: false, negative: false, computed: true, derived: true, literal: "", form: no_form() })
 }
 
 // "007" is the number 7, and "-0" is 0.
@@ -86,7 +166,14 @@ impl fn Values.#literal(spelling: text) -> i64 {
     }
     let negative: bool = literal.starts_with("-")
     let number: bool = !negative && !literal.eq("true") && !literal.eq("false")
-    return self->#push(number, negative, false, literal)
+    return self->#push(Origin {
+        natural: number,
+        negative: negative,
+        computed: false,
+        derived: false,
+        literal: literal,
+        form: no_form(),
+    })
 }
 
 fn Values.find(v: i64) -> i64
@@ -106,6 +193,9 @@ impl fn Values.#set_natural(v: i64) {
     if self->items[i].negative {
         self->contradictory = true
     }
+    if self->has_form(v) {
+        self->#add_row(self->form(v))
+    }
 }
 
 // Returns false when they were the same already.
@@ -116,6 +206,15 @@ fn Values.#join(a: i64, b: i64) -> bool
     let j: i64 = self->find(b)
     if i == j {
         return false
+    }
+    if self->has_form(a) || self->has_form(b) {
+        // The forms are the same number from here on.
+        if let row = combined(self->form(a), 1, self->form(b), -1) {
+            self->#add_row(row)
+            if let other = combined(self->form(b), 1, self->form(a), -1) {
+                self->#add_row(other)
+            }
+        }
     }
     let x: Value = self->items[i]
     let y: Value = self->items[j]
@@ -135,10 +234,28 @@ fn Values.#join(a: i64, b: i64) -> bool
         parent: i,
         natural: natural,
         negative: negative,
-        computed: x.computed || y.computed,
+        // Nothing more is to be found out about what equals a literal.
+        computed: (x.computed || y.computed) && literal.is_empty(),
+        derived: (x.derived || y.derived) && literal.is_empty(),
         literal: literal,
+        types: joined(x.types, y.types),
+        origin: x.origin,
     }
     return true
+}
+
+fn joined(a: text[], b: text[]) -> text[] {
+    if b.is_empty() {
+        return a
+    }
+    let mut out: text_list.ChunkChain = text_list.make()
+    for t in a {
+        out.#push(t)
+    }
+    for t in b {
+        out.#push(t)
+    }
+    return out.to_slice()
 }
 
 fn Values.same_args(a: i64[], b: i64[]) -> bool {
@@ -180,7 +297,7 @@ impl fn Values.known_call(callee: text, args: i64[]) -> i64 or none {
 }
 
 impl fn Values.#remember_call(callee: text, args: i64[], v: i64) {
-    self->calls.#push(Call { callee: callee, args: args, value: v })
+    self->calls.#push(Call { callee: callee, args: args, value: v, built: false })
 }
 
 impl fn Values.compare(a: i64, b: i64) -> Relation {
@@ -197,7 +314,61 @@ impl fn Values.compare(a: i64, b: i64) -> Relation {
     if x.natural && y.negative || x.negative && y.natural {
         return Relation.Different
     }
+    if self->has_form(a) || self->has_form(b) {
+        if let d = combined(self->form(a), 1, self->form(b), -1) {
+            if d.parts.is_empty() {
+                if d.plus == 0 {
+                    return Relation.Same
+                }
+                return Relation.Different
+            }
+        }
+    }
     return Relation.Open
+}
+
+impl fn Values.is_derived(v: i64) -> bool {
+    return self->items[self->find(v)].derived
+}
+
+impl fn Values.#built(how: text, parts: i64[]) -> i64 {
+    if let v = self->known_call(how, parts) {
+        return v
+    }
+    let o: Origin = Origin { natural: false, negative: false, computed: false, derived: true, literal: "", form: no_form() }
+    let v: i64 = self->#push(o)
+    self->calls.#push(Call { callee: how, args: parts, value: v, built: true })
+    return v
+}
+
+impl fn Values.parts_of(v: i64, how: text) -> i64[] or none {
+    let i: i64 = self->find(v)
+    for c in self->calls.to_slice() {
+        if c.built && c.callee.eq(how) && self->find(c.value) == i {
+            return c.args
+        }
+    }
+    return none
+}
+
+impl fn Values.#set_member(v: i64, ty: text) {
+    if !self->is_member(v, ty) {
+        let i: i64 = self->find(v)
+        self->items[i].types = joined(self->items[i].types, new [ty])
+    }
+}
+
+impl fn Values.is_member(v: i64, ty: text) -> bool {
+    for t in self->types_of(v) {
+        if t.eq(ty) {
+            return true
+        }
+    }
+    return false
+}
+
+impl fn Values.types_of(v: i64) -> text[] {
+    return self->items[self->find(v)].types
 }
 
 impl fn Values.is_natural(v: i64) -> bool {
@@ -214,4 +385,477 @@ impl fn Values.is_computed(v: i64) -> bool {
 
 impl fn Values.is_contradictory() -> bool {
     return self->contradictory
+}
+
+// Linear integers
+
+// Beyond these a form or a condition is left out, so that no arithmetic here overflows.
+fn max_times() -> i64 { return 1000000 }
+
+fn max_plus() -> i64 { return 1000000000000 }
+
+fn size(n: i64) -> i64 {
+    if n < 0 {
+        return -n
+    }
+    return n
+}
+
+// a × m + b × n
+fn combined(a: Linear, m: i64, b: Linear, n: i64) -> Linear or none {
+    let parts: mut Part[] = new [; a.parts.len() + b.parts.len() + 1]
+    for p in a.parts {
+        parts.#push(Part { value: p.value, times: p.times * m })
+    }
+    for p in b.parts {
+        let mut found: bool = false
+        for i, q in parts {
+            if q.value == p.value {
+                parts[i] = Part { value: q.value, times: q.times + p.times * n }
+                found = true
+            }
+        }
+        if !found {
+            parts.#push(Part { value: p.value, times: p.times * n })
+        }
+    }
+    let mut kept: part_list.ChunkChain = part_list.make()
+    for p in parts {
+        if size(p.times) > max_times() {
+            return none
+        }
+        if p.times != 0 {
+            kept.#push(p)
+        }
+    }
+    let plus: i64 = a.plus * m + b.plus * n
+    if size(plus) > max_plus() {
+        return none
+    }
+    return Linear { parts: kept.to_slice(), plus: plus }
+}
+
+fn constant(n: i64) -> Linear {
+    return Linear { parts: new [], plus: n }
+}
+
+fn small_number(literal: text) -> i64 or none {
+    if literal.is_empty() || literal.len() > 12 {
+        return none
+    }
+    let mut n: i64 = 0
+    for i, b in literal {
+        if b == '-' && i == 0 {
+            continue
+        }
+        if b < '0' || b > '9' {
+            return none
+        }
+        n = n * 10 + b.to_i64() - 48
+    }
+    if literal.starts_with("-") {
+        return -n
+    }
+    return n
+}
+
+fn Values.has_form(v: i64) -> bool
+    requires v >= 0
+{
+    return !self->items[v].origin.form.parts.is_empty()
+}
+
+// In terms of the values that stand for the others.
+fn Values.settled(row: Linear) -> Linear or none {
+    let mut out: Linear = constant(row.plus)
+    for p in row.parts {
+        if p.value < 0 {
+            return none
+        }
+        let i: i64 = self->find(p.value)
+        let mut part: Linear = Linear { parts: new [Part { value: i, times: 1 }], plus: 0 }
+        if let n = small_number(self->items[i].literal) {
+            part = constant(n)
+        }
+        let next = combined(out, 1, part, p.times)?
+        out = next
+    }
+    return out
+}
+
+fn Values.form(v: i64) -> Linear
+    requires v >= 0
+{
+    let mut form: Linear = Linear { parts: new [Part { value: v, times: 1 }], plus: 0 }
+    if self->has_form(v) {
+        form = self->items[v].origin.form
+    }
+    return self->settled(form) or form
+}
+
+fn Values.#of_form(f: Linear) -> i64
+    ensures result >= 0
+{
+    if f.parts.is_empty() {
+        return self->#literal("#{f.plus}")
+    }
+    if f.parts.len() == 1 && f.plus == 0 && f.parts[0].times == 1 && f.parts[0].value >= 0 {
+        return f.parts[0].value
+    }
+    return self->#push(Origin { natural: false, negative: false, computed: false, derived: true, literal: "", form: f })
+}
+
+impl fn Values.#sum(a: i64, b: i64, times: i64) -> i64 {
+    let f = combined(self->form(a), 1, self->form(b), times) else {
+        return self->#computed()
+    }
+    return self->#of_form(f)
+}
+
+impl fn Values.#product(a: i64, b: i64) -> i64 {
+    let x: Linear = self->form(a)
+    let y: Linear = self->form(b)
+    if x.parts.is_empty() && size(x.plus) <= max_times() {
+        if let f = combined(y, x.plus, no_form(), 0) {
+            return self->#of_form(f)
+        }
+    } else if y.parts.is_empty() && size(y.plus) <= max_times() {
+        if let f = combined(x, y.plus, no_form(), 0) {
+            return self->#of_form(f)
+        }
+    }
+    return self->#computed()
+}
+
+fn Values.#add_row(row: Linear) {
+    if row.parts.is_empty() {
+        if row.plus < 0 {
+            self->contradictory = true
+        }
+        return
+    }
+    self->rows.#push(row)
+}
+
+fn common(a: i64, b: i64) -> i64
+    requires a >= 0 && b >= 0
+    ensures result >= 0
+{
+    let mut x: i64 = a
+    let mut y: i64 = b
+    while y > 0 {
+        let rest: i64 = x % y
+        x = y
+        y = rest
+    }
+    return x
+}
+
+// The same condition on integers, with the smallest numbers.
+fn tightened(row: Linear) -> Linear {
+    let mut g: i64 = 0
+    for p in row.parts {
+        g = common(g, size(p.times))
+    }
+    if g <= 1 {
+        return row
+    }
+    let mut parts: part_list.ChunkChain = part_list.make()
+    for p in row.parts {
+        parts.#push(Part { value: p.value, times: p.times / g })
+    }
+    let mut plus: i64 = row.plus / g
+    if row.plus % g != 0 && row.plus < 0 {
+        plus = plus - 1
+    }
+    return Linear { parts: parts.to_slice(), plus: plus }
+}
+
+fn times_of(row: Linear, v: i64) -> i64 {
+    for p in row.parts {
+        if p.value == v {
+            return p.times
+        }
+    }
+    return 0
+}
+
+fn has_value(vs: i64[], v: i64) -> bool {
+    for x in vs {
+        if x == v {
+            return true
+        }
+    }
+    return false
+}
+
+fn same_row(a: Linear, b: Linear) -> bool {
+    if a.plus != b.plus || a.parts.len() != b.parts.len() {
+        return false
+    }
+    for p in a.parts {
+        if times_of(b, p.value) != p.times {
+            return false
+        }
+    }
+    return true
+}
+
+fn max_rows() -> i64 { return 300 }
+
+// Whether no integers make every row ≥ 0. Takes the values out one by one: each row that
+// bounds one from below goes with each that bounds it from above. false when this takes
+// too many rows.
+fn impossible(all: Linear[]) -> bool {
+    let mut rows: Linear[] = all
+    while true {
+        let values: mut i64[] = new [; 64]
+        for r in rows {
+            if r.parts.is_empty() && r.plus < 0 {
+                return true
+            }
+            for p in r.parts {
+                if values.len() < 64 && !has_value(values, p.value) {
+                    values.#push(p.value)
+                }
+            }
+        }
+        if values.is_empty() {
+            return false
+        }
+        let mut best: i64 = 0
+        let mut fewest: i64 = -1
+        for v in values {
+            let mut low: i64 = 0
+            let mut high: i64 = 0
+            for r in rows {
+                if times_of(r, v) > 0 {
+                    low = low + 1
+                } else if times_of(r, v) < 0 {
+                    high = high + 1
+                }
+            }
+            if fewest < 0 || low * high < fewest {
+                fewest = low * high
+                best = v
+            }
+        }
+        if rows.len() + fewest > max_rows() {
+            return false
+        }
+        let next: mut Linear[] = new [; rows.len() + fewest + 1]
+        for r in rows {
+            if times_of(r, best) == 0 {
+                next.#push(r)
+            }
+        }
+        for low in rows {
+            let m: i64 = times_of(low, best)
+            if m <= 0 {
+                continue
+            }
+            for high in rows {
+                let n: i64 = times_of(high, best)
+                if n >= 0 {
+                    continue
+                }
+                if let c = combined(low, -n, high, m) {
+                    let t: Linear = tightened(c)
+                    let mut known: bool = false
+                    for r in next {
+                        known = known || same_row(r, t)
+                    }
+                    if !known {
+                        next.#push(t)
+                    }
+                }
+            }
+        }
+        rows = next
+    }
+    return false
+}
+
+// Conditions
+
+impl fn negation(f: Formula*) -> Formula* {
+    match *f {
+        Formula.Truth(b) => { return new Formula.Truth(!b) }
+        Formula.Is(i) => { return new Formula.Is(Is { value: i.value, truth: !i.truth }) }
+        Formula.Same(p) => { return new Formula.Same(Pair { a: p.a, b: p.b, same: !p.same, integers: p.integers }) }
+        Formula.AtLeast(l) => {
+            // l < 0 is −l − 1 ≥ 0
+            let mut parts: part_list.ChunkChain = part_list.make()
+            for p in l.parts {
+                parts.#push(Part { value: p.value, times: -p.times })
+            }
+            return new Formula.AtLeast(Linear { parts: parts.to_slice(), plus: -l.plus - 1 })
+        }
+        Formula.Both(t) => { return either(negation(t.left), negation(t.right)) }
+        Formula.Either(t) => { return both(negation(t.left), negation(t.right)) }
+    }
+}
+
+impl fn both(a: Formula*, b: Formula*) -> Formula* {
+    if let Formula.Truth(t) = *a {
+        if t {
+            return b
+        }
+        return a
+    }
+    if let Formula.Truth(t) = *b {
+        if t {
+            return a
+        }
+        return b
+    }
+    return new Formula.Both(Two { left: a, right: b })
+}
+
+impl fn either(a: Formula*, b: Formula*) -> Formula* {
+    if let Formula.Truth(t) = *a {
+        if t {
+            return a
+        }
+        return b
+    }
+    if let Formula.Truth(t) = *b {
+        if t {
+            return b
+        }
+        return a
+    }
+    return new Formula.Either(Two { left: a, right: b })
+}
+
+impl fn iff(a: Formula*, b: Formula*) -> Formula* {
+    return either(both(a, b), both(negation(a), negation(b)))
+}
+
+impl fn Values.at_least(a: i64, b: i64, plus: i64) -> Formula* {
+    let d = combined(self->form(a), 1, self->form(b), -1) else {
+        // Too large to reason about: a condition on no value, which proves nothing.
+        return new Formula.Is(Is { value: -1, truth: true })
+    }
+    let row: Linear = Linear { parts: d.parts, plus: d.plus - plus }
+    if row.parts.is_empty() {
+        return new Formula.Truth(row.plus >= 0)
+    }
+    return new Formula.AtLeast(row)
+}
+
+impl fn Values.is_obscure(f: Formula*) -> bool {
+    match *f {
+        Formula.Truth(_) => { return false }
+        Formula.Is(i) => { return i.value < 0 || self->is_computed(i.value) }
+        Formula.Same(p) => { return p.a >= 0 && self->is_computed(p.a) || p.b >= 0 && self->is_computed(p.b) }
+        Formula.AtLeast(l) => {
+            for p in l.parts {
+                if p.value >= 0 && self->is_computed(p.value) {
+                    return true
+                }
+            }
+            return false
+        }
+        Formula.Both(t) => { return self->is_obscure(t.left) || self->is_obscure(t.right) }
+        Formula.Either(t) => { return self->is_obscure(t.left) || self->is_obscure(t.right) }
+    }
+}
+
+impl fn Values.#assume(f: Formula*) {
+    match *f {
+        Formula.Truth(b) => {
+            if !b {
+                self->contradictory = true
+            }
+        }
+        Formula.Is(i) => {
+            let mut word: text = "false"
+            if i.truth {
+                word = "true"
+            }
+            if i.value >= 0 {
+                self->#unite(i.value, self->#literal(word))
+            }
+        }
+        Formula.Same(p) => {
+            if p.a < 0 || p.b < 0 {
+                return
+            }
+            if p.same {
+                self->#unite(p.a, p.b)
+            } else if p.integers {
+                self->choices.#push(Two { left: self->at_least(p.a, p.b, 1), right: self->at_least(p.b, p.a, 1) })
+            } else {
+                self->apart.#push(p)
+            }
+        }
+        Formula.AtLeast(l) => { self->#add_row(l) }
+        Formula.Both(t) => {
+            self->#assume(t.left)
+            self->#assume(t.right)
+        }
+        Formula.Either(t) => { self->choices.#push(t) }
+    }
+}
+
+fn Values.is_impossible() -> bool {
+    if self->contradictory {
+        return true
+    }
+    for p in self->apart.to_slice() {
+        if p.a >= 0 && p.b >= 0 && self->compare(p.a, p.b) == Relation.Same {
+            return true
+        }
+    }
+    let mut rows: row_list.ChunkChain = row_list.make()
+    let mut seen: mut i64[] = new [; 64]
+    for r in self->rows.to_slice() {
+        if let s = self->settled(r) {
+            rows.#push(tightened(s))
+            for p in s.parts {
+                if p.value >= 0 && seen.len() < 64 && !has_value(seen, p.value) {
+                    seen.#push(p.value)
+                    if self->items[p.value].natural {
+                        rows.#push(Linear { parts: new [Part { value: p.value, times: 1 }], plus: 0 })
+                    }
+                }
+            }
+        }
+    }
+    return impossible(rows.to_slice())
+}
+
+// Whether every way to pick one of each choice is impossible. Takes the newest choice
+// first: that is the one in question.
+fn Values.#is_absurd(depth: i64) -> bool {
+    if self->is_impossible() {
+        return true
+    }
+    if self->choices.len() == 0 || depth == 0 {
+        return false
+    }
+    let t: Two = self->choices.#pop()
+    let other: mut Values* = self->copy()
+    self->#assume(t.left)
+    if !self->#is_absurd(depth - 1) {
+        return false
+    }
+    other->#assume(t.right)
+    return other->#is_absurd(depth - 1)
+}
+
+impl fn Values.proves(f: Formula*) -> bool {
+    if let Formula.Truth(b) = *f {
+        if b {
+            return true
+        }
+    }
+    let against: mut Values* = self->copy()
+    against->#assume(negation(f))
+    return against->#is_absurd(10)
+}
+
+impl fn Values.is_free() -> bool {
+    return self->rows.len() == 0 && self->choices.len() == 0 && self->apart.len() == 0
 }

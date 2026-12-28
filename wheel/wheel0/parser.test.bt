@@ -4,18 +4,45 @@ use report
 fn show(e: ast.Expr*) -> text {
     match *e {
         ast.Expr.Name(n) => { return n.path[n.path.len() - 1] }
+        ast.Expr.Text(w) => { return w.word }
+        ast.Expr.Seq(l) => { return "([]#{all(l.items)})" }
+        ast.Expr.Set(l) => { return "({}#{all(l.items)})" }
+        ast.Expr.Index(i) => { return "(@ #{show(i.base)} #{show(i.index)})" }
+        ast.Expr.Field(f) => { return "(. #{show(f.base)} #{f.name})" }
+        ast.Expr.If(i) => { return "(if #{show(i.cond)} #{show(i.yes)} #{show(i.no)})" }
+        ast.Expr.Record(r) => {
+            let mut out: text = "(record #{joined(r.name.path)}"
+            for f in r.fields {
+                out = "#{out} #{f.name} #{show(f.value)}"
+            }
+            return "#{out})"
+        }
         ast.Expr.Integer(w) => { return w.word }
         ast.Expr.Word(w) => { return w.word }
         ast.Expr.Unary(u) => { return "(#{u.op} #{show(u.operand)})" }
         ast.Expr.Binary(b) => { return "(#{b.op} #{show(b.left)} #{show(b.right)})" }
         ast.Expr.Call(c) => {
-            let mut out: text = "(call #{show(new ast.Expr.Name(c.callee))}"
-            for a* in c.args {
-                out = "#{out} #{show(a)}"
-            }
-            return "#{out})"
+            return "(call #{show(new ast.Expr.Name(c.callee))}#{all(c.args)})"
         }
     }
+}
+
+fn all(es: ast.Expr[]) -> text {
+    let mut out: text = ""
+    for e* in es {
+        out = "#{out} #{show(e)}"
+    }
+    return out
+}
+
+fn joined(path: text[]) -> text {
+    let mut out: text = path[0]
+    for i, p in path {
+        if i > 0 {
+            out = "#{out}.#{p}"
+        }
+    }
+    return out
 }
 
 fn failure(p: report.Problem) -> text {
@@ -80,10 +107,14 @@ test "parser: what is wrong, and what wheel0 cannot read yet" {
     assert tree("let x: ℤ ≔ none\nx").eq("expression 15")
     assert tree("f(a?)").eq("syntax 3")
     assert tree("a.5").eq("syntax 1")
-    assert tree("a + (if p then a else b)").eq("unsupported 5")
-    assert tree("ret if p then a else b").eq("unsupported 4")
+    assert tree("a + (if p then a else b)").eq("(+ a (if p a b))")
+    assert tree("ret if p then a else b").eq("(if p a b)")
+    assert tree("a + (if p then let b: ℤ ≔ 1\nb else b)").eq("unsupported 15")
+    assert tree("[f(a)[b].c, \"d\"]").eq("([] (. (@ (call f a) b) c) \"d\")")
+    assert tree("a ∈ {b, c}").eq("(∈ a ({} b c))")
+    assert tree("m.R { a ≔ b, c ≔ [] }").eq("(record m.R a b c ([]))")
+    assert tree("[a | b]").eq("unsupported 3")
     assert tree("f!(a)").eq("unsupported 1")
-    assert tree("[a]").eq("unsupported 0")
     assert tree("fail none").eq("none")
 }
 
@@ -93,7 +124,10 @@ test "parser: declarations of a header" {
     assert header("fn f(): ℕ\nuse a\n").eq("syntax 12")
     assert header("fn f(): ℕ post result = 1").eq("syntax 12")
     assert header("fn f(a: Bool(b)): ℕ").eq("unsupported 12")
-    assert header("record R { a: ℕ }").eq("unsupported 0")
+    assert header("record R { a: ℕ }").eq("0")
+    assert header("record R {\n    a: ℕ\n    b: Seq[m.T]\n}\ntype T ≔ A | B(ℕ, Text)\n    | C\ntype U ≔ { n ∈ ℕ | n < 3 }\nfn f(): T").eq("1")
+    assert header("record R { a: ℕ b: ℕ }").eq("syntax 18")
+    assert header("type T ≔ 2 × ℤ").eq("unsupported 11")
 }
 
 test "parser: an 'impl fn' has no contract of its own" {
@@ -111,7 +145,28 @@ fn outline(b: ast.Body) -> text {
     match b.exit.value {
         ast.ExitValue.Absent => { return "#{out}none" }
         ast.ExitValue.Given(e) => { return "#{out}#{show(e)}" }
-        ast.ExitValue.Choice(c) => { return "#{out}(if #{show(c.cond)} #{outline(*c.yes)} #{outline(*c.no)})" }
+        ast.ExitValue.Match(m) => {
+            out = "#{out}(match #{show(m.subject)}"
+            for a in m.arms {
+                out = "#{out} #{joined(a.name.path)}"
+                for n in a.binds {
+                    if n.is_empty() {
+                        out = "#{out} _"
+                    } else {
+                        out = "#{out} #{n}"
+                    }
+                }
+                out = "#{out}: #{outline(*a.body)}"
+            }
+            return "#{out})"
+        }
+        ast.ExitValue.Choice(c) => {
+            let mut bound: text = ""
+            if c.binds {
+                bound = "let #{c.name} "
+            }
+            return "#{out}(if #{bound}#{show(c.cond)} #{outline(*c.yes)} #{outline(*c.no)})"
+        }
     }
 }
 
@@ -126,7 +181,9 @@ test "parser: the branches of 'if' are bodies" {
     assert body_of("if p then\n  if q then fail n else g(n)\nelse\n  if q then fail none else none").eq("(if p (if q n (call g n)) (if q none none))")
     assert body_of("if p then let a: ℤ ≔ 1\na else if q then b else c").eq("(if p let a a (if q b c))")
     assert body_of("if p then a").starts_with("syntax")
-    assert body_of("if let a: ℤ ≔ f() then a else 1").starts_with("unsupported")
+    assert body_of("if let a: ℤ ≔ f() then a else 1").eq("(if let a (call f) a 1)")
+    assert body_of("match a {\n  A ↦ b\n  m.B(c, _) ↦ let d: ℤ ≔ c\nd\n  _ ↦ c }").eq("(match a A: b m.B c _: let d d _: c)")
+    assert body_of("match a {\n  A(B(c)) ↦ c }").starts_with("unsupported")
     assert body_of("#{repeated("if p then a else ", 150)}b").starts_with("(if")
     assert body_of("#{repeated("if p then a else ", 250)}b").starts_with("unsupported")
 }
