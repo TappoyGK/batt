@@ -4,7 +4,7 @@ from pathlib import Path
 from subprocess import run
 from tempfile import TemporaryDirectory
 
-from generate import EXAMPLES, FILES, HERE, emit, generate
+from generate import APPLICATION, EXAMPLES, FILES, HERE, emit, emit_headers, generate
 from check_effects import reject
 from check_names import reject as reject_module
 
@@ -21,15 +21,31 @@ def check_sources(files):
                   {**files, "source.wh": wrong}, "source.wh")
 
 
-def build(dst, sources, flags):
+def compile_objects(dst, sources, flags):
     run(["clang", "-std=c23", "-Wall", "-Wextra", "-Werror", *flags,
-         "-I", dst, "-I", HERE, HERE / "wheel.c", dst / "source.c", dst / "main.entry.c",
-         *sources, "-o", dst / "app"], cwd=dst, check=True)
+         "-I", dst / "include", "-I", HERE, "-c", *sources], cwd=dst, check=True)
+
+
+def link(dst, objects, flags):
+    run(["clang", *flags, *objects, "wheel.o", "source.o", "main.entry.o", "-o", "app"],
+        cwd=dst, check=True)
+
+
+def build(dst, files, sources, flags):
+    # 作者の C を、アプリの中間ファイルがまだ存在しない状態でコンパイルする。
+    headers = dst / "include"
+    emit_headers(headers, files)
+    assert {p.name for p in headers.iterdir()} == {"fs.effect.h", "viewer.platform.h"}
+    compile_objects(dst, sources, flags)
+
+    internal = dst / "internal"
+    emit(internal, files, APPLICATION)
+    compile_objects(dst, [HERE / "wheel.c", internal / "source.c", internal / "main.entry.c"], flags)
+    link(dst, [p.with_suffix(".o").name for p in sources], flags)
 
 
 def check_disk(dst, files, flags):
-    emit(dst, files)
-    build(dst, [HERE / "disk.c", HERE / "viewer.c"], flags)
+    build(dst, files, [HERE / "disk.c", HERE / "viewer.c"], flags)
     def open_file(name, expected):
         r = run([dst / "app", dst, name], capture_output=True)
         assert (r.returncode, r.stdout, r.stderr) == expected, r
@@ -54,7 +70,8 @@ Wheel_fs_ReadResult_Exit Wheel_fs_Fs_readFile(Wheel_Allocator *allocator, Wheel_
     return (Wheel_fs_ReadResult_Exit){true, true, {.tag = Wheel_fs_ReadResult_Case_NotFound}};
 }
 """)
-    build(dst, [mock, HERE / "viewer.c"], flags)
+    compile_objects(dst, [mock], flags)
+    link(dst, ["mock.o", "viewer.o"], flags)
     open_file("absent", (1, b"", b"not found\n"))
 
 
@@ -63,8 +80,7 @@ def check_write(dst, files, flags):
                .replace("openFile", "saveFile").replace("path: fs.Path", "path: fs.Path, data: Text")
                .replace("path)", "path, data)") for n, s in files.items() if n != "fs.effect.wh"}
     changed["fs.effect.wh"] = files["fs.effect.wh"]
-    emit(dst, changed)
-    build(dst, [HERE / "disk.c", HERE / "writer.c"], flags)
+    build(dst, changed, [HERE / "disk.c", HERE / "writer.c"], flags)
     run([dst / "app", dst], cwd=dst, check=True)
     assert (dst / "copy").read_bytes() == b"a\0b"
 
@@ -73,8 +89,7 @@ def check_exits(dst, files, flags):
     changed = {n: s.replace("fs.ReadResult", "Seq[Text] or none")
                .replace("fs.Path", "Seq[Text]").replace("readFile", "readMany") for n, s in files.items()}
     changed["fs.effect.wh"] = "effect Fs\nfn Fs!readMany(paths: Seq[Text]): Seq[Text] or none\n"
-    emit(dst, changed)
-    build(dst, [HERE / "probe.c"], flags)
+    build(dst, changed, [HERE / "probe.c"], flags)
     run([dst / "app"], cwd=dst, check=True)
 
 

@@ -51,7 +51,7 @@ let reply: ledger.Reply ≔ tx db as s { fees.transfer!(s; t) }
 
 [wheel/design/examples/platform/fs.effect.wh](../examples/platform/fs.effect.wh) の `readFile` には `or none` も出口の契約もない。`Data`、`NotFound`、`ReadError` のどれを渡しても、正常終了と異常終了の両方があり得る。プラットフォームは実体を初期化して入口に渡す。入口から受け取った値は、実体を破棄した後も使える。操作の許可は実体や結果の寿命を表さない。
 
-[wheel/design/proposals/effects/README.md](../proposals/effects/README.md) に、生成ヘッダーを使って C で実体を渡す案と検査方法を示す。通常のエフェクトだけでこの接続ができる。
+[wheel/design/proposals/effects/README.md](../proposals/effects/README.md) に、C で実体を渡す場合の各作者とコンパイラの分担案を示す。試作による検査は [wheel/design/proposals/effects/prototype.md](../proposals/effects/prototype.md) に記録した。
 
 ## 3　呼び出しと上限の検査
 

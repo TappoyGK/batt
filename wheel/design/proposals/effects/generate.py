@@ -129,24 +129,34 @@ def generate(files, file):
     return "\n".join(lines) + "\n"
 
 
-FILES = ("fs.effect.wh", "viewer.platform.wh", "source.spec.wh", "source.wh", "main.entry.wh")
+INTERFACES = ("fs.effect.wh", "viewer.platform.wh")
+APPLICATION = ("source.spec.wh", "source.wh", "main.entry.wh")
+FILES = INTERFACES + APPLICATION
 
 
-def emit(directory, files):
+def emit(directory, files, units=FILES):
     directory.mkdir(parents=True, exist_ok=True)
-    for name in FILES:
+    for name in units:
         extension = ".c" if name in ("main.entry.wh", "source.wh") else ".h"
         (directory / Path(name).with_suffix(extension)).write_text(generate(files, name))
+
+
+def emit_headers(directory, files):
+    """提供者とプラットフォーム向け。アプリの宣言も本体も入力に含めない。"""
+    emit(directory, {n: files[n] for n in INTERFACES}, INTERFACES)
 
 
 if __name__ == "__main__":
     import argparse
     parser = argparse.ArgumentParser(description=__doc__)
     mode = parser.add_mutually_exclusive_group(required=True)
-    mode.add_argument("--out", type=Path, help="ファイル表示の例の生成先")
+    mode.add_argument("--headers", type=Path, help="ファイル表示の例の C 接続用ヘッダー二枚を出力")
+    mode.add_argument("--out", type=Path, help="試作の検査用に中間ファイルも含めて出力")
     mode.add_argument("--unit", type=Path, help="この一ファイルの生成結果を表示")
     args = parser.parse_args()
     if args.unit:
         print(generate(source_files(args.unit.parent), args.unit.name), end="")
+    elif args.headers:
+        emit_headers(args.headers, {n: EXAMPLES / "platform" / n for n in INTERFACES})
     else:
         emit(args.out, source_files(EXAMPLES / "platform"))
