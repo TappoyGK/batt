@@ -1,0 +1,42 @@
+use source
+
+type Space ≔ TypeName | ValueName | ProofName
+
+// 名前を宣言元と束縛の位置に置き換えた型と式。別名と束縛の綴りは残らない。
+type Term ≔
+    Word(Text)                     // 組み込みの名前、リテラル、項目名、操作名
+    | Count(ℕ)                     // 束縛した名前の数
+    | Local(ℕ)                     // 外から数えた束縛
+    | Generic(ℕ)
+    | Shared(ℕ)                    // entry[…] の名前。実体が決まる前
+    | Bound(ℕ)                     // パターンの中で導入する名前
+    | Named(Space, Text, Text)     // 宣言元のファイルと名前
+    | Member(Text, Text, Text)     // 同じレコードの項目。ファイル、型、項目
+    | Grid(Text, ℤ, ℤ)             // 刻みの基底型、分子、分母
+    | Node(Text, Seq[Term])
+    | Unordered(Text, Seq[Term])   // 作用の上限と tx(…)。並びを問わない
+
+fn same(a: Term, b: Term): Bool
+    failed ⇔ false
+
+fn allSame(a: Seq[Term], b: Seq[Term]): Bool
+    failed ⇔ false
+
+record Place {
+    file: Text
+    at: source.Pos
+}
+
+type Reason ≔
+    Syntax | MissingFile | AmbiguousUse | PlatformMismatch | PlatformRequired
+    | Duplicate | Unknown | Arity | WrongKind | Binder | ZeroDivisor | BadStep
+    | Domain | EntryArguments | Operator
+    | MissingImpl | MissingMarker | UndeclaredImpl | Mismatch
+
+// what は問題の名前。other は比べた相手の位置で、なければ空。
+record Problem {
+    reason: Reason
+    what: Text
+    at: Place
+    other: Seq[Place]
+}

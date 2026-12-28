@@ -1,0 +1,79 @@
+use names
+use parser
+use source
+
+// パッケージ内の論理パスとソース
+record File {
+    path: Text
+    bytes: Seq[source.Byte]
+}
+
+record Alias {
+    name: Text
+    target: Text
+}
+
+// module は宣言元になるファイル。実装なら公開ヘッダー、入口なら選んだプラットフォーム。
+// platform は on の右。なければ空。
+record Loaded {
+    path: Text
+    role: parser.Role
+    module: Text
+    platform: Text
+    aliases: Seq[Alias]
+    unit: parser.Unit
+}
+
+type Category ≔ Data | EffectType | CaseName | Function | Proof
+
+record Symbol {
+    space: names.Space
+    module: Text
+    name: Text
+    category: Category
+    public: Bool
+    platform: Text
+    at: names.Place
+}
+
+// receiver のエフェクト型は、操作と同じファイルの宣言
+record Operation {
+    module: Text
+    receiver: Text
+    name: Text
+    at: names.Place
+}
+
+record Package {
+    files: Seq[Loaded]
+    symbols: Seq[Symbol]
+    operations: Seq[Operation]
+}
+
+type Opened ≔ Ready(Package) | Files(Seq[Loaded]) | Read(Loaded, Seq[Need]) | Aliases(Seq[Alias], Seq[Need])
+    | Symbols(Seq[Symbol]) | Operations(Seq[Operation]) | Wrong(names.Problem)
+
+// 読む必要のあるファイルと、それを求めた場所
+record Need {
+    path: Text
+    source: names.Place
+}
+
+// roots とその参照先だけを読む。
+fn open(files: Seq[File], roots: Seq[Text]): Opened
+    failed ⇔ false
+
+type Hit ≔ Visible | Elsewhere | Absent    // Elsewhere は別のプラットフォームの宣言
+
+// own なら自モジュールの宣言。実装ファイルからは非公開のものも見える。
+fn search(p: Package, f: Loaded, space: names.Space, module: Text, name: Text, own: Bool): Hit
+    failed ⇔ false
+
+fn declares(p: Package, space: names.Space, module: Text, name: Text): Bool
+    failed ⇔ false
+
+fn hasOperation(p: Package, module: Text, receiver: Text, name: Text): Bool
+    failed ⇔ false
+
+fn aliasOf(f: Loaded, name: Text): Text or none
+    failed ⇔ false

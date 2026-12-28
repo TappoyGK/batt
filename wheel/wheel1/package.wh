@@ -1,0 +1,431 @@
+use lexer
+use names
+use parser
+use source
+use tree
+
+fn wrong(reason: names.Reason, what: Text, at: names.Place): Opened
+    failed ⇔ false
+{
+    Wrong(names.Problem { reason ≔ reason, what ≔ what, at ≔ at, other ≔ [] })
+}
+
+fn clash(what: Text, at: names.Place, other: names.Place): Opened
+    failed ⇔ false
+{
+    Wrong(names.Problem { reason ≔ names.Duplicate, what ≔ what, at ≔ at, other ≔ [other] })
+}
+
+fn place(path: Text, at: source.Pos): names.Place
+    failed ⇔ false
+{
+    names.Place { file ≔ path, at ≔ at }
+}
+
+impl fn open(files: Seq[File], roots: Seq[Text]): Opened {
+    let Files(found) ≔ load(files, needs(roots, 0, []), 0, [])?
+    let Files(linked) ≔ link(found, 0, [])?
+    let Symbols(symbols) ≔ symbolsFrom(linked, 0, [])?
+    let Operations(operations) ≔ operationsFrom(linked, symbols, 0, [])?
+    Ready(Package { files ≔ linked, symbols ≔ symbols, operations ≔ operations })
+}
+
+// パス
+
+// path の i 以降が word とちょうど一致するか。
+fn restIs(path: Text, i: ℕ, word: Text, k: ℕ): Bool
+    failed ⇔ false
+{
+    if k ∉ indices(word) then i + k ∉ indices(path)
+    else if i + k ∉ indices(path) then false
+    else if path[i + k] ≠ word[k] then false
+    else restIs(path, i, word, k + 1)
+}
+
+fn ends(path: Text, word: Text, i: ℕ): Bool
+    failed ⇔ false
+{
+    if restIs(path, i, word, 0) then true
+    else if i ∈ indices(path) then ends(path, word, i + 1)
+    else false
+}
+
+fn roleOf(path: Text): parser.Role
+    failed ⇔ false
+{
+    if ends(path, ".spec.wh", 0) then parser.Header
+    else if ends(path, ".entry.wh", 0) then parser.Entry
+    else if ends(path, ".platform.wh", 0) then parser.Platform
+    else if ends(path, ".effect.wh", 0) then parser.EffectFile
+    else parser.Implementation
+}
+
+// m.wh と m.wh/part.wh の m
+fn stem(path: Text, i: ℕ, out: Text): Text
+    failed ⇔ false
+{
+    if i ∉ indices(path) then out
+    else if path[i] = "/"[0] then out
+    else if restIs(path, i, ".wh", 0) then out
+    else if i + 3 ∈ indices(path) ∧ path[i] = "."[0] ∧ path[i + 1] = "w"[0] ∧ path[i + 2] = "h"[0] ∧ path[i + 3] = "/"[0]
+        then out
+    else stem(path, i + 1, out ++ [path[i]])
+}
+
+fn moduleOf(path: Text, role: parser.Role, platform: Text): Text
+    failed ⇔ false
+{
+    if role = parser.Implementation then stem(path, 0, "") ++ ".spec.wh"
+    else if role = parser.Entry then platform ++ ".platform.wh"
+    else path
+}
+
+// ファイルを読む
+
+fn needs(roots: Seq[Text], i: ℕ, out: Seq[Need]): Seq[Need]
+    failed ⇔ false
+{
+    if i ∉ indices(roots) then out
+    else needs(roots, i + 1, out ++ [Need { path ≔ roots[i], source ≔ place(roots[i], source.start()) }])
+}
+
+fn fileAt(files: Seq[File], path: Text, i: ℕ): File or none
+    failed ⇔ false
+{
+    if i ∉ indices(files) then ret none
+    else if files[i].path = path then files[i]
+    else fileAt(files, path, i + 1)
+}
+
+fn loadedAt(files: Seq[Loaded], path: Text, i: ℕ): Loaded or none
+    failed ⇔ false
+{
+    if i ∉ indices(files) then ret none
+    else if files[i].path = path then files[i]
+    else loadedAt(files, path, i + 1)
+}
+
+fn hasFile(files: Seq[File], path: Text): Bool
+    failed ⇔ false
+{
+    if let _: File ≔ fileAt(files, path, 0) then true else false
+}
+
+fn load(files: Seq[File], queue: Seq[Need], i: ℕ, out: Seq[Loaded]): Opened
+    failed ⇔ false
+{
+    if i ∉ indices(queue) then Files(out)
+    else if let _: Loaded ≔ loadedAt(out, queue[i].path, 0) then load(files, queue, i + 1, out)
+    else if let f: File ≔ fileAt(files, queue[i].path, 0) then
+        let Read(x, more) ≔ read(files, f)?
+        load(files, queue ++ more, i + 1, out ++ [x])
+    else wrong(names.MissingFile, queue[i].path, queue[i].source)
+}
+
+fn read(files: Seq[File], f: File): Opened
+    failed ⇔ false
+{
+    match parser.parse(roleOf(f.path), f.bytes) {
+        parser.File(unit) ↦ arranged(files, f.path, unit)
+        parser.Unexpected(expected, t) ↦ wrong(names.Syntax, expected, place(f.path, t.start))
+        parser.Unreadable(_, at) ↦ wrong(names.Syntax, "token", place(f.path, at))
+    }
+}
+
+fn arranged(files: Seq[File], path: Text, unit: parser.Unit): Opened
+    failed ⇔ false
+{
+    let role: parser.Role ≔ roleOf(path)
+    let start: names.Place ≔ place(path, source.start())
+    let platform: Text ≔ if 0 ∈ indices(unit.platform) then unit.platform[0].spelling else ""
+    let module: Text ≔ moduleOf(path, role, platform)
+    let above: Seq[Need] ≔ if platform = "" then [] else [Need { path ≔ platform ++ ".platform.wh", source ≔ start }]
+    let header: Seq[Need] ≔ if role = parser.Implementation then [Need { path ≔ module, source ≔ start }] else []
+    let Aliases(aliases, more) ≔ imports(files, path, role, unit.imports, 0, [], above ++ header)?
+    Read(Loaded {
+        path ≔ path, role ≔ role, module ≔ module, platform ≔ platform, aliases ≔ aliases, unit ≔ unit
+    }, more)
+}
+
+fn imports(files: Seq[File], path: Text, role: parser.Role, uses: Seq[parser.Import], i: ℕ, out: Seq[Alias], more: Seq[Need]): Opened
+    failed ⇔ false
+{
+    if i ∉ indices(uses) then Aliases(out, more)
+    else
+        let name: Text ≔ uses[i].module.spelling
+        let alias: Text ≔ uses[i].alias.spelling
+        let at: names.Place ≔ place(path, uses[i].module.start)
+        let effectful: Bool ≔ role = parser.Platform ∧ hasFile(files, name ++ ".effect.wh")
+        let target: Text ≔ name ++ (if effectful then ".effect.wh" else ".spec.wh")
+        if effectful ∧ hasFile(files, name ++ ".spec.wh") then wrong(names.AmbiguousUse, name, at)
+        else if let _: Text ≔ targetIn(out, alias, 0) then wrong(names.Duplicate, alias, place(path, uses[i].alias.start))
+        else imports(files, path, role, uses, i + 1, out ++ [Alias { name ≔ alias, target ≔ target }], more ++ [Need {
+            path ≔ target, source ≔ at
+        }])
+}
+
+fn targetIn(aliases: Seq[Alias], name: Text, i: ℕ): Text or none
+    failed ⇔ false
+{
+    if i ∉ indices(aliases) then ret none
+    else if aliases[i].name = name then aliases[i].target
+    else targetIn(aliases, name, i + 1)
+}
+
+impl fn aliasOf(f: Loaded, name: Text): Text or none {
+    targetIn(f.aliases, name, 0)
+}
+
+// on と use の対応を調べ、プラットフォームが選んだエフェクトの修飾名を加える。
+
+fn link(files: Seq[Loaded], i: ℕ, out: Seq[Loaded]): Opened
+    failed ⇔ false
+{
+    if i ∉ indices(files) then Files(out)
+    else
+        let f: Loaded ≔ files[i]
+        let start: names.Place ≔ place(f.path, source.start())
+        if f.role = parser.Implementation ∧ f.platform ≠ "" ∧ platformOf(files, f.module) ≠ f.platform then
+            wrong(names.PlatformMismatch, f.platform, start)
+        else if ¬reaches(files, f, 0) then wrong(names.PlatformMismatch, f.platform, start)
+        else
+            let Aliases(aliases, _) ≔ effects(f.path, aliasesOf(files, f.platform), 0, f.aliases)?
+            link(files, i + 1, out ++ [Loaded {
+                path ≔ f.path, role ≔ f.role, module ≔ f.module, platform ≔ f.platform, aliases ≔ aliases, unit ≔ f.unit
+            }])
+}
+
+fn platformOf(files: Seq[Loaded], path: Text): Text
+    failed ⇔ false
+{
+    if let f: Loaded ≔ loadedAt(files, path, 0) then f.platform else ""
+}
+
+fn aliasesOf(files: Seq[Loaded], platform: Text): Seq[Alias]
+    failed ⇔ false
+{
+    if let f: Loaded ≔ loadedAt(files, platform ++ ".platform.wh", 0) then f.aliases else []
+}
+
+// use した先は、on がないか同じ on を持つか。
+fn reaches(files: Seq[Loaded], f: Loaded, i: ℕ): Bool
+    failed ⇔ false
+{
+    if i ∉ indices(f.aliases) then true
+    else if platformOf(files, f.aliases[i].target) ∉ {"", f.platform} then false
+    else reaches(files, f, i + 1)
+}
+
+fn effects(path: Text, given: Seq[Alias], i: ℕ, out: Seq[Alias]): Opened
+    failed ⇔ false
+{
+    if i ∉ indices(given) then Aliases(out, [])
+    else if ¬ends(given[i].target, ".effect.wh", 0) then effects(path, given, i + 1, out)
+    else if let _: Text ≔ targetIn(out, given[i].name, 0) then
+        wrong(names.Duplicate, given[i].name, place(path, source.start()))
+    else effects(path, given, i + 1, out ++ [given[i]])
+}
+
+// 宣言した名前
+
+fn symbolsFrom(files: Seq[Loaded], i: ℕ, out: Seq[Symbol]): Opened
+    failed ⇔ false
+{
+    if i ∉ indices(files) then Symbols(out)
+    else
+        let Symbols(more) ≔ declared(files[i], 0, out)?
+        symbolsFrom(files, i + 1, more)
+}
+
+fn declared(f: Loaded, i: ℕ, out: Seq[Symbol]): Opened
+    failed ⇔ false
+{
+    if i ∉ indices(f.unit.declarations) then Symbols(out)
+    else
+        let Symbols(more) ≔ introduced(f, f.unit.declarations[i], out)?
+        declared(f, i + 1, more)
+}
+
+fn introduced(f: Loaded, d: tree.Tree, out: Seq[Symbol]): Opened
+    failed ⇔ false
+{
+    match d {
+        tree.Entity(name) ↦ joined(out, symbol(f, names.TypeName, name, Data))
+        tree.RecordType(name, _, _) ↦ joined(out, symbol(f, names.TypeName, name, Data))
+        tree.Effect(_, name, _) ↦ joined(out, symbol(f, names.TypeName, name, EffectType))
+        tree.DataType(name, _, x) ↦ withCases(f, x, joined(out, symbol(f, names.TypeName, name, Data)))
+        tree.Routine(head, name, _, _, _) ↦ routine(f, head, name, out)
+        _ ↦ Symbols(out)
+    }
+}
+
+fn symbol(f: Loaded, space: names.Space, name: lexer.Token, category: Category): Symbol
+    failed ⇔ false
+{
+    Symbol {
+        space ≔ space, module ≔ f.module, name ≔ name.spelling, category ≔ category
+        public ≔ f.role ≠ parser.Implementation, platform ≔ f.platform, at ≔ place(f.path, name.start)
+    }
+}
+
+// 同じ範囲で重ねられるのは、関数どうしと証明どうしだけ。
+fn joined(out: Seq[Symbol], x: Symbol): Opened
+    failed ⇔ false
+{
+    if let y: Symbol ≔ rival(out, x, 0) then clash(x.name, x.at, y.at) else Symbols(out ++ [x])
+}
+
+fn rival(all: Seq[Symbol], x: Symbol, i: ℕ): Symbol or none
+    failed ⇔ false
+{
+    if i ∉ indices(all) then ret none
+    else if all[i].name = x.name ∧ all[i].space = x.space ∧ all[i].module = x.module
+        ∧ ¬(all[i].category = x.category ∧ x.category ∈ {Function, Proof}) then all[i]
+    else rival(all, x, i + 1)
+}
+
+fn withCases(f: Loaded, x: tree.Tree, given: Opened): Opened
+    failed ⇔ false
+{
+    let Symbols(out) ≔ given?
+    match x {
+        tree.Variants(cases) ↦ casesFrom(f, cases, 0, out)
+        _ ↦ Symbols(out)
+    }
+}
+
+fn casesFrom(f: Loaded, cases: Seq[tree.Tree], i: ℕ, out: Seq[Symbol]): Opened
+    failed ⇔ false
+{
+    if i ∉ indices(cases) then Symbols(out)
+    else
+        let Symbols(more) ≔ caseOf(f, cases[i], out)?
+        casesFrom(f, cases, i + 1, more)
+}
+
+fn caseOf(f: Loaded, x: tree.Tree, out: Seq[Symbol]): Opened
+    failed ⇔ false
+{
+    match x {
+        tree.Case(name, _) ↦ caseOf(f, name, out)
+        tree.Leaf(name) ↦ joined(out, symbol(f, names.ValueName, name, CaseName))
+        _ ↦ Symbols(out)
+    }
+}
+
+// impl と入口は新しい名前を作らない。
+fn routine(f: Loaded, head: tree.Head, name: tree.Tree, out: Seq[Symbol]): Opened
+    failed ⇔ false
+{
+    match name {
+        tree.Leaf(t) ↦
+            if head = tree.Fn then joined(out, symbol(f, names.ValueName, t, Function))
+            else if head = tree.Proof then joined(out, symbol(f, names.ProofName, t, Proof))
+            else Symbols(out)
+        _ ↦ Symbols(out)
+    }
+}
+
+// エフェクトの操作
+
+fn operationsFrom(files: Seq[Loaded], symbols: Seq[Symbol], i: ℕ, out: Seq[Operation]): Opened
+    failed ⇔ false
+{
+    if i ∉ indices(files) then Operations(out)
+    else
+        let Operations(more) ≔ operationsIn(files[i], symbols, 0, out)?
+        operationsFrom(files, symbols, i + 1, more)
+}
+
+fn operationsIn(f: Loaded, symbols: Seq[Symbol], i: ℕ, out: Seq[Operation]): Opened
+    failed ⇔ false
+{
+    if i ∉ indices(f.unit.declarations) then Operations(out)
+    else
+        let Operations(more) ≔ operation(f, symbols, f.unit.declarations[i], out)?
+        operationsIn(f, symbols, i + 1, more)
+}
+
+fn operation(f: Loaded, symbols: Seq[Symbol], d: tree.Tree, out: Seq[Operation]): Opened
+    failed ⇔ false
+{
+    match d {
+        tree.Routine(_, name, _, _, _) ↦ operationNamed(f, symbols, name, out)
+        _ ↦ Operations(out)
+    }
+}
+
+fn operationNamed(f: Loaded, symbols: Seq[Symbol], x: tree.Tree, out: Seq[Operation]): Opened
+    failed ⇔ false
+{
+    match x {
+        tree.Operation(receiver, name) ↦ operationOn(f, symbols, receiver, name, out)
+        _ ↦ Operations(out)
+    }
+}
+
+fn operationOn(f: Loaded, symbols: Seq[Symbol], x: tree.Tree, name: lexer.Token, out: Seq[Operation]): Opened
+    failed ⇔ false
+{
+    match x {
+        tree.Leaf(receiver) ↦
+            let o: Operation ≔ Operation {
+                module ≔ f.module, receiver ≔ receiver.spelling, name ≔ name.spelling, at ≔ place(f.path, name.start)
+            }
+            if ¬isEffect(symbols, f.module, receiver.spelling, 0) then
+                wrong(names.Unknown, receiver.spelling, place(f.path, receiver.start))
+            else if let y: Operation ≔ operationAt(out, o.module, o.receiver, o.name, 0) then clash(o.name, o.at, y.at)
+            else Operations(out ++ [o])
+        _ ↦ Operations(out)
+    }
+}
+
+fn isEffect(symbols: Seq[Symbol], module: Text, name: Text, i: ℕ): Bool
+    failed ⇔ false
+{
+    if i ∉ indices(symbols) then false
+    else if symbols[i].name = name ∧ symbols[i].module = module ∧ symbols[i].category = EffectType then true
+    else isEffect(symbols, module, name, i + 1)
+}
+
+fn operationAt(all: Seq[Operation], module: Text, receiver: Text, name: Text, i: ℕ): Operation or none
+    failed ⇔ false
+{
+    if i ∉ indices(all) then ret none
+    else if all[i].name = name ∧ all[i].receiver = receiver ∧ all[i].module = module then all[i]
+    else operationAt(all, module, receiver, name, i + 1)
+}
+
+impl fn hasOperation(p: Package, module: Text, receiver: Text, name: Text): Bool {
+    if let _: Operation ≔ operationAt(p.operations, module, receiver, name, 0) then true else false
+}
+
+// 名前を探す
+
+impl fn search(p: Package, f: Loaded, space: names.Space, module: Text, name: Text, own: Bool): Hit {
+    searchFrom(p.symbols, f, space, module, name, own ∧ f.role = parser.Implementation, 0, Absent)
+}
+
+fn searchFrom(all: Seq[Symbol], f: Loaded, space: names.Space, module: Text, name: Text, hidden: Bool, i: ℕ, last: Hit): Hit
+    failed ⇔ false
+{
+    if i ∉ indices(all) then last
+    else
+        let x: Symbol ≔ all[i]
+        let found: Bool ≔ x.name = name ∧ x.space = space ∧ x.module = module ∧ (x.public ∨ hidden)
+        if ¬found then searchFrom(all, f, space, module, name, hidden, i + 1, last)
+        else if x.platform ∈ {"", f.platform} ∨ f.role = parser.Platform then Visible
+        else searchFrom(all, f, space, module, name, hidden, i + 1, Elsewhere)
+}
+
+impl fn declares(p: Package, space: names.Space, module: Text, name: Text): Bool {
+    declaresFrom(p.symbols, space, module, name, 0)
+}
+
+fn declaresFrom(all: Seq[Symbol], space: names.Space, module: Text, name: Text, i: ℕ): Bool
+    failed ⇔ false
+{
+    if i ∉ indices(all) then false
+    else if all[i].name = name ∧ all[i].space = space ∧ all[i].module = module then true
+    else declaresFrom(all, space, module, name, i + 1)
+}

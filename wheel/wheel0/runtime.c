@@ -296,3 +296,31 @@ static wh_int wh_add_big(const wh_big *x, const wh_big *y, bool flip) {
         fclose(f); \
         return ok; \
     }
+
+// Several files, named by the lines of the file s.
+#define WH_FILES(N, M) \
+    [[maybe_unused]] static bool wh_read_##N(const char *s, wh_t##N *out) { \
+        *out = (wh_t##N){ .len = 0 }; \
+        FILE *f = *s == '@' ? fopen(s + 1, "rb") : nullptr; \
+        if (f == nullptr) return false; \
+        char name[4096] = "@"; \
+        size_t len = 1; \
+        bool ok = true; \
+        for (int c = 0; ok && c != EOF;) { \
+            c = getc(f); \
+            if (c != '\n' && c != EOF) { \
+                ok = c != 0 && len + 1 < sizeof name; \
+                if (ok) name[len++] = (char)c; \
+                continue; \
+            } \
+            if (c == EOF && len == 1) break; \
+            name[len] = 0; \
+            wh_t##M bytes; \
+            ok = wh_read_##M(name, &bytes); \
+            if (ok) *out = wh_join_##N(*out, wh_seq_##N(1, (wh_t##M[]){ bytes })); \
+            len = 1; \
+        } \
+        ok = ok && !ferror(f); \
+        fclose(f); \
+        return ok; \
+    }

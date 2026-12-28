@@ -359,7 +359,7 @@ fn Parser.#record(name: ast.NameExpr) -> ast.Expr* {
         let field: text = self->#name()
         self->#take("≔")
         fields.#push(ast.FieldValue { pos: pos, name: field, value: self->#expr() })
-        if !self->#eat(",") {
+        if !self->#eat(",") && !self->#eat("\n") {
             break
         }
     }

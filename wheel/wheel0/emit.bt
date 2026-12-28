@@ -583,10 +583,22 @@ fn Emitter.is_choice(ty: text) -> bool {
 }
 
 // Whether an argument of the type can be read from the command line. A sequence of
-// integers is the bytes of a file.
+// integers is the bytes of a file, and a sequence of those is several files.
 fn Emitter.is_readable(ty: text) -> bool {
     let shape: text = self->table.shape(ty)
-    return shape.eq("ℤ") || shape.eq("Bool") || shape.eq("Seq[ℤ]") || self->is_choice(shape)
+    return shape.eq("ℤ") || shape.eq("Bool") || shape.eq("Seq[ℤ]") || shape.eq("Seq[Seq[ℤ]]") || self->is_choice(shape)
+}
+
+// Whether every item of a sequence that was read belongs to its type.
+fn Emitter.#admit(item: text, seq: text, ok: text, depth: i64) {
+    let i: text = "i#{depth}"
+    self->#line(depth, "for (size_t #{i} = 0; #{ok} && #{i} < #{seq}.len; #{i}++) {")
+    if let inner = types.element(item) {
+        self->#admit(inner, "#{seq}.items[#{i}]", ok, depth + 1)
+    } else {
+        self->#line(depth + 1, "#{ok} = #{self->belongs(item, "#{seq}.items[#{i}]")};")
+    }
+    self->#line(depth, "}")
 }
 
 // A call from the command line, when the name and the arguments are those of f.
@@ -608,7 +620,7 @@ fn Emitter.#dispatch(f: code.Function, i: i64) {
         if let item = types.element(p.ty) {
             let key: text = self->#key(p.ty)
             self->#line(2, "bool in#{k} = wh_read_#{key}(argv[#{k + 2}], &a#{k});")
-            self->#line(2, "for (size_t i = 0; in#{k} && i < a#{k}.len; i++) in#{k} = #{self->belongs(item, "a#{k}.items[i]")};")
+            self->#admit(item, "a#{k}", "in#{k}", 2)
             readable = "#{readable} && in#{k}"
         } else {
             readable = "#{readable} && wh_read_#{self->#key(p.ty)}(argv[#{k + 2}], &a#{k})"
@@ -694,6 +706,9 @@ impl fn emit(functions: code.Function[], table: types.Table, subsets: code.Subse
     e.#define_texts()
     if let bytes = e.kind_index.get("Seq[ℤ]") {
         e.#line(0, "WH_BYTES(#{bytes})")
+        if let files = e.kind_index.get("Seq[Seq[ℤ]]") {
+            e.#line(0, "WH_FILES(#{files}, #{bytes})")
+        }
     }
     e.#line(0, "")
     e.out->#push_text(rest)

@@ -1,0 +1,65 @@
+impl fn same(a: Term, b: Term): Bool {
+    match a {
+        Node(tag, xs) ↦ sameNode(tag, xs, b)
+        Unordered(tag, xs) ↦ sameSet(tag, xs, b)
+        Grid(base, n, d) ↦ sameGrid(base, n, d, b)
+        _ ↦ a = b
+    }
+}
+
+fn sameNode(tag: Text, xs: Seq[Term], b: Term): Bool
+    failed ⇔ false
+{
+    match b {
+        Node(other, ys) ↦ tag = other ∧ allSame(xs, ys)
+        _ ↦ false
+    }
+}
+
+fn sameSet(tag: Text, xs: Seq[Term], b: Term): Bool
+    failed ⇔ false
+{
+    match b {
+        Unordered(other, ys) ↦ tag = other ∧ within(xs, ys, 0) ∧ within(ys, xs, 0)
+        _ ↦ false
+    }
+}
+
+// n ÷ d の値で比べる。
+fn sameGrid(base: Text, n: ℤ, d: ℤ, b: Term): Bool
+    failed ⇔ false
+{
+    match b {
+        Grid(other, m, e) ↦ base = other ∧ n × e = m × d
+        _ ↦ false
+    }
+}
+
+impl fn allSame(a: Seq[Term], b: Seq[Term]): Bool {
+    sameFrom(a, b, 0)
+}
+
+fn sameFrom(a: Seq[Term], b: Seq[Term], i: ℕ): Bool
+    failed ⇔ false
+{
+    if i ∉ indices(a) then i ∉ indices(b)
+    else if i ∉ indices(b) then false
+    else if same(a[i], b[i]) then sameFrom(a, b, i + 1)
+    else false
+}
+
+fn within(a: Seq[Term], b: Seq[Term], i: ℕ): Bool
+    failed ⇔ false
+{
+    if i ∉ indices(a) then true
+    else if holds(b, a[i], 0) then within(a, b, i + 1)
+    else false
+}
+
+fn holds(xs: Seq[Term], x: Term, i: ℕ): Bool
+    failed ⇔ false
+{
+    if i ∉ indices(xs) then false
+    else if same(xs[i], x) then true
+    else holds(xs, x, i + 1)
+}

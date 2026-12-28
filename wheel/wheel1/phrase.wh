@@ -510,8 +510,11 @@ impl fn pattern(p: Input, i: ℕ): Parse {
 fn pairUp(p: Input, item: Item, i: ℕ): Parse
     failed ⇔ false
 {
-    let Many(xs, j) ≔ enclosed(p, item, i, ")")?
-    if 1 ∈ indices(xs) then One(tree.Tuple(xs), j) else missing(p, j, ",")
+    let One(x, j) ≔ one(p, item, i)?
+    if ¬is(p, j, ",") then missing(p, j, ",")
+    else
+        let Many(xs, k) ≔ enclosed(p, item, j + 1, ")")?
+        One(tree.Tuple([x] ++ xs), k)
 }
 
 fn casePattern(p: Input, i: ℕ): Parse

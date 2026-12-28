@@ -15,7 +15,7 @@ tmp/batt run wheel/wheel0 -- help
 python3 -B wheel/design/check_conformance.py --case integerHeader --case naturalHeader --requests
 ```
 
-[batt.toml](batt.toml) が sys プラットフォームを選び、[main.p.bt](main.p.bt) がコマンドの入口になる。実装済みの範囲は[手順 2](implementation.md#2-四つの出口を生成した-c-で確かめる)までと、手順 3 の[字句解析](implementation.md#ソースの読み取りと字句解析)と[構文解析](implementation.md#構文解析)。最後のコマンドは期待値を含まない入力を表示する。初回は次の三つを読めば、実装範囲と合否が分かる。
+[batt.toml](batt.toml) が sys プラットフォームを選び、[main.p.bt](main.p.bt) がコマンドの入口になる。実装済みの範囲は[手順 2](implementation.md#2-四つの出口を生成した-c-で確かめる)までと、手順 3 の[字句解析](implementation.md#ソースの読み取りと字句解析)、[構文解析](implementation.md#構文解析)、[宣言の照合](implementation.md#公開宣言と実装の照合)。最後のコマンドは期待値を含まない入力を表示する。初回は次の三つを読めば、実装範囲と合否が分かる。
 
 1. [wheel/wheel0/implementation.md](implementation.md#1-公開宣言から検査を決める) の手順 1 で、読む仕様と作業の区切りを確認する。
 2. [wheel/design/conformance/README.md](../design/conformance/README.md#最初に比較する三つの書き方) で、二つの公開宣言と呼び出し側を比べる。

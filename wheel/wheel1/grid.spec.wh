@@ -1,0 +1,7 @@
+use tree
+
+// 刻み d × ℤ の d。Exact は基底型と、値 n ÷ d。
+type Step ≔ Exact(Text, ℤ, ℤ) | ZeroDivisor | NotPositive
+
+fn read(size: tree.Tree): Step
+    failed ⇔ false

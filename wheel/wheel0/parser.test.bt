@@ -113,6 +113,8 @@ test "parser: what is wrong, and what wheel0 cannot read yet" {
     assert tree("[f(a)[b].c, \"d\"]").eq("([] (. (@ (call f a) b) c) \"d\")")
     assert tree("a ∈ {b, c}").eq("(∈ a ({} b c))")
     assert tree("m.R { a ≔ b, c ≔ [] }").eq("(record m.R a b c ([]))")
+    assert tree("m.R { a ≔ b\nc ≔ [] }").eq("(record m.R a b c ([]))")
+    assert tree("m.R { a ≔ b c ≔ [] }").eq("syntax 14")
     assert tree("[a | b]").eq("unsupported 3")
     assert tree("f!(a)").eq("unsupported 1")
     assert tree("fail none").eq("none")

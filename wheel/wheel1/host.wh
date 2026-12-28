@@ -1,0 +1,37 @@
+use package
+use pairing
+use source
+
+// パスが UTF-8 でないか、中身と数が合わなければ none。
+impl fn check(paths: Seq[source.Byte], contents: Seq[Seq[source.Byte]], roots: Seq[source.Byte]): pairing.Checked or none {
+    let all: Seq[Text] ≔ lines(paths)?
+    let some: Seq[Text] ≔ lines(roots)?
+    let files: Seq[package.File] ≔ filesFrom(all, contents, 0, [])?
+    pairing.check(files, some)
+}
+
+fn lines(bytes: Seq[source.Byte]): Seq[Text] or none
+    failed ⇔ false
+{
+    match source.decode(bytes) {
+        source.Valid(src) ↦ linesFrom(src, 0, "", [])
+        source.Broken(_) ↦ ret none
+    }
+}
+
+fn linesFrom(src: Text, i: ℕ, line: Text, out: Seq[Text]): Seq[Text]
+    failed ⇔ false
+{
+    if i ∉ indices(src) then (if line = "" then out else out ++ [line])
+    else if src[i] = "\n"[0] then linesFrom(src, i + 1, "", out ++ [line])
+    else linesFrom(src, i + 1, line ++ [src[i]], out)
+}
+
+fn filesFrom(all: Seq[Text], contents: Seq[Seq[source.Byte]], i: ℕ, out: Seq[package.File]): Seq[package.File] or none
+    failed ⇔ false
+{
+    if i ∈ indices(all) ∧ i ∈ indices(contents) then
+        filesFrom(all, contents, i + 1, out ++ [package.File { path ≔ all[i], bytes ≔ contents[i] }])
+    else if i ∈ indices(all) ∨ i ∈ indices(contents) then ret none
+    else out
+}

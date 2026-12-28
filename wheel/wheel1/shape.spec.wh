@@ -1,0 +1,8 @@
+use names
+use scope
+
+// 所属条件を外した入力型。同じ形の宣言は、同じ名前で重ねられない。
+type Shaped ≔ One(names.Term) | Many(Seq[names.Term]) | Unclear(Text)
+
+fn inputs(all: Seq[scope.Definition], signature: scope.Signature): Shaped
+    failed ⇔ false

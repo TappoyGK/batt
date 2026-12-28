@@ -1,0 +1,24 @@
+use names
+use package
+use scope
+
+record Pair {
+    public: names.Place
+    supplied: names.Place
+}
+
+// 関数、証明、操作の宣言。inputs は候補を区別する形で、操作なら Word("")。
+record Declared {
+    module: Text
+    name: Text
+    at: names.Place
+    signature: scope.Signature
+    inputs: names.Term
+}
+
+type Checked ≔ Matched(Seq[Pair], Seq[Declared]) | Rejected(names.Problem)
+
+// 仕様 04 の宣言の照合と、本体に書いた名前の解決。呼び出す候補の選択には型が要るので含まない。
+// roots が空なら全ファイルを調べ、すべての公開宣言に実装を求める。
+fn check(files: Seq[package.File], roots: Seq[Text]): Checked
+    failed ⇔ false

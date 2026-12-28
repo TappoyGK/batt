@@ -1,0 +1,470 @@
+use names
+use package
+use parser
+use scope
+use shape
+use source
+use tree
+
+type Way ≔ Declaration | Supply | Helper | OperationWay
+
+record Routine {
+    way: Way
+    proves: Bool
+    scope: scope.Scope
+    env: scope.Env
+    body: Seq[tree.Tree]
+    about: Declared
+}
+
+// 入口ファイルで impl[…] に選んだもの
+record Choice {
+    module: Text
+    at: names.Place
+    terms: Seq[names.Term]
+}
+
+type Stage ≔ Scopes(Seq[scope.Scope]) | Shared(Seq[scope.Binding]) | Choices(Seq[Choice]) | Definitions(Seq[scope.Definition])
+    | Routines(Seq[Routine]) | Pairs(Seq[Pair]) | Done | Failed(names.Problem)
+
+fn failure(reason: names.Reason, what: Text, at: names.Place, other: Seq[names.Place]): Stage
+    failed ⇔ false
+{
+    Failed(names.Problem { reason ≔ reason, what ≔ what, at ≔ at, other ≔ other })
+}
+
+impl fn check(files: Seq[package.File], roots: Seq[Text]): Checked {
+    let all: Bool ≔ 0 ∉ indices(roots)
+    match package.open(files, if all then paths(files, 0, []) else roots) {
+        package.Ready(p) ↦ checkPackage(p, all)
+        package.Wrong(x) ↦ Rejected(x)
+        _ ↦ Matched([], [])
+    }
+}
+
+fn paths(files: Seq[package.File], i: ℕ, out: Seq[Text]): Seq[Text]
+    failed ⇔ false
+{
+    if i ∉ indices(files) then out else paths(files, i + 1, out ++ [files[i].path])
+}
+
+fn checkPackage(p: package.Package, all: Bool): Checked
+    failed ⇔ false
+{
+    match choicesFrom(p, 0, []) {
+        Choices(choices) ↦ withScopes(p, all, scopesFrom(p, choices, 0, []))
+        Failed(x) ↦ Rejected(x)
+        _ ↦ Matched([], [])
+    }
+}
+
+fn withScopes(p: package.Package, all: Bool, given: Stage): Checked
+    failed ⇔ false
+{
+    match given {
+        Scopes(scopes) ↦ withDefinitions(p, all, scopes, definitionsFrom(scopes, 0, []))
+        Failed(x) ↦ Rejected(x)
+        _ ↦ Matched([], [])
+    }
+}
+
+fn withDefinitions(p: package.Package, all: Bool, scopes: Seq[scope.Scope], given: Stage): Checked
+    failed ⇔ false
+{
+    match given {
+        Definitions(definitions) ↦ withRoutines(p, all, routinesFrom(scopes, definitions, 0, []))
+        Failed(x) ↦ Rejected(x)
+        _ ↦ Matched([], [])
+    }
+}
+
+fn withRoutines(p: package.Package, all: Bool, given: Stage): Checked
+    failed ⇔ false
+{
+    match given {
+        Routines(routines) ↦ finished(routines, paired(p, all, routines))
+        Failed(x) ↦ Rejected(x)
+        _ ↦ Matched([], [])
+    }
+}
+
+fn finished(routines: Seq[Routine], given: Stage): Checked
+    failed ⇔ false
+{
+    match given {
+        Pairs(pairs) ↦ Matched(pairs, declarations(routines, 0, []))
+        Failed(x) ↦ Rejected(x)
+        _ ↦ Matched([], [])
+    }
+}
+
+fn declarations(routines: Seq[Routine], i: ℕ, out: Seq[Declared]): Seq[Declared]
+    failed ⇔ false
+{
+    if i ∉ indices(routines) then out else declarations(routines, i + 1, out ++ [routines[i].about])
+}
+
+fn first(path: Text): names.Place
+    failed ⇔ false
+{
+    names.Place { file ≔ path, at ≔ source.start() }
+}
+
+// 入口全体で一つの選択
+
+fn choicesFrom(p: package.Package, i: ℕ, out: Seq[Choice]): Stage
+    failed ⇔ false
+{
+    if i ∉ indices(p.files) then Choices(out)
+    else
+        let f: package.Loaded ≔ p.files[i]
+        if f.role ≠ parser.Entry then choicesFrom(p, i + 1, out)
+        else if ¬onlyPlatform(p.files, f.module, 0) then failure(names.PlatformMismatch, f.platform, first(f.path), [])
+        else if 0 ∉ indices(f.unit.shared) then choicesFrom(p, i + 1, out)
+        else if 0 ∈ indices(out) then failure(names.Duplicate, "impl[…]", first(f.path), [out[0].at])
+        else match scope.types(scope.Scope { package ≔ p, file ≔ f, shared ≔ [], about ≔ source.start() }, f.unit.shared) {
+            scope.Many(terms) ↦ choicesFrom(p, i + 1, out ++ [Choice { module ≔ f.module, at ≔ first(f.path), terms ≔ terms }])
+            scope.Wrong(x) ↦ Failed(x)
+            _ ↦ Done
+        }
+}
+
+fn onlyPlatform(files: Seq[package.Loaded], module: Text, i: ℕ): Bool
+    failed ⇔ false
+{
+    if i ∉ indices(files) then true
+    else if files[i].role = parser.Entry ∧ files[i].module ≠ module then false
+    else onlyPlatform(files, module, i + 1)
+}
+
+fn hasEntry(files: Seq[package.Loaded], module: Text, i: ℕ): Bool
+    failed ⇔ false
+{
+    if i ∉ indices(files) then false
+    else if files[i].role = parser.Entry ∧ files[i].module = module then true
+    else hasEntry(files, module, i + 1)
+}
+
+fn scopesFrom(p: package.Package, choices: Seq[Choice], i: ℕ, out: Seq[scope.Scope]): Stage
+    failed ⇔ false
+{
+    if i ∉ indices(p.files) then Scopes(out)
+    else
+        let Shared(shared) ≔ sharedIn(p, choices, p.files[i])?
+        scopesFrom(p, choices, i + 1, out ++ [scope.Scope {
+            package ≔ p, file ≔ p.files[i], shared ≔ shared, about ≔ source.start()
+        }])
+}
+
+// entry[…] の名前に、選んだ実体か、選ぶ前なら位置を対応させる。
+fn sharedIn(p: package.Package, choices: Seq[Choice], f: package.Loaded): Stage
+    failed ⇔ false
+{
+    let used: Bool ≔ hasEntry(p.files, f.module, 0)
+    let given: Seq[names.Term] ≔ if 0 ∈ indices(choices) then choices[0].terms else []
+    if f.role ≠ parser.Platform then Shared([]) else sharedFrom(f, f.unit.shared, used, given, 0, [])
+}
+
+fn sharedFrom(f: package.Loaded, xs: Seq[tree.Tree], used: Bool, given: Seq[names.Term], i: ℕ, out: Seq[scope.Binding]): Stage
+    failed ⇔ false
+{
+    if i ∉ indices(xs) then
+        if used ∧ i ∈ indices(given) then failure(names.EntryArguments, f.platform, first(f.path), []) else Shared(out)
+    else if used ∧ i ∉ indices(given) then failure(names.EntryArguments, f.platform, first(f.path), [])
+    else
+        let name: Text ≔ nameOf(xs[i])
+        let x: names.Term ≔ if used ∧ i ∈ indices(given) then given[i] else names.Shared(i)
+        if isShared(out, name, 0) then failure(names.Duplicate, name, first(f.path), [])
+        else sharedFrom(f, xs, used, given, i + 1, out ++ [scope.Binding { name ≔ name, value ≔ x, ty ≔ [] }])
+}
+
+fn isShared(all: Seq[scope.Binding], name: Text, i: ℕ): Bool
+    failed ⇔ false
+{
+    if i ∉ indices(all) then false
+    else if all[i].name = name then true
+    else isShared(all, name, i + 1)
+}
+
+fn nameOf(x: tree.Tree): Text
+    failed ⇔ false
+{
+    match x {
+        tree.Leaf(t) ↦ t.spelling
+        tree.Typed(y, _) ↦ nameOf(y)
+        tree.Operation(y, t) ↦ nameOf(y) ++ "!" ++ t.spelling
+        _ ↦ ""
+    }
+}
+
+fn posOf(x: tree.Tree): source.Pos
+    failed ⇔ false
+{
+    match x {
+        tree.Leaf(t) ↦ t.start
+        tree.Operation(y, _) ↦ posOf(y)
+        _ ↦ source.start()
+    }
+}
+
+// データ宣言
+
+fn definitionsFrom(scopes: Seq[scope.Scope], i: ℕ, out: Seq[scope.Definition]): Stage
+    failed ⇔ false
+{
+    if i ∉ indices(scopes) then Definitions(out)
+    else
+        let Definitions(more) ≔ definitionsIn(scopes[i], 0, out)?
+        definitionsFrom(scopes, i + 1, more)
+}
+
+fn definitionsIn(s: scope.Scope, i: ℕ, out: Seq[scope.Definition]): Stage
+    failed ⇔ false
+{
+    if i ∉ indices(s.file.unit.declarations) then Definitions(out)
+    else
+        let d: tree.Tree ≔ s.file.unit.declarations[i]
+        match scope.define(at(s, dataPos(d)), d) {
+            scope.Defined(xs) ↦ definitionsIn(s, i + 1, out ++ xs)
+            scope.Wrong(x) ↦ Failed(x)
+            _ ↦ Done
+        }
+}
+
+fn dataPos(d: tree.Tree): source.Pos
+    failed ⇔ false
+{
+    match d {
+        tree.DataType(name, _, _) ↦ name.start
+        tree.RecordType(name, _, _) ↦ name.start
+        tree.Effect(_, name, _) ↦ name.start
+        _ ↦ source.start()
+    }
+}
+
+fn at(s: scope.Scope, about: source.Pos): scope.Scope
+    failed ⇔ false
+{
+    scope.Scope { package ≔ s.package, file ≔ s.file, shared ≔ s.shared, about ≔ about }
+}
+
+// 関数、証明、操作
+
+fn routinesFrom(scopes: Seq[scope.Scope], definitions: Seq[scope.Definition], i: ℕ, out: Seq[Routine]): Stage
+    failed ⇔ false
+{
+    if i ∉ indices(scopes) then Routines(out)
+    else
+        let Routines(more) ≔ routinesIn(scopes[i], definitions, 0, out)?
+        routinesFrom(scopes, definitions, i + 1, more)
+}
+
+fn routinesIn(s: scope.Scope, definitions: Seq[scope.Definition], i: ℕ, out: Seq[Routine]): Stage
+    failed ⇔ false
+{
+    if i ∉ indices(s.file.unit.declarations) then Routines(out)
+    else
+        let Routines(more) ≔ routine(s, definitions, s.file.unit.declarations[i], out)?
+        routinesIn(s, definitions, i + 1, more)
+}
+
+fn routine(s: scope.Scope, definitions: Seq[scope.Definition], d: tree.Tree, out: Seq[Routine]): Stage
+    failed ⇔ false
+{
+    match d {
+        tree.Routine(head, name, signature, clauses, body) ↦
+            signed(at(s, posOf(name)), definitions, head, nameOf(name), signature, clauses, body, out)
+        _ ↦ Routines(out)
+    }
+}
+
+fn wayOf(head: tree.Head, body: Seq[tree.Tree]): Way
+    failed ⇔ false
+{
+    if head = tree.OperationFn then OperationWay
+    else if head ∈ {tree.ImplFn, tree.ImplProof} then Supply
+    else if 0 ∈ indices(body) then Helper
+    else Declaration
+}
+
+fn signed(s: scope.Scope, definitions: Seq[scope.Definition], head: tree.Head, name: Text, x: tree.Tree, clauses: Seq[tree.Tree], body: Seq[tree.Tree], out: Seq[Routine]): Stage
+    failed ⇔ false
+{
+    match scope.sign(s, x, clauses) {
+        scope.Signed(signature, env) ↦ shaped(definitions, Routine {
+            way ≔ wayOf(head, body), proves ≔ head ∈ {tree.Proof, tree.ImplProof}, scope ≔ s, env ≔ env, body ≔ body
+            about ≔ Declared {
+                module ≔ s.file.module, name ≔ name, at ≔ names.Place { file ≔ s.file.path, at ≔ s.about }
+                signature ≔ signature, inputs ≔ names.Word("")
+            }
+        }, clauses, out)
+        scope.Wrong(problem) ↦ Failed(problem)
+        _ ↦ Done
+    }
+}
+
+fn shaped(definitions: Seq[scope.Definition], r: Routine, clauses: Seq[tree.Tree], out: Seq[Routine]): Stage
+    failed ⇔ false
+{
+    let d: Declared ≔ r.about
+    if r.way = OperationWay then Routines(out ++ [r])
+    else match shape.inputs(definitions, d.signature) {
+        shape.One(x) ↦ added(Routine {
+            way ≔ r.way, proves ≔ r.proves, scope ≔ r.scope, env ≔ r.env, body ≔ r.body
+            about ≔ Declared { module ≔ d.module, name ≔ d.name, at ≔ d.at, signature ≔ d.signature, inputs ≔ x }
+        }, clauses, out)
+        shape.Unclear(what) ↦ failure(names.Domain, what, d.at, [])
+        shape.Many(_) ↦ Done
+    }
+}
+
+fn added(r: Routine, clauses: Seq[tree.Tree], out: Seq[Routine]): Stage
+    failed ⇔ false
+{
+    if r.about.name ∈ {"+", "−"} ∧ ¬isOperator(r, clauses) then failure(names.Operator, r.about.name, r.about.at, [])
+    else if let y: Routine ≔ partner(out, r, r.way, 0) then failure(names.Duplicate, r.about.name, r.about.at, [y.about.at])
+    else Routines(out ++ [r])
+}
+
+// 名前と二つの入力列が等しい宣言
+fn partner(all: Seq[Routine], r: Routine, way: Way, i: ℕ): Routine or none
+    failed ⇔ false
+{
+    if i ∉ indices(all) then ret none
+    else if all[i].way = way ∧ all[i].about.name = r.about.name ∧ all[i].proves = r.proves
+        ∧ all[i].about.module = r.about.module ∧ names.same(all[i].about.inputs, r.about.inputs) then all[i]
+    else partner(all, r, way, i + 1)
+}
+
+// 演算子は左の型の宣言元に置く。作用も不在も失敗も持てない。
+fn isOperator(r: Routine, clauses: Seq[tree.Tree]): Bool
+    failed ⇔ false
+{
+    let xs: Seq[names.Term] ≔ r.about.signature.values
+    let ys: Seq[names.Term] ≔ r.about.signature.returned
+    if 0 ∈ indices(r.about.signature.effects) ∨ 1 ∉ indices(xs) ∨ 2 ∈ indices(xs) ∨ 1 ∉ indices(ys) then false
+    else if ownerOf(r.about.inputs) ≠ r.about.module ∨ isOptional(ys[0]) ∨ ys[1] ≠ names.Unordered("limit", []) then false
+    else r.way = Supply ∨ neverFails(clauses, 0)
+}
+
+fn isOptional(x: names.Term): Bool
+    failed ⇔ false
+{
+    match x {
+        names.Node(tag, _) ↦ tag = "or"
+        _ ↦ false
+    }
+}
+
+// 左の入力型の宣言元。組み込みの型なら空。
+fn ownerOf(x: names.Term): Text
+    failed ⇔ false
+{
+    match x {
+        names.Named(_, module, _) ↦ module
+        names.Node(tag, xs) ↦
+            if tag = "inputs" ∧ 1 ∈ indices(xs) then ownerOf(xs[1])
+            else if tag ∈ {"", "apply"} ∧ 0 ∈ indices(xs) then ownerOf(xs[0])
+            else ""
+        _ ↦ ""
+    }
+}
+
+// failed ⇔ false か post ¬failed を宣言したか。
+fn neverFails(clauses: Seq[tree.Tree], i: ℕ): Bool
+    failed ⇔ false
+{
+    if i ∉ indices(clauses) then false
+    else if excludesFailure(clauses[i]) then true
+    else neverFails(clauses, i + 1)
+}
+
+fn excludesFailure(c: tree.Tree): Bool
+    failed ⇔ false
+{
+    match c {
+        tree.Clause(word, x) ↦
+            (word.spelling = "failed" ∧ nameOf(x) = "false") ∨ (word.spelling = "post" ∧ isNotFailed(x))
+        _ ↦ false
+    }
+}
+
+fn isNotFailed(x: tree.Tree): Bool
+    failed ⇔ false
+{
+    match x {
+        tree.Unary(op, y) ↦ op.spelling = "¬" ∧ nameOf(y) = "failed"
+        _ ↦ false
+    }
+}
+
+// 公開宣言と実装
+
+fn paired(p: package.Package, all: Bool, routines: Seq[Routine]): Stage
+    failed ⇔ false
+{
+    let Pairs(pairs) ≔ pairsFrom(p, all, routines, 0, [])?
+    let Done ≔ suppliesFrom(routines, 0)?
+    // 本体の問題で、公開宣言との不一致を隠さない。
+    let Done ≔ bodiesFrom(routines, 0)?
+    Pairs(pairs)
+}
+
+fn pairsFrom(p: package.Package, all: Bool, routines: Seq[Routine], i: ℕ, out: Seq[Pair]): Stage
+    failed ⇔ false
+{
+    if i ∉ indices(routines) then Pairs(out)
+    else if routines[i].way ≠ Declaration then pairsFrom(p, all, routines, i + 1, out)
+    else
+        let Pairs(more) ≔ pairOf(p, all, routines, routines[i], out)?
+        pairsFrom(p, all, routines, i + 1, more)
+}
+
+fn pairOf(p: package.Package, all: Bool, routines: Seq[Routine], r: Routine, out: Seq[Pair]): Stage
+    failed ⇔ false
+{
+    let d: Declared ≔ r.about
+    if let h: Routine ≔ partner(routines, r, Helper, 0) then failure(names.MissingMarker, d.name, h.about.at, [d.at])
+    else if ¬provides(p.files, d.module, all, 0) then Pairs(out)
+    else if let x: Routine ≔ partner(routines, r, Supply, 0) then
+        if sameSignature(d.signature, x.about.signature) then Pairs(out ++ [Pair { public ≔ d.at, supplied ≔ x.about.at }])
+        else failure(names.Mismatch, d.name, x.about.at, [d.at])
+    else failure(names.MissingImpl, d.name, d.at, [])
+}
+
+// このモジュールの実装か、このプラットフォームの入口を調べる対象に含むか。
+fn provides(files: Seq[package.Loaded], module: Text, all: Bool, i: ℕ): Bool
+    failed ⇔ false
+{
+    if i ∉ indices(files) then false
+    else if files[i].module = module ∧ (files[i].role ∈ {parser.Implementation, parser.Entry} ∨ (all ∧ files[i].role = parser.Header))
+        then true
+    else provides(files, module, all, i + 1)
+}
+
+fn sameSignature(a: scope.Signature, b: scope.Signature): Bool
+    failed ⇔ false
+{
+    a.generics = b.generics ∧ names.allSame(a.effects, b.effects) ∧ names.allSame(a.values, b.values)
+        ∧ names.allSame(a.returned, b.returned)
+}
+
+fn suppliesFrom(routines: Seq[Routine], i: ℕ): Stage
+    failed ⇔ false
+{
+    if i ∉ indices(routines) then Done
+    else if routines[i].way ≠ Supply then suppliesFrom(routines, i + 1)
+    else if let _: Routine ≔ partner(routines, routines[i], Declaration, 0) then suppliesFrom(routines, i + 1)
+    else failure(names.UndeclaredImpl, routines[i].about.name, routines[i].about.at, [])
+}
+
+fn bodiesFrom(routines: Seq[Routine], i: ℕ): Stage
+    failed ⇔ false
+{
+    if i ∉ indices(routines) then Done
+    else if 0 ∉ indices(routines[i].body) then bodiesFrom(routines, i + 1)
+    else match scope.inside(routines[i].scope, routines[i].body[0], routines[i].env) {
+        scope.Wrong(x) ↦ Failed(x)
+        _ ↦ bodiesFrom(routines, i + 1)
+    }
+}

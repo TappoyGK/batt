@@ -1,0 +1,207 @@
+use names
+use scope
+
+// assigned は、先行する仮引数の形。
+record Known {
+    all: Seq[scope.Definition]
+    assigned: Seq[names.Term]
+}
+
+impl fn inputs(all: Seq[scope.Definition], signature: scope.Signature): Shaped {
+    let Many(xs) ≔ arguments(Known { all ≔ all, assigned ≔ [] }, signature.effects, signature.values)?
+    One(names.Node("inputs", xs))
+}
+
+// 作用の列と値の列を分けて返す。
+fn arguments(k: Known, effects: Seq[names.Term], values: Seq[names.Term]): Shaped
+    failed ⇔ false
+{
+    let Many(xs) ≔ argumentsFrom(k, effects, 0, [])?
+    let Many(ys) ≔ argumentsFrom(Known { all ≔ k.all, assigned ≔ k.assigned ++ xs }, values, 0, [])?
+    Many([names.Node("", xs), names.Node("", ys)])
+}
+
+fn argumentsFrom(k: Known, items: Seq[names.Term], i: ℕ, out: Seq[names.Term]): Shaped
+    failed ⇔ false
+{
+    if i ∉ indices(items) then Many(out)
+    else
+        let One(x) ≔ shape(k, items[i], [])?
+        argumentsFrom(Known { all ≔ k.all, assigned ≔ k.assigned ++ [x] }, items, i + 1, out ++ [x])
+}
+
+fn seenIn(xs: Seq[names.Term], x: names.Term, i: ℕ): Bool
+    failed ⇔ false
+{
+    if i ∉ indices(xs) then false
+    else if xs[i] = x then true
+    else seenIn(xs, x, i + 1)
+}
+
+fn definitionOf(all: Seq[scope.Definition], module: Text, name: Text, field: Text, derived: Bool, i: ℕ): names.Term or none
+    failed ⇔ false
+{
+    if i ∉ indices(all) then ret none
+    else if all[i].name = name ∧ all[i].field = field ∧ all[i].module = module ∧ all[i].derived = derived then all[i].body
+    else definitionOf(all, module, name, field, derived, i + 1)
+}
+
+fn shape(k: Known, t: names.Term, seen: Seq[names.Term]): Shaped
+    failed ⇔ false
+{
+    match t {
+        names.Word(w) ↦ One(if w = "ℕ" then names.Word("ℤ") else t)
+        names.Grid(base, _, _) ↦ One(names.Word(base))
+        names.Named(_, module, name) ↦ expanded(k, t, module, name, seen)
+        names.Local(_) ↦ element(k, t, seen)
+        names.Member(_, _, _) ↦ element(k, t, seen)
+        names.Node(tag, xs) ↦ nodeShape(k, t, tag, xs, seen)
+        _ ↦ One(t)
+    }
+}
+
+fn expanded(k: Known, t: names.Term, module: Text, name: Text, seen: Seq[names.Term]): Shaped
+    failed ⇔ false
+{
+    if let x: names.Term ≔ definitionOf(k.all, module, name, "", false, 0) then
+        if seenIn(seen, t, 0) then Unclear(name) else shape(k, x, seen ++ [t])
+    else One(t)
+}
+
+// 値の集合を型として使うときは、その要素の型
+fn element(k: Known, t: names.Term, seen: Seq[names.Term]): Shaped
+    failed ⇔ false
+{
+    let One(x) ≔ valueType(k, t, seen)?
+    match x {
+        names.Node(tag, xs) ↦
+            if tag = "apply" ∧ 1 ∈ indices(xs) ∧ xs[0] = names.Word("Set") then One(xs[1]) else Unclear("set")
+        _ ↦ Unclear("set")
+    }
+}
+
+fn nodeShape(k: Known, t: names.Term, tag: Text, xs: Seq[names.Term], seen: Seq[names.Term]): Shaped
+    failed ⇔ false
+{
+    if tag = "." then element(k, t, seen)
+    else if tag = "subset" ∧ 0 ∈ indices(xs) then shape(k, xs[0], seen)
+    else if tag = "fn" ∧ 2 ∈ indices(xs) then functionShape(k, partsOf(xs[0]), partsOf(xs[1]), partsOf(xs[2]))
+    else if tag = "call" ∧ 1 ∈ indices(xs) ∧ xs[0] = names.Word("indices") then One(names.Word("ℤ"))
+    else if tag = "call" ∧ 1 ∈ indices(xs) ∧ xs[0] = names.Word("dom") then keys(k, xs[1])
+    else
+        let Many(ys) ≔ shapes(k, xs, 0, seen, [])?
+        One(names.Node(if tag = "⇀" then "→" else tag, ys))
+}
+
+fn shapes(k: Known, xs: Seq[names.Term], i: ℕ, seen: Seq[names.Term], out: Seq[names.Term]): Shaped
+    failed ⇔ false
+{
+    if i ∉ indices(xs) then Many(out)
+    else
+        let One(x) ≔ shape(k, xs[i], seen)?
+        shapes(k, xs, i + 1, seen, out ++ [x])
+}
+
+fn partsOf(x: names.Term): Seq[names.Term]
+    failed ⇔ false
+{
+    match x {
+        names.Node(_, xs) ↦ xs
+        _ ↦ []
+    }
+}
+
+// 受け取る関数では、入力と結果の型を残す。or none、作用、契約は区別に使わない。
+fn functionShape(k: Known, effects: Seq[names.Term], values: Seq[names.Term], returned: Seq[names.Term]): Shaped
+    failed ⇔ false
+{
+    let Many(groups) ≔ arguments(k, effects, values)?
+    let given: Seq[names.Term] ≔ k.assigned ++ joinedParts(groups)
+    if 0 ∉ indices(returned) then One(names.Node("fn", groups))
+    else
+        let One(r) ≔ shape(Known { all ≔ k.all, assigned ≔ given }, present(returned[0]), [])?
+        One(names.Node("fn", groups ++ [r]))
+}
+
+fn joinedParts(groups: Seq[names.Term]): Seq[names.Term]
+    failed ⇔ false
+{
+    if 1 ∈ indices(groups) then partsOf(groups[0]) ++ partsOf(groups[1]) else []
+}
+
+// or none を外した型
+fn present(x: names.Term): names.Term
+    failed ⇔ false
+{
+    match x {
+        names.Node(tag, xs) ↦ if tag = "or" ∧ 0 ∈ indices(xs) then xs[0] else x
+        _ ↦ x
+    }
+}
+
+fn keys(k: Known, x: names.Term): Shaped
+    failed ⇔ false
+{
+    let One(t) ≔ valueType(k, x, [])?
+    match t {
+        names.Node(tag, xs) ↦ if tag = "→" ∧ 0 ∈ indices(xs) then One(xs[0]) else Unclear("map")
+        _ ↦ Unclear("map")
+    }
+}
+
+// 型の位置に書いた値の型
+fn valueType(k: Known, x: names.Term, seen: Seq[names.Term]): Shaped
+    failed ⇔ false
+{
+    if seenIn(seen, x, 0) then Unclear("domain")
+    else match x {
+        names.Local(i) ↦ if i ∈ indices(k.assigned) then One(k.assigned[i]) else Unclear("domain")
+        names.Member(module, name, field) ↦ fieldType(k, x, names.Named(names.TypeName, module, name), field, seen)
+        names.Node(tag, xs) ↦
+            if tag = "." ∧ 1 ∈ indices(xs) then
+                let One(owner) ≔ valueType(k, xs[0], seen)?
+                fieldType(k, x, owner, wordOf(xs[1]), seen)
+            else Unclear("domain")
+        _ ↦ Unclear("domain")
+    }
+}
+
+fn wordOf(x: names.Term): Text
+    failed ⇔ false
+{
+    match x {
+        names.Word(w) ↦ w
+        _ ↦ ""
+    }
+}
+
+fn fieldType(k: Known, x: names.Term, owner: names.Term, field: Text, seen: Seq[names.Term]): Shaped
+    failed ⇔ false
+{
+    match owner {
+        names.Named(_, module, name) ↦
+            if let y: names.Term ≔ definitionOf(k.all, module, name, field, true, 0) then
+                derivedType(k, y, field, seen ++ [x])
+            else if let y: names.Term ≔ definitionOf(k.all, module, name, field, false, 0) then shape(k, y, seen ++ [x])
+            else Unclear(field)
+        _ ↦ Unclear(field)
+    }
+}
+
+// 計算で決まる項目のうち、同じレコードの項目から選んだ集合は、元の集合と同じ型
+fn derivedType(k: Known, x: names.Term, field: Text, seen: Seq[names.Term]): Shaped
+    failed ⇔ false
+{
+    let xs: Seq[names.Term] ≔ partsOf(x)
+    let range: Seq[names.Term] ≔ if 1 ∈ indices(xs) ∧ xs[0] = names.Word("filter") then partsOf(xs[1]) else []
+    if 0 ∈ indices(range) ∧ 1 ∉ indices(range) ∧ isMember(range[0]) then valueType(k, range[0], seen) else Unclear(field)
+}
+
+fn isMember(x: names.Term): Bool
+    failed ⇔ false
+{
+    match x {
+        names.Member(_, _, _) ↦ true
+        _ ↦ false
+    }
+}
