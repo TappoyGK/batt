@@ -224,7 +224,14 @@ int main(void) {
     Wheel_Int block[] = { { .small = 1 }, { .small = INT64_MIN }, { .large = &large }, { .small = -1 } };
     auto m = Wheel_arcade__Entry_mix(home, state, (Wheel__Seq_arcade_E){ 4, events }, (Wheel__Seq__Int){ 4, block });
     for (size_t i = 0; i < m.value.len; i++) show(m.value.items[i]);
-    Wheel_Allocator__destroy(home), Wheel_Allocator__destroy(kept);
+    // 64 個ずつ運ぶ列の途中にだけ、収まらない数を置く。
+    Wheel_Int many[200];
+    for (int i = 0; i < 200; i++) many[i] = (Wheel_Int){ .small = i % 2 };
+    many[130].small = 3, many[70] = (Wheel_Int){ .large = &large }, many[199].small = INT64_MIN + 1;
+    Wheel_Allocator *fresh = Wheel_Allocator__create();
+    m = Wheel_arcade__Entry_mix(fresh, Wheel_arcade__Entry_init(fresh).value, (Wheel__Seq_arcade_E){}, (Wheel__Seq__Int){ 200, many });
+    for (size_t i = 0; i < m.value.len; i++) show(m.value.items[i]);
+    Wheel_Allocator__destroy(home), Wheel_Allocator__destroy(kept), Wheel_Allocator__destroy(fresh);
 }
 """
 
@@ -582,6 +589,8 @@ def check_entries(wheel, home):
     first = 2**63 - 2
     answers = [x for i in range(1, 5) for x in (str(first + i), "3 0")]
     answers += [str((first + 4) * n + 2) for n in (1, -2**63, -(999999999 * 10**18 + 1), -1)]
+    many = {130: 3, 70: -(999999999 * 10**18 + 1), 199: -2**63 + 1}
+    answers += [str(first * many.get(i, i % 2)) for i in range(200)]
     for k, (options, flags) in enumerate(WAYS):
         code, out, error = fed(built(wheel, folder, METERING, home / f"meter{k}", options, flags), "")
         need(code == 0 and out.splitlines() == answers, f"way {k}: the other app differs", out, "expected", "\n".join(answers), error)
@@ -591,6 +600,45 @@ def check_entries(wheel, home):
         code, out, error = fed(built(wheel, keeper, KEEPING, home / f"keeper{k}", options, flags), "")
         need(code == 0 and out.splitlines() == answers, f"way {k}: a state with sequences and maps differs", error, out[:300], "expected", answers[:12])
     print(f"entries: {len(wrong)} mutations rejected, a broken promise seen, two other apps agree")
+
+
+# 整数の列を受け取り、そのまま返す入口。ns に負の数があれば止まる。
+LISTS = {
+    "list.platform.wh": """entry fn both(xs: Seq[ℤ], ns: Seq[ℕ]): Seq[ℤ]
+    failed ⇔ false
+""",
+    "main.entry.wh": """on list
+impl fn both(xs: Seq[ℤ], ns: Seq[ℕ]): Seq[ℤ] { xs ++ ns }
+""",
+}
+LISTING = METERING.split("int main(void)")[0].replace("arcade", "list") + r"""
+int main(int argc, char **) {
+    uint32_t digits[] = { 5, 0, 0, 7 };
+    Wheel_Digits large = { false, 4, digits }, below = { true, 4, digits };
+    Wheel_Int xs[150], ns[150];
+    for (int i = 0; i < 150; i++) xs[i] = (Wheel_Int){ .small = -i }, ns[i] = (Wheel_Int){ .small = i };
+    xs[70] = (Wheel_Int){ .large = &below }, xs[71].small = INT64_MIN, xs[149].small = INT64_MAX;
+    ns[3] = (Wheel_Int){ .large = &large }, ns[140].small = INT64_MAX;
+    if (argc > 1) ns[100].small = -1;
+    Wheel_Allocator *own = Wheel_Allocator__create();
+    auto e = Wheel_list__Entry_both(own, (Wheel__Seq__Int){ 150, xs }, (Wheel__Seq__Int){ 150, ns });
+    for (size_t i = 0; i < e.value.len; i++) show(e.value.items[i]);
+    Wheel_Allocator__destroy(own);
+}
+"""
+
+
+def check_lists(wheel, home):
+    folder, large = write(home / "list", LISTS), 7 * 10**27 + 5
+    xs = [{70: -large, 71: -2**63, 149: 2**63 - 1}.get(i, -i) for i in range(150)]
+    ns = [{3: large, 140: 2**63 - 1}.get(i, i) for i in range(150)]
+    for k, (options, flags) in enumerate(WAYS):
+        program = built(wheel, folder, LISTING, home / f"list{k}", options, flags)
+        code, out, error = fed(program, "")
+        need(code == 0 and out.split() == list(map(str, xs + ns)), f"way {k}: a sequence of numbers differs", out, error)
+        done = asked(program, "negative")
+        need(done[0] != 0 and done[1] == "" and "negative" in done[2], f"way {k}: a negative number in a sequence is taken as ℕ", done)
+    print("lists: large and small numbers in one sequence agree")
 
 
 def check_threads(wheel, home):
@@ -734,6 +782,7 @@ def main():
         check_play(wheel, home, scripts)
         check_rules(wheel, home)
         check_entries(wheel, home)
+        check_lists(wheel, home)
         check_threads(wheel, home)
         check_sdl(wheel, home)
     print(f"seed {seed}: the game agrees")

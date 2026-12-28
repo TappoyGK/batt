@@ -5,12 +5,12 @@
 // Every call of an entry has memory of its own, which is gone when it returns.
 [[maybe_unused]] static wh_memory wh_enter(void) {
     wh_memory before = wh_here;
-    wh_here = (wh_memory){ .from = Wheel_Allocator__create() };
+    wh_here = (wh_memory){};
     return before;
 }
 
 [[maybe_unused]] static void wh_leave(wh_memory before) {
-    Wheel_Allocator__destroy(wh_here.from);
+    if (wh_here.from != nullptr) Wheel_Allocator__destroy(wh_here.from);
     wh_here = before;
 }
 
@@ -29,8 +29,8 @@
 
 #if __has_include("numbers.h")
 #include "numbers.h"
-[[maybe_unused]] static wh_int wh_in_int(Wheel_Int a) {
-    if (a.large == nullptr) return a.small >= WH_LEAST ? wh_small(a.small) : wh_sub(wh_small(WH_LEAST), wh_small(WH_LEAST - a.small));
+[[gnu::noinline]] static wh_int wh_in_big(Wheel_Int a) {
+    if (a.large == nullptr) return wh_sub(wh_small(WH_LEAST), wh_small(WH_LEAST - a.small));
     wh_big *b = wh_new(a.large->len);
     b->negative = a.large->negative;
     for (size_t i = 0; i < b->len; i++) {
@@ -40,14 +40,17 @@
     return wh_normal(b);
 }
 
+[[maybe_unused]] static inline wh_int wh_in_int(Wheel_Int a) {
+    return a.large == nullptr && a.small >= WH_LEAST ? wh_small(a.small) : wh_in_big(a);
+}
+
 [[maybe_unused]] static wh_int wh_in_natural(Wheel_Int a) {
     wh_int n = wh_in_int(a);
     if (!wh_is_natural(n)) wh_stop("a number from C is negative, but it is declared as ℕ");
     return n;
 }
 
-[[maybe_unused]] static Wheel_Int wh_out_int(wh_int a) {
-    if (!wh_is_big(a)) return (Wheel_Int){ .small = a.small };
+[[gnu::noinline]] static Wheel_Int wh_out_big(wh_int a) {
     const wh_big *b = wh_big_of(a);
     int64_t n = 0;
     bool fits = b->len <= 3;
@@ -61,6 +64,50 @@
     *large = (Wheel_Digits){ b->negative, b->len, digits };
     return (Wheel_Int){ .large = large };
 }
+[[maybe_unused]] static inline Wheel_Int wh_out_int(wh_int a) { return wh_is_big(a) ? wh_out_big(a) : (Wheel_Int){ .small = a.small }; }
+
+// The numbers of a sequence. A block of them is carried at once, and again one by one if some do not fit in a word.
+enum { WH_BLOCK = 64 };
+[[maybe_unused]] static void wh_in_ints(wh_int *items, const Wheel_Int *a, size_t len, bool natural) {
+    const int64_t least = natural ? 0 : WH_LEAST;
+    for (size_t i = 0; i < len;) {
+        const size_t start = i, end = len - i < WH_BLOCK ? len : i + WH_BLOCK;
+        bool odd = false;
+        for (; i < end; i++) {
+            odd |= (a[i].large != nullptr) | (a[i].small < least);
+            items[i] = wh_small(a[i].small);
+        }
+        for (size_t k = start; odd && k < end; k++) items[k] = natural ? wh_in_natural(a[k]) : wh_in_int(a[k]);
+    }
+}
+[[maybe_unused]] static void wh_out_ints(Wheel_Int *items, const wh_int *a, size_t len) {
+    for (size_t i = 0; i < len;) {
+        const size_t start = i, end = len - i < WH_BLOCK ? len : i + WH_BLOCK;
+        bool odd = false;
+        for (; i < end; i++) {
+            odd |= wh_is_big(a[i]);
+            items[i] = (Wheel_Int){ .small = a[i].small };
+        }
+        for (size_t k = start; odd && k < end; k++) items[k] = wh_out_int(a[k]);
+    }
+}
+// Those of a map whose keys are the positions, which are in order as a rule.
+#define WH_OUT_PLACED(items, a) \
+    for (size_t i = 0; i < a.len;) { \
+        const size_t end = a.len - i < WH_BLOCK ? a.len : i + WH_BLOCK; \
+        bool odd = false; \
+        for (; i < end; i++) { \
+            odd |= wh_is_big(a.items[i].value) | (a.items[i].key.small != (int64_t)i); \
+            items[i] = (Wheel_Int){ .small = a.items[i].value.small }; \
+        } \
+        if (!odd) continue; \
+        /* A key can be anywhere, so all of them are done again. */ \
+        for (size_t k = 0; k < a.len; k++) { \
+            if (!wh_is_index(a.items[k].key, a.len)) wh_stop("a result for C has a key that is no position"); \
+            items[a.items[k].key.small] = wh_out_int(a.items[k].value); \
+        } \
+        break; \
+    }
 #endif
 
 // A copy with nothing in common with the value, for what outlives a call. C can hold it for as long as it

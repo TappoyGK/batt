@@ -113,13 +113,18 @@ static inline size_t wh_rounded(size_t size) {
     return (size + WH_ALIGN - 1) / WH_ALIGN * WH_ALIGN;
 }
 #ifdef WHEEL_APP
+// The allocator is made when it is needed.
 typedef struct { Wheel_Allocator *from; char *next; size_t left, piece; } wh_memory;
 static thread_local wh_memory wh_here;
+static Wheel_Allocator *wh_own(void) {
+    if (wh_here.from == nullptr) wh_here.from = Wheel_Allocator__create();
+    return wh_here.from;
+}
 [[gnu::noinline]] static void wh_more(size_t size) {
     size_t piece = wh_here.piece == 0 ? WH_FIRST : wh_here.piece < WH_PIECE ? 2 * wh_here.piece : WH_PIECE;
     if (piece < size) piece = size;
     else wh_here.piece = piece;
-    wh_here.next = Wheel_Allocator__alloc(wh_here.from, 1, piece);
+    wh_here.next = Wheel_Allocator__alloc(wh_own(), 1, piece);
     wh_here.left = piece;
 }
 #else
@@ -702,9 +707,12 @@ typedef struct { uint64_t first, len; } wh_run;
 // The positions of a sequence, from the first.
 #define WH_INDICES(N) \
     [[maybe_unused]] static wh_t##N wh_indices_##N(size_t len) { \
-        wh_t##N a = { .len = 0 }; \
-        for (size_t i = 0; i < len; i++) a = wh_push_##N(a, wh_small((int64_t)i)); \
-        return a; \
+        if (len == 0) return (wh_t##N){ .len = 0 }; \
+        wh_room *room; \
+        wh_int *items = wh_items_##N(len, len, &room); \
+        for (size_t i = 0; i < len; i++) items[i] = wh_small((int64_t)i); \
+        ((wh_table *)room)->run = len; \
+        return (wh_t##N){ len, items, room }; \
     }
 
 // A map from KT to VT is its pairs, with each key once. Its keys are the set wh_t##S.

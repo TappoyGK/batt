@@ -883,7 +883,11 @@ fn loop(whole: Context, slot: code.Slot, kind: Text, ty: names.Term, range: code
     let c: Context ≔ placedIn(whole, own ++ foundFrom(some, item.id, slot.id, 0, []) ++ whole.places)
     let start: Text ≔ if kind = "∑" then "wh_small(0)" else if kind = "∏" then "wh_small(1)" else if kind = "∀" then "true"
         else if kind = "∃" then "false" else "{ .len = 0 }"
-    let first: Text ≔ line(line(out, d, declared(c, slot) ++ " = " ++ start ++ ";"), d, "const " ++ typeOf(c, ty) ++ " r" ++ n ++ " = " ++ value(whole, range) ++ ";")
+    // 列の位置は、集合を作らずに数える。
+    let positions: Text ≔ if kind = "filter" then "" else lengthOf(whole, range)
+    let over: Text ≔ if positions = "" then "const " ++ typeOf(c, ty) ++ " r" ++ n ++ " = " ++ value(whole, range) ++ ";"
+        else "const struct { size_t len; } r" ++ n ++ " = { " ++ positions ++ " };"
+    let first: Text ≔ line(line(out, d, declared(c, slot) ++ " = " ++ start ++ ";"), d, over)
     let ready: Text ≔ runsFrom(whole, some, item.id, slot.id, 0, d, seen(c, slot.id, kind, d, first))
     let key: Text ≔ keyOf(c, slot.ty)
     let shares: Bool ≔ kind = "filter" ∧ part = "" ∧ keyOf(c, ty) = key
@@ -891,7 +895,10 @@ fn loop(whole: Context, slot: code.Slot, kind: Text, ty: names.Term, range: code
     // 写像の値の下限から答えが分かれば、一つも調べない。
     let known: Text ≔ if kind = "∀" ∧ part ≠ "" then flooredFrom(whole, xs, range, item.id, 0, "") else ""
     let counted: Text ≔ if known = "" then ready else line(ready, d, "if (" ++ known ++ ") " ++ skipped(c, slot.id, "r" ++ n ++ ".len"))
-    let made: Text ≔ if shares then line(line(counted, d, typeOf(c, item.ty) ++ " *w" ++ n ++ " = nullptr;"), d, "size_t k" ++ n ++ " = 0;") else counted
+    let made: Text ≔ if shares then line(line(counted, d, typeOf(c, item.ty) ++ " *w" ++ n ++ " = nullptr;"), d, "size_t k" ++ n ++ " = 0;")
+        else if kind ∈ {"→", "Seq"} then line(line(counted, d, "wh_room *m" ++ n ++ " = nullptr;"), d,
+            "typeof_unqual(*" ++ variable(slot.id) ++ ".items) *w" ++ n ++ " = r" ++ n ++ ".len == 0 ? nullptr : wh_items_" ++ key ++ "(r" ++ n ++ ".len, r" ++ n ++ ".len, &m" ++ n ++ ");")
+        else counted
     let index: Text ≔ "i" ++ n
     let depth: ℕ ≔ if small then d + 1 else d
     let from: Text ≔ if known = "" then "0" else known ++ " ? r" ++ n ++ ".len : 0"
@@ -901,7 +908,7 @@ fn loop(whole: Context, slot: code.Slot, kind: Text, ty: names.Term, range: code
                 "const size_t z" ++ n ++ " = r" ++ n ++ ".len - " ++ index ++ " < 256 ? r" ++ n ++ ".len : " ++ index ++ " + 256;"), d + 1,
                 "for (; " ++ index ++ " < z" ++ n ++ "; " ++ index ++ "++) {")
         else line(made, d, "for (size_t " ++ index ++ " = 0; " ++ index ++ " < r" ++ n ++ ".len; " ++ index ++ "++) {")
-    let taken: Text ≔ nearFrom(whole, some, item.id, slot.id, 0, depth + 1, line(head, depth + 1, declared(c, item) ++ " = r" ++ n ++ ".items[" ++ index ++ "]" ++ part ++ ";"))
+    let taken: Text ≔ nearFrom(whole, some, item.id, slot.id, 0, depth + 1, line(head, depth + 1, declared(c, item) ++ " = " ++ (if positions = "" then "r" ++ n ++ ".items[" ++ index ++ "]" ++ part else "wh_small((int64_t)" ++ index ++ ")") ++ ";"))
     let body: Text ≔ stepsFrom(c, inner, depth + 1, 0, taken)
     let to: Text ≔ variable(slot.id)
     let x: Text ≔ valuesFrom(c, xs, 0, "")
@@ -918,7 +925,31 @@ fn loop(whole: Context, slot: code.Slot, kind: Text, ty: names.Term, range: code
         let opened: Text ≔ if direct then line(rows, d + 1, "if (" ++ index ++ " == r" ++ n ++ ".len) break;") else head
         let ends: Text ≔ kept(c, slot, item, inner, key, some, d + 1, opened, xs)
         line(line(ends, d, "}"), d, to ++ " = wh_parted_" ++ key ++ "(r" ++ n ++ ", w" ++ n ++ ", k" ++ n ++ ");")
+    else if kind ∈ {"→", "Seq"} then
+        // 要素の数は決まっているので、場所を先に取ってある。
+        let one: Text ≔ if kind = "Seq" then x else "(wh_p" ++ key ++ "){ " ++ x ++ " }"
+        let filled: Text ≔ line(line(body, d + 1, "w" ++ n ++ "[" ++ index ++ "] = " ++ one ++ ";"), d, "}")
+        let told: Text ≔ if kind = "Seq" ∨ part ≠ "" ∨ ¬startsWith(xs, code.Variable(item.id)) then filled
+            else line(filled, d, "if (m" ++ n ++ " != nullptr) " ++ (if positions = "" then "((wh_table *)m" ++ n ++ ")->like = r" ++ n ++ ".items, ((wh_table *)m" ++ n ++ ")->likes = r" ++ n ++ ".len;"
+                else "((wh_table *)m" ++ n ++ ")->run = r" ++ n ++ ".len;"))
+        line(told, d, to ++ " = (" ++ typeOf(c, slot.ty) ++ "){ r" ++ n ++ ".len, w" ++ n ++ ", m" ++ n ++ " };")
     else line(line(body, d + 1, gathered(key, kind, to, variable(item.id), x)), d, "}")
+}
+
+// 列の位置の集合なら、その個数。ほかの範囲では空。
+fn lengthOf(c: Context, range: code.Value): Text
+    failed ⇔ false
+{
+    match range {
+        code.IndicesOf(_, a) ↦ value(c, a) ++ ".len"
+        _ ↦ ""
+    }
+}
+
+fn startsWith(xs: Seq[code.Value], x: code.Value): Bool
+    failed ⇔ false
+{
+    if 0 ∉ indices(xs) then false else xs[0] = x
 }
 
 // 写像のキーが範囲と同じ順に並ぶと分かっているときの絞り込み。キーは読まない。全部が残る区間は、まとめて調べて飛ばす。
@@ -1054,8 +1085,6 @@ fn gathered(key: Text, kind: Text, to: Text, item: Text, x: Text): Text
 {
     if kind = "filter" then "if (" ++ x ++ ") " ++ to ++ " = wh_push_" ++ key ++ "(" ++ to ++ ", " ++ item ++ ");"
     else if kind = "Set" then to ++ " = wh_and_" ++ key ++ "(" ++ to ++ ", " ++ x ++ ");"
-    else if kind = "Seq" then to ++ " = wh_push_" ++ key ++ "(" ++ to ++ ", " ++ x ++ ");"
-    else if kind = "→" then to ++ " = wh_put_" ++ key ++ "(" ++ to ++ ", " ++ x ++ ");"
     else if kind = "∑" then to ++ " = wh_add(" ++ to ++ ", " ++ x ++ ");"
     else if kind = "∏" then to ++ " = wh_mul(" ++ to ++ ", " ++ x ++ ");"
     else if kind = "∀" then "if (!" ++ x ++ ") { " ++ to ++ " = false; break; }"
@@ -2697,6 +2726,16 @@ fn carriersFrom(c: Context, p: meaning.Program, xs: Seq[names.Term], i: ℕ, out
     if i ∉ indices(xs) then out else carriersFrom(c, p, xs, i + 1, carriersOf(c, p, xs, xs[i], i, out))
 }
 
+// 列の要素を、その要素の変換 one で運ぶ文。整数はまとめて運ぶ。
+fn carriedEach(one: Text): Text
+    failed ⇔ false
+{
+    if one = "wh_in_int" then "wh_in_ints(items, a.items, a.len, false);"
+    else if one = "wh_in_natural" then "wh_in_ints(items, a.items, a.len, true);"
+    else if one = "wh_out_int" then "wh_out_ints(items, a.items, a.len);"
+    else "for (size_t i = 0; i < a.len; i++) items[i] = " ++ one ++ "(a.items[i]);"
+}
+
 fn carriersOf(c: Context, p: meaning.Program, xs: Seq[names.Term], ty: names.Term, i: ℕ, out: Text): Text
     failed ⇔ false
 {
@@ -2707,15 +2746,19 @@ fn carriersOf(c: Context, p: meaning.Program, xs: Seq[names.Term], ty: names.Ter
     match border.carried(p, ty) {
         border.Listed(item) ↦
             let room: Text ≔ line(line(taking, 1, "wh_room *room;"), 1, typeNamed(insideKind(c, p, item).key) ++ " *items = wh_items_" ++ key ++ "(a.len, a.len, &room);")
-            let each: Text ≔ line(room, 1, "for (size_t i = 0; i < a.len; i++) items[i] = " ++ carrier(c, p, xs, item, "wh_in_") ++ "(a.items[i]);")
+            let each: Text ≔ line(room, 1, carriedEach(carrier(c, p, xs, item, "wh_in_")))
             let start: Text ≔ line(line(line(each, 1, "return (wh_t" ++ key ++ "){ a.len, items, room };"), 0, "}"), 0, giving)
-            let given: Text ≔ line(itemsOf(item, start), 1, "for (size_t i = 0; i < a.len; i++) items[i] = " ++ carrier(c, p, xs, item, "wh_out_") ++ "(a.items[i]);")
+            let given: Text ≔ line(itemsOf(item, start), 1, carriedEach(carrier(c, p, xs, item, "wh_out_")))
             line(line(given, 1, "return (" ++ name ++ "){ a.len, items };"), 0, "}")
         border.Placed(item) ↦
             // キーは、引数の列の位置のすべて
-            let start: Text ≔ line(itemsOf(item, line(out ++ "\n", 0, giving)), 1, "for (size_t i = 0; i < a.len; i++) {")
-            let test: Text ≔ line(start, 2, "if (!wh_is_index(a.items[i].key, a.len)) wh_stop(\"a result for C has a key that is no position\");")
-            let given: Text ≔ line(line(test, 2, "items[a.items[i].key.small] = " ++ carrier(c, p, xs, item, "wh_out_") ++ "(a.items[i].value);"), 1, "}")
+            let start: Text ≔ itemsOf(item, line(out ++ "\n", 0, giving))
+            let one: Text ≔ carrier(c, p, xs, item, "wh_out_")
+            let given: Text ≔ if one = "wh_out_int" then line(start, 1, "WH_OUT_PLACED(items, a)")
+                else
+                    line(line(line(line(start, 1, "for (size_t i = 0; i < a.len; i++) {"), 2,
+                        "if (!wh_is_index(a.items[i].key, a.len)) wh_stop(\"a result for C has a key that is no position\");"), 2,
+                        "items[a.items[i].key.small] = " ++ one ++ "(a.items[i].value);"), 1, "}")
             line(line(given, 1, "return (" ++ name ++ "){ a.len, items };"), 0, "}")
         border.Fields(ys) ↦
             let start: Text ≔ line(line(line(taking, 1, "return (wh_t" ++ key ++ "){ " ++ takenFields(c, p, xs, ys, 0, "") ++ " };"), 0, "}"), 0, giving)
@@ -2806,7 +2849,7 @@ fn operationOf(c: Context, p: meaning.Program, xs: Seq[names.Term], b: meaning.B
     let head: Text ≔ "[[maybe_unused]] static " ++ exitOf(c, b.returns) ++ " " ++ targetOf(c.targets, b.at, [], 0) ++ "("
         ++ paramsFrom(c, slotsOf(b.values, 0, []), 0, holdersFrom(b.entities, 0, "")) ++ ") {"
     let start: Text ≔ line(line(out, 0, head), 1, border.exitName(gives) ++ " r = " ++ border.functionName(b) ++ "("
-        ++ outward(c, p, xs, border.outerOf(p, b), 0, ownFrom(b.entities, 0, "wh_here.from")) ++ ");")
+        ++ outward(c, p, xs, border.outerOf(p, b), 0, ownFrom(b.entities, 0, "wh_own()")) ++ ");")
     let absent: Text ≔ if b.optional then start
         else line(start, 1, "if (!r.defined) wh_stop(" ++ spelling.quoted(spelling.moduleOf(b.module) ++ "." ++ b.name ++ " gave no value, but its declaration has no 'or none'") ++ ");")
     let taking: Text ≔ line(absent, 1, exitOf(c, b.returns) ++ " e = { .failed = r.failed, .defined = r.defined };")
