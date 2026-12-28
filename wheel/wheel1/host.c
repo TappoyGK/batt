@@ -1,14 +1,14 @@
 // wheel1 のコマンド。フォルダのファイルを読み、wheel で書いた host.report か host.emit に渡し、答えを書く。
 // 字句解析、検査、コード生成はここで行わない。
 //
-//   clang -std=c23 -D_DARWIN_C_SOURCE -DWHEEL_HOST -include wheel1.c -o wheel1 wheel/wheel1/host.c
+//   clang -std=c23 -DWHEEL_HOST -include wheel1.c -o wheel1 host.c
 //
-// wheel1.c は、このフォルダを emit した C である。
+// wheel1.c は、このフォルダを emit した C である。wheel/Makefile が種から順に作る。
 #include <dirent.h>
 #include <sys/stat.h>
 
 static const unsigned char runtime[] = {
-#embed "../wheel0/runtime.c"
+#embed "runtime.c"
 };
 
 static const char usage[] =
