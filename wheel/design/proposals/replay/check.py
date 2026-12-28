@@ -38,15 +38,15 @@ def generate(source):
         case ("body", ("tail", ("transaction", ("local", 0), session, ("body",
                 ("let", (":", "_", "ℕ"), ("call!", ("!", first, "save"), ("local", 1))),
                 ("tail", ("call!", ("!", last, "append"), ("local", 2))))))) if first == last == session:
-            calls = """if (GameTx_save(s, score).failed) {
-        Outcome end = Game_rollback(s);
-        if (end == Unknown) return Unconfirmed;
-        return end == RolledBack ? Violation : Conflict;
+            calls = """if (Game_Tx_save(s, score).failed) {
+        Wheel_Outcome end = Game_rollback(s);
+        if (end == Wheel_Unknown) return Unconfirmed;
+        return end == Wheel_RolledBack ? Violation : Conflict;
     }
-    GameTx_appendExit result = GameTx_append(s, move);"""
+    Game_Tx_append_Exit result = Game_Tx_append(s, move);"""
         case _:
             raise Rejected("unsupported turn body")
-    signature = f"Status {impl.name}(Game *g, WheelNat score, Move move, GameTx_appendExit *out)"
+    signature = f"Status {impl.name}(Game *g, Wheel_Nat score, Move move, Game_Tx_append_Exit *out)"
     turn = '#pragma once\n#include "game.h"\n' + signature + ";\n"
     code = Template((HERE / "turn.c.in").read_text()).substitute(signature=signature, operations=calls)
     return turn, code

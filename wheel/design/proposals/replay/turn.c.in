@@ -2,12 +2,12 @@
 #include "turn.h"
 
 $signature {
-    GameTx *s = Game_begin(g);
+    Game_Tx *s = Game_begin(g);
     if (!s) return StartFailed;
     $operations
-    Outcome outcome = result.failed ? Game_rollback(s) : Game_commit(s);
-    if (outcome == Unknown) return Unconfirmed;
-    if (outcome != (result.failed ? RolledBack : Committed)) return Conflict;
+    Wheel_Outcome outcome = result.failed ? Game_rollback(s) : Game_commit(s);
+    if (outcome == Wheel_Unknown) return Unconfirmed;
+    if (outcome != (result.failed ? Wheel_RolledBack : Wheel_Committed)) return Conflict;
     *out = result;
     return Returned;
 }

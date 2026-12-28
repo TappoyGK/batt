@@ -1,6 +1,6 @@
 #pragma once
 // この動作例に渡す自然数だけを扱う。
-typedef unsigned WheelNat;
+typedef unsigned Wheel_Nat;
 typedef enum { Left, Right } Move;
 typedef enum { Saved, Full } Reply;
 #include "game.tx.h"

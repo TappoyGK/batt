@@ -31,30 +31,32 @@ tx Ledger {
 }
 ```
 
-[生成器](tx.py) は開始前と開始中の構造体を不完全型にする。以下は出金までの出力である。
+[生成器](tx.py) は開始前と開始中の構造体を不完全型にする。C の試作では、wheel の名前に使えない `_` を生成名の区切りに使う。`Ledger` は利用者が宣言した取引、`Ledger_Tx` は開始中の取引を扱う C の型、`Ledger_Tx_debit_Exit` は出金の出口を渡す C の型である。利用者の型 `LedgerTx` やメソッド `debitExit` と共存できる。契約の状態型 `$ledger.Ledger.State` はこのヘッダーには出力しない。
+
+以下は出金までの出力である。
 
 ```c
-typedef enum { Committed, RolledBack, Unknown } Outcome;
+typedef enum { Wheel_Committed, Wheel_RolledBack, Wheel_Unknown } Wheel_Outcome;
 typedef struct Ledger Ledger;
-typedef struct LedgerTx LedgerTx;
-LedgerTx *Ledger_begin(Ledger *);
-Outcome Ledger_commit(LedgerTx *);
-Outcome Ledger_rollback(LedgerTx *);
-typedef struct { bool failed; Reply value; } LedgerTx_debitExit;
-LedgerTx_debitExit LedgerTx_debit(LedgerTx *, Request);
+typedef struct Ledger_Tx Ledger_Tx;
+Ledger_Tx *Ledger_begin(Ledger *);
+Wheel_Outcome Ledger_commit(Ledger_Tx *);
+Wheel_Outcome Ledger_rollback(Ledger_Tx *);
+typedef struct { bool failed; Reply value; } Ledger_Tx_debit_Exit;
+Ledger_Tx_debit_Exit Ledger_Tx_debit(Ledger_Tx *, Request);
 ```
 
 `or none` のメソッドでは `failed` の後ろに `bool defined` を足す。`defined` が偽なら `value` は読まない。受け手の構造体の定義は[提供者の C ファイル](bank/bank.c)に閉じる。
 
 ```c
 struct Ledger { pthread_mutex_t gate; Books published; };
-struct LedgerTx { Ledger *owner; Books work; };
+struct Ledger_Tx { Ledger *owner; Books work; };
 ```
 
 1. `Ledger_begin(db)` は作業領域を確保し、db のロックを取得して公開状態をコピーする。失敗時は確保した分を解放し、空ポインタを返す。処理系は本体を実行せずに打ち切る。
-2. メソッドと参加する関数は同じ `LedgerTx *` を使う。メソッドは `work` だけを更新する。途中の関数が正常に戻っても公開しない。
+2. メソッドと参加する関数は同じ `Ledger_Tx *` を使う。メソッドは `work` だけを更新する。途中の関数が正常に戻っても公開しない。
 3. 契約の検査後、本体が正常に終われば `Ledger_commit` が `work` を公開する。異常終了では `Ledger_rollback` が変更を破棄する。両方ともロックと作業領域を解放する。読者も同じロックで公開状態を取得する。
-4. 要求に合う終了を確認してから出口を渡す。`Unknown` や確定拒否では、この試作は打ち切る。`commit` の後に `rollback` を呼んだり、本体を再実行したりしない。確認待ちや復旧のための実行識別子はこの C の例に含めていない。
+4. 要求に合う終了を確認してから出口を渡す。`Wheel_Unknown` や確定拒否では、この試作は打ち切る。`commit` の後に `rollback` を呼んだり、本体を再実行したりしない。確認待ちや復旧のための実行識別子はこの C の例に含めていない。
 
 同じ資源を別のロックで保護する実体を作れば、この保証は崩れる。外部の別経路も含む排他、作業状態の完全性、データの永続性は提供者が保証する。二つの独立した保存先について、ロックを取るだけで一方の書き込み後の障害を取り消せるとは仮定しない。両方を扱える提供者がなければ、その組を一つの取引として公開できない。
 
@@ -67,7 +69,7 @@ python3 -B wheel/design/proposals/replay/check.py
 
 - [振込](check_tx.py) は手書きの [C 利用側](bank/client.c)と提供者を生成ヘッダーに対して独立にコンパイルする。二つのスレッドがそれぞれ 1,000 回ずつ振込、返金、取り消しを行う。残高と履歴の件数を検査する。開始前の実体をメソッドに渡す C コードと、引数を追加した後の古い提供者をコンパイル時に拒否する。
 - [対戦](replay/README.md) は `.entry.wh` を読み、対応する二つの操作を持つ本体に限って入口の C コードも生成する。開始失敗、変更後の失敗、確定拒否、通知喪失を別々に起こす。
-- 両方とも Clang の C23 と pthread を使う。生成器は単独の `.tx.wh`、この例の単純な型名、自然数、真偽値を対象にする。値型はホストが提供する。`WheelNat` の `unsigned` 表現は例の入力範囲に限る。汎用の C ABI、任意の契約のコンパイル、外部実装の検証、障害後の復旧は試していない。
+- 両方とも Clang の C23 と pthread を使う。生成器は単独の `.tx.wh`、この例の単純な型名、自然数、真偽値を対象にする。値型はホストが提供する。`Wheel_Nat` の `unsigned` 表現は例の入力範囲に限る。汎用の C ABI、任意の契約のコンパイル、外部実装の検証、障害後の復旧は試していない。
 
 ## wheel1 に反映する箇所
 

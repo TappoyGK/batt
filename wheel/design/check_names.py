@@ -4,7 +4,7 @@ from pathlib import Path
 
 from check_lexical import ROOT
 from check_modules import InvalidModule, SPECIAL
-from names import Package, Scope
+from names import GeneratedIdentifier, Package, Scope
 
 
 EXAMPLES = ROOT / "examples"
@@ -205,6 +205,30 @@ def check_scopes():
     print("scopes: fresh bindings, if let, match, aggregate and lexical shadowing OK")
 
 
+def check_generated_identifiers():
+    ledger = """record LedgerState { label: Text }
+tx Ledger {
+    balance: ℕ
+    fn read(): ℕ
+        post result = before.balance
+}"""
+    files = {"ledger.tx.wh": ledger, "other.tx.wh": ledger,
+             "bank.platform.wh": "use ledger as db\nuse other",
+             "m.spec.wh": "on bank\nfn label(x: db.LedgerState): Text"}
+    pkg = public(files)
+    declared = ("type", "ledger.tx.wh", "LedgerState")
+    state = GeneratedIdentifier(("type", "ledger.tx.wh", "Ledger"), "State")
+    other = GeneratedIdentifier(("type", "other.tx.wh", "Ledger"), "State")
+    assert str(state) == "$ledger.Ledger.State"
+    assert state != other and pkg.data[state] == pkg.data[other] == {"balance": "ℕ"}
+    assert set(pkg.data[declared]) == {"label"}
+    assert pkg.signatures["m.spec.wh:2"].values == (declared,)
+    assert state not in pkg.exports and state not in pkg.private
+    # 利用者の宣言を消しても、同じ名前の型を処理系が補うことはない。
+    reject("unknown type LedgerState", public, {**files, "ledger.tx.wh": ledger.split("\n", 1)[1]})
+    print("generated state: user type, distinct modules and import alias OK")
+
+
 def check_examples():
     paths = set()
     total = 0
@@ -234,6 +258,7 @@ if __name__ == "__main__":
         check_signatures()
         check_platforms()
         check_scopes()
+        check_generated_identifiers()
         check_examples()
     else:
         if not args.package.is_dir():

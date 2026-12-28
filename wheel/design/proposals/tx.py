@@ -21,7 +21,7 @@ def header(path, raw=None):
 
     def ctype(t):
         if t == "ℕ":
-            return "WheelNat"
+            return "Wheel_Nat"
         if t == "Bool":
             return "bool"
         if isinstance(t, str) and t in values:
@@ -29,19 +29,16 @@ def header(path, raw=None):
         raise Rejected(f"unsupported C type {t}")
 
     lines = ["#pragma once", "#ifndef WHEEL_TX_OUTCOME", "#define WHEEL_TX_OUTCOME",
-             "typedef enum { Committed, RolledBack, Unknown } Outcome;", "#endif"]
+             "typedef enum { Wheel_Committed, Wheel_RolledBack, Wheel_Unknown } Wheel_Outcome;", "#endif"]
     owners = [d.name for d in unit.declarations if d.kind == "tx"]
     if not owners:
         raise Rejected("missing transaction")
-    names = set(values)
+    # 各要素は wheel の識別子。境界を保ち、利用者の名前と生成名を区別する。
     for owner in owners:
-        tx = owner + "Tx"
-        if owner in names or tx in names:
-            raise Rejected("C name collision")
-        names.update((owner, tx))
+        tx = owner + "_Tx"
         lines.extend([f"typedef struct {owner} {owner};", f"typedef struct {tx} {tx};",
-                      f"{tx} *{owner}_begin({owner} *);", f"Outcome {owner}_commit({tx} *);",
-                      f"Outcome {owner}_rollback({tx} *);"])
+                      f"{tx} *{owner}_begin({owner} *);", f"Wheel_Outcome {owner}_commit({tx} *);",
+                      f"Wheel_Outcome {owner}_rollback({tx} *);"])
     for d in unit.declarations:
         if d.kind != "operation":
             continue
@@ -49,12 +46,12 @@ def header(path, raw=None):
         _, params, (_, result, _) = d.signature
         optional = result[0] == "or"
         value = ctype(result[1] if optional else result)
-        symbol = f"{owner}Tx_{method}"
+        symbol = f"{owner}_Tx_{method}"
         # 終了の仕方と値の有無を独立に渡す。値がないとき value は読まない。
         fields = "bool failed; " + ("bool defined; " if optional else "") + value + " value;"
-        lines.append(f"typedef struct {{ {fields} }} {symbol}Exit;")
-        args = [owner + "Tx *", *(ctype(t) for _, _, t in params[1:])]
-        lines.append(f"{symbol}Exit {symbol}({', '.join(args)});")
+        lines.append(f"typedef struct {{ {fields} }} {symbol}_Exit;")
+        args = [owner + "_Tx *", *(ctype(t) for _, _, t in params[1:])]
+        lines.append(f"{symbol}_Exit {symbol}({', '.join(args)});")
     return "\n".join(lines) + "\n"
 
 

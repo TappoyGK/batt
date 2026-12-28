@@ -5,7 +5,7 @@
 
 typedef struct { unsigned score; Move moves[2]; size_t count; } State;
 struct Game { pthread_mutex_t gate; State visible; };
-struct GameTx { Game *owner; State work; };
+struct Game_Tx { Game *owner; State work; };
 
 static unsigned starts, commits, rollbacks;
 static enum { Normal, RefuseStart, RefuseCommit, LoseConfirmation } fault;
@@ -14,44 +14,44 @@ static void check(bool ok) {
     if (!ok) abort();
 }
 
-GameTx *Game_begin(Game *g) {
+Game_Tx *Game_begin(Game *g) {
     if (fault == RefuseStart) return NULL;
-    GameTx *s = malloc(sizeof *s);
+    Game_Tx *s = malloc(sizeof *s);
     if (!s) return NULL;
     if (pthread_mutex_lock(&g->gate)) {
         free(s);
         return NULL;
     }
     ++starts;
-    *s = (GameTx){g, g->visible};
+    *s = (Game_Tx){g, g->visible};
     return s;
 }
 
-GameTx_saveExit GameTx_save(GameTx *s, unsigned score) {
+Game_Tx_save_Exit Game_Tx_save(Game_Tx *s, unsigned score) {
     s->work.score = score;
-    return (GameTx_saveExit){false, score};
+    return (Game_Tx_save_Exit){false, score};
 }
 
-GameTx_appendExit GameTx_append(GameTx *s, Move move) {
-    if (s->work.count == 2) return (GameTx_appendExit){true, Full};
+Game_Tx_append_Exit Game_Tx_append(Game_Tx *s, Move move) {
+    if (s->work.count == 2) return (Game_Tx_append_Exit){true, Full};
     s->work.moves[s->work.count++] = move;
-    return (GameTx_appendExit){false, Saved};
+    return (Game_Tx_append_Exit){false, Saved};
 }
 
-static Outcome finish(GameTx *s, bool publish) {
+static Wheel_Outcome finish(Game_Tx *s, bool publish) {
     if (publish) s->owner->visible = s->work;
     check(!pthread_mutex_unlock(&s->owner->gate));
     free(s);
-    if (fault == LoseConfirmation) return Unknown;
-    return publish ? Committed : RolledBack;
+    if (fault == LoseConfirmation) return Wheel_Unknown;
+    return publish ? Wheel_Committed : Wheel_RolledBack;
 }
 
-Outcome Game_commit(GameTx *s) {
+Wheel_Outcome Game_commit(Game_Tx *s) {
     ++commits;
     return finish(s, fault != RefuseCommit);
 }
 
-Outcome Game_rollback(GameTx *s) {
+Wheel_Outcome Game_rollback(Game_Tx *s) {
     ++rollbacks;
     return finish(s, false);
 }
@@ -66,7 +66,7 @@ static State snapshot(Game *g) {
 int main(void) {
     Game a = {PTHREAD_MUTEX_INITIALIZER, {7, {Left}, 1}};
     Game b = {PTHREAD_MUTEX_INITIALIZER, {.score=20}};
-    GameTx_appendExit out;
+    Game_Tx_append_Exit out;
     check(turn(&a, 10, Right, &out) == Returned);
     State first = snapshot(&a);
     check(!out.failed && out.value == Saved && first.score == 10 && first.count == 2);

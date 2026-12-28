@@ -9,14 +9,14 @@ static void check(bool ok) {
 }
 
 static void move(Ledger *db, Request t, bool cancel) {
-    LedgerTx *s = Ledger_begin(db);
+    Ledger_Tx *s = Ledger_begin(db);
     check(s != NULL);
-    check(!LedgerTx_debit(s, t).failed);
-    check(!LedgerTx_credit(s, t).failed);
-    if (t == Send) check(!LedgerTx_accept(s, t).failed);
-    else check(!LedgerTx_refund(s, t).failed);
-    if (cancel) check(Ledger_rollback(s) == RolledBack);
-    else check(Ledger_commit(s) == Committed);
+    check(!Ledger_Tx_debit(s, t).failed);
+    check(!Ledger_Tx_credit(s, t).failed);
+    if (t == Send) check(!Ledger_Tx_accept(s, t).failed);
+    else check(!Ledger_Tx_refund(s, t).failed);
+    if (cancel) check(Ledger_rollback(s) == Wheel_RolledBack);
+    else check(Ledger_commit(s) == Wheel_Committed);
 }
 
 static void *repeat(void *owner) {
@@ -36,9 +36,9 @@ int main(void) {
     check(a.source == 9 && a.target == 3 && a.accepted == 1);
     move(db, Refund, false);
     move(db, Send, true);
-    LedgerTx *log = Ledger_begin(db);
-    check(log && !LedgerTx_reject(log, Refuse).failed);
-    check(Ledger_commit(log) == Committed);
+    Ledger_Tx *log = Ledger_begin(db);
+    check(log && !Ledger_Tx_reject(log, Refuse).failed);
+    check(Ledger_commit(log) == Wheel_Committed);
     pthread_t workers[2];
     for (int i = 0; i < 2; ++i) check(!pthread_create(&workers[i], NULL, repeat, db));
     for (int i = 0; i < 2; ++i) check(!pthread_join(workers[i], NULL));

@@ -61,6 +61,18 @@ def declare(env, names):
 
 
 @dataclass(frozen=True)
+class GeneratedIdentifier:
+    """処理系生成識別子。表示名を利用者の宣言の検索に使わない。"""
+    origin: tuple
+    role: str
+
+    def __str__(self):
+        _, file, name = self.origin
+        module = file.split(".")[0]
+        return f"${module}.{name}.{self.role}"
+
+
+@dataclass(frozen=True)
 class Signature:
     requirements: tuple
     effects: tuple
@@ -332,6 +344,8 @@ class Scope:
                 self.pkg.data[identity] = self.term(desc, env, "type")
             return
         generic, members = d.signature if d.kind == "record" else ((), d.signature)
+        if d.kind in ("tx", "effect"):
+            identity = GeneratedIdentifier(identity, "State")
         env = declare({}, map(simple, generic))
         local = declare(env, [name for _, name, _ in members])
         local.update({name: ("field", identity, name) for _, name, _ in members})

@@ -162,6 +162,11 @@ def check_tokens():
     assert len(SYMBOLS) == len(SIGNS.split()) == 51
     assert ESCAPES == {'"': "0022", "\\": "005C", "0": "0000", "n": "000A", "r": "000D", "t": "0009"}
     assert single("_") == "discard"
+    assert single("LedgerState") == "name"
+    expect_error("record $LedgerState {}", "character", 7)
+    expect_error("let s: $ledger.Ledger.State ≔ x", "character", 7)
+    expect_error("Ledger$State", "character", 6)
+    assert single('"$ledger.Ledger.State"') == "text"
     for source in ("let _: T ≔ e", "let (a: T, _: T) ≔ pair", "Err(_) ↦ none", "_ ↦ e"):
         check_positions(scan(source.encode()))
     for prefix in ("fn ", "j!", "use "):

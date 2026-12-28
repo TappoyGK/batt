@@ -3,7 +3,7 @@
 #include <stdlib.h>
 
 struct Ledger { pthread_mutex_t gate; Books published; };
-struct LedgerTx { Ledger *owner; Books work; };
+struct Ledger_Tx { Ledger *owner; Books work; };
 
 Ledger *openLedger(Books initial) {
     Ledger *db = malloc(sizeof *db);
@@ -28,52 +28,52 @@ Books snapshot(Ledger *db) {
     return value;
 }
 
-LedgerTx *Ledger_begin(Ledger *db) {
-    LedgerTx *s = malloc(sizeof *s);
+Ledger_Tx *Ledger_begin(Ledger *db) {
+    Ledger_Tx *s = malloc(sizeof *s);
     if (!s) return NULL;
     if (pthread_mutex_lock(&db->gate)) {
         free(s);
         return NULL;
     }
-    *s = (LedgerTx){db, db->published};
+    *s = (Ledger_Tx){db, db->published};
     return s;
 }
 
-static void release(LedgerTx *s) {
+static void release(Ledger_Tx *s) {
     if (pthread_mutex_unlock(&s->owner->gate)) abort();
     free(s);
 }
 
-Outcome Ledger_commit(LedgerTx *s) {
+Wheel_Outcome Ledger_commit(Ledger_Tx *s) {
     s->owner->published = s->work;
     release(s);
-    return Committed;
+    return Wheel_Committed;
 }
 
-Outcome Ledger_rollback(LedgerTx *s) {
+Wheel_Outcome Ledger_rollback(Ledger_Tx *s) {
     release(s);
-    return RolledBack;
+    return Wheel_RolledBack;
 }
 
-LedgerTx_debitExit LedgerTx_debit(LedgerTx *s, Request t) {
+Ledger_Tx_debit_Exit Ledger_Tx_debit(Ledger_Tx *s, Request t) {
     unsigned *balance = t == Refund ? &s->work.target : &s->work.source;
-    if (t == Refuse || !*balance) return (LedgerTx_debitExit){true, Unavailable};
+    if (t == Refuse || !*balance) return (Ledger_Tx_debit_Exit){true, Unavailable};
     --*balance;
-    return (LedgerTx_debitExit){false, Ok};
+    return (Ledger_Tx_debit_Exit){false, Ok};
 }
 
-LedgerTx_creditExit LedgerTx_credit(LedgerTx *s, Request t) {
+Ledger_Tx_credit_Exit Ledger_Tx_credit(Ledger_Tx *s, Request t) {
     if (t == Refund) ++s->work.source;
     else if (t == Send) ++s->work.target;
-    else return (LedgerTx_creditExit){true, Unavailable};
-    return (LedgerTx_creditExit){false, Ok};
+    else return (Ledger_Tx_credit_Exit){true, Unavailable};
+    return (Ledger_Tx_credit_Exit){false, Ok};
 }
 
 #define RECORD(method, expected, counter) \
-LedgerTx_##method##Exit LedgerTx_##method(LedgerTx *s, Request t) { \
-    if (t != expected) return (LedgerTx_##method##Exit){true, Unavailable}; \
+Ledger_Tx_##method##_Exit Ledger_Tx_##method(Ledger_Tx *s, Request t) { \
+    if (t != expected) return (Ledger_Tx_##method##_Exit){true, Unavailable}; \
     ++s->work.counter; \
-    return (LedgerTx_##method##Exit){false, Ok}; \
+    return (Ledger_Tx_##method##_Exit){false, Ok}; \
 }
 RECORD(accept, Send, accepted)
 RECORD(refund, Refund, refunded)
