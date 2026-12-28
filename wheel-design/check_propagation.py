@@ -4,7 +4,7 @@ from itertools import product
 import re
 
 from check_effects import Rejected, check_limit, reject, require_call
-from check_expressions import parse
+from check_declarations import parse_file
 from check_lexical import Invalid
 from check_modules import module_sources, read_spec
 from check_transactions import (
@@ -66,13 +66,13 @@ def checkout():
 
     def compile_body(source):
         # 改行を消すと、末尾の fail と詰め替えの fail の区別を失う。
-        code = source.split("\n{\n", 1)[1].rsplit("}", 1)[0]
         try:
-            tree = parse(code, body=True)
+            item, = parse_file(ROOT / "checkout.wh", source.encode()).declarations
+            tree = item.body
         except Invalid as error:
             raise Rejected("invalid syntax") from error
         match tree:
-            case ("body", ("let", (":", "_", "ledger.Reply"), node), ("ret", "Paid")):
+            case ("body", ("let", (":", "_", (".", "ledger", "Reply")), node), ("ret", "Paid")):
                 call, expr = node, None
             case _:
                 raise Rejected("unsupported body")
@@ -95,6 +95,8 @@ def checkout():
         return plan(reply, outcome, rules)
 
     repack = compile_body(body)
+    inline = compile_body(body.replace("\n{\n", " { "))
+    assert all(inline((e,)) == repack((e,)) for e in reasons)
     reject("missing conversion", compile_body, re.sub(r"\s+fail \{[^{}]*\}", "", body))
     reject("invalid syntax", compile_body, body.replace(") fail {", ")\n        fail {"))
     for expr in ("ret Paid", "fail Paid", "convert(e)?", "if p then ret Paid else Declined(e)"):

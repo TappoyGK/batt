@@ -81,6 +81,8 @@ impl fn remaining(h: Health, hits: Set[world.Bullet], power: hits → Damage): H
 
 ## 3　拡張子とファイル分割
 
+[ファイルごとの宣言と契約の文法](spec/03-declarations.md)に、各拡張子で許す構文をまとめた。
+
 **基本拡張子は `.wh`。ファイルの役割を拡張子で、プラットフォームへの依存を先頭の `on` 宣言で示す。** 公開仕様と実装には、プラットフォームに依存する場合も同じ拡張子を使う。
 
 | 拡張子 | 役割 | 例 |

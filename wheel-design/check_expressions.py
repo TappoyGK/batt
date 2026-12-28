@@ -32,6 +32,20 @@ def show(node):
     return "(" + " ".join(map(show, node)) + ")"
 
 
+def trace_shape(node):
+    match node:
+        case ("++", left, right):
+            return trace_shape(left) and trace_shape(right)
+        case ("seq",):
+            return True
+        case ("seq", ("call" | "call!", str(), *_)):
+            return True
+        case ("seq", ("call" | "call!", str(), *_), ("|", ("∈", str(), ("call", "indices", _)))):
+            return True
+        case _:
+            return False
+
+
 class Reader:
     def __init__(self, raw):
         self.tokens = list(layout(raw))
@@ -86,7 +100,7 @@ class Reader:
     def expr(self, *, element=False):
         if self.eat("if"):
             if self.eat("let"):
-                condition = self.binding(conditional=True)
+                condition = self.binding(allow_propagation=False)
             else:
                 condition = self.expr()
             self.take("then")
@@ -302,23 +316,151 @@ class Reader:
         self.take("}")
         return result
 
+    def next_part(self, starters):
+        """指定された続きがある場合だけ、その直前の NL を越える。"""
+        if self.at() == "\n" and self.at(1) in starters:
+            self.take()
+        return self.at() in starters
+
     def typed(self):
         name = "_" if self.eat("_") else self.name()
         self.take(":")
-        # 型の文法はここでは扱わない。注釈内の ≔ やコンマを外の区切りと混同しない。
-        stack, annotation = [], []
-        while stack or self.at() not in ("≔", ",", ")", "\n", ""):
-            if self.at() in CLOSE:
-                stack.append(CLOSE[self.at()])
-            elif self.at() in CLOSE.values():
-                if not stack or stack.pop() != self.at():
-                    self.error("matching type delimiter")
-            annotation.append(self.take())
-        if not annotation:
-            self.error("type")
-        return (":", name, "".join(annotation))
+        return (":", name, self.annotation())
 
-    def binding(self, *, conditional=False):
+    def annotation(self, *, result=False):
+        # 戻り型の fn は括弧で閉じ、内外の契約と作用を区別する。
+        if not result and self.eat("fn"):
+            params = self.parameters(anonymous=True)
+            returns = self.returns()
+            return ("fn", params, returns, self.contracts(in_type=True))
+        left = self.type_atom()
+        if self.at() in ("→", "⇀"):
+            return (self.take(), left, self.type_atom())
+        return left
+
+    def resolution(self):
+        def number(kinds):
+            negative = self.eat("−")
+            if self.token.kind not in kinds:
+                self.error("number")
+            n = self.take()
+            return ("−", n) if negative else n
+
+        if self.eat("("):
+            numerator = number({"integer"})
+            self.take("÷")
+            step = ("÷", numerator, number({"integer"}))
+            self.take(")")
+        elif self.token.kind == "step":
+            step = self.take()
+        else:
+            step = number({"integer", "decimal"})
+        self.take("×")
+        self.take("ℤ")
+        return ("×", step, "ℤ")
+
+    def type_atom(self):
+        if self.token.kind in ("step", "decimal", "integer") or self.at() == "−":
+            return self.resolution()
+        if self.at() == "(" and self.at(3 if self.at(1) == "−" else 2) == "÷":
+            return self.resolution()
+        if self.eat("("):
+            items = self.series(self.annotation)
+            self.take(")")
+            return items[0] if len(items) == 1 else ("tuple", *items)
+        if self.eat("{"):
+            name = self.name()
+            self.take("∈")
+            base = self.annotation()
+            self.take("|")
+            condition = self.expr()
+            self.take("}")
+            return ("subset", name, base, condition)
+        if self.at() in ("ℕ", "ℤ", "ℚ"):
+            return self.take()
+        name = self.path()
+        if self.eat("["):
+            items = self.series(self.annotation)
+            self.take("]")
+            return ("apply", name, *items)
+        if self.eat("("):
+            args = self.series(self.expr)
+            self.take(")")
+            return ("call", name, *args)
+        return name
+
+    def parameters(self, *, anonymous=False, proof=False):
+        def parameter():
+            if anonymous and self.at(1) != ":":
+                return self.annotation()
+            name = self.name()
+            self.take(":")
+            return (":", name, self.annotation())
+
+        self.take("(")
+        if self.eat(")"):
+            return ("parameters",)
+        args = self.series(parameter)
+        if not proof and self.eat(";"):
+            values = [] if self.at() == ")" else self.series(parameter)
+            args = [("effects", *args), *values]
+        self.take(")")
+        return ("parameters", *args)
+
+    def limit(self, *, concrete=False):
+        def operation():
+            subject = self.name()
+            self.take("!")
+            return ("!", subject, self.name())
+
+        def item():
+            if self.eat("fresh"):
+                return ("fresh", self.path())
+            if self.eat("tx"):
+                self.take("(")
+                ops = self.series(operation)
+                self.take(")")
+                return ("tx", *ops)
+            return operation()
+
+        self.take("!")
+        if not concrete and self.token.kind == "name":
+            return ("variable", self.name())
+        self.take("{")
+        items = [] if self.at() == "}" else self.series(item)
+        self.take("}")
+        return ("limit", *items)
+
+    def returns(self):
+        self.take(":")
+        typ = self.annotation(result=True)
+        if self.eat("or"):
+            self.take("none")
+            typ = ("or", typ, "none")
+        limit = self.limit() if self.next_part({"!"}) else ("limit",)
+        return ("returns", typ, limit)
+
+    def contracts(self, *, in_type=False, proof=False):
+        allowed = {"pre", "post"} if proof else {"pre", "post", "defined", "failed", "trace"}
+        clauses = []
+        while self.next_part(allowed):
+            if not (in_type and not clauses) and self.tokens[self.i - 1].kind != "NL":
+                self.error("new line before contract")
+            kind = self.take()
+            if kind in ("defined", "failed"):
+                self.take("⇔")
+            if kind == "trace":
+                if any(key == "trace" for key, _ in clauses):
+                    self.error("at most one trace clause")
+                self.take("result")
+                self.take("=")
+            value = self.expr()
+            if kind == "trace" and not trace_shape(value):
+                self.error("sequence of calls in trace")
+            clauses.append((kind, value))
+        return tuple(clauses)
+
+    def binding(self, *, allow_propagation=True):
         if self.eat("("):
             first = self.typed()
             self.take(",")
@@ -330,7 +472,7 @@ class Reader:
             target = self.case()
         self.take("≔")
         value = self.expr()
-        propagate = not conditional and not self.converting and self.eat("?")
+        propagate = allow_propagation and not self.converting and self.eat("?")
         return ("let?" if propagate else "let", target, value)
 
     def local_body(self):
@@ -343,8 +485,12 @@ class Reader:
 
     def body(self):
         bindings = []
-        while self.eat("let"):
-            bindings.append(self.binding())
+        while self.at() in ("let", "assert"):
+            if self.eat("let"):
+                bindings.append(self.binding())
+            else:
+                self.take("assert")
+                bindings.append(("assert", self.expr()))
             self.take("\n")
         if self.converting and self.at() in ("ret", "fail"):
             self.error("no explicit exit in a failure conversion")
@@ -410,6 +556,7 @@ def check_boundaries():
             assert parse("∑(i ∈ s)" + gap + "x[i]") == parse("∑(i ∈ s) x[i]")
     assert body("f()")[-1] == ("tail", ("call", "f"))
     assert body("let x: T ≔ f()\nx")[-1] == ("tail", "x")
+    assert body("assert n > 0\nn") == ("body", ("assert", (">", "n", "0")), ("tail", "n"))
     assert body("ret none")[-1] == ("ret", "none")
     assert body("fail none")[-1] == ("fail", "none")
     assert body("let x: T ≔ f() or g()?\nx")[1] == (
@@ -442,45 +589,9 @@ def check_boundaries():
         reject(expr)
     for source in ("let x: T ≔ f()", "let x: T ≔ f()? or g()\nx", "let x: T ≔ f()??\nx",
                    "let x: T ≔ f()\n?\nx", "let x: T ≔ a x", "g()\nf()", "ret\nx",
-                   "fail\nErr(e)", "ret x\ny", "let x: T ≔ none\nx", "ret _"):
+                   "fail\nErr(e)", "ret x\ny", "let x: T ≔ none\nx", "ret _", "assert x", "let a: Seq[] ≔ xs\na"):
         reject(source, body=True)
     print("boundaries: newlines, tails, branches, binding, propagation and conversion OK")
-
-
-def check_sources():
-    # 既存の .wh の宣言位置だけを取り出す。宣言を受理するための文法ではない。
-    functions = {}
-    clauses = {}
-    for path in sorted((ROOT / "examples").rglob("*.wh")):
-        if not path.is_file():
-            continue
-        source = path.read_text(encoding="utf-8")
-        file = str(path.relative_to(ROOT / "examples"))
-        if not file.endswith((".spec.wh", ".platform.wh", ".effect.wh")):
-            for fn in re.finditer(r"^(?:impl )?fn (\w+).*?\{\n(.*?)^\}$", source, re.S | re.M):
-                try:
-                    functions[file, fn[1]] = parse(fn[2], body=True)
-                except Invalid as error:
-                    raise AssertionError((file, fn[1], str(error))) from error
-            assert len(re.findall(r"^(?:impl )?fn ", source, re.M)) == sum(f == file for f, _ in functions), file
-        for clause in re.finditer(
-                r"^    (?:(?:pre|post) |(?=(?:defined|failed) ⇔ ))(\S[^\n]*(?:\n    (?!pre |post |(?:defined|failed) ⇔ )[^\n]*)*)",
-                source, re.M):
-            try:
-                clauses.setdefault(file, []).append(parse(clause[1]))
-            except Invalid as error:
-                raise AssertionError((file, clause[1], str(error))) from error
-
-    fee = clauses["transfer/fees.spec.wh"][-1]
-    assert fee[0] == "⇒" and fee[2][0] == "="
-    _, lhs, rhs = fee[2]
-    assert lhs[0] == "+" and lhs[1][0] == rhs[0] == "∑" and lhs[2] == "1"
-    assert functions["transfer/fees.wh", "transfer"][-1] == (
-        "tail", ("call!", ("!", "j", "recordWithFee"), ("effects", "a"), "t"))
-    assert functions["transfer/checkout.wh", "settle"][1][2][0] == "convert"
-    assert functions["game/main.entry.wh", "draw"][-1][1][0] == "++"
-    assert functions["compiler/compiler.wh", "grow"][-1][1][0] == "if"
-    print(f"sources: {len(functions)} function bodies, {sum(map(len, clauses.values()))} contract clauses")
 
 
 if __name__ == "__main__":
@@ -492,7 +603,6 @@ if __name__ == "__main__":
     if args.expr is None and args.body is None:
         check_precedence()
         check_boundaries()
-        check_sources()
     else:
         try:
             print(show(parse(args.expr if args.body is None else args.body, body=args.body is not None)))

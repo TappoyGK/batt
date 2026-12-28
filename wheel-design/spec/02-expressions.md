@@ -110,7 +110,7 @@ field      = name [ "[" expr "]" ] "≔" expr .
 ## 4　本体と出口
 
 ```ebnf
-body       = { "let" binding "≔" expr [ "?" ] NL } exit .
+body       = { ("let" binding "≔" expr [ "?" ] | "assert" expr) NL } exit .
 exit       = [ "ret" | "fail" ] (expr | "none") .
 binding    = typed | "(" typed "," typed { "," typed } ")" | case .
 typed      = (name | "_") ":" type .
@@ -118,7 +118,7 @@ case       = path [ "(" pattern { "," pattern } ")" ] .
 pattern    = "_" | case | "(" pattern "," pattern { "," pattern } ")" .
 ```
 
-- 関数の `≔` の右側または本体の波括弧内、匿名関数、`tx`、`then`、`else`、`match` の各枝には、それぞれ一つの `body` を置く。単独の名前がケースかどうかは宣言で検査する。`let` だけでは出口が足りない。値を捨てるには `let _: T ≔ e` を使う。テストや証明の手順には独自の文法がある。
+- 関数の `≔` の右側または本体の波括弧内、匿名関数、`tx`、`then`、`else`、`match` の各枝には、それぞれ一つの `body` を置く。単独の名前がケースかどうかは宣言で検査する。`let` や `assert` だけでは出口が足りない。[匿名関数内の `assert`](../03-higher-order.md#証明と実行時検査の境界)も後に続く式を必要とする。値を捨てるには `let _: T ≔ e` を使う。テストや証明の手順には独自の文法がある。
 - `?` は直前の `let` の右辺全体を対象にする。`let x: T ≔ f() or g()?` なら `f() or g()` の結果と照合する。`f(g()?)`、`let x: T ≔ f()? or g()`、`if let x: T ≔ f()? then …` は拒否する。
 - キーワードのない出口が末尾式である。`none` は値を渡さずに終了する指定で、引数や比較の対象にはならない。`ret` と `fail` はそれぞれ正常・異常を明示する。`ret`、`fail`、`?` で枝から抜ける先は、最も内側の関数、匿名関数、`tx` である。
 - 末尾の `f()` は f の出口をそのまま渡す。`let x: T ≔ f()` の後の末尾式 `x` は、[取引外で値を受け取った](../02-functions.md#戻り値をいったん変数で受ける場合)後に正常にその値を渡す。処理系が両者を無条件に同じ木へ変換してはならない。
@@ -140,4 +140,4 @@ pattern    = "_" | case | "(" pattern "," pattern { "," pattern } ")" .
 | `∀x ∈ r.items. x.ok ⇒ p(x)` | `(∀ (∈ x (. r items)) (⇒ (. x ok) (call p x)))` |
 | `if p then f() else g()` | `(if p (body (tail (call f))) (body (tail (call g))))` |
 
-[照合用モデル](../check_expressions.py)は `python3 -B wheel-design/check_expressions.py` で実行する。`--expr 'a + b × c'` または `--body 'tx { f!() }'` を付けると、その入力の木を表示する。照合するのは式、本体と出口の読み方である。型注釈は対応する括弧を保って読み飛ばす。ファイル全体の宣言、型、契約の成立や実行結果の検査は含まない。
+[照合用モデル](../check_expressions.py)は `python3 -B wheel-design/check_expressions.py` で実行する。`--expr 'a + b × c'` または `--body 'tx { f!() }'` を付けると、その入力の木を表示する。照合するのは式、本体と出口の読み方である。型注釈は [03　ファイルと宣言](03-declarations.md)の文法で読む。ファイル全体からの照合には [宣言の検査](../check_declarations.py)を使う。型の一致、契約の成立や実行結果の検査は含まない。
