@@ -1,6 +1,6 @@
 # wheel 言語仕様 07　式の評価と出口
 
-[06　組み込みの型と演算](06-operations.md)　[設計と実装の計画](../roadmap.md)　[照合モデル](../evaluation.py)　[適合例](../check_exits.py)
+[06　組み込みの型と演算](06-operations.md)　[08　契約と証明](08-contracts.md)　[設計と実装の計画](../roadmap.md)　[照合モデル](../evaluation.py)　[適合例](../check_exits.py)
 
 ## 1　枝の結果をどこで受け取るか
 

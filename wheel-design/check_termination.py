@@ -5,42 +5,25 @@ from graphlib import CycleError, TopologicalSorter
 from itertools import combinations, permutations, product
 import re
 
-from check_names import public
+from check_names import EXAMPLES, provide, public
 from check_notation import BLOCK
 from check_review import document
+from contracts import size_claims, verified_sizes
 from names import Scope
 
 
 def size_names(header):
-    """仕様06の形の公開証明に限る。証明の提供側は検査済みとする。"""
+    """仕様06の宣言の形と、宣言を変えたときの候補だけを比較する。"""
     scope = Scope(public({"m.spec.wh": header}), "m.spec.wh")
     sizes = {"Seq": set(), "Set": set()}
-    arg = ("local", 0)
-    domains = {"Seq": ("call", "indices", arg), "Set": arg}
-    for d in scope.unit.declarations:
-        if d.kind != "proof":
-            continue
-        sig, local = scope.routine(d)
-        if sig.effects or sig.requirements != (False,):
-            continue
-        match sig.values:
-            case (("apply", kind, ("generic", 0)),) if kind in domains:
-                domain = domains[kind]
-            case _:
-                continue
-        # 同名の indices を定義すると、総和の範囲は組み込みと別の参照になる。
-        clauses = tuple((tag, scope.term(expr, local)) for tag, expr in d.contracts)
-        for fn in scope.unit.declarations:
-            if fn.kind != "fn":
-                continue
-            call = ("call", ("value", scope.module, fn.name), arg)
-            if clauses == (("post", ("↓", call)), ("post", ("=", call, ("∑", domain, "1")))):
-                sizes[kind].add(fn.name)
+    for claim in size_claims(scope):
+        sizes[claim.kind].add(claim.function)
     return sizes
 
 
 SIZE_HEADER, = (s for s in BLOCK.findall(document("spec/06-operations")) if s.startswith("fn ") and "\nproof " in s)
-LENGTHS = size_names(SIZE_HEADER)["Seq"]
+SYNTAX = {f: EXAMPLES / "compiler" / f for f in ("syntax.spec.wh", "syntax.wh")}
+LENGTHS = {c.function for c in verified_sizes(provide(SYNTAX), "syntax.spec.wh").claims if c.kind == "Seq"}
 
 
 def shorter_functions(chapter, lengths=LENGTHS):

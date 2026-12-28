@@ -226,7 +226,7 @@ class Package:
             scope.test(d)
         return self
 
-    def select(self, module, name, values, effects=(), *, internal=False):
+    def select(self, module, name, values, effects=(), *, internal=False, category="fn"):
         """None はそれぞれ独立した未知の型。共通する未知の型には同じ Var を使う。"""
         def term(t, params=None):
             if t is None:
@@ -242,7 +242,7 @@ class Package:
         found = []
         visible = self.declared | self.helpers if internal else self.declared
         for (source, kind, candidate, expected), where in visible.items():
-            if (source, kind, candidate) != (module, "fn", name):
+            if (source, kind, candidate) != (module, category, name):
                 continue
             try:
                 # 候補を試す間の代入は他の候補や呼び出し元へ持ち出さない。
@@ -513,8 +513,20 @@ class Scope:
                     target = ("index", key, index)
                 fields.append((target, self.term(expr, local)))
             return (tag, self.term(parts[0], env, "type" if tag == "record" else "value"), *fields)
+        if tag == "by":
+            # 証明名として引くのは右辺の一番外側の呼び出しだけ。実引数は値の式。
+            match parts[1]:
+                case ("call", head, *args):
+                    evidence = ("proof", head, *args)
+                case ("lambda", *params, ("body", ("tail", ("call", head, *args)))):
+                    evidence = ("lambda", *params, ("body", ("tail", ("proof", head, *args))))
+                case _:
+                    raise InvalidModule("expected proof call after by")
+            return (tag, self.term(parts[0], env), self.term(evidence, env))
         if tag == "proof":
-            return (tag, self.term(parts[0], env, "proof"), *(self.term(e, env) for e in parts[1:]))
+            target = self.term(parts[0], env, "proof")
+            require(target[0] == "proof", "expected proof name")
+            return (tag, target, *(self.term(e, env) for e in parts[1:]))
         if tag == "fresh":
             return (tag, self.term(parts[0], env, "type"))
         if tag == "call":
