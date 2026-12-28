@@ -1,6 +1,6 @@
 # wheel 言語仕様 06　組み込みの型と演算
 
-[05　型と所属の検査](05-types.md)　[02　式と末尾式](02-expressions.md)　[設計と実装の計画](../roadmap.md)　[適合例](../check_operations.py)
+[05　型と所属の検査](05-types.md)　[07　式の評価と出口](07-evaluation.md)　[設計と実装の計画](../roadmap.md)　[適合例](../check_operations.py)
 
 ## 1　言語が意味を定める範囲
 
