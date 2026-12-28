@@ -3,10 +3,12 @@ from dataclasses import dataclass
 from pathlib import Path
 
 from check_declarations import parse_file
+from check_inference import Conflict, Var, unify
 from check_modules import InvalidModule, check_dependency
 from check_expressions import ATOMS
 
 
+TEXT = ("apply", "Seq", "Char")
 BUILTINS = {"type": {"ℕ", "ℤ", "ℚ", "Text", "Char", "Bool", "Seq", "Set"},
             "value": {"len", "indices", "count", "dom", "image", "Code", "empty"}}
 DATA = {"type", "entity", "record", "tx effect", "final effect"}
@@ -207,25 +209,28 @@ class Package:
         return self
 
     def select(self, module, name, values, effects=()):
-        """呼び出し位置で分かった入力型を照合する。未確定部分は None。"""
-        actual = inputs(Signature((), effects, values, ()), self.data)
+        """None はそれぞれ独立した未知の型。共通する未知の型には同じ Var を使う。"""
+        def term(t, params=None):
+            if t is None:
+                return Var()
+            if not isinstance(t, tuple):
+                return t
+            if params is not None and t[:1] == ("generic",):
+                return params.setdefault(t, Var())
+            # 引数列には空のものもある。単一化する木には常に先頭のタグを付ける。
+            return ("parts", *(term(item, params) for item in t))
+
+        actual = term(inputs(Signature((), effects, values, ()), self.data))
         found = []
         for (source, kind, candidate, expected), where in self.declared.items():
             if (source, kind, candidate) != (module, "fn", name):
                 continue
-            mapping = {}
-
-            def fits(pattern, value):
-                if value is None:
-                    return True
-                if isinstance(pattern, tuple) and pattern and pattern[0] == "generic":
-                    return mapping.setdefault(pattern, value) == value
-                if isinstance(pattern, tuple) and isinstance(value, tuple):
-                    return len(pattern) == len(value) and all(fits(p, v) for p, v in zip(pattern, value))
-                return pattern == value
-
-            if fits(expected, actual):
-                found.append(where)
+            try:
+                # 候補を試す間の代入は他の候補や呼び出し元へ持ち出さない。
+                unify(term(expected, {}), actual, {})
+            except Conflict:
+                continue
+            found.append(where)
         require(found, f"no match {name}")
         require(len(found) == 1, f"ambiguous {name}: {found}")
         return found[0]
@@ -261,7 +266,7 @@ class Scope:
                         f"platform required for {name} in {self.file}")
                 return ref
         if not module and name in BUILTINS.get(space, ()):
-            return name
+            return TEXT if space == "type" and name == "Text" else name
         raise InvalidModule(f"unknown {space} {name} in {module or self.file}")
 
     def params(self, params, env):
@@ -362,12 +367,17 @@ class Scope:
         return tree, declare(env, names)
 
     def domain(self, node, env):
-        if isinstance(node, str) and node not in env:
-            if ("type", self.module, node) in self.pkg.kinds or node in BUILTINS["type"]:
-                return self.term(node, env, "type")
-        if isinstance(node, tuple) and node[0] == "." and node[1] in self.aliases and node[1] not in env:
-            if ("type", self.aliases[node[1]], node[2]) in self.pkg.exports:
-                return self.term(node, env, "type")
+        # ∈ の右の Seq[T] と buckets[i] は式の構文木ではどちらも index。
+        head = node[1] if node[0] == "index" else node
+        if isinstance(head, str):
+            is_type = head not in env and (("type", self.module, head) in self.pkg.kinds
+                                           or head in BUILTINS["type"])
+        else:
+            is_type = (head[0] == "." and head[1] in self.aliases and head[1] not in env
+                       and ("type", self.aliases[head[1]], head[2]) in self.pkg.exports)
+        if is_type:
+            typ = self.term(head, env, "type")
+            return typ if head == node else ("apply", typ, self.domain(node[2], env))
         return self.term(node, env)
 
     def qualifier(self, part, env):
@@ -437,6 +447,8 @@ class Scope:
                 pat, local = self.bind(pattern, env)
                 arms.append(("↦", pat, self.term(body, local)))
             return (tag, self.term(parts[0], env), *arms)
+        if tag in ("∈", "∉"):
+            return (tag, self.term(parts[0], env), self.domain(parts[1], env))
         if tag in ("∀", "∃"):
             relation, *names, domain = parts[0]
             return (tag, relation, len(names), self.domain(domain, env),
@@ -493,8 +505,10 @@ def inputs(signature, data):
         raise InvalidModule(f"unknown domain {ref}")
 
     def shape(t, seen=()):
-        if t is None:
-            return None
+        if t is None or isinstance(t, Var):
+            return t
+        if t == "Text":
+            return TEXT
         if t == "ℕ":
             return "ℤ"
         if isinstance(t, str):
