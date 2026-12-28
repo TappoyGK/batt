@@ -226,6 +226,7 @@ class Check:
         env = dict(env or {})
         for op, *parts in body[1:]:
             if op == "assert":
+                require(self.scope.unit.role == ".test.wh", "assert outside test")
                 self.accept(self.expr(parts[0], env), "Bool", op)
             elif op == "tail":
                 if parts[0] == "none":

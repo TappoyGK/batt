@@ -103,7 +103,8 @@ fnBody     = "≔" body | "{" body "}" .
 | 公開証明 | `proof` | `pre` と `post` だけ。`post` 必須 | 最終節の末尾 |
 | 公開関数の実装、入口の実装 | `impl` と `function`、または `entryImpl` | 不可 | `fnBody` |
 | 公開証明の実装 | `impl` と `proof` | 不可 | `steps` |
-| 非公開関数、テストの補助関数 | `function` | 任意 | `fnBody` |
+| 非公開関数 | `function` | 任意 | `fnBody` |
+| テストの補助関数 | `function` | 任意 | `helperBody` |
 | 非公開証明 | `proof` | 公開証明と同じ | `steps` |
 
 1. 外側の契約節は一節ずつ改行して始める。`!{…}` や `!E` はシグネチャの一部で、戻り型の行にも次の行にも置ける。
@@ -171,9 +172,12 @@ action     = "assert" expr | proofCall
            | "match" expr "{" branch { NL branch } "}" .
 branch     = pattern "↦" action .
 proofCall  = path "(" [ expr { "," expr } ] ")" .
+helperBody = "≔" helperCode | "{" helperCode "}" .
+helperCode = { ("let" binding "≔" expr [ "?" ] | "assert" expr) NL } exit .
 ```
 
-- `proofCall` は証明の手順でだけ使える。証明は `assert` と結論を静的に示す。テストでは[実行と判定の規則](10-tests.md)に従い、補助関数を含めて `assert` を調べる。`test` では実際に一度以上実行し、`smoke` と `trap` ではテスト用の `assert` を禁止する。
+- `.test.wh` の補助関数の本体では、入れ子の式に現れる `body` にも `helperCode` を使う。例えば [`inspect`](10-tests.md#3確認に到達すること) の `then` の枝では `assert` の後に末尾式が要る。引数の型や契約節にはこの拡張を適用しない。
+- `proofCall` は証明の手順でだけ使える。証明は `assert` と結論を静的に示す。テストでは[実行と判定の規則](10-tests.md)に従い、補助関数を含めて `assert` を調べる。`test` では実際に一度以上実行し、`smoke` と `trap` では呼び出し得る補助関数を含めて `assert` を禁止する。
 - 手順そのものに戻り型や末尾式を要求しない。`let` で値を受け取ることと、関数の本体で最後に値を返すことを区別する。`trap` の期待する違反は対象の宣言と節の種類で指定する。式中の呼び出しや比較は[02](02-expressions.md)と同じ木になる。
 
 ## 7　照合範囲

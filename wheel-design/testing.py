@@ -92,6 +92,10 @@ class Suite(Effects):
 
     def collect(self, scope, types, node, inside):
         if isinstance(node, tuple) and node:
+            if node[0] == "assert":
+                if self.collect(scope, types, node[1], inside):
+                    raise Rejected("effect in assertion")
+                return set()
             if node[0] in ("let", "let?"):
                 return self.collect(scope, types, node[2], inside)
             if node[0] in ("call", "call!") and node[1] in self.aliases:
@@ -142,8 +146,8 @@ class Run(Evaluation):
         self.constructors = {ref for ref, kind in pkg.kinds.items() if kind == "case"}
 
     def assertion(self, term, env):
-        if self.file == self.case.file:
-            self.checked += 1
+        require(self.file == self.case.file and self.case.kind == "test", "assertion policy")
+        self.checked += 1
         value = receive(self.expr(term, env))
         require(type(value) is bool, "assert requires Bool")
         if not value:
@@ -214,19 +218,22 @@ class Run(Evaluation):
         finally:
             self.file, self.start = saved
 
-    def action(self, step, env):
+    def statement(self, step, env):
         match step:
+            case ("assert", condition):
+                self.assertion(condition, env)
+                return env
             case ("if", condition, yes, no):
-                return self.action(yes if receive(self.expr(condition, env)) else no, env)
+                return self.statement(yes if receive(self.expr(condition, env)) else no, env)
             case ("match", subject, *arms):
                 end = self.expr(subject, env)
                 for _, pattern, action in arms:
                     added = bind(pattern, end)
                     if added is not None:
-                        self.action(action, env + added)
+                        self.statement(action, env + added)
                         return env
                 raise ValueError("missing branch")
-        return self.statements((step,), env)
+        return super().statement(step, env)
 
 
 def execute(suite, key, *, values=(), instances=(), groups=(), mocks=None):
@@ -255,7 +262,7 @@ def execute(suite, key, *, values=(), instances=(), groups=(), mocks=None):
     env = instances + values
     try:
         for step in case.steps[1:]:
-            env = runner.action(step, env)
+            env = runner.statement(step, env)
         event = ("returned",)
     except Violation as exc:
         event = ("contract", *exc.args) if len(exc.args) == 2 else ("violation", *exc.args)

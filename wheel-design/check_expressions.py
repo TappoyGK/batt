@@ -51,6 +51,7 @@ class Reader:
         self.tokens = list(layout(raw))
         self.i = 0
         self.converting = False
+        self.test_helper = False
 
     @property
     def token(self):
@@ -485,7 +486,7 @@ class Reader:
 
     def body(self):
         bindings = []
-        while self.at() in ("let", "assert"):
+        while self.at() == "let" or (self.test_helper and self.at() == "assert"):
             if self.eat("let"):
                 bindings.append(self.binding())
             else:
@@ -556,7 +557,18 @@ def check_boundaries():
             assert parse("∑(i ∈ s)" + gap + "x[i]") == parse("∑(i ∈ s) x[i]")
     assert body("f()")[-1] == ("tail", ("call", "f"))
     assert body("let x: T ≔ f()\nx")[-1] == ("tail", "x")
-    assert body("assert n > 0\nn") == ("body", ("assert", (">", "n", "0")), ("tail", "n"))
+    reject("assert n > 0\nn", body=True)
+    reject("p ↦ assert n < w.hp[p]\nn")
+    reject("tx { assert ok()\nx }")
+    reject("if ok() then assert ready()\nx else y")
+    reject("match x { A ↦ assert ok()\nx }")
+    examples = (ROOT / "03-higher-order.md").read_text(encoding="utf-8")
+    damage, = (code for code in re.findall(r"^```wheel\n(.*?)\n```", examples, re.M | re.S)
+               if code.startswith("damage(w, targets, p ↦\n"))
+    bound = ("subset", "x", "ℕ", ("<", "x", ("index", (".", "w", "hp"), "p")))
+    binding = ("let", (":", "n", bound), ("call", "candidate", "p"))
+    assert parse(damage) == ("call", "damage", "w", "targets",
+                             ("lambda", "p", ("body", binding, ("tail", "n"))))
     assert body("ret none")[-1] == ("ret", "none")
     assert body("fail none")[-1] == ("fail", "none")
     assert body("let x: T ≔ f() or g()?\nx")[1] == (

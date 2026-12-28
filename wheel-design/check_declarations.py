@@ -118,7 +118,7 @@ class FileReader(Reader):
             if word in ("test", "smoke", "trap"):
                 return self.test(line)
             self.take("fn")
-            return self.routine(line, "fn", self.name(), header=False)
+            return self.routine(line, "fn", self.name(), header=False, test_helper=True)
         impl = role == ".wh" and self.eat("impl")
         if self.at() not in ("fn", "proof"):
             self.error("declaration allowed in " + role)
@@ -166,7 +166,7 @@ class FileReader(Reader):
         self.take("}")
         return tuple(members)
 
-    def routine(self, line, kind, name, *, header, entry=False):
+    def routine(self, line, kind, name, *, header, entry=False, test_helper=False):
         proof = kind.endswith("proof")
         impl = kind.startswith("impl ")
         generic = () if entry or kind in ("entry fn", "operation") else self.generics()
@@ -183,12 +183,15 @@ class FileReader(Reader):
                 self.eat("\n")
             if proof:
                 body = self.steps(proof=True)
-            elif self.eat("≔"):
-                body = self.body()
             else:
-                self.take("{")
+                braced = not self.eat("≔")
+                if braced:
+                    self.take("{")
+                self.test_helper = test_helper
                 body = self.body()
-                self.take("}")
+                self.test_helper = False
+                if braced:
+                    self.take("}")
         return Declaration(line, kind, name, (generic, params, returns), clauses, body)
 
     def test(self, line):
@@ -358,10 +361,12 @@ def check_boundaries():
         ),
         ".wh": (
             "impl fn f(): T", "fn f(): T\npost ok() { x }", "impl proof p(x: T): T { x }",
+            "fn f(x: ℕ): ℕ ≔ assert x ≥ 0\nx", "impl fn f(x: ℕ): ℕ {\n    assert x ≥ 0\n    x\n}",
             "fn f(): T ≔ x\npost x > 0", "impl fn f(): T { x }\nnotADeclaration",
         ),
         ".entry.wh": (
             "impl fn f(): T { x }", "use p\non viewer", "on viewer\nimpl[]",
+            "on viewer\nimpl fn f(): T { assert ok()\nx }",
             "on viewer\nimpl[T]\nimpl[U]", "on viewer\nimpl fn f(): T { x }\nimpl[T]",
             "on viewer\nimpl fn f[T](): T { x }", "on viewer\nimpl[T]\nuse other",
         ),
@@ -388,7 +393,9 @@ def check_boundaries():
                               "{ Point { x ≔ 0 } }").declarations
     assert origin.contracts[0][1][2] == origin.body[-1][1]
     example(".wh", "type Position ≔ 2⁻¹⁶ × ℤ\nfn f(x: Position): Position\n"
-                   "pre x ≥ 0\n≔\n    assert x ≥ 0\n    x")
+                   "pre x ≥ 0\n≔\n    x")
+    example(".test.wh", "fn check(x: ℕ): ℕ ≔\n    assert x ≥ 0\n    x")
+    reject(".wh", "fn f(x: ℕ): ℕ {\n    assert x ≥ 0\n    x\n}", line=2)
     example(".spec.wh", "fn twice(f: fn(ℕ): ℕ): Seq[ℕ]\ntrace result = [f(1)] ++ [f(2)]")
     example(".spec.wh", "on viewer\nuse domain as d\nfn pick[T: Eq](s: Set[T], x: s): d.Item")
     example(".test.wh", 'test "property" { if p then assert a else assert b }')

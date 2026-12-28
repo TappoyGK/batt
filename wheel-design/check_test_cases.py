@@ -48,8 +48,8 @@ def assertions():
     reject("assert true", plan, example.replace("assert n = 3", "assert true"))
     reject("assert requires Bool", plan, 'test "number" { assert 1 }')
     reject("duplicate test", plan, 'test "x\\ty" { assert 1 = 1 }\nsmoke "x\ty" { let _: ℕ ≔ 1 }')
-    # 通常の関数の assert は、その関数の契約検査としてのみ扱う。
-    regular = {"n.spec.wh": "fn check(x: ℕ): ℕ", "n.wh": "impl fn check(x: ℕ): ℕ {\n    assert x = 1\n    x\n}"}
+    # 呼び先の契約を満たしても、テスト自身の確認には数えない。
+    regular = {"n.spec.wh": "fn check(x: ℕ): ℕ\n    pre x = 1", "n.wh": "impl fn check(x: ℕ): ℕ { x }"}
     smoke = 'use n\nsmoke "normal" { let _: ℕ ≔ n.check(1) }'
     run = Suite(provide({**regular, file: smoke}))
     assert execute(run, (file, "normal")) == Result(True, 0, ("returned",))
@@ -95,6 +95,9 @@ def platform():
     def run(model, key, setup=disk):
         return execute(model, key, instances=args, mocks=setup)
 
+    impure = source.replace("assert readResult = fs.NotFound",
+                            'assert source.load!(disk; fs.File("missing")) = fs.NotFound')
+    reject_effect("effect in assertion", Suite, public({**files, file: impure}, file))
     reject_effect("missing mock operation", run, suite, smoke, dict)
     assert run(suite, test) == Result(True, 1, ("returned",))
     assert run(suite, smoke) == Result(True, 0, ("returned",))

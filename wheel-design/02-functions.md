@@ -198,6 +198,8 @@ fn apply(w: World, e: Joined): World
 
 `apply` の二つの変更は同時に成立する。事前条件から HP の写像のキーが重複しないことが分かる。ここでの写像の和は定義域が交わらない場合に使う。
 
+同じ加入を二度適用した場合と、別の加入を生成した場合を比べるテストの本体を抜粋する。
+
 ```wheel
 let e: Joined ≔ issue!(5)
 let left: World ≔ apply(w, e)

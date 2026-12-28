@@ -106,6 +106,8 @@ let (end: S, pictures: Seq[Draw]) ≔
 
 `start` と S はこの例の外側で束縛している。p は `start.players` に属し、どの `s: S` でも `s.players = start.players`。したがって `s.x[p]` は毎回読める。敵についても同様。二つの `a` が同じ記憶領域を共有する必要はない。`player(p)` を別々に二度評価して並べても結果は等しい。
 
+次は上の呼び出しを含むテストの確認部分である。
+
 ```wheel
 assert start.x[p] = 0
 assert end.x[p] = 2

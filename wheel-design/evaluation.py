@@ -83,29 +83,21 @@ class Evaluation:
             return end  # この例で未指定の経路は同じ型のまま渡せる。
         raise InvalidModule("missing branch")
 
-    def assertion(self, term, env):
-        if not receive(self.expr(term, env)):
-            raise Violation("assert")
-
-    def statements(self, steps, env):
-        for step in steps:
-            if step[0] == "assert":
-                self.assertion(step[1], env)
-                continue
-            tag, target, source = step
-            end = self.expr(source, env)
-            additions = bind(target, end)
-            if additions is None:
-                if tag == "let?":
-                    raise Propagate(end)
-                raise InvalidModule("unhandled alternative")
-            env += additions
-        return env
+    def statement(self, step, env):
+        tag, target, source = step
+        end = self.expr(source, env)
+        additions = bind(target, end)
+        if additions is None:
+            if tag == "let?":
+                raise Propagate(end)
+            raise InvalidModule("unhandled alternative")
+        return env + additions
 
     def body(self, body, env=()):
         # 枝は出口を作らない。Propagate を受け取るのは関数と tx だけ。
         _, *steps, (exit_kind, last) = body
-        env = self.statements(steps, env)
+        for step in steps:
+            env = self.statement(step, env)
         end = self.expr(last, env)
         if exit_kind == "tail":
             return end

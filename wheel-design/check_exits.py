@@ -134,14 +134,13 @@ def absence():
 
 
 def explicit_exit():
-    header = "fn look(): ℤ or none\nfn ready(): Bool\nfn valid(): Bool\n    failed ⇔ false"
+    header = "fn look(): ℤ or none\nfn ready(): Bool"
     scope = Scope(public({"m.spec.wh": header}), "m.spec.wh")
 
     def run(source, end=normal()):
         ev = Evaluation()
         ev.register(("value", "m.spec.wh", "look"), lambda: end, optional=True)
         ev.register(("value", "m.spec.wh", "ready"), lambda: fail(False))
-        ev.register(("value", "m.spec.wh", "valid"), lambda: normal(False), check=NORMAL)
         body = scope.term(parse(source, body=True), {None: 0})
         return ev.store.call(lambda: ev.body(body), defined=None)
 
@@ -151,15 +150,14 @@ def explicit_exit():
     assert run("let x: ℕ ≔ if true then ret none else 0\nx") == normal()
     assert run("let x: ℕ ≔ if true then fail none else 0\nx") == fail()
     for source, place in (("if let x: ℕ ≔ look() then x else 0", "ℕ"),
-                          ("let x: ℕ ≔ look()?\nx", "ℕ"),
-                          ("assert valid()\nlook()", "assert")):
+                          ("let x: ℕ ≔ look()?\nx", "ℕ")):
         try:
             run(source, normal(-1))
         except Violation as exc:
             assert exc.args == (place,)
         else:
             raise AssertionError(source)
-    print("explicit exits: control leaves the enclosing expression, membership and assert violations stop")
+    print("explicit exits: control leaves the enclosing expression, membership violations stop")
 
 
 def check_outcome(name, success, end):

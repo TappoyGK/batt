@@ -134,8 +134,6 @@ class Effects:
             raise Rejected("effect used as a value")
         if tag in ("lambda", "by", "fn", "proof"):
             raise Rejected("unsupported higher-order or proof term")
-        if tag == "assert" and self.collect(scope, types, parts[0], inside):
-            raise Rejected("effect in assertion")
-        if tag in ("assert", "value", "type", "local", "bind"):
+        if tag in ("value", "type", "local", "bind"):
             return set()
         return set().union(*(self.collect(scope, types, part, inside) for part in parts))
