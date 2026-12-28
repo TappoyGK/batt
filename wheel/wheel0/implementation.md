@@ -1,0 +1,100 @@
+# wheel0 の実装順と完成条件
+
+[wheel/wheel0/README.md](README.md) から始める。[wheel/design/roadmap.md](../design/roadmap.md#初版の完成条件) の提案に沿い、**手順 2 までが試作、3 までが初版、4 でセルフホスト。** 以降の実装先は wheel で書いた次のコンパイラ（仮称 wheel1）とする。日常は変更に関係する小さな例だけを使い、全件照合と性能測定はリリース前に行う。
+
+## 1 公開宣言から検査を決める
+
+対象は [integerHeader と naturalHeader](../design/conformance/cases.json)。どちらも `client.wh` から `client.spec.wh` と `reading.spec.wh` を読む。実装を探しにファイルシステムへ出ない。
+
+| 順 | 実装して観測すること | 読む仕様 |
+| --- | --- | --- |
+| 1 | 原文の UTF-8 位置を保ち、`use`、宣言、契約、`impl fn`、束縛、`?`、末尾式を読む | [wheel/design/spec/01-lexical.md](../design/spec/01-lexical.md)、[wheel/design/spec/02-expressions.md](../design/spec/02-expressions.md)、[wheel/design/spec/03-declarations.md](../design/spec/03-declarations.md) |
+| 2 | `r.read` を公開宣言に解決し、呼び出し側の三関数を自分の公開宣言と照合する | [wheel/design/spec/04-names.md](../design/spec/04-names.md) |
+| 3 | 有値経路で受け取る整数の所属を調べる。確認できた条件を成功した経路の同じ値にだけ引き継ぐ | [wheel/design/spec/05-types.md](../design/spec/05-types.md) 第3〜5節、[wheel/design/spec/08-contracts.md](../design/spec/08-contracts.md) 第5〜6節 |
+
+**合格条件**　`ℤ or none` では [client.wh の最初の束縛](../design/conformance/readings/client.wh#L13) にだけ `ℕ` の検査が残る。`ℕ or none` では 0 個。どちらも利用側の判定であり、提供側の実装や証明の検査が済んだことにはならない。行を挿入すれば報告位置も移る。
+
+この時点で [wheel/design/conformance/README.md](../design/conformance/README.md#入力と出力) の JSON を読み書きするアダプターを用意する。既存の `--adapter` に渡すコマンドは実装者が決め、ここに実行例を追記する。アダプターは入出力の変換と起動を担当する。判断は batt で書いた wheel0 がソースから行う。ケース名は結果を返すキーとしてだけ使う。
+
+## 2 四つの出口を生成した C で確かめる
+
+[reading.wh](../design/conformance/readings/reading.wh) を追加した `fourExits` を使う。[wheel/design/spec/07-evaluation.md](../design/spec/07-evaluation.md) 第2〜4節と [wheel/design/ir.md](../design/ir.md#検査と実行の順序) に従い、分岐、非公開関数、末尾委譲、値の受け取り、違反を実行できるところまでつなぐ。
+
+- 生成した C を Clang でビルドする。各呼び出しに独立した引数を渡し、生成物の出口か違反を記録する。違反で一回の実行を止めても残りの呼び出しを調べる。事前計算した観測値をドライバーに埋め込まない。
+- C 側では正常・異常と値の有無を独立に表現できるようにする。不在経路で値を読まない。違反には元のファイルと位置が必要で、`fail` に変換できない。
+- **合格条件**　最初の 3 件を wheel0 で照合する。論理上の検査は手順 1 と一致する。15 呼び出しでは `fail 3` の委譲と受け取りが区別され、負の値は正常でも異常でも最初の束縛で違反する。負の引数だけで不在の経路を拒まない。最適化を追加するたびに、無効・有効の両方で同じ結果を確認する。
+
+## 3 初版で次の処理系をビルドする
+
+**この手順の入力は wheel1 自身のソース一式。** 現時点では未作成のため、まず wheel1 の最初のモジュールを wheel で書き、それを wheel0 の次の入力にする。小さな整数式の言語を扱う [compiler](../design/examples/compiler/) は別のアプリである。
+
+| wheel1 に書く部分 | wheel0 に必要な機能を判定する入力 |
+| --- | --- |
+| ソースの読み取りと字句解析 | 論理ファイル名と原文のバイト列を受け、Unicode 記号を含む有効な入力と不正な UTF-8 を区別し、位置を返す。列、添字、数、レコードを使う |
+| 構文解析と宣言の照合 | 実際の wheel1 のモジュールを読み、相互の参照、公開宣言、実装、式を扱う。直和型、分岐、再帰、集合や写像はそのソースが使う範囲で加える |
+| 型検査と意味層 | 自分の宣言と本体を検査し、解決先、所属の根拠、出口、違反位置を記録する。必要な契約や証明を無視して通さない |
+| C 出力と入口 | 診断または C のファイル一式を返す。ホストはファイルの入出力、Clang の起動、実行を担える。字句解析、検査、コード生成をホストや wheel0 に委譲しない |
+
+各部分で、wheel0 が扱えない最小のソースを切り出して実装し、元のモジュールで再確認する。wheel1 の実装を自然に書けるかも調べる。コンパイラ専用の組み込みや検査の免除を加えない。利用する機能と未対応の機能を分けて記録する。
+
+**合格条件**　wheel0 が wheel1 の全ソースから生成した C を Clang でビルドする。その実行物で `integerHeader`、`naturalHeader`、`fourExits`、`signature` を照合する。正常な入力でさらに C を生成して実行でき、不一致は拒否できる。まだ自分自身をビルドできるとは判定しない。
+
+世代ごとに次の `adapter` をその世代を起動するコマンドに置き換える。ここでは適合例の比較だけを行う。生成物の一致は次の手順で別に確認する。
+
+```sh
+python3 -B wheel/design/check_conformance.py --case integerHeader --case naturalHeader --case fourExits --case signature --adapter adapter
+```
+
+## 4 セルフホストして開発を移す
+
+同じ wheel1 のソース一式を W とし、同じ環境・オプション、毎回空の出力先で次を行う。C 一式には生成ヘッダーと実行に必要な生成ファイルを含む。
+
+| 世代 | W を処理するコンパイラ | 得られるもの |
+| --- | --- | --- |
+| 1 | batt で書いた wheel0 | C1 を Clang でビルドした wheel1 の実行物 S1。ここまでが手順 3 |
+| 2 | S1 | C2 とその実行物 S2 |
+| 3 | S2 | C3 とその実行物 S3 |
+
+**合格条件**　世代 2 以降は batt、wheel0、Python の照合モデルをコンパイル経路から外す。C2 と C3 の相対パスと全ファイルのバイト列が一致し、S1、S2、S3 が手順 3 の四例で同じ期待値を満たす。C1 は別の実装が出力するので C2 との一致を要求しない。同じ誤りを繰り返しても不動点にはなり得るため、適合結果も確認する。
+
+確認した世代から再出発できるよう、生成 C 一式、必要なホスト、ビルド手順とソースの版を保存する。空の作業場所で復元し、wheel1 の一箇所を変えてビルドし直し、変更が効くことを確かめる。新構文を使い始めるときは、旧構文だけでその構文を読める世代を先に作る。
+
+[batt の Makefile](../../Makefile#L30) と [CHANGELOG.md](../../CHANGELOG.md#L335) には、自己再ビルドの確認と、その後の分割コンパイル・キャッシュの導入が記録されている。wheel でも初回ビルド、実装一箇所だけの変更、公開宣言の変更を分け、再検査したファイル、経過時間、ピークメモリを記録する。開発を妨げる処理から改善する。日々の変更で三世代すべてを作り直す必要はない。
+
+## 5 セルフホスト後に命中処理で五層をつなぐ
+
+[scene.spec.wh](../design/fixtures/impact/scene.spec.wh)、[frames.wh](../design/fixtures/impact/scene.wh/frames.wh)、[impact.wh](../design/fixtures/impact/scene.wh/impact.wh) を同一モジュールとして読む。集合、写像、内包表記、総和は [wheel/design/spec/06-operations.md](../design/spec/06-operations.md)、同時更新は [wheel/design/spec/07-evaluation.md](../design/spec/07-evaluation.md) 第5節に従う。
+
+1. まず直接評価する経路で、同じ相手への二発、死亡を含む更新、旧版保持、機械語の幅を超える値を照合する。
+2. [wheel/design/ir.md](../design/ir.md#セルフホスト後の到達点) の五層を通し、等価変形の根拠、走査の選択、二つの呼び出し元での寿命の違い、生成した C をたどれるようにする。
+3. **合格条件**　[wheel/wheel0/optimization.md](optimization.md#命中処理の合格条件) の結果と生成手順の両方を満たす。既存の [check_ir.py](../design/check_ir.py) は配置と寿命を与えた設計実験。ここで求める推論は処理系が行う。
+
+## 6 適合例を全件扱う
+
+[wheel/design/conformance/README.md](../design/conformance/README.md#一覧) で先に通した例を保ち、残りを次のまとまりで一つずつ追加する。結果の意味は [wheel/design/spec/08-contracts.md](../design/spec/08-contracts.md)、[wheel/design/spec/09-effects.md](../design/spec/09-effects.md)、[wheel/design/spec/10-tests.md](../design/spec/10-tests.md) に従う。
+
+| 対象 | 合格条件 |
+| --- | --- |
+| `nameCharacter`、`ordinaryAssert`、`arithmetic` | 字句・構文の違反位置と演算の結合順が一致する |
+| `signature`、`privateName`、`optionalRet`、`negativeConstant` | 不一致、可視範囲、不在、所属のいずれで拒否したかが一致する |
+| `length`、`emptySequence` | 任意長で成立する証明と空列で崩れる証明を区別する。有限個の成功で一般化しない |
+| `allowedRead`、`missingPermission`、`transaction` | 操作の実体と許可を照合し、同じ初期状態から共同確定と取り消しの両方を生成物で再現する |
+| `allButtons`、`someButtons` | 16 組の完了と 15 組での打ち切りを区別する。探索予算を値域に置き換えない |
+
+17 件の受理・拒否、検査、出口、証明、作用、探索結果を両設定で照合する。追加で、非公開関数にも検査が届くこと、途中再開と依存先の変更で古い成功を誤用しないことを確認する。17 件だけで仕様全体を検査できたとは扱わない。
+
+## 7 実用例をプラットフォームに接続する
+
+アプリの `.entry.wh` とプラットフォームの宣言を照合し、生成した C とホストを接続する。最初の接続で、入口と外部操作の対応、値の受け渡し、保持期限、解放する側、出口と取引結果の伝え方を C の宣言とともに記録する。外部実装が契約を満たすことは信頼する。ホストに wheel 本体の計算を移さない。
+
+| 対象と入力 | 開発時にまず照合すること | リリース前の判定 |
+| --- | --- | --- |
+| [対戦ゲーム](../design/examples/game/) | 同時命中、更新と発音の同時公開、取得後に更新しても音声が変わらないこと、再戦 | [wheel/design/game.md](../design/game.md#検証範囲) の 15,376 組、取得順 81 通り、記録の再生、描画と音声、再戦 |
+| [整数式コンパイラ](../design/examples/compiler/) | [cycle.txt](../design/examples/compiler/cycle.txt) から [cut.txt](../design/examples/compiler/cut.txt) に変え、循環を含む到達集合と発行した命令を比較 | [wheel/design/compiler.md](../design/compiler.md#検証範囲) の全 3,600 組で全件再計算と比較。診断の関連位置と順序も確認 |
+| [振込の受付](../design/examples/database/) | [transfer](../design/examples/transfer/) から `fees.spec.wh`、`fees.wh`、`ledger.effect.wh` だけを加える。取り消しの確認後に拒否を記録し、再送で二重に処理しない | [wheel/design/database.md](../design/database.md#検証範囲) の手数料別各 2,520 件、途中失敗、確認待ち、再開、同時受付 |
+
+**合格条件**　既存の比較用入力を生成物で処理し、最適化の有無で仕様上の観測結果が変わらない。別の実行で生成した個体は同じ値と仮定せず、同一性の関係を照合する。モデルを呼んだ結果は比較の基準として記録する。
+
+## 8 実用性能を判定する
+
+手順 5 と 7 の各対象で手書き C の比較実装を用意し、同じ入力で結果と検査責任が一致することを先に確認する。[wheel/wheel0/optimization.md](optimization.md#実用性能の測定手順) に従い、各条件で実行時間とピークメモリを別々に判定する。未測定、差を判定できない条件、再現する劣化が残ればその対象の性能目標は未達となる。

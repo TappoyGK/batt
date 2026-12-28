@@ -3,6 +3,7 @@
 from dataclasses import replace as annotate
 from fractions import Fraction
 
+from check_expressions import Located
 from check_inference import Var, apply, free, unify, Conflict
 from evaluation import natural
 from check_resolution import fits
@@ -253,7 +254,8 @@ class Check:
                 multiple = pat[0] == "tuple"
                 bindings = pat[1:] if multiple else [pat]
                 types = [replace(p[2], env) for p in bindings]
-                self.accept(value, ("tuple", *types) if multiple else types[0], "let")
+                place = Located("let", op.byte) if isinstance(op, Located) else "let"
+                self.accept(value, ("tuple", *types) if multiple else types[0], place)
                 items = value.data if multiple else (value,)
                 if items is None:  # 公開宣言から組の型だけが分かる場合
                     items = tuple(Value(self.shape(t)) for t in types)

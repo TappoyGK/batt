@@ -95,7 +95,11 @@ class Evaluation:
     def statement(self, step, env):
         tag, target, source = step
         end = self.expr(source, env)
-        additions = bind(target, end)
+        try:
+            additions = bind(target, end)
+        except Violation as exc:
+            exc.byte = getattr(tag, "byte", None)
+            raise
         if additions is None:
             if tag == "let?":
                 raise Propagate(end)

@@ -38,14 +38,22 @@
 
 ## 使い方
 
-リポジトリ直下で実行する。最初のコマンドは全件、次のコマンドは一件だけを照合する。
+リポジトリ直下で実行する。引数なしでは Python モデルの全件を照合する。`--case` は複数指定できる。
 
 ```sh
 python3 -B wheel/design/check_conformance.py
 python3 -B wheel/design/check_conformance.py --case fourExits
+python3 -B wheel/design/check_conformance.py --case integerHeader --case naturalHeader --case fourExits
 ```
 
-別の処理系を調べるときは、`--requests` が出力する JSON を処理系のアダプターに渡す。アダプターの出力を `results.json` とした場合は次のように照合する。`--results` では Python モデルが実際に得た結果の形式を確認できる。どの操作でも `--case` を併用できる。
+別の処理系を調べるときは、`--adapter` に続けて起動コマンドと引数を書く。対象の `--case` はその前に指定する。照合器は `--requests` と同じ UTF-8 JSON を標準入力へ渡し、標準出力の JSON を期待値と比較する。アダプターはログを標準エラーへ出し、言語上の拒否も結果に含めて終了コード 0 で返す。実行不能、非ゼロ終了、結果の欠落は照合失敗になる。以下の `adapter` は実装したコマンドに置き換える。
+
+```sh
+python3 -B wheel/design/check_conformance.py --case integerHeader --case naturalHeader --adapter adapter
+python3 -B wheel/design/check_conformance.py --case fourExits --adapter adapter
+```
+
+ファイルからも照合できる。`--results` は Python モデルの観測値を表示する。どの操作でも `--case` を併用できる。
 
 ```sh
 python3 -B wheel/design/check_conformance.py --requests
@@ -58,7 +66,8 @@ python3 -B wheel/design/check_conformance.py --compare results.json
 入出力ともに最上位はケース名をキーとする JSON オブジェクトである。各ケースを独立に処理する。同じファイル名でも別ケースの宣言を混ぜない。
 
 - 入力の `files` は論理ファイル名からソース全文への写像。`cases.json` 内の相対パスは書き出し時に解決し、格納場所と `expect` を渡さない。`roots` があれば、そこから参照できる宣言と手元の実装を読む。省略時はパッケージ全体を照合する。
-- `inspect` が `functions` なら、型検査までに判断できる受理・拒否と、値の受け渡しで残す所属検査を求める。`checks` は関数、位置の種類、要求する型の三つ組の列。これは最適化前の論理上の検査である。`calls` があれば各行の先頭を関数名、続く値を引数として取引外で独立に実行し、同じ順序で `exits` を返す。`ret none` と `fail none` は出口を表す文字列である。負号は結果の JSON で ASCII の `-` に揃える。
+- `inspect` が `functions` なら、型検査までに判断できる受理・拒否と、値の受け渡しで残す所属検査を求める。`checks` は最適化前の論理上の検査の列。各要素は `{"function":"client.narrow","kind":"let","type":"ℕ","file":"client.wh","byte":323}` の形。論理ファイル名と 0 起算の UTF-8 バイト位置で元の `let` の先頭を指定する。
+- `calls` があれば各行の先頭を関数名、続く値を引数として取引外で独立に実行し、同じ順序で `exits` を返す。`ret none` と `fail none` は出口を表す文字列である。負号は結果の JSON で ASCII の `-` に揃える。所属違反は実行中の検査位置から `{"violation":"ℕ","file":"client.wh","byte":323}` を返す。二つ目の `let` は 374 なので、検査数が同じでも違反をそこへ移すと一致しない。
 - `proofs` は確認できた証明名を `verified` に、`effects` は本体が必要とする操作を `required` に返す。`source.load(0)!readFile` は最初のエフェクト引数への操作を表す。`enumerate` は `target` に対し `cases` 件を上限に列挙し、完了した件数を `checked` に返す。
 - `transfer` は[振込の入力形式](../17-tests.md#5照合モデルの範囲)で口座と履歴を復元する。二実体を一緒に確定でき、直ちに結果を確認できる環境で `fees.transfer` を一つの取引として実行する。操作の契約が許す各経路について、出口、外から見える残高、履歴のケース名の列、確定回数を `outcomes` に返す。
 - 拒否時には `status` と `rule` を返す。診断文の翻訳や書式を照合しない。字句と構文の二例ではファイル名、0 起算のバイト位置、1 起算の行と列も求める。空列の反例では `length` を返す。
@@ -66,4 +75,4 @@ python3 -B wheel/design/check_conformance.py --compare results.json
 
 ### 今回の範囲
 
-17 件は仕様 01〜10 から選んだ判定例である。各 `inspect` が求める観測に範囲を限定している。例えば `length` の成功は列の長さの証明を扱えたことを示す。任意の証明やすべての関数本体を検査できたことまでは示さない。第4段階では同じ入力を最適化の有無を変えて処理し、それぞれを同じ期待結果と照合する。
+17 件は仕様 01〜10 から選んだ判定例である。各 `inspect` が求める観測に範囲を限定している。例えば `length` の成功は列の長さの証明を扱えたことを示す。任意の証明やすべての関数本体を検査できたことまでは示さない。[wheel/wheel0/implementation.md](../../wheel0/implementation.md) の案では試作で先頭に説明した三例、次の処理系の起動確認では `signature` を加えた四例を使う。セルフホスト後に 17 件すべてを最適化の有無を変えて処理し、それぞれを同じ期待結果と照合する。

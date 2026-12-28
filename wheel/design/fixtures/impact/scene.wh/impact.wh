@@ -1,0 +1,20 @@
+fn image[K, V](m: K ⇀ V): Set[V]
+    failed ⇔ false
+    post result = { m[k] | k ∈ dom(m) }
+≔ { m[k] | k ∈ dom(m) }
+
+fn max(a: ℤ, b: ℤ): ℤ
+    failed ⇔ false
+≔ if a ≥ b then a else b
+
+fn impact(
+    w: World,
+    hits: Set[Bullet],
+    target: hits → w.alive,
+    power: hits → ℕ
+): World {
+    w with {
+        hp[p ∈ image(target)] ≔
+            max(0, w.hp[p] − ∑(b ∈ hits | target[b] = p) power[b])
+    }
+}

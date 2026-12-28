@@ -40,7 +40,10 @@
     "files": ["readings/reading.spec.wh", "readings/client.spec.wh", "readings/client.wh"],
     "inspect": "functions",
     "roots": ["client.wh"],
-    "expect": {"status": "accept", "checks": [["client.narrow", "let", "ℕ"]]}
+    "expect": {
+      "status": "accept",
+      "checks": [{"function": "client.narrow", "kind": "let", "type": "ℕ", "file": "client.wh", "byte": 323}]
+    }
   },
   "naturalHeader": {
     "files": ["natural/reading.spec.wh", "readings/client.spec.wh", "readings/client.wh"],
@@ -70,7 +73,7 @@
     ],
     "expect": {
       "status": "accept",
-      "checks": [["client.narrow", "let", "ℕ"]],
+      "checks": [{"function": "client.narrow", "kind": "let", "type": "ℕ", "file": "client.wh", "byte": 323}],
       "exits": [
         "ret 3",
         "fail 3",
@@ -84,8 +87,8 @@
         "ret 3",
         "ret none",
         "fail none",
-        "violation ℕ",
-        "violation ℕ",
+        {"violation": "ℕ", "file": "client.wh", "byte": 323},
+        {"violation": "ℕ", "file": "client.wh", "byte": 323},
         "fail none"
       ]
     }

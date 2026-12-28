@@ -45,6 +45,18 @@ def rejection(exc):
     raise exc
 
 
+class ObservedRun(Run):
+    def call_routine(self, routine, args, receiver=None, repack=None):
+        try:
+            return super().call_routine(routine, args, receiver, repack)
+        except Violation as exc:
+            # 最も内側で違反した実装の位置。呼び出し元や公開宣言に付け替えない。
+            if not hasattr(exc, "file"):
+                impl = self.program.pkg.pairs.get(routine.where, routine.where)
+                exc.file = impl.rsplit(":", 1)[0]
+            raise
+
+
 def functions(pkg, calls):
     checks = []
     for file, unit in pkg.units.items():
@@ -55,8 +67,11 @@ def functions(pkg, calls):
             check = Check(scope)
             check.block(*check.function(d))
             name = scope.module.removesuffix(".spec.wh") + "." + d.name
-            checks.extend([name, place, typ] for place, _, typ in check.residual)
-    result = dict(status="accept", checks=sorted(checks))
+            for place, _, typ in check.residual:
+                if not hasattr(place, "byte"):
+                    raise ValueError(f"unlocated check in {name}: {place}")
+                checks.append(dict(function=name, kind=str(place), type=typ, file=file, byte=place.byte))
+    result = dict(status="accept", checks=checks)
     if calls:
         if not pkg.complete:
             raise ValueError("implementation required for calls")
@@ -69,9 +84,11 @@ def functions(pkg, calls):
             if len(args) != len(types) or not all(program.member(x, t) for x, t in zip(args, types)):
                 raise ValueError(f"invalid arguments to {target}")
             try:
-                exits.append(display(Run(program).call_routine(routine, tuple(args))))
+                exits.append(display(ObservedRun(program).call_routine(routine, tuple(args))))
             except Violation as exc:
-                exits.append("violation " + " ".join(exc.args))
+                if getattr(exc, "byte", None) is None:
+                    raise ValueError(f"unlocated violation in {target}: {exc}") from exc
+                exits.append(dict(violation=" ".join(exc.args), file=exc.file, byte=exc.byte))
     return result
 
 

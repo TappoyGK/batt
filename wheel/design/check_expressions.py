@@ -15,6 +15,14 @@ ATOMS = set("true false ∅ ℕ ℤ ℚ result before after failed defined".spli
 CLOSE = {"(": ")", "[": "]", "{": "}"}
 
 
+class Located(str):
+    """式の比較には綴りだけを使い、検査位置の照合には元のバイト位置を使う。"""
+    def __new__(cls, spelling, byte):
+        tag = super().__new__(cls, spelling)
+        tag.byte = byte
+        return tag
+
+
 def layout(raw):
     tokens = scan(raw)
     check_positions(tokens)
@@ -461,6 +469,7 @@ class Reader:
         return tuple(clauses)
 
     def binding(self, *, allow_propagation=True):
+        start = self.tokens[self.i - 1].start  # 読み終えた let
         if self.eat("("):
             first = self.typed()
             self.take(",")
@@ -473,7 +482,7 @@ class Reader:
         self.take("≔")
         value = self.expr()
         propagate = allow_propagation and not self.converting and self.eat("?")
-        return ("let?" if propagate else "let", target, value)
+        return (Located("let?" if propagate else "let", start), target, value)
 
     def local_body(self):
         # 関数と tx は新たな出口を持つ。if と match は外の出口を共有する。

@@ -85,11 +85,11 @@ def contribution(expr, ops, column, row):
     return None
 
 
-def read(header, source):
-    """単一モジュールの例。参照先・変数を解決し、式中の二つの呼び出しの定義を調べる。"""
-    pkg = Package({"example.spec.wh": header, "example.wh": source}).check()
-    spec = Scope(pkg, "example.spec.wh")
-    scope = Scope(pkg, "example.wh")
+def read(files):
+    """呼び出し元も含めて名前を照合し、変換する式の二つの呼び出しの定義を調べる。"""
+    pkg = Package(files).check()
+    spec = Scope(pkg, "scene.spec.wh")
+    scope = Scope(pkg, "scene.wh/impact.wh")
     funcs = {}
     for decl in scope.unit.declarations:
         if decl.kind != "fn":

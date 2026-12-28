@@ -2,6 +2,7 @@
 import argparse
 import json
 from pathlib import Path
+import subprocess
 
 
 DIRECTORY = Path(__file__).resolve().parent / "conformance"
@@ -36,6 +37,13 @@ def render(value):
     return json.dumps(value, ensure_ascii=False, sort_keys=True)
 
 
+def run_adapter(command, requests):
+    completed = subprocess.run(command, input=render(requests).encode("utf-8"), stdout=subprocess.PIPE)
+    if completed.returncode:
+        raise ValueError(f"adapter exited with {completed.returncode}")
+    return json.loads(completed.stdout.decode("utf-8"), object_pairs_hook=unique)
+
+
 def canonical(value):
     """列挙順に意味のない項目だけを整列する。重複、呼び出し順、履歴の順は保つ。"""
     if isinstance(value, dict):
@@ -68,14 +76,17 @@ def compare(expected, observed):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     cases = read_json(DIRECTORY / "cases.json")
-    parser.add_argument("--case", choices=cases, help="一件だけ照合する")
+    parser.add_argument("--case", action="append", choices=cases, help="対象を選ぶ。複数指定可")
     modes = parser.add_mutually_exclusive_group()
     modes.add_argument("--requests", action="store_true", help="期待結果を含めず、入力一式を JSON で表示する")
     modes.add_argument("--results", action="store_true", help="照合モデルが得た結果を JSON で表示する")
     modes.add_argument("--compare", type=Path, help="他の処理系の結果 JSON を照合する")
+    modes.add_argument("--adapter", nargs=argparse.REMAINDER, help="以降のコマンドに入力 JSON を渡し、標準出力を照合する")
     args = parser.parse_args()
+    if args.adapter == []:
+        parser.error("--adapter requires a command")
     if args.case:
-        cases = {args.case: cases[args.case]}
+        cases = {key: cases[key] for key in args.case}
     expected = {key: case["expect"] for key, case in cases.items()}
     if args.compare:
         observed = read_json(args.compare)
@@ -84,8 +95,11 @@ def main():
         if args.requests:
             print(render(requests))
             return
-        from case_model import observe
-        observed = {key: observe(request) for key, request in requests.items()}
+        if args.adapter:
+            observed = run_adapter(args.adapter, requests)
+        else:
+            from case_model import observe
+            observed = {key: observe(request) for key, request in requests.items()}
     if args.results:
         print(render(observed))
         return

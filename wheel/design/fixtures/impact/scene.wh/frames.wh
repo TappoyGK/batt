@@ -1,0 +1,18 @@
+impl fn advance(
+    w: World,
+    hits: Set[Bullet],
+    target: hits → w.alive,
+    power: hits → ℕ
+): World {
+    impact(w, hits, target, power)
+}
+
+impl fn replay(
+    w: World,
+    hits: Set[Bullet],
+    target: hits → w.alive,
+    power: hits → ℕ
+): (World, World) {
+    let updated: World ≔ impact(w, hits, target, power)
+    (w, updated)
+}

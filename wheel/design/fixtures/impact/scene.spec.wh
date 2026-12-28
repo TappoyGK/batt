@@ -1,0 +1,24 @@
+entity Player
+entity Bullet
+
+record World {
+    players: Set[Player]
+    hp: players → ℕ
+    alive ≔ { p ∈ players | hp[p] > 0 }
+}
+
+fn advance(
+    w: World,
+    hits: Set[Bullet],
+    target: hits → w.alive,
+    power: hits → ℕ
+): World
+    failed ⇔ false
+
+fn replay(
+    w: World,
+    hits: Set[Bullet],
+    target: hits → w.alive,
+    power: hits → ℕ
+): (World, World)
+    failed ⇔ false

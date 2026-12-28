@@ -8,22 +8,14 @@ import subprocess
 from tempfile import TemporaryDirectory
 
 from check_examples import impact
+from check_impact import programs
 from check_lexical import ROOT
 from ir import Layout, emit, fuse, group_by, lower, read
 
 
-def sources():
-    example = (ROOT / "README.md").read_text(encoding="utf-8")
-    functions = (ROOT / "spec/06-operations.md").read_text(encoding="utf-8")
-    world = example[example.index("entity Player\n"):].split("```", 1)[0]
-    header, impl = world.split("fn max", 1)
-    image = functions[functions.index("fn image["):].split("\n\n", 1)[0]
-    return header, image + "\n\nfn max" + impl
-
-
 def plans():
-    header, source = sources()
-    original = read(header, source)
+    files, renamed, signed = programs()
+    original = read(files)
     assert original is not None
     update = fuse(original)
     assert update is not None
@@ -32,14 +24,15 @@ def plans():
     assert fuse(replace(original, initial="0")) is None
 
     def changed(before, after):
+        file = "scene.wh/impact.wh"
+        source = files[file]
         assert before in source
-        return read(header, source.replace(before, after))
+        return read({**files, file: source.replace(before, after)})
 
-    renamed = source.replace("image", "targetsOf").replace("max", "higher").replace("impact", "applyHits")
-    assert fuse(read(header, renamed)) == update
+    assert fuse(read(renamed)) == update
     assert fuse(changed("target[b] = p", "p = target[b]")) == update
     assert group_by(changed("target[b] = p", "target[b] ≠ p")) is None
-    assert changed("hits → ℕ", "hits → ℤ") is None
+    assert read(signed) is None
     assert changed("if a ≥ b", "if a < b") is None
     assert changed("≔ { m[k] | k ∈ dom(m) }", "≔ ∅") is None
     assert changed("≔ if a ≥ b", "    post result > 0\n≔ if a ≥ b") is None
