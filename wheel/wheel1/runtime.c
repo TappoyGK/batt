@@ -1,6 +1,7 @@
 // The part of every generated program that does not depend on the source.
 #include <errno.h>
 #include <stdckdint.h>
+#include <stddef.h>
 #include <stdint.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -11,10 +12,11 @@
 #pragma clang diagnostic ignored "-Wtautological-compare"
 #pragma clang diagnostic ignored "-Wparentheses-equality"
 
-// An integer without bounds. One that fits in int64_t is always held in 'small', with
-// 'big' null, so equal numbers have one form. Nothing is freed: values are immutable and
-// shared, and the program is short-lived.
+// An integer without bounds, in one word. From WH_LEAST up, 'small' is the number itself. The words
+// below that are the addresses of the numbers that do not fit, so equal numbers that fit have one form.
+// Nothing is freed on its own: values are immutable and shared, and the program is short-lived.
 enum { WH_BASE = 1000000000, WH_DIGITS = 9 };
+#define WH_LEAST (INT64_MIN + ((int64_t)1 << 48))
 
 typedef struct {
     bool negative;
@@ -22,10 +24,7 @@ typedef struct {
     uint32_t limb[]; // the lowest first, without zeros at the high end
 } wh_big;
 
-typedef struct {
-    int64_t small;
-    const wh_big *big;
-} wh_int;
+typedef struct { int64_t small; } wh_int;
 
 typedef struct { bool failed, defined; wh_int value; } wh_exit_int;
 typedef struct { bool failed, defined; bool value; } wh_exit_bool;
@@ -43,7 +42,10 @@ typedef struct { size_t used, size; } wh_room;
 
 // That of a set or a map, which finds its items by 'slots', a table of the first 'indexed' items
 // that is made when it is first needed. A slot is a position from 1, or 0. All of the items differ.
-typedef struct { wh_room room; size_t indexed, mask; uint32_t *slots; } wh_table;
+// The keys of the first 'run' items are numbers or individuals that count up by one, so that a key
+// tells its position. The keys of the first 'likes' items of a map are those of the set that starts
+// at 'like', in the same order. None of the first 'leasts' values of a map is less than 'least'.
+typedef struct { wh_room room; size_t indexed, mask; uint32_t *slots; size_t run; const void *like; size_t likes; int64_t least; size_t leasts; } wh_table;
 
 // With WHEEL_APP, the program is called by a platform written in C: what it has to say goes to stderr,
 // and its memory is that of the call.
@@ -99,49 +101,73 @@ static void wh_see(const char *what, size_t size) {
 #define WH_PHASE(name) ((void)0)
 #endif
 
-// Zeroed. Small pieces come from a larger one.
+// Memory is taken from the end of a piece. wh_raw gives it as it is, and wh_alloc zeroed.
+enum { WH_FIRST = 1 << 12, WH_PIECE = 1 << 20, WH_ALIGN = 16 };
+static inline size_t wh_rounded(size_t size) {
+    if (size > PTRDIFF_MAX) wh_stop("out of memory");
+    return (size + WH_ALIGN - 1) / WH_ALIGN * WH_ALIGN;
+}
 #ifdef WHEEL_APP
 typedef struct { Wheel_Allocator *from; char *next; size_t left, piece; } wh_memory;
 static thread_local wh_memory wh_here;
-static void *wh_alloc(size_t size) {
-    enum { FIRST = 1 << 12, PIECE = 1 << 20, ALIGN = 16 };
-    WH_SEE("allocate", size);
-    if (size > PIECE / 4) return memset(Wheel_Allocator__alloc(wh_here.from, 1, size), 0, size);
-    size = (size + ALIGN - 1) / ALIGN * ALIGN;
-    if (size > wh_here.left) {
-        size_t piece = wh_here.piece == 0 ? FIRST : wh_here.piece < PIECE ? 2 * wh_here.piece : PIECE;
-        while (piece < size) piece *= 2;
-        wh_here.next = memset(Wheel_Allocator__alloc(wh_here.from, 1, piece), 0, piece);
-        wh_here.left = wh_here.piece = piece;
+[[gnu::noinline]] static void wh_more(size_t size) {
+    size_t piece = wh_here.piece == 0 ? WH_FIRST : wh_here.piece < WH_PIECE ? 2 * wh_here.piece : WH_PIECE;
+    if (piece < size) piece = size;
+    else wh_here.piece = piece;
+    wh_here.next = Wheel_Allocator__alloc(wh_here.from, 1, piece);
+    wh_here.left = piece;
+}
+#else
+typedef struct wh_part { struct wh_part *before; size_t size; } wh_part; // of those before the last, the size in use
+static struct { char *next; size_t left, piece, first; wh_part *parts; } wh_here;
+[[gnu::noinline]] static void wh_more(size_t size) {
+    static_assert(sizeof(wh_part) % WH_ALIGN == 0);
+    size_t piece = wh_here.piece == 0 ? (wh_here.first != 0 ? wh_here.first : WH_FIRST) : wh_here.piece < WH_PIECE ? 2 * wh_here.piece : WH_PIECE;
+    if (piece < size) piece = wh_rounded(size + size / 16); // and for what goes with it
+    else wh_here.piece = piece;
+    wh_part *p = malloc(sizeof *p + piece);
+    if (p == nullptr) wh_stop("out of memory");
+    if (wh_here.parts != nullptr) wh_here.parts->size -= wh_here.left;
+    *p = (wh_part){ wh_here.parts, piece };
+    wh_here.parts = p;
+    wh_here.next = (char *)(p + 1);
+    wh_here.left = piece;
+}
+// For a host that is done with every value: all of the memory is given back. The next first piece will
+// be as large as what was in use, so that the same work takes one piece.
+[[maybe_unused]] static void wh_release(void) {
+    if (wh_here.parts == nullptr) return;
+    size_t used = 0;
+    wh_here.parts->size -= wh_here.left;
+    for (wh_part *p = wh_here.parts, *before; p != nullptr; p = before) {
+        before = p->before;
+        used += p->size;
+        free(p);
     }
+    wh_here = (typeof(wh_here)){ .first = used };
+}
+#endif
+static void *wh_raw(size_t size) {
+    WH_SEE("allocate", size);
+    size = wh_rounded(size);
+    if (size > wh_here.left) wh_more(size);
     void *p = wh_here.next;
     wh_here.next += size;
     wh_here.left -= size;
     return p;
 }
-#else
-static void *wh_alloc(size_t size) {
-    static char *next;
-    static size_t left;
-    enum { PIECE = 1 << 20, ALIGN = 16 };
-    WH_SEE("allocate", size);
-    if (size > PIECE / 4) {
-        void *p = calloc(1, size);
-        if (p == nullptr) wh_stop("out of memory");
-        return p;
-    }
-    size = (size + ALIGN - 1) / ALIGN * ALIGN;
-    if (size > left) {
-        next = calloc(1, PIECE);
-        if (next == nullptr) wh_stop("out of memory");
-        left = PIECE;
-    }
-    void *p = next;
-    next += size;
-    left -= size;
-    return p;
+[[maybe_unused]] static void *wh_alloc(size_t size) {
+    return memset(wh_raw(size), 0, size);
 }
-#endif
+// What was allocated last can change its size where it is, if there is room.
+[[maybe_unused]] static bool wh_resize(const void *p, size_t old, size_t size) {
+    old = wh_rounded(old), size = wh_rounded(size);
+    if ((const char *)p + old != wh_here.next || size > wh_here.left + old) return false;
+    if (size > old) WH_SEE("extend", size - old);
+    wh_here.next += (ptrdiff_t)(size - old);
+    wh_here.left -= size - old;
+    return true;
+}
 
 static wh_big *wh_new(size_t len) {
     size_t size;
@@ -161,11 +187,16 @@ static wh_int wh_normal(wh_big *b) {
     for (size_t i = b->len; fits && i-- > 0;)
         fits = !ckd_mul(&n, n, (int64_t)WH_BASE) && !ckd_sub(&n, n, (int64_t)b->limb[i]);
     if (fits && !b->negative) fits = !ckd_sub(&n, (int64_t)0, n);
-    return fits ? wh_small(n) : (wh_int){ .big = b };
+    if (fits && n >= WH_LEAST) return wh_small(n);
+    if ((uintptr_t)b >> 48 != 0) wh_stop("an address does not fit in a number");
+    return wh_small(INT64_MIN + (int64_t)(uintptr_t)b);
 }
 
+static inline bool wh_is_big(wh_int a) { return a.small < WH_LEAST; }
+static inline const wh_big *wh_big_of(wh_int a) { return (const wh_big *)(uintptr_t)((uint64_t)a.small & (((uint64_t)1 << 48) - 1)); }
+
 static const wh_big *wh_widen(wh_int a) {
-    if (a.big != nullptr) return a.big;
+    if (wh_is_big(a)) return wh_big_of(a);
     wh_big *b = wh_new(3);
     b->negative = a.small < 0;
     uint64_t m = b->negative ? 0 - (uint64_t)a.small : (uint64_t)a.small;
@@ -181,14 +212,18 @@ static int wh_compare_size(const wh_big *a, const wh_big *b) {
     return 0;
 }
 
-[[maybe_unused]] static int wh_compare(wh_int a, wh_int b) {
-    if (a.big == nullptr && b.big == nullptr) return (a.small > b.small) - (a.small < b.small);
+[[gnu::noinline]] static int wh_compare_big(wh_int a, wh_int b) {
     const wh_big *x = wh_widen(a), *y = wh_widen(b);
     if (x->negative != y->negative) return x->negative ? -1 : 1;
     return x->negative ? -wh_compare_size(x, y) : wh_compare_size(x, y);
 }
 
-static wh_int wh_add_big(const wh_big *x, const wh_big *y, bool flip) {
+[[maybe_unused]] static inline int wh_compare(wh_int a, wh_int b) {
+    if (wh_is_big(a) || wh_is_big(b)) return wh_compare_big(a, b);
+    return (a.small > b.small) - (a.small < b.small);
+}
+
+[[gnu::noinline]] static wh_int wh_add_big(const wh_big *x, const wh_big *y, bool flip) {
     bool y_negative = y->negative != flip;
     if (x->negative == y_negative) {
         size_t n = x->len > y->len ? x->len : y->len;
@@ -217,19 +252,17 @@ static wh_int wh_add_big(const wh_big *x, const wh_big *y, bool flip) {
 
 [[maybe_unused]] static wh_int wh_add(wh_int a, wh_int b) {
     int64_t n;
-    if (a.big == nullptr && b.big == nullptr && !ckd_add(&n, a.small, b.small)) return wh_small(n);
+    if (!wh_is_big(a) && !wh_is_big(b) && !ckd_add(&n, a.small, b.small) && n >= WH_LEAST) return wh_small(n);
     return wh_add_big(wh_widen(a), wh_widen(b), false);
 }
 
 [[maybe_unused]] static wh_int wh_sub(wh_int a, wh_int b) {
     int64_t n;
-    if (a.big == nullptr && b.big == nullptr && !ckd_sub(&n, a.small, b.small)) return wh_small(n);
+    if (!wh_is_big(a) && !wh_is_big(b) && !ckd_sub(&n, a.small, b.small) && n >= WH_LEAST) return wh_small(n);
     return wh_add_big(wh_widen(a), wh_widen(b), true);
 }
 
-[[maybe_unused]] static wh_int wh_mul(wh_int a, wh_int b) {
-    int64_t n;
-    if (a.big == nullptr && b.big == nullptr && !ckd_mul(&n, a.small, b.small)) return wh_small(n);
+[[gnu::noinline]] static wh_int wh_mul_big(wh_int a, wh_int b) {
     const wh_big *x = wh_widen(a), *y = wh_widen(b);
     wh_big *r = wh_new(x->len + y->len);
     r->negative = x->negative != y->negative;
@@ -244,28 +277,43 @@ static wh_int wh_add_big(const wh_big *x, const wh_big *y, bool flip) {
     return wh_normal(r);
 }
 
-[[maybe_unused]] static bool wh_is_negative(wh_int a) { return a.big != nullptr ? a.big->negative : a.small < 0; }
-
-[[maybe_unused]] static bool wh_is_natural(wh_int a) { return !wh_is_negative(a); }
-
-[[maybe_unused]] static bool wh_is_index(wh_int i, size_t len) {
-    return i.big == nullptr && i.small >= 0 && (uint64_t)i.small < len;
+[[maybe_unused]] static wh_int wh_mul(wh_int a, wh_int b) {
+    int64_t n;
+    if (!wh_is_big(a) && !wh_is_big(b) && !ckd_mul(&n, a.small, b.small) && n >= WH_LEAST) return wh_small(n);
+    return wh_mul_big(a, b);
 }
 
-[[maybe_unused]] static bool wh_equal_int(wh_int a, wh_int b) { return wh_compare(a, b) == 0; }
+[[maybe_unused]] static inline bool wh_is_natural(wh_int a) { return a.small >= 0 || (wh_is_big(a) && !wh_big_of(a)->negative); }
+
+// Of a number from outside. A host that has int64_t gives them as they are, from WH_LEAST up.
+[[maybe_unused]] static inline bool wh_natural_from(bool raw, wh_int a) { return a.small >= 0 || (!raw && wh_is_natural(a)); }
+
+[[maybe_unused]] static bool wh_is_index(wh_int i, size_t len) {
+    return (uint64_t)i.small < len; // the others are at least 2^63
+}
+
+[[maybe_unused]] static inline bool wh_equal_int(wh_int a, wh_int b) {
+    return a.small == b.small || (wh_is_big(a) && wh_is_big(b) && wh_compare_big(a, b) == 0);
+}
 [[maybe_unused]] static bool wh_equal_bool(bool a, bool b) { return a == b; }
 [[maybe_unused]] static bool wh_equal_entity(wh_entity a, wh_entity b) { return a.id == b.id; }
 // At least 0: the difference, or 0. It is not taken when it would be less.
-[[maybe_unused]] static wh_int wh_less(wh_int a, wh_int b) { return wh_compare(b, a) >= 0 ? wh_small(0) : wh_sub(a, b); }
+[[gnu::noinline]] static wh_int wh_less_big(wh_int a, wh_int b) { return wh_compare(b, a) >= 0 ? wh_small(0) : wh_sub(a, b); }
+[[maybe_unused]] static inline wh_int wh_less(wh_int a, wh_int b) {
+    if ((a.small | b.small) < 0) return wh_less_big(a, b);
+    int64_t n = a.small - b.small;
+    return wh_small(n < 0 ? 0 : n);
+}
 
 static inline uint64_t wh_mix(uint64_t h, uint64_t x) {
     h = (h ^ x) * 0x9E3779B97F4A7C15u;
     return h ^ h >> 32;
 }
 [[maybe_unused]] static uint64_t wh_hash_int(wh_int a) {
-    uint64_t h = wh_mix(0, (uint64_t)a.small);
-    if (a.big != nullptr)
-        for (size_t i = 0; i < a.big->len; i++) h = wh_mix(h, a.big->limb[i]);
+    if (!wh_is_big(a)) return wh_mix(0, (uint64_t)a.small);
+    const wh_big *b = wh_big_of(a);
+    uint64_t h = b->negative;
+    for (size_t i = 0; i < b->len; i++) h = wh_mix(h, b->limb[i]);
     return h;
 }
 [[maybe_unused]] static uint64_t wh_hash_bool(bool a) { return a; }
@@ -315,7 +363,7 @@ static inline uint64_t wh_mix(uint64_t h, uint64_t x) {
 
 [[maybe_unused]] static bool wh_parse_entity(const char **s, wh_entity *out) {
     wh_int n;
-    if (!wh_token(s, "#") || !wh_parse_int(s, &n) || n.big != nullptr) return false;
+    if (!wh_token(s, "#") || !wh_parse_int(s, &n) || wh_is_big(n)) return false;
     *out = (wh_entity){ n.small };
     return true;
 }
@@ -339,12 +387,13 @@ WH_READ(entity, wh_entity)
 }
 
 [[maybe_unused]] static void wh_print_int(wh_int a) {
-    if (a.big == nullptr) {
+    if (!wh_is_big(a)) {
         printf("%lld", (long long)a.small);
         return;
     }
-    printf("%s%u", a.big->negative ? "-" : "", (unsigned)a.big->limb[a.big->len - 1]);
-    for (size_t i = a.big->len - 1; i-- > 0;) printf("%09u", (unsigned)a.big->limb[i]);
+    const wh_big *b = wh_big_of(a);
+    printf("%s%u", b->negative ? "-" : "", (unsigned)b->limb[b->len - 1]);
+    for (size_t i = b->len - 1; i-- > 0;) printf("%09u", (unsigned)b->limb[i]);
 }
 
 [[maybe_unused]] static void wh_print_bool(bool b) { printf("%s", b ? "true" : "false"); }
@@ -382,17 +431,29 @@ static void wh_put_char(FILE *f, wh_char c) {
     static T *wh_items_##N(size_t used, size_t size, wh_room **room) { \
         size_t bytes; \
         if (ckd_mul(&bytes, size, sizeof(T))) wh_stop("out of memory"); \
-        *room = wh_alloc(sizeof(ROOM)); \
+        size_t start = wh_rounded(sizeof(ROOM)); \
+        if (ckd_add(&bytes, bytes, start)) wh_stop("out of memory"); \
+        ROOM *r = wh_raw(bytes); \
+        *r = (ROOM){}; \
+        *room = (wh_room *)r; \
         **room = (wh_room){ used, size }; \
-        return wh_alloc(bytes); \
+        return (T *)((char *)r + start); \
+    } \
+    /* Room for size items after those of a, which are at the end of its own: where they are, or else in a copy. */ \
+    [[gnu::noinline]] static wh_t##N wh_wider_##N(wh_t##N a, size_t size) { \
+        size_t bytes; \
+        if (ckd_mul(&bytes, size, sizeof(T))) wh_stop("out of memory"); \
+        if (a.room != nullptr && a.room->used == a.len && wh_resize(a.items, a.room->size * sizeof(T), bytes)) { \
+            a.room->size = size; \
+            return a; \
+        } \
+        wh_room *room; \
+        T *items = wh_items_##N(a.len, size, &room); \
+        if (a.len > 0) memcpy(items, a.items, a.len * sizeof(T)); \
+        return (wh_t##N){ a.len, items, room }; \
     } \
     [[maybe_unused]] static wh_t##N wh_push_##N(wh_t##N a, T x) { \
-        if (a.room == nullptr || a.room->used != a.len || a.room->size == a.len) { \
-            wh_room *room; \
-            T *items = wh_items_##N(a.len, a.len < 8 ? 16 : 2 * a.len, &room); \
-            if (a.len > 0) memcpy(items, a.items, a.len * sizeof(T)); \
-            a = (wh_t##N){ a.len, items, room }; \
-        } \
+        if (a.room == nullptr || a.room->used != a.len || a.room->size == a.len) a = wh_wider_##N(a, a.len < 8 ? 16 : 2 * a.len); \
         ((T *)a.items)[a.len] = x; \
         a.room->used = ++a.len; \
         return a; \
@@ -411,12 +472,7 @@ static void wh_put_char(FILE *f, wh_char c) {
         if (b.len == 0) return a; \
         if (a.len == 0) return b; \
         size_t len = a.len + b.len; \
-        if (a.room == nullptr || a.room->used != a.len || a.room->size < len) { \
-            wh_room *room; \
-            T *items = wh_items_##N(a.len, len < 8 ? 16 : 2 * len, &room); \
-            memcpy(items, a.items, a.len * sizeof(T)); \
-            a = (wh_t##N){ a.len, items, room }; \
-        } \
+        if (a.room == nullptr || a.room->used != a.len || a.room->size < len) a = wh_wider_##N(a, len < 8 ? 16 : 2 * len); \
         memcpy((T *)a.items + a.len, b.items, b.len * sizeof(T)); \
         a.room->used = len; \
         return (wh_t##N){ len, a.items, a.room }; \
@@ -457,8 +513,39 @@ static void wh_put_char(FILE *f, wh_char c) {
         return h; \
     }
 
+// A key that can count up by one, as a number. Only the types that have one are asked for it.
+#define WH_NUMBERS(T) _Generic((T){}, wh_int: true, default: false)
+#define WH_COUNTS(KT) _Generic((KT){}, wh_int: true, wh_entity: true, default: false)
+[[maybe_unused]] static inline uint64_t wh_code(const void *key) { return (uint64_t)*(const int64_t *)key; }
+
+// Are the first len keys of a map with this room the items of the set, in order? A map that is the set counts too.
+[[maybe_unused]] static inline bool wh_is_like(const wh_room *room, const void *set, const void *items, size_t len) {
+    const wh_table *r = (const wh_table *)room;
+    return items == set || (r != nullptr && r->like == set && r->likes >= len);
+}
+
+// What none of the values of a map with this room and len items is less than, as far as that is known.
+[[maybe_unused]] static inline int64_t wh_lowest(const wh_room *room, size_t len) {
+    const wh_table *r = (const wh_table *)room;
+    return r != nullptr && r->leasts >= len ? r->least : INT64_MIN;
+}
+// The values of the only map with this room are about to change in place.
+[[maybe_unused]] static inline void wh_change(wh_room *room) { if (room != nullptr) ((wh_table *)room)->leasts = 0; }
+
+// The start of the items of a set or a map whose keys count up from 'first'. A loop takes it once.
+typedef struct { uint64_t first, len; } wh_run;
+
+[[maybe_unused]] static inline size_t wh_least(size_t a, size_t b) { return a < b ? a : b; }
+// What is in both. The keys of a run do not go past the end of the numbers.
+[[maybe_unused]] static inline wh_run wh_common(wh_run a, wh_run b) {
+    if (b.first - a.first < a.len) return (wh_run){ b.first, wh_least(b.len, a.len - (size_t)(b.first - a.first)) };
+    if (a.first - b.first < b.len) return (wh_run){ a.first, wh_least(a.len, b.len - (size_t)(a.first - b.first)) };
+    return (wh_run){};
+}
+
 // The position of the item of the set or the map a whose key is x, or a.len. KEY takes the key
-// from an item. A few items are compared one by one.
+// from an item. A key in the run at the start tells its position, a few items are compared one by one,
+// and the others are found by their hashes.
 #define WH_ROW(N, KT, KK, KEY) \
     static void wh_index_##N(wh_t##N a) { \
         wh_table *r = (wh_table *)a.room; \
@@ -477,7 +564,27 @@ static void wh_put_char(FILE *f, wh_char c) {
             r->slots[h] = (uint32_t)r->indexed + 1; \
         } \
     } \
-    [[maybe_unused]] static size_t wh_row_##N(wh_t##N a, KT x) { \
+    /* The run at the start, as far as it goes. */ \
+    [[maybe_unused]] static wh_run wh_run_##N(wh_t##N a) { \
+        if (!WH_COUNTS(KT) || a.len == 0) return (wh_run){}; \
+        wh_table *r = (wh_table *)a.room; \
+        uint64_t first = wh_code(&a.items[0]KEY); \
+        size_t run = r->run; \
+        while (run + 64 <= a.len) { \
+            uint64_t differ = 0; \
+            for (size_t i = run; i < run + 64; i++) differ |= wh_code(&a.items[i]KEY) ^ (first + i); \
+            if (differ != 0) break; \
+            run += 64; \
+        } \
+        while (run < a.len && wh_code(&a.items[run]KEY) == first + run) run++; \
+        r->run = run; \
+        return (wh_run){ first, run < a.len ? run : a.len }; \
+    } \
+    [[gnu::noinline]] static size_t wh_seek_##N(wh_t##N a, KT x) { \
+        if (WH_COUNTS(KT) && a.len > 0) { \
+            wh_run r = wh_run_##N(a); \
+            if (wh_code(&x) - r.first < r.len) return wh_code(&x) - r.first; \
+        } \
         if (a.len <= 8) { \
             size_t i = 0; \
             while (i < a.len && !wh_equal_##KK(a.items[i]KEY, x)) i++; \
@@ -490,9 +597,40 @@ static void wh_put_char(FILE *f, wh_char c) {
             if (at == 0) return a.len; \
             if (wh_equal_##KK(a.items[at - 1]KEY, x)) return at <= a.len ? at - 1 : a.len; \
         } \
+    } \
+    /* r is the run at the start of a. */ \
+    [[maybe_unused]] static inline size_t wh_within_run_##N(wh_run r, wh_t##N a, KT x) { \
+        if (WH_COUNTS(KT) && wh_code(&x) - r.first < r.len) return wh_code(&x) - r.first; \
+        return wh_seek_##N(a, x); \
+    } \
+    [[maybe_unused]] static inline size_t wh_row_##N(wh_t##N a, KT x) { \
+        if (a.len == 0) return 0; \
+        if (WH_COUNTS(KT)) { \
+            uint64_t at = wh_code(&x) - wh_code(&a.items[0]KEY); \
+            if (at < ((const wh_table *)a.room)->run && at < a.len) return at; \
+        } \
+        return wh_seek_##N(a, x); \
+    } \
+    /* The key is likely to be that of the item i. */ \
+    [[maybe_unused]] static inline size_t wh_near_##N(wh_t##N a, KT x, size_t i) { \
+        return i < a.len && wh_equal_##KK(a.items[i]KEY, x) ? i : wh_row_##N(a, x); \
     }
 #define WH_ITSELF
 #define WH_KEY .key
+
+// In the inner loop for the rows that are as usual. What is not leaves that loop by 'break', before
+// anything of the row is done, and the row is done again in the other way.
+#define WH_QUICK_NEAR(a, x, i, KEY) ({ if (wh_code(&(a).items[i]KEY) != wh_code(&(x))) break; (i); })
+// 'some' is a part of the run r.
+#define WH_QUICK_RUN(r, some, x) ({ const auto wh_x = (x); if (wh_code(&wh_x) - (some).first >= (some).len) break; (size_t)(wh_code(&wh_x) - (r).first); })
+#define WH_QUICK_NATURAL(x) ({ if ((x).small < 0) break; true; })
+#define WH_QUICK_LESS(x, y) ({ const wh_int wh_x = (x), wh_y = (y); if ((wh_x.small | wh_y.small) < 0) break; \
+    const int64_t wh_n = wh_x.small - wh_y.small; wh_small(wh_n < 0 ? 0 : wh_n); })
+#define WH_QUICK(f, x, y) ({ const wh_int wh_x = (x), wh_y = (y); int64_t wh_n; \
+    if (wh_is_big(wh_x) || wh_is_big(wh_y) || f(&wh_n, wh_x.small, wh_y.small) || wh_n < WH_LEAST) break; wh_small(wh_n); })
+#define WH_QUICK_COMPARE(x, OP, y) ({ const wh_int wh_x = (x), wh_y = (y); if (wh_is_big(wh_x) || wh_is_big(wh_y)) break; wh_x.small OP wh_y.small; })
+// Where the items of a whole block are looked at before it is known whether all of them are as usual.
+#define WH_FLAT_COMPARE(x, OP, y) ({ const wh_int wh_x = (x), wh_y = (y); wh_odd |= wh_is_big(wh_x) | wh_is_big(wh_y); wh_x.small OP wh_y.small; })
 
 // A set holds each item once, in an order that has no meaning.
 #define WH_SET(N, T, K) \
@@ -509,12 +647,33 @@ static void wh_put_char(FILE *f, wh_char c) {
         for (size_t i = 0; i < b.len; i++) a = wh_and_##N(a, b.items[i]); \
         return a; \
     } \
+    /* A subset of a, made item by item: a itself until the first item that is left out. Then w has room for the rest. */ \
+    [[maybe_unused]] static T *wh_part_##N(wh_t##N a, size_t len) { \
+        wh_room *room; \
+        T *w = wh_items_##N(a.len, a.len, &room); \
+        if (len > 0) memcpy(w, a.items, len * sizeof(T)); \
+        return w; \
+    } \
+    [[maybe_unused]] static wh_t##N wh_parted_##N(wh_t##N a, const T *w, size_t len) { \
+        if (w == nullptr) return a; \
+        /* the room comes just before the items */ \
+        wh_table *r = (wh_table *)((char *)w - wh_rounded(sizeof(wh_table))); \
+        r->room.used = len; \
+        if (wh_resize(w, a.len * sizeof(T), len * sizeof(T))) r->room.size = len; \
+        return (wh_t##N){ len, w, &r->room }; \
+    } \
     /* The items of a that b has, or those that it does not have. */ \
     [[maybe_unused]] static wh_t##N wh_common_##N(wh_t##N a, wh_t##N b, bool has) { \
         wh_t##N c = { .len = 0 }; \
         for (size_t i = 0; i < a.len; i++) \
             if (wh_has_##N(b, a.items[i]) == has) c = wh_push_##N(c, a.items[i]); \
         return c; \
+    } \
+    /* The items that a host made, which all differ. They are not copied. */ \
+    [[maybe_unused]] static wh_t##N wh_view_##N(const T *items, size_t len) { \
+        wh_table *r = wh_raw(sizeof *r); \
+        *r = (wh_table){ .room = { len, len } }; \
+        return (wh_t##N){ len, items, &r->room }; \
     } \
     [[maybe_unused]] static wh_t##N wh_differ_##N(wh_t##N a, wh_t##N b) { \
         return wh_union_##N(wh_common_##N(a, b, false), wh_common_##N(b, a, false)); \
@@ -550,24 +709,66 @@ static void wh_put_char(FILE *f, wh_char c) {
         size_t i = wh_row_##N(a, key); \
         return i < a.len ? &a.items[i] : nullptr; \
     } \
-    /* The place of the value of a key that is there. The storage of a is not used by any other value. */ \
-    [[maybe_unused]] static VT *wh_place_##N(wh_t##N a, wh_t##N rows, KT key) { \
-        size_t i = wh_row_##N(rows, key); \
-        if (i == rows.len) wh_stop("a key that was proved to be in a map is not there"); \
-        return &((wh_p##N *)a.items)[i].value; \
-    } \
     [[maybe_unused]] static wh_t##N wh_copy_##N(wh_t##N a) { \
         if (a.len == 0) return a; \
         WH_SEE("copy", a.len * sizeof(wh_p##N)); \
         wh_room *room; \
         wh_p##N *items = wh_items_##N(a.len, a.len, &room); \
         memcpy(items, a.items, a.len * sizeof(wh_p##N)); \
+        const wh_table *r = (const wh_table *)a.room; \
+        ((wh_table *)room)->run = wh_least(r->run, a.len); \
+        ((wh_table *)room)->like = r->like; \
+        ((wh_table *)room)->likes = wh_least(r->likes, a.len); \
         return (wh_t##N){ a.len, items, room }; \
     } \
     [[maybe_unused]] static VT wh_at_##N(wh_t##N a, KT key) { \
         const wh_p##N *p = wh_find_##N(a, key); \
         if (p == nullptr) wh_stop("a key that was proved to be in a map is not there"); \
         return p->value; \
+    } \
+    [[maybe_unused]] static wh_t##N wh_view_##N(const wh_p##N *items, size_t len) { \
+        wh_table *r = wh_raw(sizeof *r); \
+        *r = (wh_table){ .room = { len, len } }; \
+        return (wh_t##N){ len, items, &r->room }; \
+    } \
+    [[maybe_unused]] static inline VT wh_value_##N(wh_t##N a, size_t i) { \
+        if (i >= a.len) wh_stop("a key that was proved to be in a map is not there"); \
+        return a.items[i].value; \
+    } \
+    [[maybe_unused]] static inline VT *wh_cell_##N(wh_t##N a, size_t i) { \
+        if (i >= a.len) wh_stop("a key that was proved to be in a map is not there"); \
+        return &((wh_p##N *)a.items)[i].value; \
+    } \
+    /* Are the keys just the items of s? They are compared in order, and then one by one. */ \
+    [[maybe_unused]] static bool wh_covers_##N(wh_t##N a, wh_t##S s) { \
+        if (a.len != s.len) return false; \
+        WH_SEE("cover", a.len); \
+        if (WH_COUNTS(KT)) { \
+            uint64_t differ = 0, runs = 0, first = a.len > 0 ? wh_code(&s.items[0]) : 0; \
+            int64_t least = INT64_MAX; \
+            for (size_t k = 0; k < a.len; k++) { \
+                differ |= wh_code(&a.items[k].key) ^ wh_code(&s.items[k]); \
+                runs |= wh_code(&s.items[k]) ^ (first + k); \
+                if (WH_NUMBERS(VT)) { \
+                    const int64_t one = (int64_t)wh_code(&a.items[k].value); \
+                    least = one < least ? one : least; \
+                } \
+            } \
+            if (differ == 0) { \
+                if (a.len > 0) { \
+                    wh_table *r = (wh_table *)a.room, *q = (wh_table *)s.room; \
+                    r->like = s.items; \
+                    r->likes = a.len; \
+                    if (WH_NUMBERS(VT)) r->least = least, r->leasts = a.len; \
+                    if (runs == 0 && r->run < a.len) r->run = a.len; \
+                    if (runs == 0 && q->run < a.len) q->run = a.len; \
+                } \
+                return true; \
+            } \
+        } \
+        for (size_t i = 0; i < s.len; i++) \
+            if (wh_near_##N(a, s.items[i], i) == a.len) return false; \
+        return true; \
     } \
     /* The key is a new one. */ \
     [[maybe_unused]] static wh_t##N wh_put_##N(wh_t##N a, KT key, VT value) { return wh_push_##N(a, (wh_p##N){ key, value }); } \

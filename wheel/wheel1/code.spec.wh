@@ -26,6 +26,7 @@ type Value ≔
     | ValueAt(names.Term, Value, Value)           // 写像の型、写像、キー
     | KeysOf(names.Term, Value)                   // 写像の型
     | IndicesOf(names.Term, Value)                // 列の型
+    | AsMany(Value, Value)                        // 集合か写像の、要素の数が同じか
     | Replaced(names.Term, Value, Value)          // 写像の型、元の写像、置き換える対応
     | Given(Value)                                // 呼び出し先に渡し切る実引数。この後では使わない
     | NumberOf(Value)
@@ -58,6 +59,7 @@ type Step ≔
     | Make(Slot, Value, Seq[Value])               // 出口、異常かどうか、値
     | Require(names.Term, Value, names.Place, Seq[ℕ])   // 型、属する条件。最後は値が属する出口。値がなければ調べない
     | Loop(Slot, Text, names.Term, Value, Slot, Seq[Step], Seq[Value])   // 結果、集め方、範囲の型と値、要素、要素ごとの計算
+    | Refuse(Value)                               // 外から受け取った引数が、条件に合わなければ断る。outset の中だけで使う
     | Keep(ℕ, Text, Value, names.Place)           // 出口に対する契約の節
     | Here(ℕ, names.Place)                        // 次に作る変数の、ソースでの位置
     | Tally(Slot, Rows)                           // キー別の和の写像
@@ -113,6 +115,7 @@ record Owned {
 
 // public は公開宣言の位置。非公開なら空。args は型引数、entities は実体の仮引数の型。
 // accepts は、外から受け取った引数がすべて仮引数の型に属する条件。調べられなければ空。
+// outset は、その検査を更新のループに合わせた、外から始める本体。なければ空。
 record Function {
     module: Text
     name: Text
@@ -126,4 +129,5 @@ record Function {
     known: Seq[Claim]
     body: Block
     owned: Seq[Owned]
+    outset: Seq[Block]
 }

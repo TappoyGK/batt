@@ -1,10 +1,12 @@
 use border
 use code
+use outset
 use layout
 use meaning
 use names
 use report
 use spelling
+use walk
 
 // 呼び出し先の宣言の位置と、C の関数の名前
 record Target {
@@ -20,6 +22,19 @@ record Context {
     label: Text                    // 計数と注釈に書く、囲む関数の名前
     hashed: Seq[names.Term]        // 集合の要素か写像のキーになる型
     sought: Seq[names.Place]       // 入力を列挙する関数
+    outside: Bool                  // 外から受け取った引数を調べている
+    quick: Bool                    // 普段の形だけを扱うループの中。外れたら break で抜け、同じ要素を一般の形でやり直す
+    flat: Bool                     // さらに、外れたことを wh_odd に集めるだけで、区間の終わりまで計算する
+    tested: Seq[code.Value]        // 後の計算が兼ねるので、普段の形では調べない非負の値
+    places: Seq[Found]
+}
+
+// ループの前か初めに求めた、キーの位置。run なら、name は集合か写像の初めの続き番号で、キーはどれでもよい。
+record Found {
+    all: code.Value
+    key: code.Value
+    run: Bool
+    name: Text
 }
 
 impl fn program(p: meaning.Program): Emitted {
@@ -56,6 +71,7 @@ fn contextOf(l: layout.Layout, all: Seq[code.Function], sought: Seq[names.Place]
 {
     Context {
         plan ≔ l, targets ≔ targetsFrom(all, 0, []), params ≔ [], label ≔ "", hashed ≔ hashedFrom(l, l.kinds, 0, []), sought ≔ sought
+        outside ≔ false, quick ≔ false, flat ≔ false, tested ≔ [], places ≔ []
     }
 }
 
@@ -109,7 +125,7 @@ fn whole(c: Context, all: Seq[code.Function], functions: Seq[code.Function], out
     let types: Text ≔ defineTypes(c, declareTypes(c, out))
     let tests: Text ≔ readers(c, defineTests(c, defineLiterals(c, types)))
     let heads: Text ≔ headsFrom(c, all, 0, tests)
-    let bodies: Text ≔ acceptsFrom(c, functions, 0, derivedFrom(c, subsetsFrom(c, functionsFrom(c, functions, 0, heads), 0), 0))
+    let bodies: Text ≔ entriesFrom(c, functions, 0, derivedFrom(c, subsetsFrom(c, functionsFrom(c, functions, 0, heads), 0), 0))
     aliasesFrom(functions, 0, bodies)
 }
 
@@ -223,7 +239,10 @@ fn value(c: Context, x: code.Value): Text
             else "wh_text_" ++ spelling.decimal(layout.literalAt(c.plan, word))
         code.Minus(a) ↦ "wh_sub(wh_small(0), " ++ value(c, a) ++ ")"
         code.Not(a) ↦ "(!" ++ value(c, a) ++ ")"
-        code.Operation(w, ty, a, b) ↦ operation(w, keyOf(c, ty), value(c, a), value(c, b))
+        code.Operation(w, ty, a, b) ↦ if let s: Text ≔ covering(c, w, a, b) then s
+            else if c.quick ∧ keyOf(c, ty) = "int" then quickOperation(c.flat, w, value(c, a), value(c, b))
+            else operation(w, keyOf(c, ty), value(c, a), value(c, b))
+        code.AsMany(a, b) ↦ "(" ++ value(c, a) ++ ".len == " ++ value(c, b) ++ ".len)"
         code.Items(ty, xs) ↦ items(c, ty, xs)
         code.Fields(ty, xs) ↦ "(" ++ typeOf(c, ty) ++ "){ " ++ valuesFrom(c, xs, 0, "") ++ " }"
         code.CaseValue(ty, label, xs) ↦
@@ -235,7 +254,10 @@ fn value(c: Context, x: code.Value): Text
             else value(c, a) ++ "." ++ memberAt(membersOf(c, ty), label, 0)
         code.Group(ty, xs) ↦ group(c, ty, xs)
         code.HasItem(ty, a, b) ↦ has(c, ty, a, b)
-        code.ValueAt(ty, a, b) ↦ applied(c, "wh_at_", ty, a, b)
+        code.ValueAt(ty, a, b) ↦
+            if c.quick ∧ isPath(c, a) ∧ foundAt(c.places, a, b, 0) ∈ indices(c.places) then value(c, a) ++ ".items[" ++ position(c, ty, a, b) ++ "].value"
+            else if isPath(c, a) then "wh_value_" ++ keyOf(c, ty) ++ "(" ++ value(c, a) ++ ", " ++ position(c, ty, a, b) ++ ")"
+            else applied(c, "wh_at_", ty, a, b)
         code.Replaced(ty, a, b) ↦ applied(c, "wh_over_", ty, a, b)
         code.KeysOf(ty, a) ↦ "wh_keys_" ++ keyOf(c, ty) ++ "(" ++ value(c, a) ++ ")"
         code.IndicesOf(_, a) ↦ "wh_indices_" ++ keyOf(c, layout.setOf(names.Word("ℤ"))) ++ "(" ++ value(c, a) ++ ".len)"
@@ -244,7 +266,9 @@ fn value(c: Context, x: code.Value): Text
         code.IsCase(ty, a, label) ↦ "(" ++ value(c, a) ++ ".which == " ++ whichOf(c, ty, label) ++ ")"
         code.IndexAt(_, a, i) ↦ value(c, a) ++ ".items[" ++ value(c, i) ++ ".small]"
         code.IsIndex(_, a, i) ↦ "wh_is_index(" ++ value(c, i) ++ ", " ++ value(c, a) ++ ".len)"
-        code.IsMember(ty, a) ↦ member(c, ty, value(c, a))
+        code.IsMember(ty, a) ↦ if c.quick ∧ ty = names.Word("ℕ") ∧ 0 ∈ indices(c.tested) ∧ c.tested[0] = a then "true"
+            else if c.quick ∧ ty = names.Word("ℕ") then "WH_QUICK_NATURAL(" ++ value(c, a) ++ ")"
+            else if c.outside ∧ ty = names.Word("ℕ") then "wh_natural_from(raw, " ++ value(c, a) ++ ")" else member(c, ty, value(c, a))
         code.Given(a) ↦ value(c, a)
         code.NumberOf(a) ↦ "wh_small(" ++ value(c, a) ++ ")"
         code.CharOf(a) ↦ "(wh_char)" ++ value(c, a) ++ ".small"
@@ -259,9 +283,66 @@ fn has(c: Context, ty: names.Term, a: code.Value, b: code.Value): Text
     failed ⇔ false
 {
     match a {
-        code.KeysOf(map, m) ↦ "(" ++ applied(c, "wh_find_", map, m, b) ++ " != nullptr)"
-        _ ↦ applied(c, "wh_has_", ty, a, b)
+        code.KeysOf(map, m) ↦ if isPath(c, m) then isThere(c, map, m, b) else "(" ++ applied(c, "wh_find_", map, m, b) ++ " != nullptr)"
+        _ ↦ if isPath(c, a) then isThere(c, ty, a, b) else applied(c, "wh_has_", ty, a, b)
     }
+}
+
+fn isThere(c: Context, ty: names.Term, a: code.Value, b: code.Value): Text
+    failed ⇔ false
+{
+    if c.quick ∧ foundAt(c.places, a, b, 0) ∈ indices(c.places) then "((void)" ++ position(c, ty, a, b) ++ ", true)"
+    else "(" ++ position(c, ty, a, b) ++ " < " ++ value(c, a) ++ ".len)"
+}
+
+// 計算せずに読める値。二度書いても手間は増えない。
+fn isPath(c: Context, x: code.Value): Bool
+    failed ⇔ false
+{
+    match x {
+        code.Variable(_) ↦ true
+        code.FieldAt(ty, a, label) ↦ layout.derivedAt(c.plan, ty, label) ∉ indices(c.plan.derived) ∧ isPath(c, a)
+        _ ↦ false
+    }
+}
+
+// 集合か写像 a の中の、キー b の位置。なければ要素の数。
+fn position(c: Context, ty: names.Term, a: code.Value, b: code.Value): Text
+    failed ⇔ false
+{
+    let k: ℕ ≔ foundAt(c.places, a, b, 0)
+    if k ∉ indices(c.places) then applied(c, "wh_row_", ty, a, b)
+    else if c.places[k].run ∧ c.quick then "WH_QUICK_RUN(" ++ c.places[k].name ++ ", u" ++ restFrom(c.places[k].name, 1, "") ++ ", " ++ value(c, b) ++ ")"
+    else if c.places[k].run then "wh_within_run_" ++ keyOf(c, ty) ++ "(" ++ c.places[k].name ++ ", " ++ value(c, a) ++ ", " ++ value(c, b) ++ ")"
+    else c.places[k].name
+}
+
+fn foundAt(xs: Seq[Found], a: code.Value, b: code.Value, i: ℕ): ℕ
+    failed ⇔ false
+{
+    if i ∉ indices(xs) then i
+    else if xs[i].all = a ∧ (xs[i].run ∨ xs[i].key = b) then i
+    else foundAt(xs, a, b, i + 1)
+}
+
+// 写像の定義域と集合を比べる。キーの集合は作らない。
+fn covering(c: Context, w: Text, a: code.Value, b: code.Value): Text or none
+    failed ⇔ false
+{
+    if w ∉ {"=", "≠"} then ret none
+    else match a {
+        code.KeysOf(map, m) ↦ covered(c, w, map, m, b)
+        _ ↦ match b {
+            code.KeysOf(map, m) ↦ covered(c, w, map, m, a)
+            _ ↦ ret none
+        }
+    }
+}
+
+fn covered(c: Context, w: Text, map: names.Term, m: code.Value, set: code.Value): Text
+    failed ⇔ false
+{
+    (if w = "=" then "" else "!") ++ applied(c, "wh_covers_", map, m, set)
 }
 
 fn applied(c: Context, name: Text, ty: names.Term, a: code.Value, b: code.Value): Text
@@ -383,6 +464,16 @@ fn operation(w: Text, key: Text, x: Text, y: Text): Text
     else "wh_equal_" ++ key ++ "(" ++ x ++ ", " ++ y ++ ")"
 }
 
+fn quickOperation(flat: Bool, w: Text, x: Text, y: Text): Text
+    failed ⇔ false
+{
+    if w = "∸" then "WH_QUICK_LESS(" ++ x ++ ", " ++ y ++ ")"
+    else if w = "+" then "WH_QUICK(ckd_add, " ++ x ++ ", " ++ y ++ ")"
+    else if w = "−" then "WH_QUICK(ckd_sub, " ++ x ++ ", " ++ y ++ ")"
+    else if w = "×" then "WH_QUICK(ckd_mul, " ++ x ++ ", " ++ y ++ ")"
+    else (if flat then "WH_FLAT_COMPARE(" else "WH_QUICK_COMPARE(") ++ x ++ ", " ++ comparison(w) ++ ", " ++ y ++ ")"
+}
+
 fn comparison(w: Text): Text
     failed ⇔ false
 {
@@ -443,24 +534,23 @@ fn step(c: Context, x: code.Step, d: ℕ, out: Text): Text
             line(out, d, "if (" ++ head ++ ") " ++ violation(report.shown(ty), at))
         code.Loop(slot, kind, ty, a, item, inner, xs) ↦
             match a {
-                code.KeysOf(map, m) ↦ loop(c, slot, kind, map, value(c, m), ".key", item, inner, xs, d, out)
-                _ ↦ loop(c, slot, kind, ty, value(c, a), "", item, inner, xs, d, out)
+                code.KeysOf(map, m) ↦ loop(c, slot, kind, map, m, ".key", item, inner, xs, d, out)
+                _ ↦ loop(c, slot, kind, ty, a, "", item, inner, xs, d, out)
             }
         code.Here(_, _) ↦ out
+        code.Refuse(a) ↦ line(out, d, "if (!" ++ value(c, a) ++ ") return false;")
         code.Tally(slot, r) ↦
             let to: Text ≔ variable(slot.id)
             let start: Text ≔ line(planned(c, slot.id, d, out), d, declared(c, slot) ++ " = { .len = 0 };")
-            let body: Text ≔ rowsHead(c, slot.id, r, d, start)
-            let taken: Text ≔ line(body, d + 2, "wh_p" ++ keyOf(c, slot.ty) ++ " x" ++ spelling.decimal(slot.id) ++ " = { " ++ value(c, r.key) ++ ", " ++ value(c, r.amount) ++ " };")
-            rowsTail(d, line(taken, d + 2, to ++ " = wh_tally_" ++ keyOf(c, slot.ty) ++ "(" ++ to ++ ", x" ++ spelling.decimal(slot.id) ++ ");"))
+            tallied(c, slot, r, d, start)
         code.Spread(slot, a, own, op, r) ↦
             let key: Text ≔ keyOf(c, slot.ty)
             let n: Text ≔ spelling.decimal(slot.id)
             let from: Text ≔ line(planned(c, slot.id, d, out), d, "const " ++ typeOf(c, slot.ty) ++ " b" ++ n ++ " = " ++ value(c, a) ++ ";")
             let start: Text ≔ line(from, d, declared(c, slot) ++ " = " ++ (if own then "b" ++ n else "wh_copy_" ++ key ++ "(b" ++ n ++ ")") ++ ";")
-            let body: Text ≔ rowsHead(c, slot.id, r, d, start)
-            let place: Text ≔ line(body, d + 2, "wh_int *p" ++ n ++ " = wh_place_" ++ key ++ "(" ++ variable(slot.id) ++ ", b" ++ n ++ ", " ++ value(c, r.key) ++ ");")
-            rowsTail(d, line(place, d + 2, "*p" ++ n ++ " = " ++ operation(op, "int", "*p" ++ n, value(c, r.amount)) ++ ";"))
+            let ready: Text ≔ if own then line(start, d, "wh_change(b" ++ n ++ ".room);") else start
+            let run: Text ≔ line(ready, d, "const wh_run s" ++ n ++ " = wh_run_" ++ key ++ "(b" ++ n ++ ");")
+            spread(c, slot, op, r, d, run)
         code.Keep(n, kind, a, at) ↦
             let broken: Text ≔ if kind = "post" then exit(n) ++ ".defined && !" ++ value(c, a)
                 else exit(n) ++ "." ++ kind ++ " != " ++ value(c, a)
@@ -492,6 +582,13 @@ fn planned(c: Context, id: ℕ, d: ℕ, out: Text): Text
     line(out, d, "// plan " ++ c.label ++ ".v" ++ spelling.decimal(id))
 }
 
+// 値の下限から答えが分かり、省いた走査
+fn skipped(c: Context, id: ℕ, size: Text): Text
+    failed ⇔ false
+{
+    "WH_SEE(\"skip " ++ c.label ++ "." ++ variable(id) ++ "\", " ++ size ++ ");"
+}
+
 fn seen(c: Context, id: ℕ, kind: Text, d: ℕ, out: Text): Text
     failed ⇔ false
 {
@@ -499,36 +596,449 @@ fn seen(c: Context, id: ℕ, kind: Text, d: ℕ, out: Text): Text
     line(out, d, "WH_SEE(\"loop " ++ c.label ++ ".v" ++ n ++ " " ++ kind ++ "\", r" ++ n ++ ".len);")
 }
 
-// 行の量を使うところまで。閉じるのは rowsTail。
-fn rowsHead(c: Context, id: ℕ, r: code.Rows, d: ℕ, out: Text): Text
-    failed ⇔ false
-{
-    let n: Text ≔ spelling.decimal(id)
-    let range: Text ≔ line(out, d, "const " ++ typeOf(c, r.ty) ++ " r" ++ n ++ " = " ++ value(c, r.range) ++ ";")
-    let head: Text ≔ line(seen(c, id, "rows", d, range), d, "for (size_t i" ++ n ++ " = 0; i" ++ n ++ " < r" ++ n ++ ".len; i" ++ n ++ "++) {")
-    let item: Text ≔ line(head, d + 1, declared(c, r.item) ++ " = r" ++ n ++ ".items[i" ++ n ++ "];")
-    let test: Text ≔ line(stepsFrom(c, r.steps, d + 1, 0, item), d + 1, "if (" ++ value(c, r.test) ++ ") {")
-    stepsFrom(c, r.inner, d + 2, 0, test)
+// ループの中で探す、集合か写像とキー
+record Look {
+    ty: names.Term
+    all: code.Value
+    key: code.Value
 }
 
-fn rowsTail(d: ℕ, out: Text): Text
+fn looksFrom(c: Context, inside: Seq[ℕ], xs: Seq[code.Value], i: ℕ, out: Seq[Look]): Seq[Look]
     failed ⇔ false
 {
-    line(line(out, d + 1, "}"), d, "}")
+    if i ∉ indices(xs) then out
+    else
+        let more: Seq[Look] ≔ lookedAt(c, inside, xs[i], out)
+        looksFrom(c, inside, xs, i + 1, looksFrom(c, inside, walk.childrenOf(xs[i]), 0, more))
 }
 
-// 範囲は一度だけ計算し、要素を一つずつ取り出す。part は、範囲が写像の定義域なら対からキーを取る。
-fn loop(c: Context, slot: code.Slot, kind: Text, ty: names.Term, range: Text, part: Text, item: code.Slot, inner: Seq[code.Step], xs: Seq[code.Value], d: ℕ, out: Text): Text
+fn lookedAt(c: Context, inside: Seq[ℕ], x: code.Value, out: Seq[Look]): Seq[Look]
+    failed ⇔ false
+{
+    match x {
+        code.ValueAt(ty, a, b) ↦ withLook(c, inside, Look { ty ≔ ty, all ≔ a, key ≔ b }, out)
+        code.HasItem(ty, a, b) ↦ match a {
+            code.KeysOf(map, m) ↦ withLook(c, inside, Look { ty ≔ map, all ≔ m, key ≔ b }, out)
+            _ ↦ withLook(c, inside, Look { ty ≔ ty, all ≔ a, key ≔ b }, out)
+        }
+        _ ↦ out
+    }
+}
+
+// 集合か写像がループの中で変わらないものだけを加える。
+fn withLook(c: Context, inside: Seq[ℕ], x: Look, out: Seq[Look]): Seq[Look]
+    failed ⇔ false
+{
+    if ¬isPath(c, x.all) ∨ usesAny(x.all, inside, 0) ∨ isLooked(out, x, 0) then out else out ++ [x]
+}
+
+fn usesAny(x: code.Value, ids: Seq[ℕ], i: ℕ): Bool
+    failed ⇔ false
+{
+    if i ∉ indices(ids) then false
+    else if walk.valueUses(x, ids[i]) then true
+    else usesAny(x, ids, i + 1)
+}
+
+fn isLooked(xs: Seq[Look], x: Look, i: ℕ): Bool
+    failed ⇔ false
+{
+    if i ∉ indices(xs) then false
+    else if xs[i].all = x.all ∧ xs[i].key = x.key then true
+    else isLooked(xs, x, i + 1)
+}
+
+fn definedIn(xs: Seq[code.Step], i: ℕ, out: Seq[ℕ]): Seq[ℕ]
+    failed ⇔ false
+{
+    if i ∉ indices(xs) then out else definedIn(xs, i + 1, out ++ [walk.definedBy(xs[i])])
+}
+
+// 命令が、いつもその場で計算する値
+fn directFrom(xs: Seq[code.Step], i: ℕ, out: Seq[code.Value]): Seq[code.Value]
+    failed ⇔ false
+{
+    if i ∉ indices(xs) then out
+    else match xs[i] {
+        code.Set(_, a) ↦ directFrom(xs, i + 1, out ++ [a])
+        code.Refuse(a) ↦ directFrom(xs, i + 1, out ++ [a])
+        code.Pick(_, a, _, _) ↦ directFrom(xs, i + 1, out ++ [a])
+        _ ↦ directFrom(xs, i + 1, out)
+    }
+}
+
+fn rowLooks(c: Context, r: code.Rows): Seq[Look]
+    failed ⇔ false
+{
+    let steps: Seq[code.Step] ≔ r.steps ++ r.inner
+    looksFrom(c, [r.item.id] ++ definedIn(steps, 0, []), directFrom(steps, 0, []) ++ [r.test, r.key, r.amount], 0, [])
+}
+
+fn isItem(x: code.Value, item: ℕ): Bool
+    failed ⇔ false
+{
+    x = code.Variable(item)
+}
+
+// 要素そのもののキーは同じ順に並ぶことが多いので、要素の位置から先に見る。ほかのキーは続き番号から先に見る。
+fn foundFrom(xs: Seq[Look], item: ℕ, id: ℕ, i: ℕ, out: Seq[Found]): Seq[Found]
+    failed ⇔ false
+{
+    if i ∉ indices(xs) then out
+    else
+        let direct: Bool ≔ isItem(xs[i].key, item)
+        let name: Text ≔ (if direct then "n" else "q") ++ spelling.decimal(id) ++ "_" ++ spelling.decimal(i)
+        foundFrom(xs, item, id, i + 1, out ++ [Found { all ≔ xs[i].all, key ≔ xs[i].key, run ≔ ¬direct, name ≔ name }])
+}
+
+fn within(c: Context, item: ℕ, id: ℕ, xs: Seq[Look]): Context
+    failed ⇔ false
+{
+    placedIn(c, foundFrom(xs, item, id, 0, []) ++ c.places)
+}
+
+fn runsFrom(c: Context, xs: Seq[Look], item: ℕ, id: ℕ, i: ℕ, d: ℕ, out: Text): Text
+    failed ⇔ false
+{
+    if i ∉ indices(xs) then out
+    else if isItem(xs[i].key, item) then runsFrom(c, xs, item, id, i + 1, d, out)
+    else runsFrom(c, xs, item, id, i + 1, d, line(out, d, "[[maybe_unused]] const wh_run q" ++ spelling.decimal(id) ++ "_" ++ spelling.decimal(i) ++ " = wh_run_" ++ keyOf(c, xs[i].ty) ++ "(" ++ value(c, xs[i].all) ++ ");"))
+}
+
+fn nearFrom(c: Context, xs: Seq[Look], item: ℕ, id: ℕ, i: ℕ, d: ℕ, out: Text): Text
+    failed ⇔ false
+{
+    if i ∉ indices(xs) then out
+    else if ¬isItem(xs[i].key, item) then nearFrom(c, xs, item, id, i + 1, d, out)
+    else nearFrom(c, xs, item, id, i + 1, d, line(out, d, "[[maybe_unused]] const size_t n" ++ spelling.decimal(id) ++ "_" ++ spelling.decimal(i) ++ " = " ++ (if c.quick then "WH_QUICK_NEAR(" else "wh_near_" ++ keyOf(c, xs[i].ty) ++ "(")
+        ++ value(c, xs[i].all) ++ ", " ++ variable(item) ++ ", i" ++ spelling.decimal(id) ++ (if ¬c.quick then "" else if isPairs(c, xs[i].ty) then ", .key" else ", ") ++ ");"))
+}
+
+fn isPairs(c: Context, ty: names.Term): Bool
+    failed ⇔ false
+{
+    let x: layout.Kind ≔ layout.kindOf(c.plan, ty)
+    match x.form {
+        layout.Pairs(_, _) ↦ true
+        _ ↦ false
+    }
+}
+
+fn tallied(whole: Context, slot: code.Slot, r: code.Rows, d: ℕ, out: Text): Text
+    failed ⇔ false
+{
+    let some: Seq[Look] ≔ rowLooks(whole, r)
+    let n: Text ≔ spelling.decimal(slot.id)
+    let head: Text ≔ line(rowsHead(whole, slot.id, r, some, d, out), d, "for (size_t i" ++ n ++ " = 0; i" ++ n ++ " < r" ++ n ++ ".len; i" ++ n ++ "++) {")
+    let c: Context ≔ within(whole, r.item.id, slot.id, some)
+    let body: Text ≔ rowOf(c, slot.id, r, some, d + 1, head)
+    let taken: Text ≔ line(body, d + 2, "wh_p" ++ keyOf(c, slot.ty) ++ " x" ++ n ++ " = { " ++ value(c, r.key) ++ ", " ++ value(c, r.amount) ++ " };")
+    line(line(line(taken, d + 2, variable(slot.id) ++ " = wh_tally_" ++ keyOf(c, slot.ty) ++ "(" ++ variable(slot.id) ++ ", x" ++ n ++ ");"), d + 1, "}"), d, "}")
+}
+
+// 普段の形の行が続く間は、呼び出しのない内側のループで進める。
+fn spread(whole: Context, slot: code.Slot, op: Text, r: code.Rows, d: ℕ, out: Text): Text
+    failed ⇔ false
+{
+    let some: Seq[Look] ≔ rowLooks(whole, r)
+    let c: Context ≔ within(whole, r.item.id, slot.id, some)
+    let index: Text ≔ "i" ++ spelling.decimal(slot.id)
+    let range: Text ≔ "r" ++ spelling.decimal(slot.id)
+    let head: Text ≔ rowsHead(whole, slot.id, r, some, d, out)
+    if areDirect(r.steps ++ r.inner, 0) ∧ areCounted(c, some, r.item.id, 0) ∧ canCount(c, r.key, keyOf(c, slot.ty)) then
+        let own: Text ≔ spelling.decimal(slot.id)
+        let ready: Text ≔ narrowedFrom(c, some, r.item.id, slot.id, r.key, 0, d, limited(c, some, r.item.id, slot.id, 0, d, head))
+        let run: Text ≔ line(ready, d, "[[maybe_unused]] const wh_run u" ++ own ++ " = " ++ narrowed(some, r.item.id, slot.id, r.key, 0, "s" ++ own) ++ ";")
+        let start: Text ≔ line(line(run, d, "for (size_t " ++ index ++ " = 0;; " ++ index ++ "++) {"), d + 1, "for (; " ++ index ++ " < l" ++ own ++ "; " ++ index ++ "++) {")
+        let first: Text ≔ line(updated(quickly(c, if op = "∸" then [r.amount] else [], false), slot, op, r, some, d + 2, start), d + 1, "}")
+        line(updated(c, slot, op, r, some, d + 1, line(first, d + 1, "if (" ++ index ++ " == " ++ range ++ ".len) break;")), d, "}")
+    else line(updated(c, slot, op, r, some, d + 1, line(head, d, "for (size_t " ++ index ++ " = 0; " ++ index ++ " < " ++ range ++ ".len; " ++ index ++ "++) {")), d, "}")
+}
+
+// 行一つの更新
+fn updated(c: Context, slot: code.Slot, op: Text, r: code.Rows, some: Seq[Look], d: ℕ, out: Text): Text
     failed ⇔ false
 {
     let n: Text ≔ spelling.decimal(slot.id)
+    let key: Text ≔ keyOf(c, slot.ty)
+    let body: Text ≔ rowOf(c, slot.id, r, some, d, out)
+    let from: Text ≔ value(c, r.key)
+    let place: Text ≔ if c.quick then "&((wh_p" ++ key ++ " *)" ++ variable(slot.id) ++ ".items)[WH_QUICK_RUN(s" ++ n ++ ", u" ++ n ++ ", " ++ from ++ ")].value"
+        else "wh_cell_" ++ key ++ "(" ++ variable(slot.id) ++ ", wh_within_run_" ++ key ++ "(s" ++ n ++ ", b" ++ n ++ ", " ++ from ++ "))"
+    let amount: Text ≔ value(c, r.amount)
+    let new: Text ≔ if c.quick then quickOperation(false, op, "*p" ++ n, amount) else operation(op, "int", "*p" ++ n, amount)
+    line(line(line(body, d + 1, "wh_int *p" ++ n ++ " = " ++ place ++ ";"), d + 1, "*p" ++ n ++ " = " ++ new ++ ";"), d, "}")
+}
+
+// 要素の位置から見る集合と写像の、どれにもある位置の上限
+fn limited(c: Context, xs: Seq[Look], item: ℕ, id: ℕ, i: ℕ, d: ℕ, out: Text): Text
+    failed ⇔ false
+{
+    let n: Text ≔ spelling.decimal(id)
+    if i ∉ indices(xs) then line(out, d, "const size_t l" ++ n ++ " = " ++ leastOf(c, xs, item, 0, "r" ++ n ++ ".len") ++ ";") else limited(c, xs, item, id, i + 1, d, out)
+}
+
+fn leastOf(c: Context, xs: Seq[Look], item: ℕ, i: ℕ, out: Text): Text
+    failed ⇔ false
+{
+    if i ∉ indices(xs) then out
+    else leastOf(c, xs, item, i + 1, if isItem(xs[i].key, item) then "wh_least(" ++ out ++ ", " ++ value(c, xs[i].all) ++ ".len)" else out)
+}
+
+// 同じキーを何度も探すなら、どれでも続き番号の中にある範囲を先に求め、その検査で済ませる。
+fn narrowed(xs: Seq[Look], item: ℕ, id: ℕ, key: code.Value, i: ℕ, out: Text): Text
+    failed ⇔ false
+{
+    if i ∉ indices(xs) then out
+    else narrowed(xs, item, id, key, i + 1, if xs[i].key = key ∧ ¬isItem(xs[i].key, item) then
+        "wh_common(" ++ out ++ ", q" ++ spelling.decimal(id) ++ "_" ++ spelling.decimal(i) ++ ")" else out)
+}
+
+fn narrowedFrom(c: Context, xs: Seq[Look], item: ℕ, id: ℕ, key: code.Value, i: ℕ, d: ℕ, out: Text): Text
+    failed ⇔ false
+{
+    if i ∉ indices(xs) then out
+    else if isItem(xs[i].key, item) then narrowedFrom(c, xs, item, id, key, i + 1, d, out)
+    else
+        let n: Text ≔ spelling.decimal(id)
+        let first: Text ≔ if xs[i].key = key then "s" ++ n else "q" ++ n ++ "_" ++ spelling.decimal(i)
+        narrowedFrom(c, xs, item, id, key, i + 1, d, line(out, d, "[[maybe_unused]] const wh_run u" ++ n ++ "_" ++ spelling.decimal(i) ++ " = " ++ narrowed(xs, item, id, xs[i].key, 0, first) ++ ";"))
+}
+
+// 途中で抜けてやり直せる命令だけか
+fn areDirect(xs: Seq[code.Step], i: ℕ): Bool
+    failed ⇔ false
+{
+    if i ∉ indices(xs) then true
+    else match xs[i] {
+        code.Set(_, _) ↦ areDirect(xs, i + 1)
+        code.Refuse(_) ↦ areDirect(xs, i + 1)
+        code.Here(_, _) ↦ areDirect(xs, i + 1)
+        _ ↦ false
+    }
+}
+
+// 探すキーがどれも、番号か個体か
+fn areCounted(c: Context, xs: Seq[Look], item: ℕ, i: ℕ): Bool
+    failed ⇔ false
+{
+    if i ∉ indices(xs) then true
+    else if canCount(c, xs[i].key, keyOf(c, xs[i].ty)) then areCounted(c, xs, item, i + 1)
+    else false
+}
+
+// key は集合か写像の型の名前
+fn canCount(c: Context, x: code.Value, key: Text): Bool
+    failed ⇔ false
+{
+    countsFrom(c, c.plan.kinds, key, 0)
+}
+
+fn countsFrom(c: Context, xs: Seq[layout.Kind], key: Text, i: ℕ): Bool
+    failed ⇔ false
+{
+    if i ∉ indices(xs) then false
+    else if ¬xs[i].own ∨ xs[i].key ≠ key then countsFrom(c, xs, key, i + 1)
+    else match xs[i].form {
+        layout.Elements(item) ↦ keyOf(c, item) ∈ {"int", "entity"}
+        layout.Pairs(item, _) ↦ keyOf(c, item) ∈ {"int", "entity"}
+        _ ↦ false
+    }
+}
+
+// ループの前に決めること
+fn rowsHead(c: Context, id: ℕ, r: code.Rows, some: Seq[Look], d: ℕ, out: Text): Text
+    failed ⇔ false
+{
+    let range: Text ≔ line(out, d, "const " ++ typeOf(c, r.ty) ++ " r" ++ spelling.decimal(id) ++ " = " ++ value(c, r.range) ++ ";")
+    seen(c, id, "rows", d, runsFrom(c, some, r.item.id, id, 0, d, range))
+}
+
+// 行の量を使うところまで。開いた if は、使う側が閉じる。
+fn rowOf(c: Context, id: ℕ, r: code.Rows, some: Seq[Look], d: ℕ, out: Text): Text
+    failed ⇔ false
+{
+    let n: Text ≔ spelling.decimal(id)
+    let item: Text ≔ nearFrom(c, some, r.item.id, id, 0, d, line(out, d, declared(c, r.item) ++ " = r" ++ n ++ ".items[i" ++ n ++ "];"))
+    let test: Text ≔ line(stepsFrom(c, r.steps, d, 0, item), d, "if (" ++ value(c, r.test) ++ ") {")
+    stepsFrom(c, r.inner, d + 1, 0, test)
+}
+
+// 範囲は一度だけ計算し、要素を一つずつ取り出す。part は、範囲が写像の定義域なら対からキーを取る。
+fn loop(whole: Context, slot: code.Slot, kind: Text, ty: names.Term, range: code.Value, part: Text, item: code.Slot, inner: Seq[code.Step], xs: Seq[code.Value], d: ℕ, out: Text): Text
+    failed ⇔ false
+{
+    let n: Text ≔ spelling.decimal(slot.id)
+    // 定義域を調べる写像では、要素の位置がキーの位置になる。
+    let own: Seq[Found] ≔ if part ≠ "" ∧ isPath(whole, range) then [Found { all ≔ range, key ≔ code.Variable(item.id), run ≔ false, name ≔ "i" ++ n }] else []
+    let some: Seq[Look] ≔ besides(looksFrom(whole, [item.id] ++ definedIn(inner, 0, []), directFrom(inner, 0, []) ++ xs, 0, []), own, 0, [])
+    let c: Context ≔ placedIn(whole, own ++ foundFrom(some, item.id, slot.id, 0, []) ++ whole.places)
     let start: Text ≔ if kind = "∑" then "wh_small(0)" else if kind = "∏" then "wh_small(1)" else if kind = "∀" then "true"
         else if kind = "∃" then "false" else "{ .len = 0 }"
-    let first: Text ≔ line(line(out, d, declared(c, slot) ++ " = " ++ start ++ ";"), d, "const " ++ typeOf(c, ty) ++ " r" ++ n ++ " = " ++ range ++ ";")
-    let head: Text ≔ line(seen(c, slot.id, kind, d, first), d, "for (size_t i" ++ n ++ " = 0; i" ++ n ++ " < r" ++ n ++ ".len; i" ++ n ++ "++) {")
-    let taken: Text ≔ line(head, d + 1, declared(c, item) ++ " = r" ++ n ++ ".items[i" ++ n ++ "]" ++ part ++ ";")
-    let body: Text ≔ stepsFrom(c, inner, d + 1, 0, taken)
-    line(line(body, d + 1, gathered(keyOf(c, slot.ty), kind, variable(slot.id), variable(item.id), valuesFrom(c, xs, 0, ""))), d, "}")
+    let first: Text ≔ line(line(out, d, declared(c, slot) ++ " = " ++ start ++ ";"), d, "const " ++ typeOf(c, ty) ++ " r" ++ n ++ " = " ++ value(whole, range) ++ ";")
+    let ready: Text ≔ runsFrom(whole, some, item.id, slot.id, 0, d, seen(c, slot.id, kind, d, first))
+    let key: Text ≔ keyOf(c, slot.ty)
+    let shares: Bool ≔ kind = "filter" ∧ part = "" ∧ keyOf(c, ty) = key
+    let small: Bool ≔ kind ∈ {"∀", "∃"} ∧ 0 ∉ indices(inner)
+    // 写像の値の下限から答えが分かれば、一つも調べない。
+    let known: Text ≔ if kind = "∀" ∧ part ≠ "" then flooredFrom(whole, xs, range, item.id, 0, "") else ""
+    let counted: Text ≔ if known = "" then ready else line(ready, d, "if (" ++ known ++ ") " ++ skipped(c, slot.id, "r" ++ n ++ ".len"))
+    let made: Text ≔ if shares then line(line(counted, d, typeOf(c, item.ty) ++ " *w" ++ n ++ " = nullptr;"), d, "size_t k" ++ n ++ " = 0;") else counted
+    let index: Text ≔ "i" ++ n
+    let depth: ℕ ≔ if small then d + 1 else d
+    let from: Text ≔ if known = "" then "0" else known ++ " ? r" ++ n ++ ".len : 0"
+    // 値を一つずつ調べるだけなら、まとめて調べてから答えを見る。
+    let head: Text ≔ if small then
+            line(line(line(made, d, "for (size_t " ++ index ++ " = " ++ from ++ "; " ++ index ++ " < r" ++ n ++ ".len;) {"), d + 1,
+                "const size_t z" ++ n ++ " = r" ++ n ++ ".len - " ++ index ++ " < 256 ? r" ++ n ++ ".len : " ++ index ++ " + 256;"), d + 1,
+                "for (; " ++ index ++ " < z" ++ n ++ "; " ++ index ++ "++) {")
+        else line(made, d, "for (size_t " ++ index ++ " = 0; " ++ index ++ " < r" ++ n ++ ".len; " ++ index ++ "++) {")
+    let taken: Text ≔ nearFrom(whole, some, item.id, slot.id, 0, depth + 1, line(head, depth + 1, declared(c, item) ++ " = r" ++ n ++ ".items[" ++ index ++ "]" ++ part ++ ";"))
+    let body: Text ≔ stepsFrom(c, inner, depth + 1, 0, taken)
+    let to: Text ≔ variable(slot.id)
+    let x: Text ≔ valuesFrom(c, xs, 0, "")
+    if small then
+        let one: Text ≔ line(line(body, depth + 1, to ++ (if kind = "∀" then " &= " else " |= ") ++ x ++ ";"), depth, "}")
+        line(line(one, depth, "if (" ++ (if kind = "∀" then "!" else "") ++ to ++ ") break;"), d, "}")
+    else if shares then
+        let direct: Bool ≔ areDirect(inner, 0) ∧ areCounted(c, some, item.id, 0)
+        let limit: Text ≔ narrowedFrom(c, some, item.id, slot.id, code.Truth(false), 0, d, limited(c, some, item.id, slot.id, 0, d, made))
+        let first: Text ≔ line(limit, d, "size_t " ++ index ++ " = 0;")
+        let ahead: Text ≔ if direct ∧ allNear(some, item.id, 0) ∧ areFlat(c, xs, 0) then alike(quickly(c, [], true), slot, item, key, some, d, first, xs) else first
+        let start: Text ≔ line(line(ahead, d, "for (;; " ++ index ++ "++) {"), d + 1, "for (; " ++ index ++ " < l" ++ n ++ "; " ++ index ++ "++) {")
+        let rows: Text ≔ line(kept(quickly(c, [], false), slot, item, inner, key, some, d + 2, start, xs), d + 1, "}")
+        let opened: Text ≔ if direct then line(rows, d + 1, "if (" ++ index ++ " == r" ++ n ++ ".len) break;") else head
+        let ends: Text ≔ kept(c, slot, item, inner, key, some, d + 1, opened, xs)
+        line(line(ends, d, "}"), d, to ++ " = wh_parted_" ++ key ++ "(r" ++ n ++ ", w" ++ n ++ ", k" ++ n ++ ");")
+    else line(line(body, d + 1, gathered(key, kind, to, variable(item.id), x)), d, "}")
+}
+
+// 写像のキーが範囲と同じ順に並ぶと分かっているときの絞り込み。キーは読まない。全部が残る区間は、まとめて調べて飛ばす。
+fn alike(c: Context, slot: code.Slot, item: code.Slot, key: Text, some: Seq[Look], d: ℕ, out: Text, xs: Seq[code.Value]): Text
+    failed ⇔ false
+{
+    let n: Text ≔ spelling.decimal(slot.id)
+    let i: Text ≔ "i" ++ n
+    let end: Text ≔ "l" ++ n
+    let same: Text ≔ line(out, d, "if (" ++ likeFrom(c, some, end, "r" ++ n, 0, "true") ++ ") {")
+    let known: Text ≔ if 0 ∈ indices(some) then flooredFrom(c, xs, some[0].all, item.id, 0, "") else ""
+    let whole: Text ≔ if known = "" then same else line(line(line(line(same, d + 1, "if (" ++ known ++ ") {"), d + 2, i ++ " = " ++ end ++ ";"), d + 2, skipped(c, slot.id, end)), d + 1, "}")
+    let start: Text ≔ line(line(whole, d + 1, "for (; " ++ i ++ " + 64 <= " ++ end ++ "; " ++ i ++ " += 64) {"), d + 2, "bool wh_odd = false;")
+    let block: Text ≔ line(line(start, d + 2, "for (size_t g" ++ n ++ " = " ++ i ++ ", " ++ i ++ " = g" ++ n ++ "; " ++ i ++ " < g" ++ n ++ " + 64; " ++ i ++ "++) {"), d + 3, "wh_odd |= !" ++ tested(c, slot, item, some, xs) ++ ";")
+    let blocks: Text ≔ line(line(line(block, d + 2, "}"), d + 2, "if (wh_odd) break;"), d + 1, "}")
+    let near: Context ≔ quickly(c, [], false)
+    let first: Text ≔ line(line(line(blocks, d + 1, "for (; " ++ i ++ " < " ++ end ++ "; " ++ i ++ "++) {"), d + 2, "if (!" ++ tested(near, slot, item, some, xs) ++ ") break;"), d + 1, "}")
+    let begins: Text ≔ line(line(line(first, d + 1, "if (" ++ i ++ " < " ++ end ++ ") {"), d + 2, "w" ++ n ++ " = wh_part_" ++ key ++ "(r" ++ n ++ ", " ++ i ++ ");"), d + 2, "k" ++ n ++ " = " ++ i ++ ";")
+    let row: Text ≔ line(line(begins, d + 2, "for (; " ++ i ++ " < " ++ end ++ "; " ++ i ++ "++) {"), d + 3, "const bool y" ++ n ++ " = " ++ tested(near, slot, item, some, xs) ++ ";")
+    let stored: Text ≔ line(line(row, d + 3, "w" ++ n ++ "[k" ++ n ++ "] = r" ++ n ++ ".items[" ++ i ++ "];"), d + 3, "k" ++ n ++ " += y" ++ n ++ ";")
+    line(line(line(stored, d + 2, "}"), d + 1, "}"), d, "}")
+}
+
+// どの条件も、写像 m の値の下限から真と分かるときの、C の条件。下限と比べられない条件があれば空。
+fn flooredFrom(c: Context, xs: Seq[code.Value], m: code.Value, item: ℕ, i: ℕ, out: Text): Text
+    failed ⇔ false
+{
+    if i ∉ indices(xs) then out
+    else
+        let one: Text ≔ floored(c, xs[i], m, item)
+        if one = "" then "" else flooredFrom(c, xs, m, item, i + 1, if out = "" then one else out ++ " && " ++ one)
+}
+
+fn floored(c: Context, x: code.Value, m: code.Value, item: ℕ): Text
+    failed ⇔ false
+{
+    let lowest: Text ≔ "wh_lowest(" ++ value(c, m) ++ ".room, " ++ value(c, m) ++ ".len)"
+    match x {
+        code.IsMember(ty, a) ↦ if ty = names.Word("ℕ") ∧ isValueOf(a, m, item) then lowest ++ " >= 0" else ""
+        code.Operation(w, _, a, b) ↦
+            if w = "∧" then flooredFrom(c, [a, b], m, item, 0, "")
+            else if w ∉ {">", "≥"} ∨ ¬isValueOf(a, m, item) then ""
+            else match b {
+                code.Integer(negative, digits) ↦ if negative ∨ 18 ∈ indices(digits) then "" else lowest ++ (if w = ">" then " > " else " >= ") ++ digits
+                _ ↦ ""
+            }
+        _ ↦ ""
+    }
+}
+
+fn isValueOf(x: code.Value, m: code.Value, item: ℕ): Bool
+    failed ⇔ false
+{
+    match x {
+        code.ValueAt(_, a, b) ↦ a = m ∧ b = code.Variable(item)
+        _ ↦ false
+    }
+}
+
+fn likeFrom(c: Context, xs: Seq[Look], end: Text, range: Text, i: ℕ, out: Text): Text
+    failed ⇔ false
+{
+    if i ∉ indices(xs) then out
+    else likeFrom(c, xs, end, range, i + 1, out ++ " && wh_is_like(" ++ value(c, xs[i].all) ++ ".room, " ++ range ++ ".items, " ++ value(c, xs[i].all) ++ ".items, " ++ end ++ ")")
+}
+
+// 要素の位置で書いた条件
+fn tested(c: Context, slot: code.Slot, item: code.Slot, some: Seq[Look], xs: Seq[code.Value]): Text
+    failed ⇔ false
+{
+    let n: Text ≔ spelling.decimal(slot.id)
+    "({ [[maybe_unused]] const " ++ typeOf(c, item.ty) ++ " " ++ variable(item.id) ++ " = r" ++ n ++ ".items[i" ++ n ++ "]; " ++ valuesFrom(placedIn(c, atIndex(some, "i" ++ n, item.id, 0, [])), xs, 0, "") ++ "; })"
+}
+
+fn atIndex(xs: Seq[Look], index: Text, item: ℕ, i: ℕ, out: Seq[Found]): Seq[Found]
+    failed ⇔ false
+{
+    if i ∉ indices(xs) then out else atIndex(xs, index, item, i + 1, out ++ [Found { all ≔ xs[i].all, key ≔ xs[i].key, run ≔ false, name ≔ index }])
+}
+
+fn allNear(xs: Seq[Look], item: ℕ, i: ℕ): Bool
+    failed ⇔ false
+{
+    if i ∉ indices(xs) then true
+    else if isItem(xs[i].key, item) then allNear(xs, item, i + 1)
+    else false
+}
+
+// 途中で抜けずに計算できる条件。数と個体の比較、その組み合わせに限る。
+fn areFlat(c: Context, xs: Seq[code.Value], i: ℕ): Bool
+    failed ⇔ false
+{
+    if i ∉ indices(xs) then true
+    else if isFlat(c, xs[i]) then areFlat(c, xs, i + 1)
+    else false
+}
+
+fn isFlat(c: Context, x: code.Value): Bool
+    failed ⇔ false
+{
+    match x {
+        code.Variable(_) ↦ true
+        code.Truth(_) ↦ true
+        code.Integer(_, digits) ↦ 18 ∉ indices(digits)
+        code.Not(a) ↦ isFlat(c, a)
+        code.ValueAt(_, a, b) ↦ isPath(c, a) ∧ isFlat(c, b)
+        code.Operation(w, ty, a, b) ↦ (w ∈ {"∧", "∨"} ∨ (w ∈ {"=", "≠", "<", ">", "≤", "≥"} ∧ keyOf(c, ty) = "int")) ∧ isFlat(c, a) ∧ isFlat(c, b)
+        _ ↦ false
+    }
+}
+
+// 絞り込みの一要素。初めて外れるまでは元の集合をそのまま使う。
+fn kept(c: Context, slot: code.Slot, item: code.Slot, inner: Seq[code.Step], key: Text, some: Seq[Look], d: ℕ, out: Text, xs: Seq[code.Value]): Text
+    failed ⇔ false
+{
+    let n: Text ≔ spelling.decimal(slot.id)
+    let taken: Text ≔ nearFrom(c, some, item.id, slot.id, 0, d, line(out, d, declared(c, item) ++ " = r" ++ n ++ ".items[i" ++ n ++ "];"))
+    let test: Text ≔ line(stepsFrom(c, inner, d, 0, taken), d, "const bool y" ++ n ++ " = " ++ valuesFrom(c, xs, 0, "") ++ ";")
+    let keeps: Text ≔ line(line(test, d, "if (w" ++ n ++ " == nullptr) {"), d + 1, "if (y" ++ n ++ ") continue;")
+    let begins: Text ≔ line(line(keeps, d + 1, "w" ++ n ++ " = wh_part_" ++ key ++ "(r" ++ n ++ ", i" ++ n ++ ");"), d + 1, "k" ++ n ++ " = i" ++ n ++ ";")
+    line(line(line(begins, d, "}"), d, "w" ++ n ++ "[k" ++ n ++ "] = " ++ variable(item.id) ++ ";"), d, "k" ++ n ++ " += y" ++ n ++ ";")
+}
+
+fn besides(xs: Seq[Look], own: Seq[Found], i: ℕ, out: Seq[Look]): Seq[Look]
+    failed ⇔ false
+{
+    if i ∉ indices(xs) then out
+    else besides(xs, own, i + 1, if foundAt(own, xs[i].all, xs[i].key, 0) ∈ indices(own) then out else out ++ [xs[i]])
 }
 
 fn gathered(key: Text, kind: Text, to: Text, item: Text, x: Text): Text
@@ -671,6 +1181,7 @@ fn functionsFrom(c: Context, xs: Seq[code.Function], i: ℕ, out: Text): Text
     else
         let inner: Context ≔ Context {
             plan ≔ c.plan, targets ≔ c.targets, params ≔ xs[i].params, label ≔ "", hashed ≔ c.hashed, sought ≔ c.sought
+            outside ≔ false, quick ≔ false, flat ≔ false, tested ≔ [], places ≔ []
         }
         let first: Text ≔ bodyOf(inner, xs[i], xs[i].body, i, "", out)
         functionsFrom(c, xs, i + 1, if 0 ∈ indices(xs[i].owned) then bodyOf(inner, xs[i], xs[i].owned[0].body, i, "own", first) else first)
@@ -679,7 +1190,31 @@ fn functionsFrom(c: Context, xs: Seq[code.Function], i: ℕ, out: Text): Text
 fn labelled(c: Context, label: Text): Context
     failed ⇔ false
 {
-    Context { plan ≔ c.plan, targets ≔ c.targets, params ≔ c.params, label ≔ label, hashed ≔ c.hashed, sought ≔ c.sought }
+    Context { plan ≔ c.plan, targets ≔ c.targets, params ≔ c.params, label ≔ label, hashed ≔ c.hashed, sought ≔ c.sought, outside ≔ c.outside, quick ≔ c.quick, flat ≔ c.flat, tested ≔ c.tested, places ≔ c.places }
+}
+
+fn placedIn(c: Context, places: Seq[Found]): Context
+    failed ⇔ false
+{
+    Context {
+        plan ≔ c.plan, targets ≔ c.targets, params ≔ c.params, label ≔ c.label, hashed ≔ c.hashed, sought ≔ c.sought, outside ≔ c.outside, quick ≔ c.quick, flat ≔ c.flat, tested ≔ c.tested, places ≔ places
+    }
+}
+
+fn fromOutside(c: Context): Context
+    failed ⇔ false
+{
+    Context {
+        plan ≔ c.plan, targets ≔ c.targets, params ≔ c.params, label ≔ c.label, hashed ≔ c.hashed, sought ≔ c.sought, outside ≔ true, quick ≔ false, flat ≔ false, tested ≔ [], places ≔ []
+    }
+}
+
+fn quickly(c: Context, tested: Seq[code.Value], flat: Bool): Context
+    failed ⇔ false
+{
+    Context {
+        plan ≔ c.plan, targets ≔ c.targets, params ≔ c.params, label ≔ c.label, hashed ≔ c.hashed, sought ≔ c.sought, outside ≔ c.outside, quick ≔ true, flat ≔ flat, tested ≔ tested, places ≔ c.places
+    }
 }
 
 fn bodyOf(whole: Context, f: code.Function, b: code.Block, i: ℕ, own: Text, out: Text): Text
@@ -874,16 +1409,29 @@ fn given(c: Context, x: code.Side, out: Text): Text
     line(stepsFrom(c, x.steps, 1, 0, out), 1, "return " ++ value(c, x.value) ++ ";")
 }
 
-// 外から受け取った引数が、仮引数の型に属すること
-fn acceptsFrom(c: Context, xs: Seq[code.Function], i: ℕ, out: Text): Text
+// 外から受け取った引数で始める本体。引数が仮引数の型に属さなければ false を返す。引数は引き渡される。
+// raw なら、数はどれも int64_t のまま渡されている。
+fn entriesFrom(c: Context, xs: Seq[code.Function], i: ℕ, out: Text): Text
     failed ⇔ false
 {
     if i ∉ indices(xs) then out
-    else if (¬isCallable(c, xs[i]) ∧ ¬isSought(c, xs[i])) ∨ 0 ∉ indices(xs[i].accepts) then acceptsFrom(c, xs, i + 1, out)
+    else if (¬isCallable(c, xs[i]) ∧ ¬isSought(c, xs[i])) ∨ 0 ∉ indices(xs[i].accepts) then entriesFrom(c, xs, i + 1, out)
     else
-        let start: Text ≔ line(out ++ "\n", 0, "[[maybe_unused]] static bool g" ++ spelling.decimal(i) ++ "("
-            ++ (if 0 ∈ indices(xs[i].params) then paramsFrom(c, xs[i].params, 0, "") else "void") ++ ") {")
-        acceptsFrom(c, xs, i + 1, line(given(labelled(c, "g" ++ spelling.decimal(i)), xs[i].accepts[0], start), 0, "}"))
+        let b: code.Block ≔ if 0 ∈ indices(xs[i].outset) then xs[i].outset[0] else outset.plain(xs[i])
+        let start: Text ≔ line(out ++ "\n", 0, "[[maybe_unused]] static inline bool h" ++ spelling.decimal(i) ++ "([[maybe_unused]] bool raw"
+            ++ (if 0 ∈ indices(xs[i].params) then ", " else "") ++ paramsFrom(c, xs[i].params, 0, "") ++ ", " ++ exitOf(c, xs[i].returns) ++ " *out) {")
+        let body: Text ≔ stepsFrom(fromOutside(labelled(c, "h" ++ spelling.decimal(i))), b.steps, 1, 0, start)
+        entriesFrom(c, xs, i + 1, line(line(line(body, 1, "*out = " ++ exit(returnedBy(b.end)) ++ ";"), 1, "return true;"), 0, "}"))
+}
+
+// 正常に終わる出口。なければ 0。
+fn returnedBy(x: code.End): ℕ
+    failed ⇔ false
+{
+    match x {
+        code.Return(n) ↦ n
+        _ ↦ 0
+    }
 }
 
 fn prototypesFrom(c: Context, xs: Seq[layout.Kind], i: ℕ, out: Text): Text
@@ -1434,14 +1982,19 @@ fn callOf(c: Context, f: code.Function, i: ℕ, out: Text): Text
 {
     let start: Text ≔ line(out, 1, "if (strcmp(argv[1], " ++ spelling.quoted(labelOf(f)) ++ ") == 0 && argc == "
         ++ spelling.decimal(slotCount(f.params, 0) + 2) ++ ") {")
-    let test: Text ≔ line(readsFrom(c, f.params, 0, start), 2, "if (" ++ testsFrom(c, f.params, 0, "true") ++ " && (WH_PHASE(\"read\"), g"
-        ++ spelling.decimal(i) ++ "(" ++ argumentsFrom(f.params, 0, "") ++ "))) {")
-    let done: Text ≔ line(line(test, 3, "WH_PHASE(\"check\");"), 3, exitOf(c, f.returns) ++ " e = f" ++ spelling.decimal(i) ++ (if 0 ∈ indices(f.owned) then "own(" else "(") ++ argumentsFrom(f.params, 0, "") ++ ");")
-    let way: Text ≔ line(line(done, 3, "WH_PHASE(\"update\");"), 3, "printf(e.failed ? \"fail \" : \"ret \");")
+    let test: Text ≔ line(line(readsFrom(c, f.params, 0, start), 2, exitOf(c, f.returns) ++ " e;"), 2, "if (" ++ testsFrom(c, f.params, 0, "true") ++ " && (WH_PHASE(\"read\"), h"
+        ++ spelling.decimal(i) ++ "(" ++ handedFrom(f.params) ++ "))) {")
+    let way: Text ≔ line(line(test, 3, "WH_PHASE(\"update\");"), 3, "printf(e.failed ? \"fail \" : \"ret \");")
     let print: Text ≔ line(way, 3, "if (e.defined) wh_print_" ++ keyOf(c, f.returns) ++ "(e.value);")
     let ended: Text ≔ line(line(print, 3, "else printf(\"none\");"), 3, "printf(\"\\n\");")
     let last: Text ≔ line(line(ended, 3, "WH_PHASE(\"output\");"), 3, "return 0;")
     line(line(last, 2, "}"), 1, "}")
+}
+
+fn handedFrom(xs: Seq[code.Slot]): Text
+    failed ⇔ false
+{
+    "false" ++ (if 0 ∈ indices(xs) then ", " else "") ++ argumentsFrom(xs, 0, "") ++ ", &e"
 }
 
 fn slotCount(xs: Seq[code.Slot], i: ℕ): ℕ
@@ -1792,15 +2345,13 @@ fn trying(c: Context, f: code.Function, i: ℕ, out: Text): Text
 {
     let types: Seq[names.Term] ≔ slotTypes(f.params, 0, [])
     let whole: Extent ≔ productOf(c, types, 0, [], Finite(1))
-    let given: Text ≔ argumentsFrom(f.params, 0, "")
     let size: Text ≔ if isEndless(whole) then "WH_ENDLESS" else if countOf(whole) ≥ 18446744073709551615 then "WH_LARGE"
         else "WH_FINITE(" ++ spelling.decimal(countOf(whole)) ++ "u)"
     let show: Text ≔ shownFrom(c, types, 0, fieldsOf(c, types, 1, line(out ++ "\n", 0, "static void wh_show([[maybe_unused]] uint64_t n) {")))
     let try: Text ≔ fieldsOf(c, types, 1, line(line(show, 0, "}"), 0, "static bool wh_try([[maybe_unused]] uint64_t n) {"))
-    let test: Text ≔ line(try, 1, "if (!g" ++ spelling.decimal(i) ++ "(" ++ given ++ ")) return false;")
-    let run: Text ≔ line(line(test, 1, "wh_trying = true;"), 1, "f" ++ spelling.decimal(i)
-        ++ (if 0 ∈ indices(f.owned) then "own(" else "(") ++ given ++ ");")
-    line(line(line(line(run, 1, "wh_trying = false;"), 1, "return true;"), 0, "}"), 0, "WH_SEARCH(" ++ size ++ ")")
+    let test: Text ≔ line(line(try, 1, exitOf(c, f.returns) ++ " e;"), 1, "wh_trying = true;")
+    let run: Text ≔ line(test, 1, "const bool ok = h" ++ spelling.decimal(i) ++ "(" ++ handedFrom(f.params) ++ ");")
+    line(line(line(line(run, 1, "wh_trying = false;"), 1, "return ok;"), 0, "}"), 0, "WH_SEARCH(" ++ size ++ ")")
 }
 
 fn shownFrom(c: Context, xs: Seq[names.Term], i: ℕ, out: Text): Text
@@ -1825,7 +2376,7 @@ fn operationsFrom(p: meaning.Program, i: ℕ, out: Seq[code.Function]): Seq[code
         operationsFrom(p, i + 1, out ++ [code.Function {
             module ≔ b.module, name ≔ b.name, at ≔ b.at, public ≔ [], args ≔ [], entities ≔ b.entities
             params ≔ slotsOf(b.values, 0, []), returns ≔ b.returns, accepts ≔ [], known ≔ []
-            body ≔ code.Block { steps ≔ [], end ≔ code.Again([], []) }, owned ≔ []
+            body ≔ code.Block { steps ≔ [], end ≔ code.Again([], []) }, owned ≔ [], outset ≔ []
         }])
 }
 

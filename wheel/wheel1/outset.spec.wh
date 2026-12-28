@@ -1,0 +1,12 @@
+use code
+use scope
+
+// 外から受け取った引数で関数を始める本体。引数が型に属さなければ、Refuse で断る。
+// 条件は書いた順に一つずつ確かめる。後の条件の計算は、前の条件が成り立つことを使ってよい。
+fn plain(f: code.Function): code.Block
+    failed ⇔ false
+
+// 呼び出し先まで開き、更新のループと同じ範囲を読む条件を、そのループの中で確かめる。
+// 引き渡された写像を上書きした後で断ることもある。合わせられる条件がなければ none。
+fn joined(definitions: Seq[scope.Definition], functions: Seq[code.Function], f: code.Function): code.Block or none
+    failed ⇔ false

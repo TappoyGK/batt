@@ -2991,7 +2991,7 @@ fn function(whole: typing.Program, r: typing.Routine, body: typed.Expr, args: Se
             params ≔ slots(afterReceivers(inputs, effects, 0, []), 0, []), returns ≔ shapeOf(c, returns)
             // 実体はコマンドの引数から渡せない。
             accepts ≔ if (0 ∈ indices(public) ∨ isOpenIn(whole.sought, r.about.at, 0)) ∧ 0 ∉ indices(effects) then acceptsOf(acceptsFrom(inner, r.about.signature.values, inputs, 0, code.Truth(true), p)) else []
-            known ≔ if 0 ∈ indices(effects) then [] else claimsOf(claimsFrom(inner, r.about.signature.values, inputs, 0, [], p)), body ≔ b, owned ≔ []
+            known ≔ if 0 ∈ indices(effects) then [] else claimsOf(claimsFrom(inner, r.about.signature.values, inputs, 0, [], p)), body ≔ b, owned ≔ [], outset ≔ []
         }], q.checks, q.kept, q.wanted)
 }
 

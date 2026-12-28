@@ -1,5 +1,6 @@
 use algebra
 use code
+use outset
 use meaning
 use names
 use scope
@@ -11,8 +12,37 @@ use walk
 impl fn improve(p: meaning.Program): Improved {
     let first: Rewriting ≔ functionsFrom(p, 0, Rewriting { functions ≔ [], notes ≔ [] })
     // 上書きや複製がなければ、配置で決めることもない。
-    let last: Rewriting ≔ if anySpread(first.functions, 0) then placed(p, first) else first
+    let last: Rewriting ≔ if anySpread(first.functions, 0) then entered(p, placed(p, first), 0) else first
     Improved { program ≔ withFunctions(p, last.functions), notes ≔ last.notes }
+}
+
+// 外から始める本体。引数の検査を、更新のループに合わせる。
+fn entered(p: meaning.Program, x: Rewriting, i: ℕ): Rewriting
+    failed ⇔ false
+{
+    if i ∉ indices(x.functions) then x
+    else
+        let f: code.Function ≔ x.functions[i]
+        if 0 ∉ indices(f.accepts) ∨ 0 ∉ indices(f.public) then entered(p, x, i + 1)
+        else if let b: code.Block ≔ outset.joined(p.definitions, x.functions, f) then
+            let g: code.Function ≔ code.Function {
+                module ≔ f.module, name ≔ f.name, at ≔ f.at, public ≔ f.public, args ≔ f.args, entities ≔ f.entities, params ≔ f.params, returns ≔ f.returns
+                accepts ≔ f.accepts, known ≔ f.known, body ≔ f.body, owned ≔ f.owned, outset ≔ [b]
+            }
+            entered(p, Rewriting {
+                functions ≔ replacedFunction(x.functions, i, g, 0, [])
+                notes ≔ x.notes ++ [Note {
+                    layer ≔ Plan, function ≔ i, own ≔ false, at ≔ f.at
+                    what ≔ "called from outside, h" ++ spelling.decimal(i) ++ " tests the arguments that say something about every row in the loop that updates by row: one scan of the rows for both"
+                }]
+            }, i + 1)
+        else entered(p, x, i + 1)
+}
+
+fn replacedFunction(xs: Seq[code.Function], n: ℕ, f: code.Function, i: ℕ, out: Seq[code.Function]): Seq[code.Function]
+    failed ⇔ false
+{
+    if i ∉ indices(xs) then out else replacedFunction(xs, n, f, i + 1, out ++ [if i = n then f else xs[i]])
 }
 
 record Rewriting {
@@ -71,7 +101,7 @@ fn withBody(f: code.Function, accepts: Seq[code.Side], b: code.Block, owned: Seq
 {
     code.Function {
         module ≔ f.module, name ≔ f.name, at ≔ f.at, public ≔ f.public, args ≔ f.args, entities ≔ f.entities, params ≔ f.params, returns ≔ f.returns
-        accepts ≔ accepts, known ≔ f.known, body ≔ b, owned ≔ owned
+        accepts ≔ accepts, known ≔ f.known, body ≔ b, owned ≔ owned, outset ≔ []
     }
 }
 
@@ -910,7 +940,7 @@ fn spreadNoted(x: Placing, at: names.Place, id: ℕ, a: code.Value, op: Text, wh
     let map: Text ≔ algebra.shown(algebra.termOf(algebra.baseOf(x.definitions, [], []), algebra.Env { all ≔ [], next ≔ 0 }, a))
     let y: Placing ≔ withNote(x, Layout, at, (if why = "" then "writes into the storage of " ++ map ++ ": this is its last use, and no other value holds it"
         else "copies the map " ++ map ++ " once and writes into the copy: " ++ why))
-    let z: Placing ≔ withNote(y, Layout, at, "the entry of a row is found by the hash of its key and compared with the key; a number is in 64 bits, or in as many limbs as it needs")
+    let z: Placing ≔ withNote(y, Layout, at, "the entry of a row is found by its place when the keys count up by one, and else by the hash of its key; a number is in one word, or in as many limbs as it needs")
     withNote(z, Code, at, "\"plan " ++ mark(x, id) ++ "\" in the C: one loop over the rows, in order, reads and writes one value for each"
         ++ (if op = "∸" then "; the amount is compared with the value before the subtraction" else ""))
 }

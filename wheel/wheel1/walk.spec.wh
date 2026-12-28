@@ -38,6 +38,17 @@ fn topOf(xs: Seq[code.Step]): ℕ
 fn topOfBlock(b: code.Block): ℕ
     failed ⇔ false
 
+// 番号の付け替え。kept までは変えず、from は to に、ほかは shift だけ後ろにする。from が 0 なら、shift だけ使う。
+record Renaming {
+    kept: ℕ
+    shift: ℕ
+    from: ℕ
+    to: ℕ
+}
+
+fn renamed(b: code.Block, r: Renaming): code.Block
+    failed ⇔ false
+
 // Replaced の置き換える対応に番号の変数を使う最初の値
 fn replacing(b: code.Block, from: ℕ, id: ℕ): code.Value or none
     failed ⇔ false

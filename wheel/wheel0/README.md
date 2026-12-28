@@ -1,6 +1,6 @@
 # wheel0 を実装する
 
-**通常の `effect` の実装は [wheel/wheel0/implementation.md の手順 7](implementation.md#7-通常の-effect-を-c-に接続する) から始める。** 初版では `Fs` の読み書きを通す。`tx` と手書き C との全面比較は初版後に扱う。
+**通常の `effect` の実装は [wheel/wheel0/implementation.md の手順 7](implementation.md#7-通常の-effect-を-c-に接続する) から始める。** 初版では `Fs` の読み書きを通す。`tx` は初版後に扱う。手書き C との比較は[手順 8](implementation.md#命中の測定結果) で命中処理だけを測り、実用性能の目標は未達である。
 
 wheel0 は batt で書く初代 wheel コンパイラ。wheel1 をビルドし、動作を確認するところまでを担う。セルフホスト以降の実装先は wheel1 である。
 

@@ -6,6 +6,8 @@
 - wheel/wheel0/optimization.md の 8 条件を計数用のビルドで一度ずつ動かし、走査、途中の集合と表、写像の複製、確保を数える。
 - 下の CASES: 選んだ手順と複製の回数が手で決めたものと同じで、結果が Python で計算した答えと同じこと。
 - 無作為な更新の式: 選んだ手順によらず、結果が Python で計算した答えと同じこと。
+- SCANS: 走査を省くか、まとめて調べる絞り込みと条件の答えが、大きい数や違う並びでも正しいこと。
+  型に属さない引数を、更新のループの中で確かめる場合にも断ること。
 - explain が示す箇所が、生成した C にあること。
 
 環境変数 SEED で無作為な入力を変え、COUNTS に 1 を渡すと 8 条件の計数を表で示す。
@@ -345,15 +347,23 @@ def conditions(compiler, folder):
             loops = {k: v for k, v in update.items() if k.startswith("loop ")}
             copies = update.get("copy", (0, 0))
             expected = (0, 0) if name == "advance" else (1, size)
-            if [v for v in loops.values()] != [(1, 4 * size)] or not all(k.endswith(" rows") for k in loops):
-                problems.append(f"{label}: the update has these loops: {loops}")
-            if any(k in update for k in ("index", "keys")):
+            rows = {k: v for k, v in loops.items() if k.endswith(" rows")}
+            skips = {k: v for k, v in update.items() if k.startswith("skip ")}
+            if list(rows.values()) != [(1, 4 * size)]:
+                problems.append(f"{label}: the update has these loops over the bullets: {rows}")
+            # 定義域の照合が HP の下限も求めるので、非負の検査と生存者の絞り込みは人を調べない。
+            if any(v != (1, size) for k, v in loops.items() if k not in rows) or len(loops) != 3 or sorted(skips.values()) != [(1, size)] * 2:
+                problems.append(f"{label}: the update looks at the players again: {loops}, {skips}")
+            if update.get("cover") != (1, size):
+                problems.append(f"{label}: the domain is compared so often: {update.get('cover')}")
+            # 威力は逆の順に渡す。読み取りの間に作った索引に、最後の 1 件だけを加える。
+            if "keys" in update or update.get("index", (0, 0)) != (1, 1):
                 problems.append(f"{label}: the update makes an index or a set of keys: {dict(update)}")
             if copies[0] != expected[0] or expected[1] and copies[1] % expected[1]:
                 problems.append(f"{label}: copies of the map: {copies}")
             if name == "advance" and "allocate" in update:
                 problems.append(f"{label}: the update allocates {update['allocate']}")
-            table.append((label, {phase: seen[phase] for phase in ("read", "check", "update", "output")}))
+            table.append((label, {phase: seen[phase] for phase in ("read", "update", "output")}))
     return problems, table
 
 
@@ -429,25 +439,115 @@ def variants(compiler, folder):
     return problems, len(jobs) * len(built)
 
 
+# 値の下限、キーの並びの一致、まとめて調べる道を使う走査。引数は集合 s、その上の写像 a と数 n。
+SCANS = {
+    "few": ("Set[ℤ]", "{ p ∈ s | a[p] < 5 }", lambda s, a, n: {p for p in s if a[p] < 5}),
+    "most": ("Set[ℤ]", "{ p ∈ s | a[p] > 0 }", lambda s, a, n: {p for p in s if a[p] > 0}),
+    "least": ("Set[ℤ]", "{ p ∈ s | a[p] ≥ 3 }", lambda s, a, n: {p for p in s if a[p] >= 3}),
+    "within": ("Set[ℤ]", "{ p ∈ s | a[p] > 0 ∧ a[p] ≠ n }", lambda s, a, n: {p for p in s if a[p] > 0 and a[p] != n}),
+    "all": ("Bool", "∀p ∈ dom(a). a[p] ≥ 3", lambda s, a, n: all(v >= 3 for v in a.values())),
+    # 絞り込んだ集合は、s と違う場所から始まる。
+    "again": ("Set[ℤ]", "{\n    let t: Set[ℤ] ≔ { p ∈ s | p > n }\n    { p ∈ t | a[p] > 0 }\n}", lambda s, a, n: {p for p in s if p > n and a[p] > 0}),
+}
+
+
+ENTRIES = "plain", "heal", "both", "healFirst"
+
+
+def scan_sample(r):
+    size, first = r.choice((0, 1, 3, 64, 65, 130, 200)), r.choice((0, 0, -7))
+    s = [first + i for i in range(size)]
+    values = r.choice(([1, 2, 3, 9], [3, 4, 9], [0, 1, 7], [5, 2**70], [1, 2**70], [6, 8], [7, 2**63 - 1, 2**64], [4]))
+    a = {p: r.choice(values) for p in s}
+    if s and r.random() < .4:
+        a[r.choice(s)] = r.choice((0, 2, 2**70))
+    order = list(s)
+    if r.random() < .3:
+        r.shuffle(order)
+    return s, {p: a[p] for p in order}, r.choice((-3, 1, 4))
+
+
+def scans(compiler, folder):
+    """走査の答えと、命中処理が断るはずの引数。最適化の有無で比べる。"""
+    problems, head = [], "s: Set[ℤ], a: s → ℕ, n: ℤ"
+    spec = "".join(f"fn {name}({head}): {ty}\n    failed ⇔ false\n" for name, (ty, _, _) in SCANS.items())
+    body = "".join(f"impl fn {name}({head}): {ty} " + (x if x.startswith("{\n") else "≔ " + x) + "\n" for name, (ty, x, _) in SCANS.items())
+    lines = write(folder, "scans", {"m.spec.wh": spec, "m.wh": body})
+    # n がなければ、型に属するかの検査は更新のループに入る。
+    head = HEAD.removesuffix(", n: ℕ")
+    hits = write(folder, "entries", {
+        "m.spec.wh": TYPES + "".join(f"fn {k}({head}): {CASES[k][0]}\n    failed ⇔ false\n" for k in ENTRIES),
+        "m.wh": MAX + "".join(f"impl fn {k}({head}): {CASES[k][0]} " + (x if (x := CASES[k][1]).startswith("{") else "≔ " + x) + "\n" for k in ENTRIES)})
+    with ThreadPoolExecutor(4) as pool:
+        ways = [(x, package_, way) for x, package_ in (("s", lines), ("e", hits)) for way in ([], ["--direct"])]
+        built = [x[0] for x in pool.map(lambda x: build(compiler, folder, f"{x[0]}{len(x[2])}", x[1], x[2], SAFE), ways)]
+    r, jobs = random.Random(os.environ.get("SEED", "1") + " scans"), []
+    for name, (ty, _, answer) in SCANS.items():
+        for _ in range(INPUTS):
+            s, a, n = scan_sample(r)
+            args = ["{" + ", ".join(map(str, s)) + "}", "{" + ", ".join(f"{p} ↦ {v}" for p, v in a.items()) + "}", str(n)]
+            want = answer(s, a, n)
+            jobs += [(program, "m." + name, args, want) for program in built[:2]]
+    for name in ENTRIES:
+        for _ in range(INPUTS):
+            h = {p: r.choice((1, 5, 100, 2**70)) for p in range(r.choice((1, 4, 70)))}
+            shots = [[r.choice(list(h)), r.choice((0, 1, 7, 2**64))] for _ in range(r.choice((1, 6, 200)))]
+            wrong, k = r.randrange(8), r.randrange(len(shots))
+            if wrong == 0:
+                shots[k][1] = r.choice((-1, -2**63, -2**70))
+            elif wrong == 1:
+                shots[k][0] = len(h) + 3
+            elif wrong == 2:
+                h[shots[k][0]] = 0
+            elif wrong == 3:
+                h[r.choice(list(h))] = -1
+            args = spelled(h, shots)
+            if r.random() < .5:
+                args[3] = "{" + ", ".join(args[3][1:-1].split(", ")[::-1]) + "}"
+            if wrong == 4:
+                args[3] = re.sub(rf"#{k} ↦ -?\d+", f"#{k + len(shots)} ↦ 1", args[3])
+            elif wrong == 5:
+                args[0] = args[0].replace("hp ≔ {#0 ↦", f"hp ≔ {{#{len(h)} ↦", 1)
+            want = None if wrong < 6 else CASES[name][4](h, [tuple(x) for x in shots], 0)
+            jobs += [(program, "m." + name, args, want) for program in built[2:]]
+
+    def one(job):
+        program, name, args, want = job
+        code, out, err = run(program, name, *args)
+        if want is None:
+            ok = code == 4 and not out
+        elif isinstance(want, bool):
+            ok = code == 0 and out == f"ret {str(want).lower()}\n"
+        elif name.removeprefix("m.") in ENTRIES:
+            ok = code == 0 and seen_value(Read(out.removeprefix("ret ").rstrip("\n")).value()) == want
+        else:
+            found = re.findall(r"-?\d+", out)
+            ok = code == 0 and len(found) == len(want) and set(map(int, found)) == want
+        return None if ok else f"{program.name} {name}({' | '.join(args)[:600]}): exit {code}: {out[:300]}{err[:500]}, and should be {want}"
+    with ThreadPoolExecutor(4) as pool:
+        problems += filter(None, pool.map(one, jobs))
+    return problems, len(jobs)
+
+
 def main():
     if len(sys.argv) != 2:
         sys.exit(__doc__)
     compiler = Path(sys.argv[1]).resolve()
     with tempfile.TemporaryDirectory(prefix="wheel1-") as folder:
-        with ThreadPoolExecutor(3) as pool:
-            jobs = [pool.submit(f, compiler, folder) for f in (impact_calls, conditions, variants)]
-            (wrong, calls), (more, table), (rest, runs) = [job.result() for job in jobs]
+        with ThreadPoolExecutor(4) as pool:
+            jobs = [pool.submit(f, compiler, folder) for f in (impact_calls, conditions, variants, scans)]
+            (wrong, calls), (more, table), (rest, runs), (last, looked) = [job.result() for job in jobs]
     if os.environ.get("COUNTS"):
         for label, phases in table:
             print(label)
             for phase, seen in phases.items():
                 print(f"  {phase}: " + "; ".join(f"{k} {t}×, {n}" for k, (t, n) in seen.items()))
-    problems = wrong + more + rest
+    problems = wrong + more + rest + last
     for p in problems[:int(os.environ.get("SHOW", "10"))]:
         print("---", p, sep="\n")
     if problems:
         sys.exit(f"{len(problems)} problems")
-    print(f"wheel1 optimization: {calls} impact calls, {len(table)} counted conditions, {len(EXPECTED)} variants and random updates in {runs} runs")
+    print(f"wheel1 optimization: {calls} impact calls, {len(table)} counted conditions, {len(EXPECTED)} variants and random updates in {runs} runs, {looked} scans and refusals")
 
 
 if __name__ == "__main__":
