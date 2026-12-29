@@ -10,12 +10,14 @@ record Expr {
     ty: names.Term
     absent: Bool
     parts: Seq[Expr]
+    evidence: Seq[Expr]                   // 呼び出しに by で付けた証明。なければ空
 }
 
 type Kind ≔
     Literal(Text)
     | LocalValue(ℕ)
     | ResultValue
+    | StateOf(Bool)                       // 操作の契約に書く before、after。真なら after
     | CallOf(names.Place)                 // 選んだ公開宣言か、モジュール内の関数
     | Performs(names.Place, Seq[ℕ])       // 作用を伴う呼び出し。関数か操作の宣言と、渡す実体の束縛。操作なら受け手が先頭
     | FunctionOf(names.Place)             // 選んだ関数の値
@@ -56,6 +58,7 @@ type Kind ≔
     | StepsOf                             // LetOf か手順の並び
     | AssertOf
     | Applies(names.Place)                // 選んだ証明の宣言
+    | Backs(Seq[names.Term])              // by の右。全称で受ける変数の型。parts は Applies
 
 record Clause {
     at: source.Pos

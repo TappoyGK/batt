@@ -95,7 +95,7 @@ fn exprsWith(xs: Seq[typed.Expr], args: Seq[names.Term]): Seq[typed.Expr]
 fn exprWith(x: typed.Expr, args: Seq[names.Term]): typed.Expr
     failed ⇔ false
 {
-    x with { kind ≔ kindWith(x.kind, args), ty ≔ solve.instantiate(x.ty, args), parts ≔ exprsWith(x.parts, args) }
+    x with { kind ≔ kindWith(x.kind, args), ty ≔ solve.instantiate(x.ty, args), parts ≔ exprsWith(x.parts, args), evidence ≔ exprsWith(x.evidence, args) }
 }
 
 fn kindWith(x: typed.Kind, args: Seq[names.Term]): typed.Kind
@@ -104,6 +104,7 @@ fn kindWith(x: typed.Kind, args: Seq[names.Term]): typed.Kind
     match x {
         typed.Belongs(w, t) ↦ typed.Belongs(w, solve.instantiate(t, args))
         typed.Lambda(needs) ↦ typed.Lambda(typesWith(needs, args))
+        typed.Backs(types) ↦ typed.Backs(typesWith(types, args))
         typed.Invokes(entities, limit) ↦ typed.Invokes(entities, typesWith(limit, args))
         typed.Written(t) ↦ typed.Written(solve.instantiate(t, args))
         typed.Limited(limit) ↦ typed.Limited(typesWith(limit, args))

@@ -1,0 +1,27 @@
+use names
+
+// 再帰を一周するたびに、引数の大きさの和が必ず減るか
+
+// 呼び出し先の param 番の引数が、呼び出し元の from 番の引数より大きくならないこと。less なら必ず小さい。
+record Shrink {
+    param: ℕ
+    from: ℕ
+    less: Bool
+}
+
+record Call {
+    from: names.Place
+    to: names.Place
+    sizes: Seq[Shrink]
+}
+
+// 循環に入る呼び出しだけを調べる。関数ごとに和を取る引数を一組選び、必ず減る呼び出しを除いて循環が残らなければ真。
+fn isDescending(all: Seq[Call]): Bool
+    failed ⇔ false
+
+// xs から、呼び出しを 0 回以上たどって着くもの
+fn reached(all: Seq[Call], xs: Set[names.Place]): Set[names.Place]
+    failed ⇔ false
+
+proof reaches(all: Seq[Call], xs: Set[names.Place])
+    post reached(all, xs)↓

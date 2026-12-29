@@ -415,7 +415,10 @@ FEATURES = [
           more="impl proof p(n: ℤ) {\n    let m: ℤ ≔ −n\n    if n > 0 then assert m < 0 else assert m ≥ 0\n}\nimpl proof q(h: Health) {\n    match h {\n        Hp(n) ↦ assert n ≥ 0\n    }\n}\n")]),
     ("08§3", "停止の命題 f(x)↓", [
         f("n: ℤ", "ℤ", "n + 1", public="proof p(n: ℤ)\n    post f(n)↓\n    post f(n) = n + 1\n", contract=FAILS + "; post result = n + 1", more="impl proof p(n: ℤ) {\n    assert n = n\n}\n"),
-        f("n: ℕ", "ℕ", "if n = 0 then 0 else f(n − 1)", public="proof p(n: ℕ)\n    post f(n)↓\n", more="impl proof p(n: ℕ) {\n    assert n ≥ 0\n}\n")]),
+        f("n: ℕ", "ℕ", "if n = 0 then 0 else f(n − 1)", public="proof p(n: ℕ)\n    post f(n)↓\n", more="impl proof p(n: ℕ) {\n    if n = 0 then assert true else p(n − 1)\n}\n"),
+        f("n: ℤ", "ℤ", "g(E(L, n))", types="type T ≔ L | E(T, ℤ)\n", public="fn g(t: T): ℤ\n    failed ⇔ false\nproof p(t: T)\n    post g(t)↓\n",
+          more="impl fn g(t: T): ℤ {\n    match t {\n        L ↦ 0\n        E(a, n) ↦ g(a) + n\n    }\n}\nimpl proof p(t: T) {\n    assert true\n}\n"),
+        f("n: ℤ", "ℤ", "g(h, n)", more="fn h(n: ℤ): ℤ\n    failed ⇔ false\n≔ n\nfn g(k: fn(n: ℤ): ℤ failed ⇔ false, n: ℤ): ℤ\n    failed ⇔ false\n    pre k(n)↓\n≔ k(n)\n")]),
     ("08§3", "帰納法による証明", [
         f("n: ℕ", "ℕ", "if n = 0 then 0 else f(n − 1) + 2", public="proof p(n: ℕ)\n    post f(n) = n × 2\n",
           more="impl proof p(n: ℕ) {\n    if n = 0 then assert f(n) = 0 else p(n − 1)\n}\n")]),
@@ -423,7 +426,8 @@ FEATURES = [
         ({"m.spec.wh": "use k\n\nproof p(n: ℤ)\n    pre n > 1\n    post k.g(n) > 2\n", "m.wh": "use k\n\nimpl proof p(n: ℤ) {\n    k.q(n)\n}\n", "k.spec.wh": f"fn g(n: ℤ): ℤ\n    {FAILS}\n\nproof q(n: ℤ)\n    post g(n)↓\n    post g(n) = n + 1\n",
           "k.wh": "impl fn g(n: ℤ): ℤ ≔ n + 1\n\nimpl proof q(n: ℤ) {\n    assert n = n\n}\n"}, (), "accept")]),
     ("08§4", "by で証明を渡す", [
-        f("n: ℤ", "ℤ", "need(n) by p(n)", ("2", "ret 2"), more="fn need(n: ℤ): ℤ\n    pre n × n ≥ 0\n    failed ⇔ false\n≔ n\nproof p(n: ℤ)\n    post n × n ≥ 0\n{\n    if n ≥ 0 then assert n × n ≥ 0 else assert n × n ≥ 0\n}\n")]),
+        f("n: ℤ", "ℤ", "need(n) by p(n)", ("2", "ret 2"), more="fn need(n: ℤ): ℤ\n    pre n × n ≥ 0\n    failed ⇔ false\n≔ n\nproof p(n: ℤ)\n    post n × n ≥ 0\n{\n    if n ≥ 0 then assert n × n ≥ 0 else assert n × n ≥ 0\n}\n"),
+        f("n: ℤ", "ℤ", "need(n) by (a, b) ↦ p(a + b)", ("2", "ret 2"), more="fn need(n: ℤ): ℤ\n    pre ∀a, b ∈ ℤ. (a + b) × (a + b) ≥ 0\n    failed ⇔ false\n≔ n\nproof p(n: ℤ)\n    post n × n ≥ 0\n{\n    if n ≥ 0 then assert n × n ≥ 0 else assert n × n ≥ 0\n}\n")]),
     ("08§5", "関数の trace", [
         ({"m.spec.wh": "fn each[A, B, E](\n    xs: Seq[A],\n    f: fn(A): B !E\n        failed ⇔ false\n): Seq[B] !E\n    failed ⇔ false\n    trace result = [ f!(xs[i]) | i ∈ indices(xs) ]\n",
           "m.wh": "impl fn each[A, B, E](\n    xs: Seq[A],\n    f: fn(A): B !E\n        failed ⇔ false\n): Seq[B] !E {\n    if 0 ∉ indices(xs) then []\n    else\n        let b: B ≔ f!(xs[0])\n        let rest: Seq[B] ≔ each!([ xs[i] | i ∈ indices(xs) ∧ i > 0 ], f)\n        [b] ++ rest\n}\n"}, (), "accept")]),

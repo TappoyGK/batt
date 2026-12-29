@@ -81,10 +81,10 @@ PROOFS = """
 (n: ℕ) | post twice(n) > n | assert true | contract | n value 0
 (n: ℕ) | post twice(n)↓ | assert true | accept
 (n: ℕ) | post least(n) ≤ 5 | assert true | accept
-(n: ℤ) | post half(n)↓ | assert true | unsupported
+(n: ℤ) | post half(n)↓ | assert true | accept
 (n: ℕ) | post spin(n)↓ | assert true | unsupported
 (n: ℕ) | post spin(n) = 0 | assert true | unsupported
-(n: ℕ) | post n > 0 | p(n) | unsupported
+(n: ℕ) | post n > 0 | p(n) | proof
 (n: ℤ) | post n > 0 | above(n) | contract | n value 0
 (n: ℤ) | pre n > 3; post n > 1 | above(n) | accept
 (o: Only) | post true | match o { Only(n) ↦ assert n = n } | accept

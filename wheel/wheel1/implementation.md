@@ -128,6 +128,24 @@ wheel1 のソースでは、部品の数が決まっている値を読む前の�
 
 - 見つからなかった反例は無いとは限らない。`if n × n = 1369 then −1 else 0` のように一次式で表せない条件の先にある違反は、検査を残して受理することがある。
 
+### 契約と証明の結果
+
+- **停止**　`f(x)↓` は、再帰のたびに引数が小さくなることから示す。比べるのは、列の長さ、集合の要素の数、自分自身を直接持つ直和型の高さ、`x: Set[u]` の残り `u ∖ x` の数で、選び方は[第13章](../design/13-proofs.md#処理系が試す候補)に従う。相互再帰と、引数の位置が入れ替わる再帰も扱う。[判定の本体](descent.wh)は、選び方をすべて試す計算と比べる。[照合](check_descent.py)
+- **`pre` の停止**　`pre f(x)↓` は関数の中では仮定し、呼び出す側では示す。示せなければ未対応で、実行時の検査は残さない。
+- **帰納法**　同じモジュールの証明が自分の結論を使うのは、戻るたびに引数が小さくなるときだけ認める。証明では自然数も大きさに使う。モジュールをまたぐ輪は拒否する。
+- **`by`**　渡した証明の前提を示し、結論が呼び出し先の `pre` と束縛の名前を除いて同じ式になることを確かめる。`by (a, b) ↦ p(a, b)` の変数は `pre` の先頭の全称から型と範囲を受け取る。一致する `pre` がなければ拒否する。
+- **`before`、`after`**　操作の契約で、エフェクトに宣言した状態を指す。操作のたびに新しい任意の値とし、操作の間に変わらないとは仮定しない。`after` は失敗していないと示せる経路だけで使える。
+
+手で決めた答えは[停止と証明の照合](check_endings.py)にある。その中の一件は、作る途中で見つけた誤りである。二つのモジュールの関数が互いを呼び続けるとき、互いの停止の証明を根拠にして受理していた。
+
+wheel1 のソースでは、`descent.reached` を、着いたものが決まった集合の中で増え続ける形に書き直し、停止を公開証明 `reaches` で示した。`pre` を持つ関数と、操作の契約を書くエフェクトはソースにないので、`by` と `before`、`after` は使っていない。
+
+次は残る。
+
+- 引数に受け取った関数を契約の中で呼ぶこと。`pre k(n)↓` や、第12章の `foldSet` の交換条件がこれに当たる。
+- 添字を増やしながら列をたどる再帰の停止。引数はどれも小さくならないので自動では示さない。帰納法で示した停止を、同じモジュールのほかの関数の停止に使うこともできない。
+- `by` の拒否で、必要だった式と得た結論を示すこと。いまは位置だけを示す。
+
 ## 1 公開宣言から検査を決める
 
 対象は [integerHeader と naturalHeader](../design/conformance/cases.json)。どちらも `client.wh` から `client.spec.wh` と `reading.spec.wh` を読む。実装を探しにファイルシステムへ出ない。
@@ -616,6 +634,8 @@ wheel1 自身には集計がないので、選ぶ手順は変わらない。ソ�
 make -C wheel
 python3 -B wheel/design/check_conformance.py --case length --case emptySequence --case allowedRead --case missingPermission --case allButtons --case someButtons --adapter python3 -B wheel/wheel1/adapter.py tmp/wheel/wheel -O2
 python3 -B wheel/wheel1/check_proofs.py tmp/wheel/wheel
+python3 -B wheel/wheel1/check_endings.py tmp/wheel/wheel
+python3 -B wheel/wheel1/check_descent.py tmp/wheel/wheel
 python3 -B wheel/wheel1/check_search.py tmp/wheel/wheel
 ```
 
@@ -658,7 +678,7 @@ python3 -B wheel/wheel1/search.py --record tmp/damage.json --inputs 8 tmp/wheel/
 
 まだ扱わないもの:
 
-- 帰納法を使う証明、証明の中での再帰する関数と `pre` のある関数の呼び出し、`by`。
+- 証明の中での `pre` のある関数の呼び出し。帰納法と `by` は[後のまとまり](#契約と証明の結果)で扱えるようになった。
 - 探索での `pre` のある関数、型引数のある関数、同じ名前で重ねた関数、作用のある関数、集合、写像、関数を引数に取る関数。
 - `{ n ∈ ℕ | n < 5 }` のような型は、元の型が無限なので、全部を試しても `sampled` と答える。
 - `fresh`、状態を持つ effect、作用の変数。

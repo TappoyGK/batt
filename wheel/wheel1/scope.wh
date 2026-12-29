@@ -321,12 +321,23 @@ fn namesType(s: Scope, x: tree.Tree, e: Env): Bool
     failed ⇔ false
 {
     match x {
-        tree.Leaf(t) ↦ t.kind = lexer.Name ∧ ¬isBound(e, t.spelling)
-            ∧ (isBuiltinType(t.spelling) ∨ package.declares(s.whole, names.TypeName, s.file.module, t.spelling))
+        tree.Leaf(t) ↦
+            if let x: names.Term ≔ find(e.bindings, t.spelling) then isGeneric(x)
+            else t.kind = lexer.Name ∧ (isBuiltinType(t.spelling) ∨ package.declares(s.whole, names.TypeName, s.file.module, t.spelling))
         tree.Select(y, t) ↦
             if let module: Text ≔ qualified(s, y, e) then
                 package.search(s.whole, s.file, names.TypeName, module, t.spelling, false) ≠ package.Absent
             else false
+        _ ↦ false
+    }
+}
+
+// 型引数も、その型のすべての値の範囲として書ける。
+fn isGeneric(x: names.Term): Bool
+    failed ⇔ false
+{
+    match x {
+        names.Generic(_) ↦ true
         _ ↦ false
     }
 }

@@ -13,7 +13,7 @@ python3 -B wheel/wheel1/check_features.py tmp/wheel/wheel --write    # 表を書
 - 表の後には、処理系が未対応と答える理由のうち、例が触れていないものを並べる。推論で示せないだけのものと、通常は出ないものを含む。
 
 <!-- ここから check_features.py が書く -->
-規則 101 件のうち、済み 90、一部 1、未実装 10。例は 288 個のうち 277 個が通る。
+規則 101 件のうち、済み 94、一部 1、未実装 6。例は 291 個のうち 284 個が通る。
 
 | 仕様 | 規則 | 状態 | 通る例 | 足りないもの |
 | --- | --- | --- | --- | --- |
@@ -95,13 +95,13 @@ python3 -B wheel/wheel1/check_features.py tmp/wheel/wheel --write    # 表を書
 | [08§2](../design/spec/08-contracts.md) | defined ⇔ と failed ⇔ | 済み | 1/1 |  |
 | [08§2](../design/spec/08-contracts.md) | 契約の中の呼び出し | 済み | 2/2 |  |
 | [08§2](../design/spec/08-contracts.md) | 型の条件の中の呼び出し | 済み | 2/2 |  |
-| [08§5](../design/spec/08-contracts.md) | pre に書く停止の命題 | 未実装 | 0/1 | `↓` |
+| [08§5](../design/spec/08-contracts.md) | pre に書く停止の命題 | 済み | 1/1 |  |
 | [08§3](../design/spec/08-contracts.md) | 証明 proof と assert | 済み | 1/1 |  |
 | [08§3](../design/spec/08-contracts.md) | 証明の let、if、match | 済み | 1/1 |  |
-| [08§3](../design/spec/08-contracts.md) | 停止の命題 f(x)↓ | 一部 | 1/2 | `a call in a proof of a recursive function` |
-| [08§3](../design/spec/08-contracts.md) | 帰納法による証明 | 未実装 | 0/1 | `a proof by induction` |
+| [08§3](../design/spec/08-contracts.md) | 停止の命題 f(x)↓ | 一部 | 3/4 | `↓ of anything but a call` |
+| [08§3](../design/spec/08-contracts.md) | 帰納法による証明 | 済み | 1/1 |  |
 | [08§4](../design/spec/08-contracts.md) | ほかのモジュールの証明を使う | 済み | 1/1 |  |
-| [08§4](../design/spec/08-contracts.md) | by で証明を渡す | 未実装 | 0/1 | `by` |
+| [08§4](../design/spec/08-contracts.md) | by で証明を渡す | 済み | 2/2 |  |
 | [08§5](../design/spec/08-contracts.md) | 関数の trace | 済み | 1/1 |  |
 | [09§2](../design/spec/09-effects.md) | 実体の受け渡しと操作 | 済み | 1/1 |  |
 | [09§3](../design/spec/09-effects.md) | 許可の上限の検査 | 済み | 1/1 |  |
@@ -109,7 +109,7 @@ python3 -B wheel/wheel1/check_features.py tmp/wheel/wheel --write    # 表を書
 | [09§3](../design/spec/09-effects.md) | 個体の生成 fresh | 済み | 2/2 |  |
 | [09§3](../design/spec/09-effects.md) | 作用変数 !E | 済み | 1/1 |  |
 | [09§3](../design/spec/09-effects.md) | 実体を受け取る関数値 | 済み | 1/1 |  |
-| [09§4](../design/spec/09-effects.md) | 外部状態の契約 before、after | 未実装 | 0/1 | `the state of an effect` |
+| [09§4](../design/spec/09-effects.md) | 外部状態の契約 before、after | 済み | 1/1 |  |
 | [09§5](../design/spec/09-effects.md) | 取引 tx（保留） | 未実装 | 0/1 | `tx` |
 | [10§1](../design/spec/10-tests.md) | 純粋な関数の探索 | 済み | 1/1 |  |
 | [10§1](../design/spec/10-tests.md) | 有理数と刻みの探索 | 済み | 2/2 |  |
@@ -119,7 +119,7 @@ python3 -B wheel/wheel1/check_features.py tmp/wheel/wheel --write    # 表を書
 | [10§3](../design/spec/10-tests.md) | 作用を持つ関数の探索 | 未実装 | 0/1 | `a search of a function with effects` |
 | [10§3](../design/spec/10-tests.md) | 個体を受け取る関数の探索 | 未実装 | 0/1 | `trying every value of Set[m.P]` |
 
-例が触れていない未対応の理由は 65 種類ある。
+例が触れていない未対応の理由は 77 種類ある。
 
 - ` in a function shared with C`
 - `? in a call in a proof`
@@ -128,6 +128,7 @@ python3 -B wheel/wheel1/check_features.py tmp/wheel/wheel --write    # 表を書
 - `a call in a proof of a function whose body is not given`
 - `a call in a proof of a function whose contract is not shown`
 - `a call in a proof of a function with pre`
+- `a call in a proof of a recursive function`
 - `a call in a proof that does not give a value`
 - `a call in a proof that no public proof of its module gives a value`
 - `a call in a proof that no public proof of its module shows to end`
@@ -144,10 +145,15 @@ python3 -B wheel/wheel1/check_features.py tmp/wheel/wheel --write    # 表を書
 - `a function written in a contract`
 - `a map defined on a whole type`
 - `a proof about every value of a type`
+- `a proof about the state of an effect`
+- `a proof given with by that uses the function it is given in`
 - `a proof that needs more than this to show the next condition`
+- `a proof that the call in this pre ends`
 - `a proof that the calls of this trace end`
 - `a proof that this function makes the calls of its trace`
 - `a proof that this is the sequence of the results of the trace`
+- `a proof that this recursive call ends`
+- `a proof that uses itself for a case not shown to be smaller`
 - `a proof used without determining a type parameter`
 - `a proof whose steps are not given`
 - `a proof without steps`
@@ -156,8 +162,13 @@ python3 -B wheel/wheel1/check_features.py tmp/wheel/wheel --write    # 表を書
 - `a trace of a function that does more than its calls`
 - `a value that may be absent in a contract`
 - `an update of a sequence`
+- `by in a proof`
+- `by with a call of a function value`
+- `by with a call whose types are not yet determined`
+- `by with this call`
 - `calling a function from this expression`
 - `calling this function`
+- `comparing this pre with the conclusion of a proof`
 - `created`
 - `deciding whether a call keeps the pre of the function`
 - `deciding whether these keys are different`
@@ -168,6 +179,7 @@ python3 -B wheel/wheel1/check_features.py tmp/wheel/wheel --write    # 表を書
 - `result`
 - `so each types for one function`
 - `the effects of a function from this expression`
+- `the state of an effect here`
 - `the trace of a function that is passed`
 - `this body`
 - `this body in a proof`
@@ -181,8 +193,8 @@ python3 -B wheel/wheel1/check_features.py tmp/wheel/wheel --write    # 表を書
 - `this name`
 - `this pattern`
 - `this proof`
+- `this proof given with by`
 - `this step of a proof`
 - `this trace`
 - `this type`
 - `this update`
-- `↓ of anything but a call`
