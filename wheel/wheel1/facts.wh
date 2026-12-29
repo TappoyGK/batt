@@ -264,6 +264,19 @@ impl fn partsOf(f: Facts, v: ℕ, how: How): Seq[ℕ] or none {
     partsFrom(f, find(f, v), how, 0)
 }
 
+impl fn relatedTo(f: Facts, how: How, i: ℕ, v: ℕ): Seq[ℕ] {
+    let root: ℕ ≔ find(f, v)
+    let start: Seq[ℕ] ≔ []
+    seqs.fold(f.made, start, (out, x) ↦
+        if x.how ≠ how ∨ 0 ∉ indices(x.args) ∨ 1 ∉ indices(x.args) then out
+        else
+            let own: ℕ ≔ if i = 0 then x.args[0] else x.args[1]
+            let other: ℕ ≔ if i = 0 then x.args[1] else x.args[0]
+            let k: Class ≔ classOf(f, x.value)
+            if find(f, own) = root ∧ k.constant = Truth(true) then out ++ [other] else out
+    )
+}
+
 impl fn ownPartsOf(f: Facts, v: ℕ, how: How): Seq[ℕ] or none {
     ownFrom(f, v, how, 0)
 }

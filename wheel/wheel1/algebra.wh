@@ -567,8 +567,8 @@ impl fn shown(t: Term): Text {
         Each(g) ↦
             let test: Text ≔ if g.test = truth(true) then "" else " | " ++ shown(g.test)
             let rows: Text ≔ shown(leafOf(g.item.id)) ++ " ∈ " ++ shown(g.range) ++ test
-            if g.kind ∈ {"∑", "∏", "∀", "∃"} then g.kind ++ "(" ++ rows ++ ") " ++ shown(at(g.values, 0))
-            else if g.kind = "→" then "{ " ++ shown(at(g.values, 0)) ++ " ↦ " ++ shown(at(g.values, 1)) ++ " | " ++ rows ++ " }"
+            if g.kind ∈ {"∑", "∏", "⋃", "⋂", "∀", "∃"} then g.kind ++ "(" ++ rows ++ ") " ++ shown(at(g.values, 0))
+            else if g.kind ∈ {"→", "↦"} then "{ " ++ shown(at(g.values, 0)) ++ " ↦ " ++ shown(at(g.values, 1)) ++ " | " ++ rows ++ " }"
             else "{ " ++ shown(at(g.values, 0)) ++ " | " ++ rows ++ " }"
     }
 }
@@ -598,6 +598,7 @@ fn shownMade(x: code.Value, xs: Seq[Term]): Text
         code.IndexAt(_, _, _) ↦ a ++ "[" ++ b ++ "]"
         code.KeysOf(_, _) ↦ "dom(" ++ a ++ ")"
         code.IndicesOf(_, _) ↦ "indices(" ++ a ++ ")"
+        code.SubsetsOf(_, _) ↦ "subsets(" ++ a ++ ")"
         code.IsMember(ty, _) ↦ "(" ++ a ++ " ∈ " ++ report.shown(ty) ++ ")"
         code.HasItem(_, _, _) ↦ "(" ++ b ++ " ∈ " ++ a ++ ")"
         code.Replaced(_, _, _) ↦ "(" ++ a ++ " with " ++ b ++ ")"

@@ -2,6 +2,9 @@
 import re
 
 
+from itertools import combinations
+
+
 class Stopped(Exception):
     """実行時の検査が見つけた違反。型か節と位置。"""
 
@@ -10,7 +13,8 @@ OPERATIONS = {"+": "+", "−": "-", "×": "*", "=": "==", "⇔": "==", "≠": "!
               "∧": "and", "∨": "or", "++": "+", "∪": "|", "∩": "&", "∖": "-", "△": "^", "⊆": "<="}
 # 集め方ごとの、始めの値と、要素ごとの文
 LOOPS = {"filter": ("Group()", "if {x}: {to}[{item}] = None"), "Set": ("Group()", "{to}[{x}] = None"), "Seq": ("()", "{to} += ({x},)"),
-         "→": ("Group()", "assert {x} not in {to}; {to}[{x}] = {y}"), "∑": ("0", "{to} += {x}"), "∏": ("1", "{to} *= {x}"),
+         "→": ("Group()", "assert {x} not in {to}; {to}[{x}] = {y}"), "↦": ("Group()", "{to}.setdefault({x}, {y})"), "⋃": ("Group()", "{to} |= {x}"),
+         "⋂": ("None", "{to} = {x} if {to} is None else {to} & {x}"), "∑": ("0", "{to} += {x}"), "∏": ("1", "{to} *= {x}"),
          "∀": ("True", "{to} = {to} and {x}"), "∃": ("False", "{to} = {to} or {x}")}
 ESCAPES = {"n": "\n", "t": "\t", "r": "\r", "0": "\0"}
 
@@ -66,7 +70,8 @@ class Machine:
         self.types, self.lines = [], []
         self.names = {}
         self.env = {"Case": Case, "Record": Record, "Stopped": Stopped, "T": self.types, "member": self.member,
-                    "chars": characters, "Group": Group, "group": group, "domain": lambda m: Group.fromkeys(m)}
+                    "chars": characters, "Group": Group, "group": group, "domain": lambda m: Group.fromkeys(m),
+                    "subsets": lambda s: [Group.fromkeys(x) for n in range(len(s) + 1) for x in combinations(s, n)]}
         self.subsets = {}
         self.derived = {(str(d["ty"]), d["field"]): f"d{i}" for i, d in enumerate(program["derived"])}
         for i, d in enumerate(program["derived"]):
@@ -141,6 +146,10 @@ class Machine:
                 return f"domain({v(a)})"
             case ("IndicesOf", _, a):
                 return f"Group.fromkeys(range(len({v(a)})))"
+            case ("SubsetsOf", _, a):
+                return f"subsets({v(a)})"
+            case ("AsMany", a, b):
+                return f"(len({v(a)}) == len({v(b)}))"
             case ("Replaced", _, a, b):
                 return f"Group({{**{v(a)}, **{v(b)}}})"
             case ("Fields", ty, xs):
@@ -226,7 +235,7 @@ class Machine:
                     given = "".join(f"e{n}[1] and " for n in exits)
                     self.put(depth, f"if {given}not {v(a)}: raise Stopped(({shown(ty)!r}, {key(place)!r}))")
                 case ("Keep", n, kind, a, place):
-                    test = {"post": f"e{n}[1] and not {v(a)}", "defined": f"e{n}[1] != {v(a)}", "failed": f"e{n}[0] != {v(a)}"}[kind]
+                    test = {"pre": f"not {v(a)}", "post": f"e{n}[1] and not {v(a)}", "defined": f"e{n}[1] != {v(a)}", "failed": f"e{n}[0] != {v(a)}"}[kind]
                     self.put(depth, f"if {test}: raise Stopped(({kind!r}, {key(place)!r}))")
                 case ("Here", _, _):
                     pass
@@ -261,7 +270,7 @@ class Group(dict):
         return all(x in other for x in self)
 
     def __or__(self, other):
-        return Group.fromkeys([*self, *other])
+        return Group({**self, **other})
 
     def __and__(self, other):
         return Group.fromkeys(x for x in self if x in other)

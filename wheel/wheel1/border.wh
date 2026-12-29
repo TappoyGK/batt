@@ -80,27 +80,23 @@ impl fn givenBy(p: meaning.Program, b: meaning.Boundary): names.Term {
 }
 
 impl fn carried(p: meaning.Program, ty: names.Term): Carried {
-    if isCarried(p, ty, []) then formOf(p, ty) else Foreign
+    if isCarried(p, ty, ∅) then formOf(p, ty) else Foreign
 }
 
 // within は、囲んでいる型。自分を含む型は、C の構造体の中に置けない。
-fn isCarried(p: meaning.Program, ty: names.Term, within: Seq[names.Term]): Bool
+fn isCarried(p: meaning.Program, ty: names.Term, within: Set[names.Term]): Bool
     failed ⇔ false
 {
-    if isHeld(within, ty) then false
+    if ty ∈ within then false
     else match formOf(p, ty) {
-        Listed(item) ↦ isPart(p, item, within ++ [ty])
-        Placed(item) ↦ isPart(p, item, within ++ [ty])
-        Fields(xs) ↦ areFields(p, xs, within ++ [ty])
-        Cases(xs) ↦ areCases(p, xs, within ++ [ty])
+        Listed(item) ↦ isPart(p, item, within ∪ {ty})
+        Placed(item) ↦ isPart(p, item, within ∪ {ty})
+        Fields(xs) ↦ areFields(p, xs, within ∪ {ty})
+        Cases(xs) ↦ areCases(p, xs, within ∪ {ty})
         Foreign ↦ false
         _ ↦ true
     }
 }
-
-fn isHeld(xs: Seq[names.Term], ty: names.Term): Bool
-    failed ⇔ false
-≔ seqs.any(xs, x ↦ names.same(x, ty))
 
 fn isPlaced(p: meaning.Program, ty: names.Term): Bool
     failed ⇔ false
@@ -111,21 +107,21 @@ fn isPlaced(p: meaning.Program, ty: names.Term): Bool
     }
 }
 
-fn isPart(p: meaning.Program, ty: names.Term, within: Seq[names.Term]): Bool
+fn isPart(p: meaning.Program, ty: names.Term, within: Set[names.Term]): Bool
     failed ⇔ false
 {
     if isPlaced(p, ty) then false else isCarried(p, ty, within)
 }
 
-fn areFields(p: meaning.Program, xs: Seq[Field], within: Seq[names.Term]): Bool
+fn areFields(p: meaning.Program, xs: Seq[Field], within: Set[names.Term]): Bool
     failed ⇔ false
 ≔ seqs.all(xs, x ↦ isPart(p, x.ty, within))
 
-fn areCases(p: meaning.Program, xs: Seq[Case], within: Seq[names.Term]): Bool
+fn areCases(p: meaning.Program, xs: Seq[Case], within: Set[names.Term]): Bool
     failed ⇔ false
 ≔ seqs.all(xs, x ↦ areParts(p, x.parts, within))
 
-fn areParts(p: meaning.Program, xs: Seq[names.Term], within: Seq[names.Term]): Bool
+fn areParts(p: meaning.Program, xs: Seq[names.Term], within: Set[names.Term]): Bool
     failed ⇔ false
 ≔ seqs.all(xs, x ↦ isPart(p, x, within))
 
@@ -344,7 +340,7 @@ fn foreignIn(p: meaning.Program, xs: Seq[names.Term], i: ℕ): Seq[names.Term]
     failed ⇔ false
 {
     if i ∉ indices(xs) then []
-    else if isPart(p, xs[i], []) then foreignIn(p, xs, i + 1)
+    else if isPart(p, xs[i], ∅) then foreignIn(p, xs, i + 1)
     else [xs[i]]
 }
 
@@ -353,7 +349,7 @@ fn foreignResult(p: meaning.Program, b: meaning.Boundary): Seq[names.Term]
     failed ⇔ false
 {
     let ty: names.Term ≔ givenBy(p, b)
-    if ¬isCarried(p, ty, []) ∨ (b.operates ∧ (isPlaced(p, ty) ∨ isConditional(p, ty))) then [ty] else []
+    if ¬isCarried(p, ty, ∅) ∨ (b.operates ∧ (isPlaced(p, ty) ∨ isConditional(p, ty))) then [ty] else []
 }
 
 // 範囲のほかの条件を持つか。操作の結果では、C が返した値について条件を調べられない。
@@ -478,7 +474,7 @@ fn isSame(s: Text, i: ℕ, end: Text, k: ℕ): Bool
 // done は書いた型の名前、others は使う型を持つほかのファイル。numbers は整数か真偽値を使うこと
 record Writing {
     file: Text
-    done: Seq[Text]
+    done: Set[Text]
     others: Seq[Text]
     numbers: Bool
     out: Text
@@ -489,7 +485,7 @@ impl fn header(p: meaning.Program, file: Text): Header {
     if 0 ∈ indices(problems) then Unmade(problems[0])
     else
         let start: Text ≔ "// Made by wheel1 from " ++ file ++ ".\n#pragma once\n#include \"wheel.h\"\n"
-        let own: Writing ≔ ownFrom(p, Writing { file ≔ file, done ≔ [], others ≔ holdersOf(p, file, 0, []), numbers ≔ false, out ≔ "" })
+        let own: Writing ≔ ownFrom(p, Writing { file ≔ file, done ≔ ∅, others ≔ holdersOf(p, file, 0, []), numbers ≔ false, out ≔ "" })
         let all: Writing ≔ usedFrom(p, own)
         let entities: Text ≔ resourceTypes(p.resources, file, 0, othersFrom(all.others, file, 0, if all.numbers then start ++ "#include \"numbers.h\"\n" else start) ++ "\n")
         Made(prototypesFrom(p, file, 0, entities ++ all.out))
@@ -532,7 +528,7 @@ fn provided(p: meaning.Program, ty: names.Term, w: Writing): Writing
 {
     let name: Text ≔ typeName(ty)
     let base: Seq[names.Term] ≔ if isSubset(ty) then shape.partsOf(ty) else []
-    if isAmong(w.done, name) then w
+    if name ∈ w.done then w
     else if 0 ∈ indices(base) then provided(p, base[0], w)
     else match carried(p, ty) {
         Hidden ↦ written(w, name, "\n" ++ ended(name, "typedef const struct " ++ name ++ "__Value *"))
@@ -564,7 +560,7 @@ fn numbered(w: Writing): Writing
 fn written(w: Writing, name: Text, text: Text): Writing
     failed ⇔ false
 {
-    w with { done ≔ w.done ++ [name], out ≔ w.out ++ text }
+    w with { done ≔ w.done ∪ {name}, out ≔ w.out ++ text }
 }
 
 fn ended(name: Text, start: Text): Text

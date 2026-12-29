@@ -797,6 +797,12 @@ typedef struct { uint64_t first, len; } wh_run;
 // Where the items of a whole block are looked at before it is known whether all of them are as usual.
 #define WH_FLAT_COMPARE(x, OP, y) ({ const wh_int wh_x = (x), wh_y = (y); wh_odd |= wh_is_big(wh_x) | wh_is_big(wh_y); wh_x.small OP wh_y.small; })
 
+// The number of the subsets of a set.
+[[maybe_unused]] static size_t wh_subsets(size_t len) {
+    if (len > 62) wh_stop("too many subsets to try");
+    return (size_t)1 << len;
+}
+
 // A set holds each item once, in an order that has no meaning.
 #define WH_SET(N, T, K) \
     WH_ITEMS(N, T, wh_table) \
@@ -832,6 +838,13 @@ typedef struct { uint64_t first, len; } wh_run;
         wh_t##N c = { .len = 0 }; \
         for (size_t i = 0; i < a.len; i++) \
             if (wh_has_##N(b, a.items[i]) == has) c = wh_push_##N(c, a.items[i]); \
+        return c; \
+    } \
+    /* The subset of a with the items whose bits are 1 in n. */ \
+    [[maybe_unused]] static wh_t##N wh_subset_##N(wh_t##N a, uint64_t n) { \
+        wh_t##N c = { .len = 0 }; \
+        for (size_t i = 0; i < a.len; i++) \
+            if (n >> i & 1) c = wh_push_##N(c, a.items[i]); \
         return c; \
     } \
     /* The items that a host made, which all differ. They are not copied. */ \
@@ -940,6 +953,14 @@ typedef struct { uint64_t first, len; } wh_run;
     } \
     /* The key is a new one. */ \
     [[maybe_unused]] static wh_t##N wh_put_##N(wh_t##N a, KT key, VT value) { return wh_push_##N(a, (wh_p##N){ key, value }); } \
+    /* The first value of a key stays. */ \
+    [[maybe_unused]] static wh_t##N wh_fresh_##N(wh_t##N a, KT key, VT value) { return wh_row_##N(a, key) < a.len ? a : wh_put_##N(a, key, value); } \
+    /* No key is in both. */ \
+    [[maybe_unused]] static wh_t##N wh_union_##N(wh_t##N a, wh_t##N b) { \
+        if (a.len == 0) return b; \
+        for (size_t i = 0; i < b.len; i++) a = wh_push_##N(a, b.items[i]); \
+        return a; \
+    } \
     [[maybe_unused]] static wh_t##N wh_over_##N(wh_t##N a, wh_t##N b) { \
         wh_t##N c = { .len = 0 }; \
         WH_SEE("copy", a.len * sizeof(wh_p##N)); \

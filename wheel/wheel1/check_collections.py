@@ -184,7 +184,7 @@ f | -3 | ret 203
 fn f(n: ℤ): ℤ ⇀ ℤ
 ---
 impl fn f(n: ℤ): ℤ ⇀ ℤ ≔ { n ↦ 1, 2 ↦ 3 }
-=== unsupported
+=== contract
 
 fn f(n: ℤ): ℤ
 ---
@@ -282,6 +282,13 @@ impl fn f(n: ℤ): ℤ {
 === accept
 f | 1 | ret 110
 f | 10 | ret 120
+
+fn f(s: Set[ℕ], t: Set[ℤ], m: s → ℕ): ℤ ⇀ ℤ
+---
+impl fn f(s: Set[ℕ], t: Set[ℤ], m: s → ℕ): ℤ ⇀ ℤ ≔ { x ↦ 0 | x ∈ dom(m) ∧ (∀y, u ∈ (⋃(z ∈ s | x = x) t). y = u) }
+=== accept
+f | {1, 2} | {5} | {1 ↦ 0, 2 ↦ 0} | ret {1 ↦ 0, 2 ↦ 0}
+f | {1, 2} | {5, 6} | {1 ↦ 0, 2 ↦ 0} | ret {}
 
 fn f(n: ℤ): ℤ
 ---
@@ -466,13 +473,15 @@ class Make:
 
     def group(self, deep, names):
         r = self.r
-        way = r.choice(["s", "s", "t", "dom", "∪", "∩", "∖", "△", "filter", "filter", "each", "each", "items"]) if deep else r.choice(["s", "t", "dom"])
+        way = r.choice(["s", "s", "t", "dom", "∪", "∩", "∖", "△", "filter", "filter", "each", "each", "items", "⋃", "⋃", "⋂"]) if deep else r.choice(["s", "t", "dom"])
         if way in JOIN:
             return (way, self.group(deep - 1, names), self.group(deep - 1, names))
         if way == "items":
             return ("items", *(self.number(deep - 1, names) for _ in range(r.randint(1, 3))))
-        if way in ("filter", "each"):
+        if way in ("filter", "each", "⋃", "⋂"):
             over, x, inner = self.range(deep - 1, names)
+            if way in "⋃⋂":
+                return (way, over, x, self.maybe(deep - 1, inner), self.group(deep - 1, inner))
             if way == "filter":
                 return (way, over, x, self.test(deep - 1, inner))
             return (way, over, x, self.maybe(deep - 1, inner), self.number(deep - 1, inner))
@@ -481,7 +490,15 @@ class Make:
     def table(self, deep, names):
         if self.r.random() < .15:
             return ("name", "m")
+        deep = max(deep, 1)
+        way = self.r.random()
+        if way < .15 and deep > 1:
+            return ("unite", self.table(deep - 1, names), self.table(deep - 1, names))
+        if way < .25:
+            return ("pairs", *(self.number(deep - 1, names) for _ in range(4)))
         over, x, inner = self.range(deep - 1, names)
+        if way < .5:
+            return ("keyed", over, x, self.maybe(deep - 1, inner), self.number(deep - 1, inner), self.number(deep - 1, inner))
         return ("table", over, x, self.maybe(deep - 1, inner), self.number(deep - 1, inner))
 
     def maybe(self, deep, names):
@@ -489,13 +506,21 @@ class Make:
 
     def test(self, deep, names):
         r = self.r
-        way = r.choice(["<", "≤", "=", "≠", "∈", "∈", "⊆", "same", "∀", "∃", "∧", "∨", "¬"]) if deep else r.choice(["<", "=", "∈"])
+        way = r.choice(["<", "≤", "=", "≠", "∈", "∈", "⊆", "same", "∀", "∃", "∀∀", "∃∃", "∀⊆", "∃⊆", "∧", "∨", "¬"]) if deep else r.choice(["<", "=", "∈"])
         if way in TEST:
             return (way, self.number(max(deep - 1, 0), names), self.number(max(deep - 1, 0), names))
         if way == "∈":
             return (way, self.number(max(deep - 1, 0), names), self.group(max(deep - 1, 0), names))
         if way in ("⊆", "same"):
             return (way, self.group(deep - 1, names), self.group(deep - 1, names))
+        if way in ("∀⊆", "∃⊆"):
+            # 部分集合の名前は、数としては使わず、範囲としてだけ使う。
+            part, x = self.name(), self.name()
+            return (way, self.group(deep - 1, names), part, x, self.test(deep - 1, names + [(x, False)]))
+        if way in ("∀∀", "∃∃"):
+            over, x, inner = self.range(deep - 1, names)
+            y = self.name()
+            return (way, over, x, y, self.test(deep - 1, inner + [(y, inner[-1][1])]))
         if way in "∀∃":
             over, x, inner = self.range(deep - 1, names)
             return (way, over, x, self.test(deep - 1, inner))
@@ -525,6 +550,18 @@ def text(e):
             return f"{{ {head}{text(y)} | {x} ∈ {text(over)}{' ∧ ' + text(test) if test else ''} }}"
         case (("∀" | "∃") as w, over, x, test):
             return f"({w}{x} ∈ {text(over)}. {text(test)})"
+        case (("⋃" | "⋂") as w, over, x, test, y):
+            return f"({w}({x} ∈ {text(over)}{' | ' + text(test) if test else ''}) {text(y)})"
+        case ("keyed", over, x, test, k, y):
+            return f"{{ {text(k)} ↦ {text(y)} | {x} ∈ {text(over)}{' ∧ ' + text(test) if test else ''} }}"
+        case ("pairs", a, b, c, d):
+            return f"{{ {text(a)} ↦ {text(b)}, {text(c)} ↦ {text(d)} }}"
+        case ("unite", a, b):
+            return f"({text(a)} ∪ {text(b)})"
+        case (("∀⊆" | "∃⊆") as w, over, part, x, test):
+            return f"({w[0]}{part} ⊆ {text(over)}. {'∃' if w[0] == '∀' else '∀'}{x} ∈ {part}. {text(test)})"
+        case (("∀∀" | "∃∃") as w, over, x, y, test):
+            return f"({w[0]}{x}, {y} ∈ {text(over)}. {text(test)})"
         case ("¬", a):
             return f"(¬{text(a)})"
         case ("same", a, b):
@@ -532,6 +569,35 @@ def text(e):
         case (w, a, b):
             return f"({text(a)} {w} {text(b)})"
     raise ValueError(e)
+
+
+class Broken(Exception):
+    """組み込みの演算の条件を破った。"""
+
+
+class Unsure(Exception):
+    """答えの決まった量化の、残りの要素が条件を破る。違反を報告しても、打ち切ってもよい。"""
+
+
+def settled(way, tests):
+    """すべての要素を調べた量化。tests は、要素ごとに真偽を返す関数。"""
+    found, broken = [], False
+    for test in tests:
+        try:
+            found.append(test())
+        except Broken:
+            broken = True
+    ends = way == "∃"
+    if broken:
+        raise Unsure if ends in found else Broken
+    return ends if ends in found else not ends
+
+
+def keyed(pairs):
+    pairs = list(pairs)
+    if len(dict(pairs)) < len(pairs):
+        raise Broken
+    return dict(pairs)
 
 
 def evaluate(e, env):
@@ -567,10 +633,29 @@ def evaluate(e, env):
             return frozenset(evaluate(y, inner) for _, inner in each(over, x) if test is None or evaluate(test, inner))
         case ("table", over, x, test, y):
             return {k: evaluate(y, inner) for k, inner in each(over, x) if test is None or evaluate(test, inner)}
-        case ("∀", over, x, test):
-            return all(evaluate(test, inner) for _, inner in each(over, x))
-        case ("∃", over, x, test):
-            return any(evaluate(test, inner) for _, inner in each(over, x))
+        case (("⋃" | "⋂") as w, over, x, test, y):
+            chosen = [inner for _, inner in each(over, x) if test is None or evaluate(test, inner)]
+            if w == "⋂" and not chosen:
+                raise Broken
+            found = [evaluate(y, inner) for inner in chosen]
+            return frozenset().union(*found) if w == "⋃" else frozenset.intersection(*found)
+        case ("keyed", over, x, test, k, y):
+            chosen = [inner for _, inner in each(over, x) if test is None or evaluate(test, inner)]
+            return keyed((evaluate(k, inner), evaluate(y, inner)) for inner in chosen)
+        case ("pairs", a, b, c, d):
+            return keyed([(v(a), v(b)), (v(c), v(d))])
+        case ("unite", a, b):
+            return keyed([*v(a).items(), *v(b).items()])
+        case (("∀⊆" | "∃⊆") as w, over, _, x, test):
+            whole = v(over)
+            parts = [part for n in range(len(whole) + 1) for part in itertools.combinations(whole, n)]
+            other = "∃" if w[0] == "∀" else "∀"
+            return settled(w[0], [lambda part=part: settled(other, [lambda y=y: evaluate(test, env | {x: y}) for y in part]) for part in parts])
+        case (("∀∀" | "∃∃") as w, over, x, y, test):
+            whole = v(over)
+            return settled(w[0], [lambda a=a: settled(w[0], [lambda b=b: evaluate(test, env | {x: a, y: b}) for b in whole]) for a in whole])
+        case (("∀" | "∃") as w, over, x, test):
+            return settled(w, [lambda inner=inner: evaluate(test, inner) for _, inner in each(over, x)])
         case ("¬", a):
             return not v(a)
         case ("∧", a, b):
@@ -640,7 +725,12 @@ class Function:
         return {"m.spec.wh": spec, "m.wh": f"impl fn same(v: {shape}): {shape} ≔ v\nimpl {head} ≔ {body}\n"}
 
     def outcome(self, env):
-        v = evaluate(self.value, env)
+        try:
+            v = evaluate(self.value, env)
+        except Broken:
+            return "pre"
+        except Unsure:
+            return None
         if not self.member(v, env):
             return self.returns.replace(" ", "").replace("s", "$1")
         if self.claim and evaluate(self.claim, env) != v:
@@ -683,13 +773,14 @@ def guess(x):
     if kind == "accept":
         machine = Machine(meaning)
         for env in INPUTS:
-            if p := by_steps(machine, "probe", arguments(env), f.outcome(env)):
+            want = f.outcome(env)
+            if want is not None and (p := by_steps(machine, "probe", arguments(env), want)):
                 problems.append(p)
                 break
-        calls = [("probe", arguments(env), f.outcome(env)) for env in random.Random(seed).sample(INPUTS, CALLS)]
+        calls = [("probe", arguments(env), f.outcome(env)) for env in random.Random(seed).sample(INPUTS, CALLS) if f.outcome(env) is not None]
         kind = "accept, checked" if detail else "accept"
     elif kind in ("membership", "contract"):
-        if all(isinstance(f.outcome(env), tuple) for env in INPUTS):
+        if all(f.outcome(env) is None or isinstance(f.outcome(env), tuple) for env in INPUTS):
             problems.append(f"{kind} {detail} without a counterexample")
     elif kind != "unsupported":
         problems.append(f"{kind} {detail}")

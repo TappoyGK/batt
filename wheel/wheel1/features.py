@@ -316,9 +316,14 @@ FEATURES = [
         f("s: Set[ℤ]", "Bool", "∀x ∈ s. x > 0", ("{1, 2}", "ret true")),
         f("s: Set[ℤ]", "Bool", "∃x ∈ s. x > 1", ("{1, 2}", "ret true")),
         f("s: Set[ℤ]", "Bool", "∀x, y ∈ s. x + y > 0", ("{1, 2}", "ret true")),
-        f("s: Set[ℤ]", "Bool", "∀x ⊆ s. (∑(p ∈ x) p) < 9", ("{1, 2}", "ret true"))]),
+        f("s: Set[ℤ]", "Bool", "∀x ⊆ s. (∑(p ∈ x) p) < 9", ("{1, 2}", "ret true")),
+        f("s: Set[ℤ]", "Bool", "∃x, y ∈ s. x + y = 5", ("{1, 4}", "ret true"), ("{1, 2}", "ret false"), ("{}", "ret false")),
+        f("s: Set[ℤ]", "Bool", "∃x ⊆ s. (∑(p ∈ x) p) = 7", ("{1, 2, 4}", "ret true"), ("{}", "ret false")),
+        f("m: ℤ ⇀ ℤ", "Bool", "∀t ⊆ dom(m). ∀k ∈ t. m[k] > 0", ("{1 ↦ 2}", "ret true"), ("{1 ↦ 0}", "ret false"))]),
     ("06§3", "契約に書く無限の範囲の量化", [
-        f("n: ℤ", "ℕ", "n × n", ("3", "ret 9"), contract=FAILS + "; post ∀k ∈ ℕ. k + result ≥ result")]),
+        f("n: ℤ", "ℕ", "n × n", ("3", "ret 9"), contract=FAILS + "; post ∀k ∈ ℕ. k + result ≥ result"),
+        f("n: ℕ", "ℕ", "n", ("3", "ret 3"), contract=FAILS + "; post ∀a, b ∈ ℕ. a + b + result ≥ a"),
+        f("n: ℤ", "ℤ", "n", ("3", "ret 3"), contract=FAILS + "; post ¬(∃k ∈ ℕ. k < 0)")]),
     ("06§4", "列と文字", [
         f("xs: Seq[ℤ]", "Seq[ℤ]", "xs ++ [1]", ("[0]", "ret [0, 1]")),
         f("c: Char", "ℤ", "{\n    let Code(n) ≔ c\n    n\n}", ("Code(65)", "ret 65")),
@@ -329,15 +334,24 @@ FEATURES = [
         f("a: Set[ℤ], b: Set[ℤ]", "Bool", "a ⊆ b", ("{1}, {1, 2}", "ret true"))]),
     ("06§4", "写像の演算", [
         f("m: ℤ ⇀ ℤ", "Set[ℤ]", "dom(m)", ("{1 ↦ 2}", "ret {1}")),
-        f("m: ℤ ⇀ ℤ, n: ℤ ⇀ ℤ", "ℤ ⇀ ℤ", "if dom(m) ∩ dom(n) = ∅ then m ∪ n else m", ("{1 ↦ 2}, {3 ↦ 4}", "ret {1 ↦ 2, 3 ↦ 4}"))]),
+        f("m: ℤ ⇀ ℤ, n: ℤ ⇀ ℤ", "ℤ ⇀ ℤ", "if dom(m) ∩ dom(n) = ∅ then m ∪ n else m", ("{1 ↦ 2}, {3 ↦ 4}", "ret {1 ↦ 2, 3 ↦ 4}")),
+        f("m: ℤ ⇀ ℤ, k: ℤ", "ℤ ⇀ ℤ", "if k ∈ dom(m) then m else m ∪ {k ↦ 0}", ("{1 ↦ 2}, 3", "ret {1 ↦ 2, 3 ↦ 0}"), ("{1 ↦ 2}, 1", "ret {1 ↦ 2}")),
+        f("m: ℤ ⇀ ℤ, n: ℤ ⇀ ℤ", "ℤ ⇀ ℤ", "g(m) ∪ n", ("{1 ↦ 2}, {3 ↦ 4}", "ret {1 ↦ 2, 3 ↦ 4}"), more="fn g(m: ℤ ⇀ ℤ): ℤ ⇀ ℤ\n    failed ⇔ false\n≔ m\n"),
+        f("n: ℤ", "ℤ ⇀ ℤ", "{n ↦ 1} ∪ {n ↦ 2}", want="reject"),
+        f("n: ℤ", "ℤ", "{\n    let m: ℤ ⇀ ℤ ≔ {1 ↦ n} ∪ {2 ↦ n + 1}\n    m[2] − m[1]\n}", ("5", "ret 1"), contract=FAILS + "; post result = 1")]),
     ("06§4", "集合と写像の内包", [
         f("s: Set[ℤ]", "Set[ℤ]", "{ x ∈ s | x > 1 }", ("{1, 2}", "ret {2}")),
         f("s: Set[ℤ]", "Set[ℤ]", "{ x × x | x ∈ s ∧ x > 1 }", ("{1, 2}", "ret {4}")),
         f("s: Set[ℤ]", "ℤ ⇀ ℤ", "{ x ↦ x + 1 | x ∈ s ∧ x > 1 }", ("{1, 2}", "ret {2 ↦ 3}")),
         f("s: Set[ℤ]", "ℤ ⇀ ℤ", "{ x + 1 ↦ x | x ∈ s }", ("{1, 2}", "ret {2 ↦ 1, 3 ↦ 2}")),
-        f("s: Set[ℤ]", "ℤ ⇀ ℤ", "{ x × x ↦ 1 | x ∈ s }", ("{1, 2}", "ret {1 ↦ 1, 4 ↦ 1}"))]),
+        f("s: Set[ℤ]", "ℤ ⇀ ℤ", "{ x × x ↦ 1 | x ∈ s }", ("{1, 2}", "ret {1 ↦ 1, 4 ↦ 1}")),
+        f("s: Set[ℤ]", "ℤ", "{\n    let m: ℤ ⇀ ℤ ≔ { x + 1 ↦ x | x ∈ s }\n    ∑(x ∈ s) m[x + 1]\n}", ("{1, 2}", "ret 3"))]),
     ("06§4", "キーを計算する写像のリテラル", [f("n: ℤ", "ℤ ⇀ ℤ", "{n ↦ 1, n + 1 ↦ 2}", ("1", "ret {1 ↦ 1, 2 ↦ 2}")),
                                 f("n: ℤ, k: ℤ", "ℤ ⇀ ℤ", "{\n    let a: ℤ ≔ g(n)\n    {a ↦ 1, k ↦ 2}\n}", ("1, 3", "ret {1 ↦ 1, 3 ↦ 2}"), more="fn g(n: ℤ): ℤ\n    failed ⇔ false\n≔ n\n")]),
+    ("06§4", "重なるキーの拒否", [
+        f("n: ℤ", "ℤ ⇀ ℤ", "{1 ↦ 7, 1 ↦ 7}", want="reject"),
+        f("a: ℤ, b: ℤ", "ℤ ⇀ ℤ", "{a ↦ 7, b ↦ 7}", want="reject"),
+        f("a: ℤ, b: ℤ", "ℤ ⇀ ℤ", "if a = b then {a ↦ 0} else {a ↦ 7, b ↦ 8}", ("1, 2", "ret {1 ↦ 7, 2 ↦ 8}"))]),
     ("06§4", "列の内包", [
         f("xs: Seq[ℤ]", "Seq[ℤ]", "[ xs[i] × 2 | i ∈ indices(xs) ]", ("[1, 2]", "ret [2, 4]")),
         f("xs: Seq[ℤ]", "Seq[ℤ]", "[ xs[i] | i ∈ indices(xs) ∧ xs[i] > 1 ]", ("[1, 2]", "ret [2]"))]),
@@ -348,7 +362,10 @@ FEATURES = [
         f("s: Set[ℚ]", "ℚ", "∏(x ∈ s) x", ("{0.5, 0.25}", "ret 0.125"))]),
     ("06§5", "⋃ と ⋂", [
         f("s: Set[ℤ]", "Set[ℤ]", "⋃(x ∈ s) {x, x + 1}", ("{1, 2}", "ret {1, 2, 3}")),
-        f("s: { t ∈ Set[ℤ] | t ≠ ∅ }", "Set[ℤ]", "⋂(x ∈ s) {x, x + 1}", ("{1, 2}", "ret {2}"))]),
+        f("s: { t ∈ Set[ℤ] | t ≠ ∅ }", "Set[ℤ]", "⋂(x ∈ s) {x, x + 1}", ("{1, 2}", "ret {2}")),
+        f("s: Set[ℤ]", "Set[ℤ]", "if s = ∅ then ∅ else ⋂(x ∈ s) {x, x + 1}", ("{}", "ret {}"), ("{1, 2}", "ret {2}")),
+        f("m: ℤ ⇀ Set[ℕ]", "Set[ℕ]", "⋃(k ∈ dom(m)) m[k]", ("{1 ↦ {2, 3}, 2 ↦ {3}}", "ret {2, 3}")),
+        f("s: Set[ℤ]", "Set[ℤ]", "⋃(x ∈ s) ⋃(y ∈ s) {x × y}", ("{2, 3}", "ret {4, 6, 9}"))]),
     ("06§6", "利用者の + と −", [
         f("h: Health, d: Damage", "Health", "h − d", ("Hp(2), Power(3)", "ret Hp(0)"), types=HEALTH, public=f"fn (−)(h: Health, d: Damage): Health\n    {FAILS}\n",
           more="impl fn (−)(h: Health, d: Damage): Health {\n    let Hp(n) ≔ h\n    let Power(x) ≔ d\n    Hp(if n < x then 0 else n − x)\n}\n")]),

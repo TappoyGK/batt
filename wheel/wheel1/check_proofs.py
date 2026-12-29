@@ -156,6 +156,14 @@ def written():
     loop = altered("proofs")
     loop["counter.wh"] = "use client\n" + loop["counter.wh"].replace("assert h ≥ 1", "client.smaller(h)")
     yield "proofs in a circle", loop, (), "proof", None
+    # 偽の結論を、輪になった証明が互いの根拠にする。どの長さの輪でも拒否する。
+    for size in (2, 3, 4):
+        ring = {}
+        for i in range(size):
+            to = f"r{(i + 1) % size}"
+            ring[f"r{i}.spec.wh"] = "proof p(n: ℤ)\n    post n > 0\n"
+            ring[f"r{i}.wh"] = f"use {to}\nimpl proof p(n: ℤ) {{\n{to}.p(n)\n}}\n"
+        yield f"a circle of {size} proofs", ring, (), "proof", None
 
 
 FS = """effect Fs

@@ -27,6 +27,7 @@ type Value ≔
     | ValueAt(names.Term, Value, Value)           // 写像の型、写像、キー
     | KeysOf(names.Term, Value)                   // 写像の型
     | IndicesOf(names.Term, Value)                // 列の型
+    | SubsetsOf(names.Term, Value)                // 集合の型。Loop の範囲にだけ現れる
     | AsMany(Value, Value)                        // 集合か写像の、要素の数が同じか
     | Replaced(names.Term, Value, Value)          // 写像の型、元の写像、置き換える対応
     | Given(Value)                                // 呼び出し先に渡し切る実引数。この後では使わない
@@ -94,7 +95,8 @@ record Rows {
 // Operation の "∸" は、下限を 0 とする引き算。最適化だけが作る。
 // Loop の集め方は次のどれか。
 //   filter  値が真の要素の集合      Set  値の集合      Seq  範囲の順の値の列      →  要素から値への写像
-//   ∑ ∏  総和と総積      ∀ ∃  条件の全部、どれか
+//   ↦  計算したキーから値への写像。キーが重なれば先の対応を残す
+//   ∑ ∏  総和と総積      ⋃ ⋂  和集合と共通部分      ∀ ∃  条件の全部、どれか
 
 // condition は Variable(1) についての条件
 record Subset {

@@ -13,7 +13,7 @@ python3 -B wheel/wheel1/check_features.py tmp/wheel/wheel --write    # 表を書
 - 表の後には、処理系が未対応と答える理由のうち、例が触れていないものを並べる。推論で示せないだけのものと、通常は出ないものを含む。
 
 <!-- ここから check_features.py が書く -->
-規則 100 件のうち、済み 78、一部 10、未実装 12。例は 268 個のうち 240 個が通る。
+規則 101 件のうち、済み 86、一部 5、未実装 10。例は 284 個のうち 266 個が通る。
 
 | 仕様 | 規則 | 状態 | 通る例 | 足りないもの |
 | --- | --- | --- | --- | --- |
@@ -44,7 +44,7 @@ python3 -B wheel/wheel1/check_features.py tmp/wheel/wheel --write    # 表を書
 | [03§5](../design/spec/03-declarations.md) | 直和型、再帰する直和型 | 済み | 1/1 |  |
 | [03§5](../design/spec/03-declarations.md) | 型引数を持つデータ | 済み | 5/5 |  |
 | [03§5](../design/spec/03-declarations.md) | レコードの計算で決まる項目 | 済み | 7/7 |  |
-| [03§5](../design/spec/03-declarations.md) | 計算で決まる項目を型に使う | 一部 | 1/2 | `⋃` |
+| [03§5](../design/spec/03-declarations.md) | 計算で決まる項目を型に使う | 済み | 2/2 |  |
 | [03§5](../design/spec/03-declarations.md) | 項目の型が前の項目に依存するレコード | 済み | 1/1 |  |
 | [03§5](../design/spec/03-declarations.md) | 項目の条件が前の項目を使うレコード | 済み | 10/10 |  |
 | [03§2](../design/spec/03-declarations.md) | entry[…] と impl[…] | 済み | 1/1 |  |
@@ -72,16 +72,17 @@ python3 -B wheel/wheel1/check_features.py tmp/wheel/wheel --write    # 表を書
 | [06§2](../design/spec/06-operations.md) | ℚ の計算 | 済み | 15/15 |  |
 | [06§2](../design/spec/06-operations.md) | 値の等値 | 済み | 4/4 |  |
 | [06§3](../design/spec/06-operations.md) | 真偽の演算 | 済み | 1/1 |  |
-| [06§3](../design/spec/06-operations.md) | 量化 ∀ ∃ | 一部 | 2/4 | `this quantifier` |
-| [06§3](../design/spec/06-operations.md) | 契約に書く無限の範囲の量化 | 未実装 | 0/1 | `this quantifier` |
+| [06§3](../design/spec/06-operations.md) | 量化 ∀ ∃ | 済み | 7/7 |  |
+| [06§3](../design/spec/06-operations.md) | 契約に書く無限の範囲の量化 | 済み | 3/3 |  |
 | [06§4](../design/spec/06-operations.md) | 列と文字 | 済み | 3/3 |  |
 | [06§4](../design/spec/06-operations.md) | 集合の演算 | 済み | 3/3 |  |
-| [06§4](../design/spec/06-operations.md) | 写像の演算 | 一部 | 1/2 | `an operation on maps` |
-| [06§4](../design/spec/06-operations.md) | 集合と写像の内包 | 一部 | 3/5 | `a map whose keys are computed` |
-| [06§4](../design/spec/06-operations.md) | キーを計算する写像のリテラル | 一部 | 1/2 | `deciding whether these keys are different` |
+| [06§4](../design/spec/06-operations.md) | 写像の演算 | 済み | 6/6 |  |
+| [06§4](../design/spec/06-operations.md) | 集合と写像の内包 | 済み | 6/6 |  |
+| [06§4](../design/spec/06-operations.md) | キーを計算する写像のリテラル | 済み | 2/2 |  |
+| [06§4](../design/spec/06-operations.md) | 重なるキーの拒否 | 済み | 3/3 |  |
 | [06§4](../design/spec/06-operations.md) | 列の内包 | 済み | 2/2 |  |
 | [06§5](../design/spec/06-operations.md) | ∑ と ∏ | 済み | 4/4 |  |
-| [06§5](../design/spec/06-operations.md) | ⋃ と ⋂ | 未実装 | 0/2 | `⋃`、`⋂` |
+| [06§5](../design/spec/06-operations.md) | ⋃ と ⋂ | 済み | 5/5 |  |
 | [06§6](../design/spec/06-operations.md) | 利用者の + と − | 済み | 1/1 |  |
 | [07§2](../design/spec/07-evaluation.md) | ret、fail、none の四つの出口 | 済み | 1/1 |  |
 | [07§2](../design/spec/07-evaluation.md) | 束縛の枝から関数を出る | 済み | 2/2 |  |
@@ -118,7 +119,7 @@ python3 -B wheel/wheel1/check_features.py tmp/wheel/wheel --write    # 表を書
 | [10§3](../design/spec/10-tests.md) | 作用を持つ関数の探索 | 未実装 | 0/1 | `a search of a function with effects` |
 | [10§3](../design/spec/10-tests.md) | 個体を受け取る関数の探索 | 未実装 | 0/1 | `trying every value of Set[m.P]` |
 
-例が触れていない未対応の理由は 63 種類ある。
+例が触れていない未対応の理由は 64 種類ある。
 
 - ` in a function shared with C`
 - `? in a call in a proof`
@@ -142,6 +143,7 @@ python3 -B wheel/wheel1/check_features.py tmp/wheel/wheel --write    # 表を書
 - `a function that keeps this value`
 - `a function written in a contract`
 - `a map defined on a whole type`
+- `a proof about every value of a type`
 - `a proof that needs more than this to show the next condition`
 - `a proof that the calls of this trace end`
 - `a proof that this function makes the calls of its trace`
@@ -159,7 +161,7 @@ python3 -B wheel/wheel1/check_features.py tmp/wheel/wheel --write    # 表を書
 - `created`
 - `deciding whether a call keeps the pre of the function`
 - `deciding whether the function keeps this`
-- `deciding whether this divisor is 0`
+- `deciding whether these keys are different`
 - `deciding whether this function fits the type that receives it`
 - `leaving a function in a proof`
 - `match on this type`

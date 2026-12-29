@@ -22,6 +22,7 @@ impl fn childrenOf(x: code.Value): Seq[code.Value] {
         code.ValueAt(_, a, b) ↦ [a, b]
         code.KeysOf(_, a) ↦ [a]
         code.IndicesOf(_, a) ↦ [a]
+        code.SubsetsOf(_, a) ↦ [a]
         code.AsMany(a, b) ↦ [a, b]
         code.Replaced(_, a, b) ↦ [a, b]
         code.Given(a) ↦ [a]
@@ -61,6 +62,7 @@ impl fn rebuilt(x: code.Value, parts: Seq[code.Value]): code.Value {
         code.ValueAt(ty, _, _) ↦ code.ValueAt(ty, a, b)
         code.KeysOf(ty, _) ↦ code.KeysOf(ty, a)
         code.IndicesOf(ty, _) ↦ code.IndicesOf(ty, a)
+        code.SubsetsOf(ty, _) ↦ code.SubsetsOf(ty, a)
         code.AsMany(_, _) ↦ code.AsMany(a, b)
         code.Replaced(ty, _, _) ↦ code.Replaced(ty, a, b)
         code.Given(_) ↦ code.Given(a)

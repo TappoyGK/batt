@@ -321,6 +321,7 @@ fn visit(l: Layout, x: code.Value): Layout
         code.HasItem(ty, a, b) ↦ visit(visit(add(l, ty), a), b)
         code.ValueAt(ty, a, b) ↦ visit(visit(add(l, ty), a), b)
         code.KeysOf(ty, a) ↦ visit(add(l, ty), a)
+        code.SubsetsOf(ty, a) ↦ visit(add(l, ty), a)
         code.AsMany(a, b) ↦ visit(visit(l, a), b)
         code.IndicesOf(ty, a) ↦ visit(add(add(l, ty), setOf(names.Word("ℤ"))), a)
         code.Replaced(ty, a, b) ↦ visit(visit(add(l, ty), a), b)
