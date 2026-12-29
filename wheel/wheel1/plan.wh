@@ -32,7 +32,7 @@ fn entered(p: meaning.Program, x: Rewriting, i: ℕ): Rewriting
                 accepts ≔ f.accepts, known ≔ f.known, body ≔ f.body, owned ≔ f.owned, outset ≔ [b]
             }
             entered(p, Rewriting {
-                functions ≔ replacedFunction(x.functions, i, g, 0, [])
+                functions ≔ replacedFunction(x.functions, i, g)
                 notes ≔ x.notes ++ [Note {
                     layer ≔ Plan, function ≔ i, own ≔ false, at ≔ f.at
                     what ≔ "called from outside, h" ++ spelling.decimal(i) ++ " tests the arguments that say something about every row in the loop that updates by row: one scan of the rows for both"
@@ -41,11 +41,9 @@ fn entered(p: meaning.Program, x: Rewriting, i: ℕ): Rewriting
         else entered(p, x, i + 1)
 }
 
-fn replacedFunction(xs: Seq[code.Function], n: ℕ, f: code.Function, i: ℕ, out: Seq[code.Function]): Seq[code.Function]
+fn replacedFunction(xs: Seq[code.Function], n: ℕ, f: code.Function): Seq[code.Function]
     failed ⇔ false
-{
-    if i ∉ indices(xs) then out else replacedFunction(xs, n, f, i + 1, out ++ [if i = n then f else xs[i]])
-}
+≔ [if i = n then f else xs[i] | i ∈ indices(xs)]
 
 record Rewriting {
     functions: Seq[code.Function]
@@ -886,7 +884,7 @@ fn placedStep(x: Placing, past: Seq[code.Step], i: ℕ): Placing
                 if why ≠ "" then withNote(x, Layout, target, "lends the arguments of this " ++ name ++ ", which copies: " ++ why)
                 else
                     let y: Placing ≔ usedFrom(x, xs, wanted)
-                    withNote(withBlock(y, replacedAt(b, i, [code.Call(slot, target, types, entities, handed(xs, wanted, 0, []))])), Layout, target,
+                    withNote(withBlock(y, replacedAt(b, i, [code.Call(slot, target, types, entities, handed(xs, wanted))])), Layout, target,
                         "hands over the arguments of this " ++ name ++ ": this is their last use, and no other value holds their maps")
         _ ↦ x
     }
@@ -903,11 +901,9 @@ fn spreadNoted(x: Placing, at: names.Place, id: ℕ, a: code.Value, op: Text, wh
         ++ (if op = "∸" then "; the amount is compared with the value before the subtraction" else ""))
 }
 
-fn handed(xs: Seq[code.Value], wanted: Seq[ℕ], i: ℕ, out: Seq[code.Value]): Seq[code.Value]
+fn handed(xs: Seq[code.Value], wanted: Seq[ℕ]): Seq[code.Value]
     failed ⇔ false
-{
-    if i ∉ indices(xs) then out else handed(xs, wanted, i + 1, out ++ [if isIn(wanted, i) then code.Given(xs[i]) else xs[i]])
-}
+≔ [if isIn(wanted, i) then code.Given(xs[i]) else xs[i] | i ∈ indices(xs)]
 
 fn usedFrom(x: Placing, xs: Seq[code.Value], wanted: Seq[ℕ]): Placing
     failed ⇔ false

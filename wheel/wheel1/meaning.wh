@@ -4480,13 +4480,13 @@ fn function(whole: typing.Program, r: typing.Routine, body: typed.Expr, args: Se
             returns ≔ returns, optional ≔ c.routine.optional, args ≔ args, since ≔ p.known.count, traces ≔ traces
         }
     }
-    let Next(start) ≔ assumePremises(inner, 0, p with { slots ≔ slots(inputs, 0, []) })?
+    let Next(start) ≔ assumePremises(inner, 0, p with { slots ≔ slots(inputs) })?
     let Done(b, q) ≔ block(inner, body, start)?
     let Next(_) ≔ plainSteps(inner, b, q)?
     let types: Seq[names.Term] ≔ r.about.signature.values
     Functions([code.Function {
         module ≔ r.about.module, name ≔ r.about.name, at ≔ r.about.at, public ≔ public, args ≔ args, entities ≔ effects
-        params ≔ slots(afterReceivers(inputs, effects, 0, []), 0, []), returns ≔ shapeOf(c, writtenIn(returns))
+        params ≔ slots(afterReceivers(inputs, effects, 0, [])), returns ≔ shapeOf(c, writtenIn(returns))
         accepts ≔ if (0 ∈ indices(public) ∨ isOpenIn(whole.sought, r.about.at)) then acceptsOf(acceptedAll(inner, 0, acceptsFrom(inner, types, afterReceivers(inputs, effects, 0, []), 0, code.Truth(true), p))) else []
         known ≔ if 0 ∈ indices(effects) then [] else claimsOf(claimsFrom(inner, types, inputs, 0, [], p)), body ≔ b, owned ≔ [], outset ≔ []
     }] ++ q.lifted, q.checks, q.kept, q.wanted)
@@ -4605,11 +4605,9 @@ fn acceptedAll(c: Context, i: ℕ, x: Step): Step
         acceptedAll(c, i + 1, One(truthOf(code.Variable(r.numbers)), withSteps(r, p.steps ++ [next])))
 }
 
-fn slots(xs: Seq[Got], i: ℕ, out: Seq[code.Slot]): Seq[code.Slot]
+fn slots(xs: Seq[Got]): Seq[code.Slot]
     failed ⇔ false
-{
-    if i ∉ indices(xs) then out else slots(xs, i + 1, out ++ [code.Slot { id ≔ i + 1, ty ≔ xs[i].ty }])
-}
+≔ [code.Slot { id ≔ i + 1, ty ≔ xs[i].ty } | i ∈ indices(xs)]
 
 // 引数の番号は 1 から順に取る。推論の途中で使う番号と重ならないよう、先に確保する。
 fn reserved(p: Path, types: Seq[names.Term], i: ℕ): Path

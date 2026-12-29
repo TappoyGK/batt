@@ -13,7 +13,7 @@ python3 -B wheel/wheel1/check_features.py tmp/wheel/wheel --write    # 表を書
 - 表の後には、処理系が未対応と答える理由のうち、例が触れていないものを並べる。推論で示せないだけのものと、通常は出ないものを含む。
 
 <!-- ここから check_features.py が書く -->
-規則 95 件のうち、済み 62、一部 14、未実装 19。例は 182 個のうち 133 個が通る。
+規則 95 件のうち、済み 62、一部 14、未実装 19。例は 183 個のうち 134 個が通る。
 
 | 仕様 | 規則 | 状態 | 通る例 | 足りないもの |
 | --- | --- | --- | --- | --- |
@@ -35,7 +35,7 @@ python3 -B wheel/wheel1/check_features.py tmp/wheel/wheel --write    # 表を書
 | [03§2](../design/spec/03-declarations.md) | モジュールの分割 | 済み | 1/1 |  |
 | [03§2](../design/spec/03-declarations.md) | use と as | 済み | 1/1 |  |
 | [03§4](../design/spec/03-declarations.md) | 関数型の仮引数 | 済み | 2/2 |  |
-| [03§1](../design/spec/03-declarations.md) | 関数を返す関数 | 済み | 1/1 |  |
+| [03§1](../design/spec/03-declarations.md) | 関数を返す関数 | 済み | 2/2 |  |
 | [03§4](../design/spec/03-declarations.md) | 部分型 { x ∈ T \| P } | 一部 | 1/2 | `deciding whether this index is one of the sequence` |
 | [03§5](../design/spec/03-declarations.md) | 型引数を持つ部分型 | 未実装 | 0/1 | `a condition on a type with parameters` |
 | [03§5](../design/spec/03-declarations.md) | 直和型、再帰する直和型 | 済み | 1/1 |  |

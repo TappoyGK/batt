@@ -83,17 +83,15 @@ impl fn classOf(f: Facts, v: ℕ): Class {
     if i ∈ indices(f.classes) then f.classes[i] else blank()
 }
 
-fn replaced(xs: Seq[Class], at: ℕ, x: Class, i: ℕ, out: Seq[Class]): Seq[Class]
+fn replaced(xs: Seq[Class], at: ℕ, x: Class): Seq[Class]
     failed ⇔ false
-{
-    if i ∉ indices(xs) then out else replaced(xs, at, x, i + 1, out ++ [if i = at then x else xs[i]])
-}
+≔ [if i = at then x else xs[i] | i ∈ indices(xs)]
 
 fn withClass(f: Facts, v: ℕ, x: Class, impossible: Bool): Facts
     failed ⇔ false
 {
     Facts {
-        count ≔ f.count, origins ≔ f.origins, forms ≔ f.forms, roots ≔ f.roots, classes ≔ replaced(f.classes, find(f, v), x, 0, [])
+        count ≔ f.count, origins ≔ f.origins, forms ≔ f.forms, roots ≔ f.roots, classes ≔ replaced(f.classes, find(f, v), x)
         made ≔ f.made, rows ≔ f.rows, choices ≔ f.choices, apart ≔ f.apart, impossible ≔ f.impossible ∨ impossible
     }
 }
@@ -151,7 +149,7 @@ fn join(f: Facts, a: ℕ, b: ℕ): Facts
     let clash: Bool ≔ (x.constant ≠ Unknown ∧ y.constant ≠ Unknown) ∨ areOtherCases(f, i, find(f, b)) ∨ areBornApart(f, i, find(f, b))
     Facts {
         count ≔ f.count, origins ≔ f.origins, forms ≔ f.forms, roots ≔ redirected(f.roots, find(f, b), i)
-        classes ≔ replaced(f.classes, i, merged, 0, []), made ≔ f.made, rows ≔ more.rows, choices ≔ f.choices, apart ≔ f.apart
+        classes ≔ replaced(f.classes, i, merged), made ≔ f.made, rows ≔ more.rows, choices ≔ f.choices, apart ≔ f.apart
         impossible ≔ more.impossible ∨ clash ∨ (merged.natural ∧ merged.negative)
     }
 }

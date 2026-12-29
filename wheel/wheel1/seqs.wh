@@ -36,7 +36,7 @@ fn positionFrom[A](xs: Seq[A], test: fn(x: A): Bool
 impl fn map[A, B](xs: Seq[A], f: fn(x: A): B
     failed ⇔ false
 ): Seq[B] {
-    fold(xs, [], (out, x) ↦ out ++ [f(x)])
+    [f(xs[i]) | i ∈ indices(xs)]
 }
 
 impl fn keep[A](xs: Seq[A], test: fn(x: A): Bool

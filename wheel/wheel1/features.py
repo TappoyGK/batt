@@ -105,7 +105,10 @@ FEATURES = [
         f("n: ℤ", "ℤ", "apply(n, g)", ("2", "ret 3"), more=UP + "fn apply(n: ℤ, h: fn(x: ℤ): ℤ failed ⇔ false): ℤ\n    failed ⇔ false\n≔ h(n)\n")]),
     ("03§1", "関数を返す関数", [
         f("n: ℤ", "ℤ", "{\n    let h: fn(x: ℤ): ℤ failed ⇔ false ≔ make(n)\n    h(1)\n}", ("2", "ret 3"),
-          more="fn make(n: ℤ): (fn(x: ℤ): ℤ failed ⇔ false)\n    failed ⇔ false\n≔ x ↦ x + n\n")]),
+          more="fn make(n: ℤ): (fn(x: ℤ): ℤ failed ⇔ false)\n    failed ⇔ false\n≔ x ↦ x + n\n"),
+        # 渡した関数を、呼び出し先が結果の中に残す。
+        f("n: ℤ, m: ℤ", "ℤ", "{\n    let g: (fn(x: ℤ): ℤ failed ⇔ false) ≔ twice(x ↦ x × n + m)\n    let h: (fn(x: ℤ): ℤ failed ⇔ false) ≔ twice(x ↦ x − n)\n    g(h(m))\n}", ("3, 5", "ret 11"),
+          more="fn twice(g: fn(x: ℤ): ℤ failed ⇔ false): (fn(x: ℤ): ℤ failed ⇔ false)\n    failed ⇔ false\n≔ x ↦ g(g(x))\n")]),
     ("03§4", "部分型 { x ∈ T | P }", [
         f("n: Few", "Few", "if n > 0 then n − 1 else 0", ("3", "ret 2"), types="type Few ≔ { n ∈ ℕ | n < 9 }\n"),
         f("xs: { s ∈ Seq[ℤ] | 0 ∈ indices(s) }", "ℤ", "xs[0]", ("[4]", "ret 4"))]),

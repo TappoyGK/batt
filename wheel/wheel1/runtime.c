@@ -436,6 +436,9 @@ static void wh_put_char(FILE *f, wh_char c) {
     return true;
 }
 
+// The room for a sequence that has got len items one by one. Most are short.
+[[maybe_unused]] static inline size_t wh_wide(size_t len) { return len < 2 ? 1 + 3 * len : 2 * len; }
+
 // Room for the items of the type wh_t##N, which are of type T. wh_push adds one. ROOM is wh_room,
 // or wh_table, which starts with one.
 #define WH_ITEMS(N, T, ROOM) \
@@ -464,7 +467,7 @@ static void wh_put_char(FILE *f, wh_char c) {
         return (wh_t##N){ a.len, items, room }; \
     } \
     [[maybe_unused]] static wh_t##N wh_push_##N(wh_t##N a, T x) { \
-        if (a.room == nullptr || a.room->used != a.len || a.room->size == a.len) a = wh_wider_##N(a, a.len < 8 ? 16 : 2 * a.len); \
+        if (a.room == nullptr || a.room->used != a.len || a.room->size == a.len) a = wh_wider_##N(a, wh_wide(a.len)); \
         ((T *)a.items)[a.len] = x; \
         a.room->used = ++a.len; \
         return a; \
@@ -483,7 +486,7 @@ static void wh_put_char(FILE *f, wh_char c) {
         if (b.len == 0) return a; \
         if (a.len == 0) return b; \
         size_t len = a.len + b.len; \
-        if (a.room == nullptr || a.room->used != a.len || a.room->size < len) a = wh_wider_##N(a, len < 8 ? 16 : 2 * len); \
+        if (a.room == nullptr || a.room->used != a.len || a.room->size < len) a = wh_wider_##N(a, len < 8 ? 8 : 2 * len); \
         memcpy((T *)a.items + a.len, b.items, b.len * sizeof(T)); \
         a.room->used = len; \
         return (wh_t##N){ len, a.items, a.room }; \
