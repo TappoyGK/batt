@@ -462,17 +462,17 @@ FEATURES = [
               main_entry="on bank\n\nimpl fn main(db: ledger.Ledger; n: ℕ): ℕ !{tx(db!add)} {\n    tx db as s { s!add(n) }\n}\n")]),
 ]
 
-# 10 全数検査と反例の探索。search に渡す関数は m.f で、探索のプログラムが作れるかを見る。
+# 10 全数検査と反例の探索。search に渡す関数は、書かなければ m.f で、探索のプログラムが作れるかを見る。
 SEARCHES = [
     ("10§1", "純粋な関数の探索", [f("a: Bool, n: ℕ", "ℕ", "if a then n else 0")]),
     ("10§1", "有理数と刻みの探索", [
         f("x: ℚ", "ℚ", "x × 2"),
         f("x: 0.5 × ℤ, n: 2 × ℤ", "0.5 × ℤ", "x + n")]),
     ("10§1", "依存する引数の探索", [f("xs: Seq[ℤ], i: indices(xs)", "ℤ", "xs[i]")]),
-    ("10§1", "型引数を持つ関数の探索", [f("xs: Seq[T]", "Seq[T]", "xs", generics="[T]")]),
-    ("10§1", "同名の関数の探索", [f("n: ℤ", "ℤ", "n", public=f"fn f(b: Bool): ℤ\n    {FAILS}\n", more="impl fn f(b: Bool): ℤ ≔ 0\n")]),
+    ("10§1", "型引数を持つ関数の探索", [(f("xs: Seq[T]", "Seq[T]", "xs", generics="[T]"), "m.f[ℤ]")]),
+    ("10§1", "同名の関数の探索", [(f("n: ℤ", "ℤ", "n", public=f"fn f(b: Bool): ℤ\n    {FAILS}\n", more="impl fn f(b: Bool): ℤ ≔ 0\n"), "m.f(ℤ)")]),
     ("10§3", "作用を持つ関数の探索", [
         files(**OUTSIDE, main_entry="on sys\nuse m\n\nimpl fn main(io: port.Io; n: ℤ): ℤ !{io!get, io!put} {\n    m.f!(io; n)\n}\n",
               m_spec="on sys\n\nfn f(io: port.Io; n: ℤ): ℤ !{io!get}\n", m="on sys\n\nimpl fn f(io: port.Io; n: ℤ): ℤ !{io!get} {\n    io!get(n)\n}\n")]),
-    ("10§3", "個体を受け取る関数の探索", [f("p: P, s: Set[P]", "Bool", "p ∈ s", types="entity P\n")]),
+    ("10§3", "個体を受け取る関数の探索", [f("p: P, s: Set[P]", "Bool", "p ∈ s", types="entity P\n"), f("m: Bool ⇀ Seq[P]", "Bool", "true ∈ dom(m)", types="entity P\n")]),
 ]

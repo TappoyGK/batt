@@ -3,8 +3,18 @@
 // function are numbered from 0, each of them once, so that every one has its turn.
 // 'wh_try' runs the input with a number, or returns false for one outside the types.
 #include <inttypes.h>
+#include <setjmp.h>
 
 static bool wh_trying;
+
+// The number tried stands for no value of some type.
+static bool wh_nothing;
+
+// The highest number of an individual in the values made so far. The ones born later get higher ones.
+static int64_t wh_highest;
+
+// Among the answers of an operation, the individuals from this one down come first, so that a new one is soon tried.
+static int64_t wh_around;
 
 // Every count-th bit of n, from the one at 'from'. For from = 0, ..., count - 1 together, these take
 // every row of numbers once.
@@ -36,18 +46,95 @@ static bool wh_trying;
 
 [[maybe_unused]] static wh_char wh_rank_char(uint64_t n) { return (wh_char)(n < 0xD800 ? n : n + 0x800); }
 
-[[maybe_unused]] static wh_entity wh_rank_entity(uint64_t n) { return (wh_entity){ .id = (int64_t)(n & INT64_MAX) }; }
+[[maybe_unused]] static wh_entity wh_rank_entity(uint64_t n) {
+    int64_t id = (int64_t)(n & INT64_MAX);
+    wh_entity a = { .id = id <= wh_around ? wh_around - id : id };
+    if (a.id > wh_highest) wh_highest = a.id;
+    return a;
+}
+
+// The answers of the operations on one path: 'left' is what is left of the number they are chosen by, and
+// 'ways' the product of the numbers of answers there were to choose from, or UINT64_MAX if that is no number.
+// 'reach' is the largest product so far. Say that all numbers below some s were tried with an input, and that no
+// product was above s. Then no path is missing: from the number of such a path, take off the last answer that is not
+// the first one, until it is below s. That path was tried, and its product is above the number of the missing one.
+static struct { uint64_t left, ways, reach; } wh_path;
+[[maybe_unused]] static jmp_buf wh_refused;
+
+// The number of the answer to a request with 'count' answers, or without an end if 0.
+[[maybe_unused]] static uint64_t wh_choose(uint64_t count) {
+    uint64_t n = wh_path.left;
+    if (count == 0) {
+        wh_path.left = wh_share(n, 2, 1);
+        wh_path.ways = UINT64_MAX;
+        return wh_share(n, 2, 0);
+    }
+    wh_path.left = n / count;
+    if (__builtin_mul_overflow(wh_path.ways, count, &wh_path.ways)) wh_path.ways = UINT64_MAX;
+    return n % count;
+}
+
+typedef enum { WH_CHECKED, WH_EXCLUDED, WH_REPEATED } wh_tried;
+
+static void wh_begin(void) {
+    wh_nothing = false;
+    wh_highest = 0;
+    wh_around = 0;
+    wh_path.left = 0;
+    wh_path.ways = 1;
+}
+
+// A path that did not use all of its number was already taken with a lower one.
+static wh_tried wh_ended(bool allowed) {
+    wh_trying = false;
+    if (wh_path.reach < wh_path.ways) wh_path.reach = wh_path.ways;
+    return wh_path.left != 0 ? WH_REPEATED : allowed ? WH_CHECKED : WH_EXCLUDED;
+}
+
+// What the entities of the function are here: marks that only tell them apart.
+[[maybe_unused]] static char wh_marks[256];
+[[maybe_unused]] static void *wh_lent(int i) { return &wh_marks[i]; }
+
+// The path to a violation runs again to tell its operations.
+static bool wh_telling;
+[[maybe_unused]] static void wh_say_call(const char *name) { printf("call %s\n", name); }
+[[maybe_unused]] static void wh_say_lent(const void *a) { printf("on %d\n", (int)((const char *)a - wh_marks)); }
 
 typedef struct { bool finite, large; uint64_t size; } wh_domain;
 #define WH_ENDLESS (wh_domain){ .finite = false }
 #define WH_LARGE (wh_domain){ .finite = true, .large = true }
 #define WH_FINITE(n) (wh_domain){ .finite = true, .size = n }
 
-static struct { uint64_t at, checked, excluded; } wh_done;
+static struct { uint64_t at, checked, excluded, repeated; } wh_done;
 
 static void wh_report(const char *status) {
-    printf("%s %" PRIu64 " %" PRIu64 " %" PRIu64 "\n", status, wh_done.at, wh_done.checked, wh_done.excluded);
+    printf("%s %" PRIu64 " %" PRIu64 " %" PRIu64 " %" PRIu64 " %" PRIu64 "\n",
+        status, wh_done.at, wh_done.checked, wh_done.excluded, wh_done.repeated, wh_path.reach);
 }
+
+static void wh_show(uint64_t n);
+static wh_tried wh_try(uint64_t n);
+
+// Ends the program with the input that is being tried.
+[[noreturn]] static void wh_tell(const char *status) {
+    if (!wh_telling) {
+        wh_report(status);
+        wh_around = 0;
+        wh_show(wh_done.at);
+        wh_telling = true;
+        wh_try(wh_done.at);
+    }
+    fflush(stdout);
+    exit(1);
+}
+
+[[maybe_unused]] static void wh_found(const char *what, const char *file, long long byte) {
+    if (!wh_telling) printf("violation %s %s %lld\n", what, file, byte);
+    if (wh_trying) wh_tell("counterexample");
+}
+
+// No answer to a request fits the declaration of the operation.
+[[noreturn, maybe_unused]] static void wh_unanswered(void) { wh_tell("unanswered"); }
 
 static uint64_t wh_number(const char *s) {
     char *end;
@@ -58,22 +145,21 @@ static uint64_t wh_number(const char *s) {
 }
 
 #define WH_SEARCH(DOMAIN) \
-    static void wh_found(void) { \
-        if (!wh_trying) return; \
-        wh_report("counterexample"); \
-        wh_show(wh_done.at); \
-    } \
     int main(int argc, char **argv) { \
-        if (argc != 4) wh_stop("usage: <first> <inputs> <candidates>"); \
+        if (argc != 4 && argc != 5) wh_stop("usage: <first> <inputs> <candidates> [<reach>]"); \
         wh_domain all = DOMAIN; \
         uint64_t inputs = wh_number(argv[2]), candidates = wh_number(argv[3]); \
         wh_done.at = wh_number(argv[1]); \
+        wh_path.reach = argc == 5 ? wh_number(argv[4]) : wh_done.at == 0 ? 1 : UINT64_MAX; \
         wh_broken = wh_found; \
         for (uint64_t tried = 0;; tried++, wh_done.at++) { \
-            if (all.finite && !all.large && wh_done.at >= all.size) return wh_report("exhaustive"), 0; \
+            if (all.finite && !all.large && (all.size == 0 || wh_done.at / all.size >= wh_path.reach)) return wh_report("exhaustive"), 0; \
             if (wh_done.checked == inputs || tried == candidates || wh_done.at == UINT64_MAX) break; \
-            if (wh_try(wh_done.at)) wh_done.checked++; \
-            else wh_done.excluded++; \
+            switch (wh_try(wh_done.at)) { \
+                case WH_CHECKED: wh_done.checked++; break; \
+                case WH_EXCLUDED: wh_done.excluded++; break; \
+                case WH_REPEATED: wh_done.repeated++; break; \
+            } \
         } \
-        return wh_report(all.finite ? "incomplete" : "sampled"), 0; \
+        return wh_report(all.finite && wh_path.reach < UINT64_MAX ? "incomplete" : "sampled"), 0; \
     }

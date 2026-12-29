@@ -48,3 +48,22 @@ impl fn top(x: ℚ): ℕ {
 impl fn bottom(x: ℚ): ℕ {
     count(1.0, common(size(x), 1.0))
 }
+
+// 満たすはずの性質。check_search.py が search で入力を順に入れて確かめる。
+
+fn floorsRight(x: ℚ): Bool
+    failed ⇔ false
+    post result
+{
+    let n: ℚ ≔ floor(x) ÷ 1
+    n ≤ x ∧ x < n + 1.0
+}
+
+fn reducesRight(x: ℚ): Bool
+    failed ⇔ false
+    post result
+{
+    let d: ℚ ≔ bottom(x) ÷ 1
+    let n: ℚ ≔ top(x) ÷ 1
+    d > 0.0 ∧ n = size(x) × d ∧ common(n, d) = 1.0
+}

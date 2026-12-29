@@ -294,6 +294,20 @@ impl fn f(s: Set[ℕ], t: Set[ℤ], m: s → ℕ): ℤ ⇀ ℤ ≔ { x ↦ 0 | x
 f | {1, 2} | {5} | {1 ↦ 0, 2 ↦ 0} | ret {1 ↦ 0, 2 ↦ 0}
 f | {1, 2} | {5, 6} | {1 ↦ 0, 2 ↦ 0} | ret {}
 
+fn f(s: Set[ℕ], m: s → ℕ): Set[ℕ]
+---
+impl fn f(s: Set[ℕ], m: s → ℕ): Set[ℕ] ≔ { x | x ∈ s ∧ m[x] ∈ {7, x} }
+=== accept
+f | {1, 2, 3} | {1 ↦ 7, 2 ↦ 2, 3 ↦ 1} | ret {1, 2}
+f | {1, 2} | {2 ↦ 7, 1 ↦ 9} | ret {2}
+
+fn f(s: Set[ℕ], m: s → ℕ): Bool
+---
+impl fn f(s: Set[ℕ], m: s → ℕ): Bool ≔ ∃a, b, c ∈ { m[z] + z | z ∈ s }. a < b ∧ b < c
+=== accept
+f | {0, 1, 2} | {0 ↦ 5, 1 ↦ 9, 2 ↦ 0} | ret true
+f | {0, 1, 2} | {0 ↦ 5, 1 ↦ 4, 2 ↦ 0} | ret false
+
 fn f(n: ℤ): ℤ
 ---
 fn sum(xs: Seq[ℤ], keys: Set[indices(xs)]): ℤ ≔ ∑(i ∈ keys) xs[i]

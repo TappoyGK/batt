@@ -235,3 +235,34 @@ fn digit(c: Char): ℕ
     let n: ℕ ≔ spelling.codeOf(c)
     if n < 48 then 0 else n − 48
 }
+
+// 満たすはずの性質。check_search.py が search で入力を順に入れて確かめる。
+
+fn holds(a: Span, n: ℤ): Bool
+    failed ⇔ false
+{
+    let above: Bool ≔ match a.low {
+        Open ↦ true
+        At(m) ↦ m ≤ n
+    }
+    match a.high {
+        Open ↦ above
+        At(m) ↦ above ∧ n ≤ m
+    }
+}
+
+fn joinsRight(a: Span, b: Span, n: ℤ): Bool
+    failed ⇔ false
+    post result
+{
+    let one: Bool ≔ holds(a, n)
+    let other: Bool ≔ holds(b, n)
+    holds(both(a, b), n) = (one ∧ other) ∧ (one ∨ other ⇒ holds(either(a, b), n))
+}
+
+fn computesRight(a: Span, b: Span, m: ℤ, n: ℤ): Bool
+    failed ⇔ false
+    post result
+{
+    holds(a, m) ∧ holds(b, n) ⇒ holds(sum(a, b), m + n) ∧ holds(difference(a, b), m − n) ∧ holds(product(a, b), m × n) ∧ holds(scaled(a, n), m × n)
+}

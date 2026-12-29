@@ -37,7 +37,7 @@ record Derived {
     value: typed.Expr
 }
 
-// sought は、入力を列挙する関数の本体の位置。全数検査のときだけ持つ。
+// sought は、入力を列挙する関数の本体の位置。given はその型引数、asked は探索で応答を作る操作の宣言。全数検査のときだけ持つ。
 record Program {
     linked: pairing.Linked
     routines: Seq[Routine]
@@ -45,6 +45,8 @@ record Program {
 
     promises: Seq[typed.Promise]    // 書いた関数型の契約と、部分型の条件
     sought: Seq[names.Place]
+    given: Seq[names.Term]
+    asked: Seq[names.Place]
 }
 
 record Selection {
@@ -63,6 +65,10 @@ fn check(files: Seq[package.File], roots: Seq[Text]): Verdict
     failed ⇔ false
 
 fn program(files: Seq[package.File], roots: Seq[Text]): Typed
+    failed ⇔ false
+
+// 型引数に Eq を要求する関数に渡せる型か
+fn isComparable(p: Program, ty: names.Term): Bool
     failed ⇔ false
 
 // 未対応の関数があっても続け、理由を gaps に残す。誤りのある関数があれば Unfit。

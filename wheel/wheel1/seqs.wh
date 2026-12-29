@@ -58,3 +58,25 @@ fn foldFrom[A, B](xs: Seq[A], out: B, f: fn(out: B, x: A): B
 {
     if i ∉ indices(xs) then out else foldFrom(xs, f(out, xs[i]), f, i + 1)
 }
+
+// 満たすはずの性質。check_search.py が search で入力を順に入れて確かめる。
+
+fn findsRight[A: Eq](xs: Seq[A], x: A): Bool
+    failed ⇔ false
+    post result
+{
+    let i: ℕ ≔ position(xs, y ↦ y = x)
+    let found: Bool ≔ i ∈ indices(xs)
+    let earlier: Seq[A] ≔ [xs[k] | k ∈ indices(xs) ∧ k < i]
+    found = any(xs, y ↦ y = x) ∧ found = (∃k ∈ indices(xs). xs[k] = x) ∧ x ∉ {earlier[k] | k ∈ indices(earlier)}
+}
+
+fn dividesRight[A: Eq](xs: Seq[A], x: A): Bool
+    failed ⇔ false
+    post result
+{
+    let same: Seq[A] ≔ keep(xs, y ↦ y = x)
+    let other: Seq[A] ≔ keep(xs, y ↦ y ≠ x)
+    let count: ℕ ≔ ∑(i ∈ indices(xs)) 1
+    all(same, y ↦ y = x) ∧ all(other, y ↦ y ≠ x) ∧ count = (∑(i ∈ indices(same)) 1) + (∑(i ∈ indices(other)) 1)
+}

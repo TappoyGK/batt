@@ -2,6 +2,7 @@ use code
 use names
 use package
 use scope
+use source
 
 // 実行時に残す所属の検査。kind は値を受け取る場所で、let、argument、field、tail、ret、fail のどれか。
 record Check {
@@ -83,7 +84,21 @@ record Program {
 }
 
 // Unnamed は、本体のある関数がその名前にないこと
-type Sought ≔ Found(Program, names.Place) | Lost(names.Problem) | Unnamed
+// Found は、関数の本体の位置と型引数。Several は、名前は合うが一つに決まらないときの候補。
+type Sought ≔ Found(Program, names.Place, Seq[names.Term]) | Lost(names.Problem) | Several(Seq[Candidate]) | Unnamed
+
+// 型は、その関数のあるモジュールでの書き方。型引数は T1、T2 とする。
+record Candidate {
+    name: Text
+    generics: Seq[names.Term]
+    effects: Seq[names.Term]
+    values: Seq[names.Term]
+}
+
+// 操作の応答が宣言に合うかを答える関数に付ける型引数。引数は、操作の引数、異常か、値があるか、値の順。
+// 探索のプログラムだけが持ち、at は操作の宣言の位置。
+fn answering(): Seq[names.Term]
+    failed ⇔ false
 
 type Meaning ≔ Sound(Program) | Unsound(names.Problem)
 
@@ -97,7 +112,8 @@ fn program(files: Seq[package.File], roots: Seq[Text]): Meaning
 fn check(files: Seq[package.File], roots: Seq[Text]): Verdict
     failed ⇔ false
 
-// target は「モジュール.名前」。その関数と、そこから呼ぶ関数だけを調べる。非公開の関数も指定できる。
-// Place は関数の本体の位置
-fn seek(files: Seq[package.File], target: Text): Sought
+// target は「モジュール.名前」の UTF-8。その関数と、そこから呼ぶ関数だけを調べる。非公開の関数も指定できる。
+// 型引数を m.f[ℤ]、同名の関数を選ぶ引数の型を m.f(Seq[ℤ], Bool)、実体の引数を m.f(port.Io; ℤ) と続ける。
+// 型は、その関数のあるファイルでの書き方。
+fn seek(files: Seq[package.File], target: Seq[source.Byte]): Sought
     failed ⇔ false

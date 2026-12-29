@@ -13,7 +13,7 @@ python3 -B wheel/wheel1/check_features.py tmp/wheel/wheel --write    # 表を書
 - 表の後には、処理系が未対応と答える理由のうち、例が触れていないものを並べる。推論で示せないだけのものと、通常は出ないものを含む。
 
 <!-- ここから check_features.py が書く -->
-規則 101 件のうち、済み 94、一部 1、未実装 6。例は 291 個のうち 284 個が通る。
+規則 101 件のうち、済み 98、一部 1、未実装 2。例は 292 個のうち 289 個が通る。
 
 | 仕様 | 規則 | 状態 | 通る例 | 足りないもの |
 | --- | --- | --- | --- | --- |
@@ -114,12 +114,12 @@ python3 -B wheel/wheel1/check_features.py tmp/wheel/wheel --write    # 表を書
 | [10§1](../design/spec/10-tests.md) | 純粋な関数の探索 | 済み | 1/1 |  |
 | [10§1](../design/spec/10-tests.md) | 有理数と刻みの探索 | 済み | 2/2 |  |
 | [10§1](../design/spec/10-tests.md) | 依存する引数の探索 | 済み | 1/1 |  |
-| [10§1](../design/spec/10-tests.md) | 型引数を持つ関数の探索 | 未実装 | 0/1 | `a search of a function with type parameters` |
-| [10§1](../design/spec/10-tests.md) | 同名の関数の探索 | 未実装 | 0/1 | `a search of one of several functions with the same name` |
-| [10§3](../design/spec/10-tests.md) | 作用を持つ関数の探索 | 未実装 | 0/1 | `a search of a function with effects` |
-| [10§3](../design/spec/10-tests.md) | 個体を受け取る関数の探索 | 未実装 | 0/1 | `trying every value of Set[m.P]` |
+| [10§1](../design/spec/10-tests.md) | 型引数を持つ関数の探索 | 済み | 1/1 |  |
+| [10§1](../design/spec/10-tests.md) | 同名の関数の探索 | 済み | 1/1 |  |
+| [10§3](../design/spec/10-tests.md) | 作用を持つ関数の探索 | 済み | 1/1 |  |
+| [10§3](../design/spec/10-tests.md) | 個体を受け取る関数の探索 | 済み | 2/2 |  |
 
-例が触れていない未対応の理由は 77 種類ある。
+例が触れていない未対応の理由は 78 種類ある。
 
 - ` in a function shared with C`
 - `? in a call in a proof`
@@ -158,6 +158,7 @@ python3 -B wheel/wheel1/check_features.py tmp/wheel/wheel --write    # 表を書
 - `a proof whose steps are not given`
 - `a proof without steps`
 - `a search of a function that calls one whose body is not given`
+- `a search with an operation that has type parameters`
 - `a trace of a function that calls another function`
 - `a trace of a function that does more than its calls`
 - `a value that may be absent in a contract`

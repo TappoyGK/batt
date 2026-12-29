@@ -368,6 +368,10 @@ fn settledAll(s: solve.Solved, xs: Seq[typed.Expr]): Seq[typed.Expr]
     failed ⇔ false
 ≔ seqs.map(xs, x ↦ settled(s, x))
 
+impl fn isComparable(p: Program, ty: names.Term): Bool {
+    if 0 ∉ indices(p.linked.scopes) then false else comparable(plain(p.linked, p.linked.scopes[0], source.start()), ty, [])
+}
+
 // 等値を計算できるか。seen は調べている途中の宣言。
 fn comparable(c: Context, t: names.Term, seen: Seq[names.Term]): Bool
     failed ⇔ false
@@ -2440,7 +2444,7 @@ impl fn partial(files: Seq[package.File]): Typed {
 fn declared(open: pairing.Linked, part: Bool): Typed
     failed ⇔ false
 {
-    let start: Program ≔ Program { linked ≔ open, routines ≔ [], derived ≔ [], promises ≔ [], sought ≔ [] }
+    let start: Program ≔ Program { linked ≔ open, routines ≔ [], derived ≔ [], promises ≔ [], sought ≔ [], given ≔ [], asked ≔ [] }
     let (linked: pairing.Linked, derived: Seq[Derived]) ≔ match derivedFrom(open, computedIn(open), []) {
         Computed(linked, xs) ↦ (linked, xs)
         Wrong(problem) ↦

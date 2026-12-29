@@ -37,6 +37,7 @@ def why(err, out):
 
 def tried(compiler, folder, example, searched):
     """(通ったか, 段階と理由)。未対応は unsupported、仕様と違う答えは wrong。"""
+    example, target = example if len(example) == 2 else (example, "m.f")
     sources, calls, want = example
     for name, text in sources.items():
         path = folder / "in" / name
@@ -48,7 +49,7 @@ def tried(compiler, folder, example, searched):
     if (code == 0) != (want == "accept") or code not in (0, 1):
         return "wrong", "check", f"{want} is expected: {out.strip().splitlines()[0] if out.strip() else code} {err.strip()[:200]}"
     if searched:
-        code, out, err = run(compiler, "search", "m.f", folder / "in")
+        code, out, err = run(compiler, "search", target, folder / "in")
         return ("ok", "", "") if code == 0 else ("unsupported" if code == 3 else "wrong", "search", why(err, out))
     if not calls:
         # 呼び出しのない例も、emit か、C と接続する app で C にできることを見る。

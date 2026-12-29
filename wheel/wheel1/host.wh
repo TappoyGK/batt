@@ -6,6 +6,7 @@ use package
 use pairing
 use plan
 use report
+use seqs
 use source
 use typing
 
@@ -94,33 +95,49 @@ impl fn explain(paths: Seq[source.Byte], contents: Seq[Seq[source.Byte]], roots:
 }
 
 impl fn search(paths: Seq[source.Byte], contents: Seq[Seq[source.Byte]], target: Seq[source.Byte]): Answer or none {
-    let some: Seq[Text] ≔ lines(target)?
     let files: Seq[package.File] ≔ filesOf(paths, contents)?
-    if 0 ∉ indices(some) then unnamed("")
-    else match meaning.seek(files, some[0]) {
-        meaning.Found(p, at) ↦
-            written(emit.search(plan.improve(p).program, at))
-        meaning.Lost(problem) ↦ stopped(problem)
-        meaning.Unnamed ↦ unnamed(some[0])
+    match sought(files, target) {
+        meaning.Found(p, at, args) ↦ written(emit.search(plan.improve(p).program, at, args))
+        x ↦ unsought(x)
     }
 }
 
 impl fn searchDirect(paths: Seq[source.Byte], contents: Seq[Seq[source.Byte]], target: Seq[source.Byte]): Answer or none {
-    let some: Seq[Text] ≔ lines(target)?
     let files: Seq[package.File] ≔ filesOf(paths, contents)?
-    if 0 ∉ indices(some) then unnamed("")
-    else match meaning.seek(files, some[0]) {
-        meaning.Found(p, at) ↦ written(emit.search(p, at))
-        meaning.Lost(problem) ↦ stopped(problem)
-        meaning.Unnamed ↦ unnamed(some[0])
+    match sought(files, target) {
+        meaning.Found(p, at, args) ↦ written(emit.search(p, at, args))
+        x ↦ unsought(x)
     }
 }
 
-fn unnamed(target: Text): Answer
+// target は一行に書いた関数。改行を除いて渡す。
+fn sought(files: Seq[package.File], target: Seq[source.Byte]): meaning.Sought
+    failed ⇔ false
+≔ meaning.seek(files, seqs.keep(target, x ↦ x ≠ 10))
+
+fn unsought(x: meaning.Sought): Answer
     failed ⇔ false
 {
-    Answer { status ≔ 2, out ≔ "", err ≔ "error: no function '" ++ target ++ "' with a body\n" }
+    match x {
+        meaning.Lost(problem) ↦ stopped(problem)
+        meaning.Several(xs) ↦ Answer {
+            status ≔ 2, out ≔ ""
+            err ≔ seqs.fold(xs, "error: write the type arguments and the types of the arguments of one of these functions:\n", (out, x) ↦ out ++ "  " ++ calledAs(x) ++ "\n")
+        }
+        _ ↦ Answer { status ≔ 2, out ≔ "", err ≔ "error: no function with that name and a body\n" }
+    }
 }
+
+fn calledAs(x: meaning.Candidate): Text
+    failed ⇔ false
+{
+    let generics: Text ≔ if 0 ∈ indices(x.generics) then "[" ++ listed(x.generics) ++ "]" else ""
+    x.name ++ generics ++ "(" ++ (if 0 ∈ indices(x.effects) then listed(x.effects) ++ "; " else "") ++ listed(x.values) ++ ")"
+}
+
+fn listed(xs: Seq[names.Term]): Text
+    failed ⇔ false
+≔ seqs.fold(xs, "", (out, x) ↦ out ++ (if out = "" then "" else ", ") ++ report.shown(x))
 
 fn written(x: emit.Emitted): Answer
     failed ⇔ false
