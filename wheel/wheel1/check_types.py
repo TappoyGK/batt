@@ -341,9 +341,9 @@ WRITTEN = """
 (xs: Seq[ℤ]): Set[Bool] | { xs[x] = 1 \u2223 x ∈ indices(xs) ∧ x } | TypeMismatch
 (xs: Seq[ℤ]): ℤ → Bool | { x ↦ true \u2223 x ∈ indices(xs) } | ok
 (xs: Seq[ℤ]): ℤ → Bool | { x ↦ x \u2223 x ∈ indices(xs) } | TypeMismatch
-(f: Fun, n: ℤ): Bool | f.act(n) | Unsupported
-(n: ℤ): ℤ | len | Unsupported
-(n: ℤ): Fun | Fun { act ≔ (x ↦ true) } | Unsupported
+(f: Fun, n: ℤ): Bool | f.act(n) | ok
+(n: ℤ): ℤ | len | TypeMismatch
+(n: ℤ): Fun | Fun { act ≔ (x ↦ true) } | ok
 (n: ℤ): Small | n | ok
 (x: { n ∈ ℤ \u2223 n > 0 }): ℤ | x | ok
 (x: { n ∈ ℤ \u2223 n }): ℤ | x | TypeMismatch

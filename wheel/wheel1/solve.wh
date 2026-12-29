@@ -1,18 +1,17 @@
 use names
+use seqs
 
 impl fn known(s: Solved, t: names.Term): names.Term {
     match t {
         names.Var(i) ↦ if let x: names.Term ≔ valueOf(s.all, i, 0) then known(s, x) else t
-        names.Node(tag, xs) ↦ names.Node(tag, knownAll(s, xs, 0, []))
+        names.Node(tag, xs) ↦ names.Node(tag, knownAll(s, xs))
         _ ↦ t
     }
 }
 
-fn knownAll(s: Solved, xs: Seq[names.Term], i: ℕ, out: Seq[names.Term]): Seq[names.Term]
+fn knownAll(s: Solved, xs: Seq[names.Term]): Seq[names.Term]
     failed ⇔ false
-{
-    if i ∉ indices(xs) then out else knownAll(s, xs, i + 1, out ++ [known(s, xs[i])])
-}
+≔ seqs.map(xs, x ↦ known(s, x))
 
 fn valueOf(all: Seq[Solution], var: ℕ, i: ℕ): names.Term or none
     failed ⇔ false
@@ -25,18 +24,14 @@ fn valueOf(all: Seq[Solution], var: ℕ, i: ℕ): names.Term or none
 impl fn isOpen(t: names.Term): Bool {
     match t {
         names.Var(_) ↦ true
-        names.Node(_, xs) ↦ anyOpen(xs, 0)
+        names.Node(_, xs) ↦ anyOpen(xs)
         _ ↦ false
     }
 }
 
-fn anyOpen(xs: Seq[names.Term], i: ℕ): Bool
+fn anyOpen(xs: Seq[names.Term]): Bool
     failed ⇔ false
-{
-    if i ∉ indices(xs) then false
-    else if isOpen(xs[i]) then true
-    else anyOpen(xs, i + 1)
-}
+≔ seqs.any(xs, x ↦ isOpen(x))
 
 impl fn unify(s: Solved, a: names.Term, b: names.Term): Solved or none {
     unifyKnown(s, known(s, a), known(s, b))
@@ -77,32 +72,26 @@ fn mentions(t: names.Term, var: ℕ): Bool
 {
     match t {
         names.Var(i) ↦ i = var
-        names.Node(_, xs) ↦ anyMentions(xs, var, 0)
+        names.Node(_, xs) ↦ anyMentions(xs, var)
         _ ↦ false
     }
 }
 
-fn anyMentions(xs: Seq[names.Term], var: ℕ, i: ℕ): Bool
+fn anyMentions(xs: Seq[names.Term], var: ℕ): Bool
     failed ⇔ false
-{
-    if i ∉ indices(xs) then false
-    else if mentions(xs[i], var) then true
-    else anyMentions(xs, var, i + 1)
-}
+≔ seqs.any(xs, x ↦ mentions(x, var))
 
 impl fn instantiate(t: names.Term, args: Seq[names.Term]): names.Term {
     match t {
         names.Generic(i) ↦ if i ∈ indices(args) then args[i] else t
-        names.Node(tag, xs) ↦ names.Node(tag, instantiateAll(xs, args, 0, []))
+        names.Node(tag, xs) ↦ names.Node(tag, instantiateAll(xs, args))
         _ ↦ t
     }
 }
 
-fn instantiateAll(xs: Seq[names.Term], args: Seq[names.Term], i: ℕ, out: Seq[names.Term]): Seq[names.Term]
+fn instantiateAll(xs: Seq[names.Term], args: Seq[names.Term]): Seq[names.Term]
     failed ⇔ false
-{
-    if i ∉ indices(xs) then out else instantiateAll(xs, args, i + 1, out ++ [instantiate(xs[i], args)])
-}
+≔ seqs.map(xs, x ↦ instantiate(x, args))
 
 impl fn variables(s: Solved, n: ℕ): Seq[names.Term] {
     variablesFrom(s.next, n, 0, [])

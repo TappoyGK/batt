@@ -1,50 +1,56 @@
 use layout
 use meaning
 use names
+use seqs
 use spelling
 
 impl fn accepted(p: meaning.Program): Text {
-    birthsFrom(p.births, 0, outsideFrom(p.outside, 0, proofsFrom(p.proofs, 0, keptFrom(p.kept, 0, checksFrom(p.checks, 0, "accept\n")))))
+    birthsFrom(p.births, outsideFrom(p.outside, proofsFrom(p.proofs, keptFrom(p.kept, checksFrom(p.checks, "accept\n")))))
 }
 
-fn proofsFrom(xs: Seq[meaning.Proof], i: ℕ, out: Text): Text
+fn proofsFrom(xs: Seq[meaning.Proof], out: Text): Text
     failed ⇔ false
 {
-    if i ∉ indices(xs) then out
-    else proofsFrom(xs, i + 1, out ++ "proof " ++ spelling.moduleOf(xs[i].module) ++ "." ++ xs[i].name ++ " "
-        ++ xs[i].at.file ++ " " ++ spelling.decimal(xs[i].at.at.byte) ++ "\n")
+    seqs.fold(xs, out, (out, x) ↦
+        out ++ "proof " ++ spelling.moduleOf(x.module) ++ "." ++ x.name ++ " "
+            ++ x.at.file ++ " " ++ spelling.decimal(x.at.at.byte) ++ "\n"
+    )
 }
 
-fn birthsFrom(xs: Seq[meaning.Birth], i: ℕ, out: Text): Text
+fn birthsFrom(xs: Seq[meaning.Birth], out: Text): Text
     failed ⇔ false
 {
-    if i ∉ indices(xs) then out
-    else birthsFrom(xs, i + 1, out ++ "fresh " ++ spelling.bodyOf(xs[i].module, xs[i].at.file) ++ "." ++ xs[i].name ++ " "
-        ++ shown(xs[i].ty) ++ " " ++ xs[i].at.file ++ " " ++ spelling.decimal(xs[i].at.at.byte) ++ "\n")
+    seqs.fold(xs, out, (out, x) ↦
+        out ++ "fresh " ++ spelling.bodyOf(x.module, x.at.file) ++ "." ++ x.name ++ " "
+            ++ shown(x.ty) ++ " " ++ x.at.file ++ " " ++ spelling.decimal(x.at.at.byte) ++ "\n"
+    )
 }
 
-fn outsideFrom(xs: Seq[meaning.Outside], i: ℕ, out: Text): Text
+fn outsideFrom(xs: Seq[meaning.Outside], out: Text): Text
     failed ⇔ false
 {
-    if i ∉ indices(xs) then out
-    else outsideFrom(xs, i + 1, out ++ "effect " ++ spelling.bodyOf(xs[i].module, xs[i].at.file) ++ "." ++ xs[i].name ++ " "
-        ++ spelling.decimal(xs[i].receiver) ++ " " ++ xs[i].operation ++ " " ++ xs[i].at.file ++ " " ++ spelling.decimal(xs[i].at.at.byte) ++ "\n")
+    seqs.fold(xs, out, (out, x) ↦
+        out ++ "effect " ++ spelling.bodyOf(x.module, x.at.file) ++ "." ++ x.name ++ " "
+            ++ spelling.decimal(x.receiver) ++ " " ++ x.operation ++ " " ++ x.at.file ++ " " ++ spelling.decimal(x.at.at.byte) ++ "\n"
+    )
 }
 
-fn checksFrom(xs: Seq[meaning.Check], i: ℕ, out: Text): Text
+fn checksFrom(xs: Seq[meaning.Check], out: Text): Text
     failed ⇔ false
 {
-    if i ∉ indices(xs) then out
-    else checksFrom(xs, i + 1, out ++ "check " ++ spelling.moduleOf(xs[i].module) ++ "." ++ xs[i].name ++ " " ++ xs[i].kind ++ " "
-        ++ shown(xs[i].ty) ++ " " ++ xs[i].at.file ++ " " ++ spelling.decimal(xs[i].at.at.byte) ++ "\n")
+    seqs.fold(xs, out, (out, x) ↦
+        out ++ "check " ++ spelling.moduleOf(x.module) ++ "." ++ x.name ++ " " ++ x.kind ++ " "
+            ++ shown(x.ty) ++ " " ++ x.at.file ++ " " ++ spelling.decimal(x.at.at.byte) ++ "\n"
+    )
 }
 
-fn keptFrom(xs: Seq[meaning.Kept], i: ℕ, out: Text): Text
+fn keptFrom(xs: Seq[meaning.Kept], out: Text): Text
     failed ⇔ false
 {
-    if i ∉ indices(xs) then out
-    else keptFrom(xs, i + 1, out ++ "contract " ++ spelling.moduleOf(xs[i].module) ++ "." ++ xs[i].name ++ " " ++ xs[i].kind ++ " "
-        ++ xs[i].at.file ++ " " ++ spelling.decimal(xs[i].at.at.byte) ++ "\n")
+    seqs.fold(xs, out, (out, x) ↦
+        out ++ "contract " ++ spelling.moduleOf(x.module) ++ "." ++ x.name ++ " " ++ x.kind ++ " "
+            ++ x.at.file ++ " " ++ spelling.decimal(x.at.at.byte) ++ "\n"
+    )
 }
 
 impl fn shown(ty: names.Term): Text {
@@ -82,14 +88,12 @@ fn shownFrom(xs: Seq[names.Term], i: ℕ, out: Text): Text
 impl fn problem(x: names.Problem): Text {
     let place: Text ≔ x.at.file ++ " " ++ spelling.decimal(x.at.at.byte) ++ " " ++ spelling.decimal(x.at.at.line) ++ " "
         ++ spelling.decimal(x.at.at.column) ++ "\n"
-    if x.reason = names.Unsupported then "unsupported " ++ place else givenFrom(x.given, 0, "reject " ++ ruleOf(x) ++ " " ++ place)
+    if x.reason = names.Unsupported then "unsupported " ++ place else givenFrom(x.given, "reject " ++ ruleOf(x) ++ " " ++ place)
 }
 
-fn givenFrom(xs: Seq[Text], i: ℕ, out: Text): Text
+fn givenFrom(xs: Seq[Text], out: Text): Text
     failed ⇔ false
-{
-    if i ∉ indices(xs) then out else givenFrom(xs, i + 1, out ++ "given " ++ xs[i] ++ "\n")
-}
+≔ seqs.fold(xs, out, (out, x) ↦ out ++ "given " ++ x ++ "\n")
 
 impl fn explanation(x: names.Problem): Text {
     x.at.file ++ ":" ++ spelling.decimal(x.at.at.line) ++ ":" ++ spelling.decimal(x.at.at.column) ++ ": " ++ detailOf(x) ++ "\n"

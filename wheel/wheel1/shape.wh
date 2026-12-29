@@ -1,5 +1,6 @@
 use names
 use scope
+use seqs
 
 // assigned は、先行する仮引数の形。
 record Known {
@@ -42,6 +43,14 @@ fn restOf(xs: Seq[names.Term], i: ℕ, out: Seq[names.Term]): Seq[names.Term]
     if i ∉ indices(xs) then out else restOf(xs, i + 1, out ++ [xs[i]])
 }
 
+impl fn isLimit(x: scope.Signature, i: ℕ): Bool {
+    hasLimit(x.returned ++ x.values, names.Node("variable", [names.Generic(i)]))
+}
+
+fn hasLimit(xs: Seq[names.Term], x: names.Term): Bool
+    failed ⇔ false
+≔ seqs.any(xs, y ↦ y = x ∨ hasLimit(partsOf(y), x))
+
 fn isApplied(t: names.Term): Bool
     failed ⇔ false
 {
@@ -78,13 +87,9 @@ fn argumentsFrom(k: Known, items: Seq[names.Term], i: ℕ, out: Seq[names.Term])
         argumentsFrom(Known { all ≔ k.all, assigned ≔ k.assigned ++ [x] }, items, i + 1, out ++ [x])
 }
 
-fn seenIn(xs: Seq[names.Term], x: names.Term, i: ℕ): Bool
+fn seenIn(xs: Seq[names.Term], x: names.Term): Bool
     failed ⇔ false
-{
-    if i ∉ indices(xs) then false
-    else if xs[i] = x then true
-    else seenIn(xs, x, i + 1)
-}
+≔ seqs.any(xs, y ↦ y = x)
 
 impl fn definitionOf(all: Seq[scope.Definition], module: Text, name: Text, field: Text, meaning: scope.Meaning, i: ℕ): names.Term or none {
     if i ∉ indices(all) then none
@@ -110,7 +115,7 @@ fn expanded(k: Known, t: names.Term, module: Text, name: Text, seen: Seq[names.T
     failed ⇔ false
 {
     if let x: names.Term ≔ definitionOf(k.all, module, name, "", scope.Alias, 0) then
-        if seenIn(seen, t, 0) then Unclear(name) else shape(k, x, seen ++ [t])
+        if seenIn(seen, t) then Unclear(name) else shape(k, x, seen ++ [t])
     else One(t)
 }
 
@@ -132,7 +137,10 @@ fn nodeShape(k: Known, t: names.Term, tag: Text, xs: Seq[names.Term], seen: Seq[
     if tag = "." then element(k, t, seen)
     else if tag = "in" ∧ 1 ∈ indices(xs) then One(xs[1])
     else if tag = "subset" ∧ 0 ∈ indices(xs) then shape(k, xs[0], seen)
-    else if tag = "fn" ∧ 2 ∈ indices(xs) then functionShape(k, partsOf(xs[0]), partsOf(xs[1]), partsOf(xs[2]))
+    else if tag = "fn" ∧ 3 ∈ indices(xs) then functionShape(k, partsOf(xs[0]), partsOf(xs[1]), partsOf(xs[2]))
+    // 契約を除いた後の形
+    else if tag = "fn" then One(t)
+    else if tag = "closed" ∧ 0 ∈ indices(xs) then shape(k, xs[0], seen)
     else if tag = "call" ∧ 1 ∈ indices(xs) ∧ xs[0] = names.Word("indices") then One(names.Word("ℤ"))
     else if tag = "call" ∧ 1 ∈ indices(xs) ∧ xs[0] = names.Word("dom") then keys(k, xs[1])
     else
@@ -191,7 +199,7 @@ fn keys(k: Known, x: names.Term): Shaped
 fn valueType(k: Known, x: names.Term, seen: Seq[names.Term]): Shaped
     failed ⇔ false
 {
-    if seenIn(seen, x, 0) then Unclear("domain")
+    if seenIn(seen, x) then Unclear("domain")
     else match x {
         names.Local(i) ↦ if i ∈ indices(k.assigned) then One(k.assigned[i]) else Unclear("domain")
         names.Member(module, name, field) ↦ fieldType(k, x, names.Named(names.TypeName, module, name), field, seen)

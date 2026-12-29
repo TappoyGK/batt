@@ -1,4 +1,5 @@
 use code
+use names
 
 // 命令列の中の値と変数をたどる。
 
@@ -51,4 +52,8 @@ fn renamed(b: code.Block, r: Renaming): code.Block
 
 // Replaced の置き換える対応に番号の変数を使う最初の値
 fn replacing(b: code.Block, from: ℕ, id: ℕ): code.Value or none
+    failed ⇔ false
+
+// 関数の値を呼ぶ Call に置く、宣言の位置
+fn applied(): names.Place
     failed ⇔ false

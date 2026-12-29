@@ -18,6 +18,12 @@ type Kind ≔
     | ResultValue
     | CallOf(names.Place)                 // 選んだ公開宣言か、モジュール内の関数
     | Performs(names.Place, Seq[ℕ])       // 作用を伴う呼び出し。関数か操作の宣言と、渡す実体の束縛。操作なら受け手が先頭
+    | FunctionOf(names.Place)             // 選んだ関数の値
+    | Lambda(Seq[names.Term])             // 匿名関数。本体が必要とする作用。parts は本体で、仮引数は外側に続く番号の束縛
+    | Invokes(Seq[ℕ], Seq[names.Term])    // 関数の値の呼び出し。渡す実体と、作用の上限。parts は関数の値と実引数
+    | Limited(Seq[names.Term])            // 作用変数を決める実引数と、その作用の上限
+    | Written(names.Term)                 // 型引数を決める実引数と、その値に書いてある型
+    | Deferred                            // 型が決まってから調べ直す、関数の実引数
     | BuiltIn(Text)                       // indices、dom、Code
     | Construct(Text, Text, Text)         // ファイル、型、ケース
     | RecordOf(Seq[Text])                 // parts の順の項目名
@@ -51,13 +57,28 @@ type Kind ≔
     | AssertOf
     | Applies(names.Place)                // 選んだ証明の宣言
 
+record Clause {
+    at: source.Pos
+    kind: Text
+    condition: Expr
+}
+
+// 書いた関数型と、その契約。仮引数は base 番からの束縛で、それより前は型を書いた場所の束縛。
+record Promise {
+    ty: names.Term
+    file: Text
+    base: ℕ
+    clauses: Seq[Clause]
+    traced: Bool                          // trace があるか。clauses には入れない
+}
+
 type Way ≔ Whole | OneKey | EachKey
 
 // 名前は、書いた順に束縛の番号を一つずつ使う。
 type Pattern ≔
     Anything
     | Named                                           // ほかのパターンの中の名前
-    | Declared(Seq[names.Term], Seq[Bool])            // 書いた型と、名前があるか。二つ以上なら組
+    | Declared(Seq[names.Term], Seq[Bool], Seq[Promise])    // 書いた型、名前があるか、型の中の関数型の契約。型が二つ以上なら組
     | OfCase(Text, Text, Text, Seq[Pattern])
     | OfCode(Seq[Pattern])
     | OfTuple(Seq[Pattern])

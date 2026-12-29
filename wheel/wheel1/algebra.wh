@@ -2,6 +2,7 @@ use code
 use names
 use report
 use scope
+use seqs
 use shape
 use spelling
 use walk
@@ -19,14 +20,12 @@ fn truth(b: Bool): Term
 }
 
 impl fn baseOf(definitions: Seq[scope.Definition], functions: Seq[code.Function], claims: Seq[code.Claim]): Base {
-    claimed(claims, 0, Base { definitions ≔ definitions, functions ≔ functions, keyed ≔ [], counted ≔ [], natural ≔ [] })
+    claimed(claims, Base { definitions ≔ definitions, functions ≔ functions, keyed ≔ [], counted ≔ [], natural ≔ [] })
 }
 
-fn claimed(xs: Seq[code.Claim], i: ℕ, b: Base): Base
+fn claimed(xs: Seq[code.Claim], b: Base): Base
     failed ⇔ false
-{
-    if i ∉ indices(xs) then b else claimed(xs, i + 1, withClaim(b, xs[i]))
-}
+≔ seqs.fold(xs, b, (b, x) ↦ withClaim(b, x))
 
 fn withClaim(b: Base, x: code.Claim): Base
     failed ⇔ false
@@ -83,21 +82,17 @@ impl fn termOf(b: Base, env: Env, x: code.Value): Term {
         _ ↦
             let xs: Seq[code.Value] ≔ walk.childrenOf(x)
             if 0 ∉ indices(xs) then Leaf(x)
-            else made(b, walk.rebuilt(x, holes(xs, 0, [])), termsOf(b, env, xs, 0, []))
+            else made(b, walk.rebuilt(x, holes(xs)), termsOf(b, env, xs))
     }
 }
 
-fn holes(xs: Seq[code.Value], i: ℕ, out: Seq[code.Value]): Seq[code.Value]
+fn holes(xs: Seq[code.Value]): Seq[code.Value]
     failed ⇔ false
-{
-    if i ∉ indices(xs) then out else holes(xs, i + 1, out ++ [code.Truth(false)])
-}
+≔ seqs.map(xs, x ↦ code.Truth(false))
 
-fn termsOf(b: Base, env: Env, xs: Seq[code.Value], i: ℕ, out: Seq[Term]): Seq[Term]
+fn termsOf(b: Base, env: Env, xs: Seq[code.Value]): Seq[Term]
     failed ⇔ false
-{
-    if i ∉ indices(xs) then out else termsOf(b, env, xs, i + 1, out ++ [termOf(b, env, xs[i])])
-}
+≔ seqs.map(xs, x ↦ termOf(b, env, x))
 
 fn at(xs: Seq[Term], i: ℕ): Term
     failed ⇔ false
@@ -201,11 +196,11 @@ fn stepped(b: Base, env: Env, x: code.Step, depth: ℕ): Env or none
             let own: code.Slot ≔ code.Slot { id ≔ env.next, ty ≔ item.ty }
             let start: Env ≔ bound(atNext(env, env.next + 1), item.id, leafOf(own.id))
             let y: Env ≔ steppedFrom(b, start, inner, 0, depth)?
-            bound(atNext(env, y.next), slot.id, gathered(b, kind, ty, slot.ty, own, termOf(b, env, a), termsOf(b, y, xs, 0, [])))
+            bound(atNext(env, y.next), slot.id, gathered(b, kind, ty, slot.ty, own, termOf(b, env, a), termsOf(b, y, xs)))
         code.Call(slot, target, types, _, xs) ↦
             let i: ℕ ≔ functionAt(b.functions, target, types, 0)
             if depth > 6 ∨ i ∉ indices(b.functions) then none
-            else called(b, env, slot.id, b.functions[i], termsOf(b, env, xs, 0, []), depth + 1)
+            else called(b, env, slot.id, b.functions[i], termsOf(b, env, xs), depth + 1)
         code.Take(n, slot, _) ↦
             let t: Term ≔ known(env, n)?
             bound(env, slot.id, t)
@@ -252,17 +247,13 @@ fn ended(b: Base, env: Env, x: code.Block, ty: names.Term, depth: ℕ): Ended or
 
 impl fn functionAt(xs: Seq[code.Function], target: names.Place, types: Seq[names.Term], i: ℕ): ℕ {
     if i ∉ indices(xs) then i
-    else if (xs[i].at = target ∨ isPublicAt(xs[i].public, target, 0)) ∧ names.allSame(xs[i].args, types) then i
+    else if (xs[i].at = target ∨ isPublicAt(xs[i].public, target)) ∧ names.allSame(xs[i].args, types) then i
     else functionAt(xs, target, types, i + 1)
 }
 
-fn isPublicAt(xs: Seq[names.Place], target: names.Place, i: ℕ): Bool
+fn isPublicAt(xs: Seq[names.Place], target: names.Place): Bool
     failed ⇔ false
-{
-    if i ∉ indices(xs) then false
-    else if xs[i] = target then true
-    else isPublicAt(xs, target, i + 1)
-}
+≔ seqs.any(xs, x ↦ x = target)
 
 impl fn isPlain(b: Base, target: names.Place, types: Seq[names.Term]): Bool {
     let i: ℕ ≔ functionAt(b.functions, target, types, 0)
@@ -375,16 +366,12 @@ fn monus(ty: names.Term, c: Term, yes: Term, no: Term): Term
 
 // 非負
 
-fn isAmong(xs: Seq[Term], t: Term, i: ℕ): Bool
+fn isAmong(xs: Seq[Term], t: Term): Bool
     failed ⇔ false
-{
-    if i ∉ indices(xs) then false
-    else if xs[i] = t then true
-    else isAmong(xs, t, i + 1)
-}
+≔ seqs.any(xs, x ↦ x = t)
 
 impl fn isNatural(b: Base, t: Term): Bool {
-    if isAmong(b.natural, t, 0) then true
+    if isAmong(b.natural, t) then true
     else match t {
         Leaf(code.Integer(negative, _)) ↦ ¬negative
         Leaf(_) ↦ false
@@ -414,7 +401,7 @@ fn isTestedNot(c: Term, t: Term): Bool
 fn areNatural(b: Base, m: Term): Bool
     failed ⇔ false
 {
-    if isAmong(b.counted, m, 0) then true
+    if isAmong(b.counted, m) then true
     else match m {
         Made(code.Replaced(_, _, _), xs) ↦ areNatural(b, at(xs, 0)) ∧ areNatural(b, at(xs, 1))
         Each(g) ↦ g.kind = "→" ∧ isNatural(b, at(g.values, 1))
@@ -432,7 +419,7 @@ impl fn alike(a: Term, b: Term): Bool {
         (Each(g), Each(h)) ↦
             g.kind = h.kind ∧ g.ty = h.ty ∧ g.out = h.out ∧ g.item.ty = h.item.ty ∧ alike(g.range, h.range)
                 ∧ alike(g.test, swapped(h.test, leafOf(h.item.id), leafOf(g.item.id)))
-                ∧ allAlike(g.values, swappedAll(h.values, leafOf(h.item.id), leafOf(g.item.id), 0, []), 0)
+                ∧ allAlike(g.values, swappedAll(h.values, leafOf(h.item.id), leafOf(g.item.id)), 0)
         _ ↦ false
     }
 }
@@ -450,37 +437,31 @@ impl fn swapped(t: Term, old: Term, new: Term): Term {
     if t = old then new
     else match t {
         Leaf(_) ↦ t
-        Made(x, xs) ↦ Made(x, swappedAll(xs, old, new, 0, []))
+        Made(x, xs) ↦ Made(x, swappedAll(xs, old, new))
         Choose(ty, c, yes, no) ↦ Choose(ty, swapped(c, old, new), swapped(yes, old, new), swapped(no, old, new))
         Each(g) ↦ Each(Gathering {
             kind ≔ g.kind, ty ≔ g.ty, out ≔ g.out, item ≔ g.item, range ≔ swapped(g.range, old, new)
-            test ≔ swapped(g.test, old, new), values ≔ swappedAll(g.values, old, new, 0, [])
+            test ≔ swapped(g.test, old, new), values ≔ swappedAll(g.values, old, new)
         })
     }
 }
 
-fn swappedAll(xs: Seq[Term], old: Term, new: Term, i: ℕ, out: Seq[Term]): Seq[Term]
+fn swappedAll(xs: Seq[Term], old: Term, new: Term): Seq[Term]
     failed ⇔ false
-{
-    if i ∉ indices(xs) then out else swappedAll(xs, old, new, i + 1, out ++ [swapped(xs[i], old, new)])
-}
+≔ seqs.map(xs, x ↦ swapped(x, old, new))
 
 impl fn mentions(t: Term, id: ℕ): Bool {
     match t {
         Leaf(x) ↦ x = code.Variable(id)
-        Made(_, xs) ↦ anyMentions(xs, 0, id)
+        Made(_, xs) ↦ anyMentions(xs, id)
         Choose(_, c, yes, no) ↦ mentions(c, id) ∨ mentions(yes, id) ∨ mentions(no, id)
-        Each(g) ↦ mentions(g.range, id) ∨ mentions(g.test, id) ∨ anyMentions(g.values, 0, id)
+        Each(g) ↦ mentions(g.range, id) ∨ mentions(g.test, id) ∨ anyMentions(g.values, id)
     }
 }
 
-fn anyMentions(xs: Seq[Term], i: ℕ, id: ℕ): Bool
+fn anyMentions(xs: Seq[Term], id: ℕ): Bool
     failed ⇔ false
-{
-    if i ∉ indices(xs) then false
-    else if mentions(xs[i], id) then true
-    else anyMentions(xs, i + 1, id)
-}
+≔ seqs.any(xs, x ↦ mentions(x, id))
 
 // キー別の集計
 

@@ -1,4 +1,7 @@
 use code
+use names
+use seqs
+use source
 
 impl fn childrenOf(x: code.Value): Seq[code.Value] {
     match x {
@@ -25,6 +28,7 @@ impl fn childrenOf(x: code.Value): Seq[code.Value] {
         code.NumberOf(a) ↦ [a]
         code.CharOf(a) ↦ [a]
         code.IsNew(a) ↦ [a]
+        code.Closure(_, _, _, xs) ↦ xs
         _ ↦ []
     }
 }
@@ -62,8 +66,13 @@ impl fn rebuilt(x: code.Value, parts: Seq[code.Value]): code.Value {
         code.NumberOf(_) ↦ code.NumberOf(a)
         code.CharOf(_) ↦ code.CharOf(a)
         code.IsNew(_) ↦ code.IsNew(a)
+        code.Closure(ty, target, types, _) ↦ code.Closure(ty, target, types, parts)
         _ ↦ x
     }
+}
+
+impl fn applied(): names.Place {
+    names.Place { file ≔ "", at ≔ source.start() }
 }
 
 // 使用
@@ -82,28 +91,24 @@ fn isOwn(x: code.Value, id: ℕ): Bool
 }
 
 impl fn valueUses(x: code.Value, id: ℕ): Bool {
-    isOwn(x, id) ∨ anyValue(childrenOf(x), 0, id)
+    isOwn(x, id) ∨ anyValue(childrenOf(x), id)
 }
 
-fn anyValue(xs: Seq[code.Value], i: ℕ, id: ℕ): Bool
+fn anyValue(xs: Seq[code.Value], id: ℕ): Bool
     failed ⇔ false
-{
-    if i ∉ indices(xs) then false
-    else if valueUses(xs[i], id) then true
-    else anyValue(xs, i + 1, id)
-}
+≔ seqs.any(xs, x ↦ valueUses(x, id))
 
 impl fn stepUses(x: code.Step, id: ℕ): Bool {
     match x {
-        code.Call(_, _, _, _, xs) ↦ anyValue(xs, 0, id)
+        code.Call(_, _, _, _, xs) ↦ anyValue(xs, id)
         code.Set(_, a) ↦ valueUses(a, id)
         code.Bear(_) ↦ false
         code.Pick(_, a, yes, no) ↦ valueUses(a, id) ∨ sideUses(yes, id) ∨ sideUses(no, id)
         code.Leave(a, b) ↦ valueUses(a, id) ∨ laterUses(b, 0, id)
-        code.Take(n, _, absent) ↦ n = id ∨ anyBlock(absent, 0, id)
-        code.Make(_, a, given) ↦ valueUses(a, id) ∨ anyValue(given, 0, id)
-        code.Require(_, a, _, exits) ↦ valueUses(a, id) ∨ anyNumber(exits, 0, id)
-        code.Loop(_, _, _, a, _, inner, xs) ↦ valueUses(a, id) ∨ anyStep(inner, 0, id) ∨ anyValue(xs, 0, id)
+        code.Take(n, _, absent) ↦ n = id ∨ anyBlock(absent, id)
+        code.Make(_, a, given) ↦ valueUses(a, id) ∨ anyValue(given, id)
+        code.Require(_, a, _, exits) ↦ valueUses(a, id) ∨ anyNumber(exits, id)
+        code.Loop(_, _, _, a, _, inner, xs) ↦ valueUses(a, id) ∨ anyStep(inner, 0, id) ∨ anyValue(xs, id)
         code.Refuse(a) ↦ valueUses(a, id)
         code.Keep(n, _, a, _) ↦ n = id ∨ valueUses(a, id)
         code.Here(_, _) ↦ false
@@ -115,7 +120,7 @@ impl fn stepUses(x: code.Step, id: ℕ): Bool {
 fn rowsUse(r: code.Rows, id: ℕ): Bool
     failed ⇔ false
 {
-    valueUses(r.range, id) ∨ anyStep(r.steps, 0, id) ∨ anyStep(r.inner, 0, id) ∨ anyValue([r.test, r.key, r.amount], 0, id)
+    valueUses(r.range, id) ∨ anyStep(r.steps, 0, id) ∨ anyStep(r.inner, 0, id) ∨ anyValue([r.test, r.key, r.amount], id)
 }
 
 fn sideUses(x: code.Side, id: ℕ): Bool
@@ -132,27 +137,19 @@ fn anyStep(xs: Seq[code.Step], i: ℕ, id: ℕ): Bool
     else anyStep(xs, i + 1, id)
 }
 
-fn anyBlock(xs: Seq[code.Block], i: ℕ, id: ℕ): Bool
+fn anyBlock(xs: Seq[code.Block], id: ℕ): Bool
     failed ⇔ false
-{
-    if i ∉ indices(xs) then false
-    else if laterUses(xs[i], 0, id) then true
-    else anyBlock(xs, i + 1, id)
-}
+≔ seqs.any(xs, x ↦ laterUses(x, 0, id))
 
-fn anyNumber(xs: Seq[ℕ], i: ℕ, id: ℕ): Bool
+fn anyNumber(xs: Seq[ℕ], id: ℕ): Bool
     failed ⇔ false
-{
-    if i ∉ indices(xs) then false
-    else if xs[i] = id then true
-    else anyNumber(xs, i + 1, id)
-}
+≔ seqs.any(xs, x ↦ x = id)
 
 impl fn laterUses(b: code.Block, from: ℕ, id: ℕ): Bool {
     if anyStep(b.steps, from, id) then true
     else match b.end {
         code.Return(n) ↦ n = id
-        code.Again(_, xs) ↦ anyValue(xs, 0, id)
+        code.Again(_, xs) ↦ anyValue(xs, id)
         code.Branch(a, yes, no) ↦ valueUses(a, id) ∨ laterUses(yes, 0, id) ∨ laterUses(no, 0, id)
     }
 }
@@ -181,39 +178,35 @@ fn swap(x: code.Value, old: code.Value, new: code.Value): code.Value
     if x = old then new
     else
         let xs: Seq[code.Value] ≔ childrenOf(x)
-        if 0 ∈ indices(xs) then rebuilt(x, swapValues(xs, old, new, 0, [])) else x
+        if 0 ∈ indices(xs) then rebuilt(x, swapValues(xs, old, new)) else x
 }
 
-fn swapValues(xs: Seq[code.Value], old: code.Value, new: code.Value, i: ℕ, out: Seq[code.Value]): Seq[code.Value]
+fn swapValues(xs: Seq[code.Value], old: code.Value, new: code.Value): Seq[code.Value]
     failed ⇔ false
-{
-    if i ∉ indices(xs) then out else swapValues(xs, old, new, i + 1, out ++ [swap(xs[i], old, new)])
-}
+≔ seqs.map(xs, x ↦ swap(x, old, new))
 
 impl fn swapSteps(xs: Seq[code.Step], old: code.Value, new: code.Value): Seq[code.Step] {
-    swapFrom(xs, old, new, 0, [])
+    swapFrom(xs, old, new)
 }
 
-fn swapFrom(xs: Seq[code.Step], old: code.Value, new: code.Value, i: ℕ, out: Seq[code.Step]): Seq[code.Step]
+fn swapFrom(xs: Seq[code.Step], old: code.Value, new: code.Value): Seq[code.Step]
     failed ⇔ false
-{
-    if i ∉ indices(xs) then out else swapFrom(xs, old, new, i + 1, out ++ [swapStep(xs[i], old, new)])
-}
+≔ seqs.map(xs, x ↦ swapStep(x, old, new))
 
 fn swapStep(x: code.Step, old: code.Value, new: code.Value): code.Step
     failed ⇔ false
 {
     match x {
-        code.Call(slot, target, types, entities, xs) ↦ code.Call(slot, target, types, entities, swapValues(xs, old, new, 0, []))
+        code.Call(slot, target, types, entities, xs) ↦ code.Call(slot, target, types, entities, swapValues(xs, old, new))
         code.Set(slot, a) ↦ code.Set(slot, swap(a, old, new))
         code.Bear(_) ↦ x
         code.Pick(slot, a, yes, no) ↦ code.Pick(slot, swap(a, old, new), swapSide(yes, old, new), swapSide(no, old, new))
         code.Leave(a, b) ↦ code.Leave(swap(a, old, new), swapBlock(b, old, new))
-        code.Take(n, slot, absent) ↦ code.Take(n, slot, swapBlocks(absent, old, new, 0, []))
-        code.Make(slot, a, given) ↦ code.Make(slot, swap(a, old, new), swapValues(given, old, new, 0, []))
+        code.Take(n, slot, absent) ↦ code.Take(n, slot, swapBlocks(absent, old, new))
+        code.Make(slot, a, given) ↦ code.Make(slot, swap(a, old, new), swapValues(given, old, new))
         code.Require(ty, a, place, exits) ↦ code.Require(ty, swap(a, old, new), place, exits)
         code.Loop(slot, kind, ty, a, item, inner, xs) ↦
-            code.Loop(slot, kind, ty, swap(a, old, new), item, swapSteps(inner, old, new), swapValues(xs, old, new, 0, []))
+            code.Loop(slot, kind, ty, swap(a, old, new), item, swapSteps(inner, old, new), swapValues(xs, old, new))
         code.Refuse(a) ↦ code.Refuse(swap(a, old, new))
         code.Keep(n, kind, a, place) ↦ code.Keep(n, kind, swap(a, old, new), place)
         code.Here(_, _) ↦ x
@@ -237,11 +230,9 @@ fn swapSide(x: code.Side, old: code.Value, new: code.Value): code.Side
     code.Side { steps ≔ swapSteps(x.steps, old, new), value ≔ swap(x.value, old, new) }
 }
 
-fn swapBlocks(xs: Seq[code.Block], old: code.Value, new: code.Value, i: ℕ, out: Seq[code.Block]): Seq[code.Block]
+fn swapBlocks(xs: Seq[code.Block], old: code.Value, new: code.Value): Seq[code.Block]
     failed ⇔ false
-{
-    if i ∉ indices(xs) then out else swapBlocks(xs, old, new, i + 1, out ++ [swapBlock(xs[i], old, new)])
-}
+≔ seqs.map(xs, x ↦ swapBlock(x, old, new))
 
 impl fn swapBlock(b: code.Block, old: code.Value, new: code.Value): code.Block {
     code.Block { steps ≔ swapSteps(b.steps, old, new), end ≔ swapEnd(b.end, old, new) }
@@ -252,7 +243,7 @@ fn swapEnd(x: code.End, old: code.Value, new: code.Value): code.End
 {
     match x {
         code.Return(n) ↦ code.Return(n)
-        code.Again(entities, xs) ↦ code.Again(entities, swapValues(xs, old, new, 0, []))
+        code.Again(entities, xs) ↦ code.Again(entities, swapValues(xs, old, new))
         code.Branch(a, yes, no) ↦ code.Branch(swap(a, old, new), swapBlock(yes, old, new), swapBlock(no, old, new))
     }
 }
@@ -266,14 +257,12 @@ fn higher(a: ℕ, b: ℕ): ℕ
 }
 
 impl fn topOf(xs: Seq[code.Step]): ℕ {
-    topFrom(xs, 0, 0)
+    topFrom(xs, 0)
 }
 
-fn topFrom(xs: Seq[code.Step], i: ℕ, out: ℕ): ℕ
+fn topFrom(xs: Seq[code.Step], out: ℕ): ℕ
     failed ⇔ false
-{
-    if i ∉ indices(xs) then out else topFrom(xs, i + 1, higher(out, higher(definedBy(xs[i]), topInside(xs[i]))))
-}
+≔ seqs.fold(xs, out, (out, x) ↦ higher(out, higher(definedBy(x), topInside(x))))
 
 fn topInside(x: code.Step): ℕ
     failed ⇔ false
@@ -281,7 +270,7 @@ fn topInside(x: code.Step): ℕ
     match x {
         code.Pick(_, _, yes, no) ↦ higher(topOf(yes.steps), topOf(no.steps))
         code.Leave(_, b) ↦ topOfBlock(b)
-        code.Take(_, _, absent) ↦ topBlocks(absent, 0, 0)
+        code.Take(_, _, absent) ↦ topBlocks(absent, 0)
         code.Loop(_, _, _, _, item, inner, _) ↦ higher(item.id, topOf(inner))
         code.Tally(_, r) ↦ higher(r.item.id, higher(topOf(r.steps), topOf(r.inner)))
         code.Spread(_, _, _, _, r) ↦ higher(r.item.id, higher(topOf(r.steps), topOf(r.inner)))
@@ -289,11 +278,9 @@ fn topInside(x: code.Step): ℕ
     }
 }
 
-fn topBlocks(xs: Seq[code.Block], i: ℕ, out: ℕ): ℕ
+fn topBlocks(xs: Seq[code.Block], out: ℕ): ℕ
     failed ⇔ false
-{
-    if i ∉ indices(xs) then out else topBlocks(xs, i + 1, higher(out, topOfBlock(xs[i])))
-}
+≔ seqs.fold(xs, out, (out, x) ↦ higher(out, topOfBlock(x)))
 
 impl fn topOfBlock(b: code.Block): ℕ {
     let n: ℕ ≔ topOf(b.steps)
@@ -369,42 +356,39 @@ fn valueOf(r: Renaming, x: code.Value): code.Value
         code.ExitWhole(n) ↦ code.ExitWhole(moved(r, n))
         _ ↦
             let xs: Seq[code.Value] ≔ childrenOf(x)
-            if 0 ∈ indices(xs) then rebuilt(x, valuesFrom(r, xs, 0, [])) else x
+            if 0 ∈ indices(xs) then rebuilt(x, valuesFrom(r, xs)) else x
     }
 }
 
-fn valuesFrom(r: Renaming, xs: Seq[code.Value], i: ℕ, out: Seq[code.Value]): Seq[code.Value]
+fn valuesFrom(r: Renaming, xs: Seq[code.Value]): Seq[code.Value]
+    failed ⇔ false
+≔ seqs.map(xs, x ↦ valueOf(r, x))
+
+fn numbersFrom(r: Renaming, xs: Seq[ℕ]): Seq[ℕ]
     failed ⇔ false
 {
-    if i ∉ indices(xs) then out else valuesFrom(r, xs, i + 1, out ++ [valueOf(r, xs[i])])
+    let start: Seq[ℕ] ≔ []
+    seqs.fold(xs, start, (out, x) ↦ out ++ [moved(r, x)])
 }
 
-fn numbersFrom(r: Renaming, xs: Seq[ℕ], i: ℕ, out: Seq[ℕ]): Seq[ℕ]
+fn stepsOf(r: Renaming, xs: Seq[code.Step]): Seq[code.Step]
     failed ⇔ false
-{
-    if i ∉ indices(xs) then out else numbersFrom(r, xs, i + 1, out ++ [moved(r, xs[i])])
-}
-
-fn stepsOf(r: Renaming, xs: Seq[code.Step], i: ℕ, out: Seq[code.Step]): Seq[code.Step]
-    failed ⇔ false
-{
-    if i ∉ indices(xs) then out else stepsOf(r, xs, i + 1, out ++ [stepOf(r, xs[i])])
-}
+≔ seqs.map(xs, x ↦ stepOf(r, x))
 
 fn stepOf(r: Renaming, x: code.Step): code.Step
     failed ⇔ false
 {
     match x {
-        code.Call(slot, target, types, entities, xs) ↦ code.Call(slotOf(r, slot), target, types, entities, valuesFrom(r, xs, 0, []))
+        code.Call(slot, target, types, entities, xs) ↦ code.Call(slotOf(r, slot), target, types, entities, valuesFrom(r, xs))
         code.Set(slot, a) ↦ code.Set(slotOf(r, slot), valueOf(r, a))
         code.Bear(slot) ↦ code.Bear(slotOf(r, slot))
         code.Pick(slot, a, yes, no) ↦ code.Pick(slotOf(r, slot), valueOf(r, a), sideOf(r, yes), sideOf(r, no))
         code.Leave(a, b) ↦ code.Leave(valueOf(r, a), renamed(b, r))
-        code.Take(n, slot, absent) ↦ code.Take(moved(r, n), slotOf(r, slot), blocksFrom(r, absent, 0, []))
-        code.Make(slot, a, given) ↦ code.Make(slotOf(r, slot), valueOf(r, a), valuesFrom(r, given, 0, []))
-        code.Require(ty, a, place, exits) ↦ code.Require(ty, valueOf(r, a), place, numbersFrom(r, exits, 0, []))
+        code.Take(n, slot, absent) ↦ code.Take(moved(r, n), slotOf(r, slot), blocksFrom(r, absent))
+        code.Make(slot, a, given) ↦ code.Make(slotOf(r, slot), valueOf(r, a), valuesFrom(r, given))
+        code.Require(ty, a, place, exits) ↦ code.Require(ty, valueOf(r, a), place, numbersFrom(r, exits))
         code.Loop(slot, kind, ty, a, item, inner, xs) ↦
-            code.Loop(slotOf(r, slot), kind, ty, valueOf(r, a), slotOf(r, item), stepsOf(r, inner, 0, []), valuesFrom(r, xs, 0, []))
+            code.Loop(slotOf(r, slot), kind, ty, valueOf(r, a), slotOf(r, item), stepsOf(r, inner), valuesFrom(r, xs))
         code.Refuse(a) ↦ code.Refuse(valueOf(r, a))
         code.Keep(n, kind, a, place) ↦ code.Keep(moved(r, n), kind, valueOf(r, a), place)
         code.Here(n, place) ↦ code.Here(moved(r, n), place)
@@ -417,25 +401,23 @@ fn rowsOf(r: Renaming, x: code.Rows): code.Rows
     failed ⇔ false
 {
     code.Rows {
-        ty ≔ x.ty, range ≔ valueOf(r, x.range), item ≔ slotOf(r, x.item), steps ≔ stepsOf(r, x.steps, 0, []), test ≔ valueOf(r, x.test)
-        inner ≔ stepsOf(r, x.inner, 0, []), key ≔ valueOf(r, x.key), amount ≔ valueOf(r, x.amount)
+        ty ≔ x.ty, range ≔ valueOf(r, x.range), item ≔ slotOf(r, x.item), steps ≔ stepsOf(r, x.steps), test ≔ valueOf(r, x.test)
+        inner ≔ stepsOf(r, x.inner), key ≔ valueOf(r, x.key), amount ≔ valueOf(r, x.amount)
     }
 }
 
 fn sideOf(r: Renaming, x: code.Side): code.Side
     failed ⇔ false
 {
-    code.Side { steps ≔ stepsOf(r, x.steps, 0, []), value ≔ valueOf(r, x.value) }
+    code.Side { steps ≔ stepsOf(r, x.steps), value ≔ valueOf(r, x.value) }
 }
 
-fn blocksFrom(r: Renaming, xs: Seq[code.Block], i: ℕ, out: Seq[code.Block]): Seq[code.Block]
+fn blocksFrom(r: Renaming, xs: Seq[code.Block]): Seq[code.Block]
     failed ⇔ false
-{
-    if i ∉ indices(xs) then out else blocksFrom(r, xs, i + 1, out ++ [renamed(xs[i], r)])
-}
+≔ seqs.map(xs, x ↦ renamed(x, r))
 
 impl fn renamed(b: code.Block, r: Renaming): code.Block {
-    code.Block { steps ≔ stepsOf(r, b.steps, 0, []), end ≔ endOf(r, b.end) }
+    code.Block { steps ≔ stepsOf(r, b.steps), end ≔ endOf(r, b.end) }
 }
 
 fn endOf(r: Renaming, x: code.End): code.End
@@ -443,7 +425,7 @@ fn endOf(r: Renaming, x: code.End): code.End
 {
     match x {
         code.Return(n) ↦ code.Return(moved(r, n))
-        code.Again(entities, xs) ↦ code.Again(entities, valuesFrom(r, xs, 0, []))
+        code.Again(entities, xs) ↦ code.Again(entities, valuesFrom(r, xs))
         code.Branch(a, yes, no) ↦ code.Branch(valueOf(r, a), renamed(yes, r), renamed(no, r))
     }
 }

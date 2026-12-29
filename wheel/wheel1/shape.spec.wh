@@ -28,3 +28,7 @@ fn argumentsOf(t: names.Term): Seq[names.Term]
 
 fn partsOf(x: names.Term): Seq[names.Term]
     failed ⇔ false
+
+// i 番の型引数が、作用の上限を表す変数か
+fn isLimit(x: scope.Signature, i: ℕ): Bool
+    failed ⇔ false

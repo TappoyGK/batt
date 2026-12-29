@@ -1,3 +1,4 @@
+use seqs
 use source
 
 // 一つの字句の種類とその直後の添字。または誤りの理由とその添字。
@@ -6,7 +7,7 @@ type Piece ≔ Found(Kind, ℕ) | Bad(Reason, ℕ)
 impl fn lex(bytes: Seq[source.Byte]): Lexed {
     match source.decode(bytes) {
         source.Valid(src) ↦ scan(src, 0, source.start(), false, [])
-        source.Broken(src) ↦ Invalid(Encoding, move(src, 0, source.start()))
+        source.Broken(src) ↦ Invalid(Encoding, move(src, source.start()))
     }
 }
 
@@ -29,12 +30,12 @@ fn scan(src: Text, i: ℕ, at: source.Pos, filled: Bool, out: Seq[Token]): Lexed
                 scan(src, i + 2, last, false, endLine(filled, at, last, out))
         else if [c] = "/" ∧ has(src, i + 1, "/") then
             let j: ℕ ≔ lineEnd(src, i)
-            scan(src, j, move(slice(src, i, j, []), 0, at), filled, out)
+            scan(src, j, move(slice(src, i, j, []), at), filled, out)
         else match piece(src, i, c) {
-            Bad(reason, j) ↦ Invalid(reason, move(slice(src, i, j, []), 0, at))
+            Bad(reason, j) ↦ Invalid(reason, move(slice(src, i, j, []), at))
             Found(kind, j) ↦
                 let s: Text ≔ slice(src, i, j, [])
-                let end: source.Pos ≔ move(s, 0, at)
+                let end: source.Pos ≔ move(s, at)
                 let token: Token ≔ Token { kind ≔ wordKind(kind, s), spelling ≔ s, start ≔ at, end ≔ end.byte }
                 scan(src, j, end, true, out ++ [token])
         }
@@ -55,11 +56,9 @@ fn newline(at: source.Pos, last: source.Pos): Token
 }
 
 // s の添字 i から最後まで読んだ位置。
-fn move(s: Text, i: ℕ, at: source.Pos): source.Pos
+fn move(s: Text, at: source.Pos): source.Pos
     failed ⇔ false
-{
-    if i ∉ indices(s) then at else move(s, i + 1, source.advance(at, s[i]))
-}
+≔ seqs.fold(s, at, (at, x) ↦ source.advance(at, x))
 
 // 添字 i から j の直前までを out に続ける。
 fn slice(src: Text, i: ℕ, j: ℕ, out: Text): Text

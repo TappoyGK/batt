@@ -32,6 +32,7 @@ type Value ≔
     | NumberOf(Value)
     | CharOf(Value)
     | IsNew(Value)                                // この関数が始まった後に生まれた個体か
+    | Closure(names.Term, names.Place, Seq[names.Term], Seq[Value])    // 関数の値。型の形、関数の位置と型引数、先頭の仮引数に渡しておく値
     | ExitValue(ℕ)
     | ExitDefined(ℕ)
     | ExitFailed(ℕ)
@@ -67,6 +68,8 @@ type Step ≔
     | Here(ℕ, names.Place)                        // 次に作る変数の、ソースでの位置
     | Tally(Slot, Rows)                           // キー別の和の写像
     | Spread(Slot, Value, Bool, Text, Rows)       // 元の写像、上書きするか、値と量の演算。行ごとに量を反映した写像
+
+// 関数の値を呼ぶときも Call を使う。宣言の位置は walk.applied()、型引数の代わりに関数の型の形、最初の実引数に関数の値を置く。
 
 type End ≔
     Return(ℕ)
@@ -136,3 +139,5 @@ record Function {
     owned: Seq[Owned]
     outset: Seq[Block]
 }
+
+

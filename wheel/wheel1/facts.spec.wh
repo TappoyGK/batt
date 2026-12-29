@@ -35,6 +35,8 @@ type How ≔
     | RecordOf(Text, Text)
     | CaseOf(Text, Text, Text)
     | Called(names.Place)
+    | Applied                      // 関数の値と実引数。値を渡した純粋な呼び出し
+    | FunctionOf(names.Place, Seq[names.Term])    // 名前で選んだ関数の値。型引数まで決めたもの
     | Ends(names.Place)            // 停止すると分かっている呼び出し
     | BornIn(ℕ, ℕ)                 // その時期に生まれた個体。真偽値。時期の番号と、始まる前にあった値の番号の限り
     | ProductOf                    // 二つの整数の積。小さい番号の値が先

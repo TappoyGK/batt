@@ -17,7 +17,7 @@ record Variant {
 // Missing は、C での表し方がまだない型
 // Elements は集合、Pairs は写像のキーと値。
 type Form ≔ Plain | Items(names.Term) | Elements(names.Term) | Pairs(names.Term, names.Term)
-    | Members(Seq[Member]) | Variants(Seq[Variant]) | Missing
+    | Members(Seq[Member]) | Variants(Seq[Variant]) | Function | Missing
 
 // key は C の型と補助の関数の名前に付ける。所属条件だけが違う型は、同じ key を持つ。
 // own なら、この型のために C の型を宣言する。
@@ -28,6 +28,7 @@ record Kind {
     own: Bool
 }
 
+// closures は、値にした関数。渡しておく値は除く。
 // tests は、全要素の所属を調べる関数が要る列の型。要素の型が先に来る。
 record Layout {
     definitions: Seq[scope.Definition]
@@ -37,7 +38,18 @@ record Layout {
     count: ℕ
     literals: Seq[Text]
     tests: Seq[names.Term]
+    closures: Seq[code.Value]
 }
+
+// 関数の型の形の部分
+record Shape {
+    effects: Seq[names.Term]
+    values: Seq[names.Term]
+    returned: names.Term
+}
+
+fn functionOf(ty: names.Term): Shape
+    failed ⇔ false
 
 type Arranged ≔ Ready(Layout) | Impossible(code.Function, names.Term)
 

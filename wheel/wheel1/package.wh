@@ -1,6 +1,7 @@
 use lexer
 use names
 use parser
+use seqs
 use source
 use tree
 
@@ -23,7 +24,7 @@ fn place(path: Text, at: source.Pos): names.Place
 }
 
 impl fn open(files: Seq[File], roots: Seq[Text]): Opened {
-    let Files(found) ≔ load(files, needs(roots, 0, []), 0, [])?
+    let Files(found) ≔ load(files, needs(roots), 0, [])?
     let Files(linked) ≔ link(found, 0, [])?
     let Symbols(symbols) ≔ symbolsFrom(linked, 0, [])?
     let Operations(operations) ≔ operationsFrom(linked, symbols, 0, [])?
@@ -82,41 +83,30 @@ fn moduleOf(path: Text, role: parser.Role, platform: Text): Text
 
 // ファイルを読む
 
-fn needs(roots: Seq[Text], i: ℕ, out: Seq[Need]): Seq[Need]
+fn needs(roots: Seq[Text]): Seq[Need]
     failed ⇔ false
-{
-    if i ∉ indices(roots) then out
-    else needs(roots, i + 1, out ++ [Need { path ≔ roots[i], source ≔ place(roots[i], source.start()) }])
-}
+≔ seqs.map(roots, x ↦ Need { path ≔ x, source ≔ place(x, source.start()) })
 
-fn fileAt(files: Seq[File], path: Text, i: ℕ): File or none
+fn fileAt(files: Seq[File], path: Text): File or none
     failed ⇔ false
-{
-    if i ∉ indices(files) then none
-    else if files[i].path = path then files[i]
-    else fileAt(files, path, i + 1)
-}
+≔ seqs.first(files, x ↦ x.path = path)
 
-fn loadedAt(files: Seq[Loaded], path: Text, i: ℕ): Loaded or none
+fn loadedAt(files: Seq[Loaded], path: Text): Loaded or none
     failed ⇔ false
-{
-    if i ∉ indices(files) then none
-    else if files[i].path = path then files[i]
-    else loadedAt(files, path, i + 1)
-}
+≔ seqs.first(files, x ↦ x.path = path)
 
 fn hasFile(files: Seq[File], path: Text): Bool
     failed ⇔ false
 {
-    if let _: File ≔ fileAt(files, path, 0) then true else false
+    if let _: File ≔ fileAt(files, path) then true else false
 }
 
 fn load(files: Seq[File], queue: Seq[Need], i: ℕ, out: Seq[Loaded]): Opened
     failed ⇔ false
 {
     if i ∉ indices(queue) then Files(out)
-    else if let _: Loaded ≔ loadedAt(out, queue[i].path, 0) then load(files, queue, i + 1, out)
-    else if let f: File ≔ fileAt(files, queue[i].path, 0) then
+    else if let _: Loaded ≔ loadedAt(out, queue[i].path) then load(files, queue, i + 1, out)
+    else if let f: File ≔ fileAt(files, queue[i].path) then
         let Read(x, more) ≔ read(files, f)?
         load(files, queue ++ more, i + 1, out ++ [x])
     else wrong(names.MissingFile, queue[i].path, queue[i].source)
@@ -151,18 +141,14 @@ fn usesTx(bytes: Seq[source.Byte]): Bool
     failed ⇔ false
 {
     match lexer.lex(bytes) {
-        lexer.Tokens(ts) ↦ hasTx(ts, 0)
+        lexer.Tokens(ts) ↦ hasTx(ts)
         lexer.Invalid(_, _) ↦ false
     }
 }
 
-fn hasTx(ts: Seq[lexer.Token], i: ℕ): Bool
+fn hasTx(ts: Seq[lexer.Token]): Bool
     failed ⇔ false
-{
-    if i ∉ indices(ts) then false
-    else if ts[i].kind = lexer.Keyword ∧ ts[i].spelling = "tx" then true
-    else hasTx(ts, i + 1)
-}
+≔ seqs.any(ts, x ↦ x.kind = lexer.Keyword ∧ x.spelling = "tx")
 
 fn arranged(files: Seq[File], path: Text, unit: parser.Unit): Opened
     failed ⇔ false
@@ -220,7 +206,7 @@ fn link(files: Seq[Loaded], i: ℕ, out: Seq[Loaded]): Opened
         let start: names.Place ≔ place(f.path, source.start())
         if f.role = parser.Implementation ∧ f.platform ≠ "" ∧ platformOf(files, f.module) ≠ f.platform then
             wrong(names.PlatformMismatch, f.platform, start)
-        else if ¬reaches(files, f, 0) then wrong(names.PlatformMismatch, f.platform, start)
+        else if ¬reaches(files, f) then wrong(names.PlatformMismatch, f.platform, start)
         else
             let Aliases(aliases, _) ≔ effects(f.path, aliasesOf(files, f.platform), 0, f.aliases)?
             link(files, i + 1, out ++ [Loaded {
@@ -231,23 +217,19 @@ fn link(files: Seq[Loaded], i: ℕ, out: Seq[Loaded]): Opened
 fn platformOf(files: Seq[Loaded], path: Text): Text
     failed ⇔ false
 {
-    if let f: Loaded ≔ loadedAt(files, path, 0) then f.platform else ""
+    if let f: Loaded ≔ loadedAt(files, path) then f.platform else ""
 }
 
 fn aliasesOf(files: Seq[Loaded], platform: Text): Seq[Alias]
     failed ⇔ false
 {
-    if let f: Loaded ≔ loadedAt(files, platform ++ ".platform.wh", 0) then f.aliases else []
+    if let f: Loaded ≔ loadedAt(files, platform ++ ".platform.wh") then f.aliases else []
 }
 
 // use した先は、on がないか同じ on を持つか。
-fn reaches(files: Seq[Loaded], f: Loaded, i: ℕ): Bool
+fn reaches(files: Seq[Loaded], f: Loaded): Bool
     failed ⇔ false
-{
-    if i ∉ indices(f.aliases) then true
-    else if platformOf(files, f.aliases[i].target) ∉ {"", f.platform} then false
-    else reaches(files, f, i + 1)
-}
+≔ ¬seqs.any(f.aliases, x ↦ platformOf(files, x.target) ∉ {"", f.platform})
 
 fn effects(path: Text, given: Seq[Alias], i: ℕ, out: Seq[Alias]): Opened
     failed ⇔ false
@@ -312,17 +294,12 @@ fn symbol(f: Loaded, space: names.Space, name: lexer.Token, category: Category):
 fn joined(out: Seq[Symbol], x: Symbol): Opened
     failed ⇔ false
 {
-    if let y: Symbol ≔ rival(out, x, 0) then clash(x.name, x.at, y.at) else Symbols(out ++ [x])
+    if let y: Symbol ≔ rival(out, x) then clash(x.name, x.at, y.at) else Symbols(out ++ [x])
 }
 
-fn rival(all: Seq[Symbol], x: Symbol, i: ℕ): Symbol or none
+fn rival(all: Seq[Symbol], x: Symbol): Symbol or none
     failed ⇔ false
-{
-    if i ∉ indices(all) then none
-    else if all[i].name = x.name ∧ all[i].space = x.space ∧ all[i].module = x.module
-        ∧ ¬(all[i].category = x.category ∧ x.category ∈ {Function, Proof}) then all[i]
-    else rival(all, x, i + 1)
-}
+≔ seqs.first(all, y ↦ y.name = x.name ∧ y.space = x.space ∧ y.module = x.module ∧ ¬(y.category = x.category ∧ x.category ∈ {Function, Proof}))
 
 fn casesFrom(f: Loaded, cases: Seq[tree.Tree], i: ℕ, out: Seq[Symbol]): Opened
     failed ⇔ false
@@ -371,32 +348,24 @@ fn operation(f: Loaded, symbols: Seq[Symbol], d: tree.Tree, out: Seq[Operation])
             let o: Operation ≔ Operation {
                 module ≔ f.module, receiver ≔ receiver.spelling, name ≔ name.spelling, at ≔ place(f.path, name.start)
             }
-            if ¬isEffect(symbols, f.module, receiver.spelling, 0) then
+            if ¬isEffect(symbols, f.module, receiver.spelling) then
                 wrong(names.Unknown, receiver.spelling, place(f.path, receiver.start))
-            else if let y: Operation ≔ operationAt(out, o.module, o.receiver, o.name, 0) then clash(o.name, o.at, y.at)
+            else if let y: Operation ≔ operationAt(out, o.module, o.receiver, o.name) then clash(o.name, o.at, y.at)
             else Operations(out ++ [o])
         _ ↦ Operations(out)
     }
 }
 
-fn isEffect(symbols: Seq[Symbol], module: Text, name: Text, i: ℕ): Bool
+fn isEffect(symbols: Seq[Symbol], module: Text, name: Text): Bool
     failed ⇔ false
-{
-    if i ∉ indices(symbols) then false
-    else if symbols[i].name = name ∧ symbols[i].module = module ∧ symbols[i].category = EffectType then true
-    else isEffect(symbols, module, name, i + 1)
-}
+≔ seqs.any(symbols, x ↦ x.name = name ∧ x.module = module ∧ x.category = EffectType)
 
-fn operationAt(all: Seq[Operation], module: Text, receiver: Text, name: Text, i: ℕ): Operation or none
+fn operationAt(all: Seq[Operation], module: Text, receiver: Text, name: Text): Operation or none
     failed ⇔ false
-{
-    if i ∉ indices(all) then none
-    else if all[i].name = name ∧ all[i].receiver = receiver ∧ all[i].module = module then all[i]
-    else operationAt(all, module, receiver, name, i + 1)
-}
+≔ seqs.first(all, x ↦ x.name = name ∧ x.receiver = receiver ∧ x.module = module)
 
 impl fn hasOperation(p: Package, module: Text, receiver: Text, name: Text): Bool {
-    if let _: Operation ≔ operationAt(p.operations, module, receiver, name, 0) then true else false
+    if let _: Operation ≔ operationAt(p.operations, module, receiver, name) then true else false
 }
 
 // 名前を探す
@@ -418,13 +387,9 @@ fn searchFrom(all: Seq[Symbol], f: Loaded, space: names.Space, module: Text, nam
 }
 
 impl fn declares(p: Package, space: names.Space, module: Text, name: Text): Bool {
-    declaresFrom(p.symbols, space, module, name, 0)
+    declaresFrom(p.symbols, space, module, name)
 }
 
-fn declaresFrom(all: Seq[Symbol], space: names.Space, module: Text, name: Text, i: ℕ): Bool
+fn declaresFrom(all: Seq[Symbol], space: names.Space, module: Text, name: Text): Bool
     failed ⇔ false
-{
-    if i ∉ indices(all) then false
-    else if all[i].name = name ∧ all[i].space = space ∧ all[i].module = module then true
-    else declaresFrom(all, space, module, name, i + 1)
-}
+≔ seqs.any(all, x ↦ x.name = name ∧ x.space = space ∧ x.module = module)

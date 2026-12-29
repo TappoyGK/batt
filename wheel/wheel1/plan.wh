@@ -5,6 +5,7 @@ use meaning
 use names
 use narrow
 use scope
+use seqs
 use shape
 use source
 use spelling
@@ -13,7 +14,7 @@ use walk
 impl fn improve(p: meaning.Program): Improved {
     let first: Rewriting ≔ functionsFrom(p, 0, Rewriting { functions ≔ [], notes ≔ [] })
     // 上書きや複製がなければ、配置で決めることもない。
-    let last: Rewriting ≔ if anySpread(first.functions, 0) then entered(p, placed(p, first), 0) else first
+    let last: Rewriting ≔ if anySpread(first.functions) then entered(p, placed(p, first), 0) else first
     Improved { program ≔ narrow.fitted(withFunctions(p, last.functions)), notes ≔ last.notes }
 }
 
@@ -87,10 +88,10 @@ fn acceptNotes(p: meaning.Program, f: code.Function, i: ℕ): Seq[Note]
     failed ⇔ false
 {
     if 0 ∉ indices(f.accepts) then []
-    else if ¬anyLoop(f.accepts[0].steps, 0) then []
+    else if ¬anyLoop(f.accepts[0].steps) then []
     else
         let b: algebra.Base ≔ algebra.baseOf(p.definitions, p.functions, [])
-        let env: algebra.Env ≔ envFrom(b, algebra.Env { all ≔ [], next ≔ 1000000 }, f.accepts[0].steps, 0)
+        let env: algebra.Env ≔ envFrom(b, algebra.Env { all ≔ [], next ≔ 1000000 }, f.accepts[0].steps)
         [Note {
             layer ≔ Meaning, function ≔ i, own ≔ false, at ≔ f.at
             what ≔ "arguments from outside are tested once, before the call: " ++ algebra.shown(algebra.termOf(b, env, f.accepts[0].value))
@@ -115,7 +116,7 @@ fn slotCount(xs: Seq[code.Slot], i: ℕ): ℕ
 fn gathers(b: code.Block): Bool
     failed ⇔ false
 {
-    if anyLoop(b.steps, 0) then true
+    if anyLoop(b.steps) then true
     else match b.end {
         code.Branch(_, yes, no) ↦ gathers(yes) ∨ gathers(no)
         _ ↦ false
@@ -131,13 +132,9 @@ fn isLoop(x: code.Step): Bool
     }
 }
 
-fn anyLoop(xs: Seq[code.Step], i: ℕ): Bool
+fn anyLoop(xs: Seq[code.Step]): Bool
     failed ⇔ false
-{
-    if i ∉ indices(xs) then false
-    else if isLoop(xs[i]) then true
-    else anyLoop(xs, i + 1)
-}
+≔ seqs.any(xs, x ↦ isLoop(x))
 
 // 置き換え
 
@@ -171,7 +168,7 @@ fn numbered(w: Work, next: ℕ): Work
 fn block(w: Work, start: algebra.Env, b: code.Block): Worked
     failed ⇔ false
 {
-    let env: algebra.Env ≔ envFrom(w.base, start, b.steps, 0)
+    let env: algebra.Env ≔ envFrom(w.base, start, b.steps)
     let x: Worked ≔ stepsFrom(w, start, env, b, 0)
     let y: Worked ≔ ended(x, env)
     Worked { work ≔ y.work, block ≔ pruned(w.base, y.block, stepCount(y.block.steps, 0)) }
@@ -189,11 +186,9 @@ fn ended(x: Worked, env: algebra.Env): Worked
     }
 }
 
-fn envFrom(b: algebra.Base, env: algebra.Env, xs: Seq[code.Step], i: ℕ): algebra.Env
+fn envFrom(b: algebra.Base, env: algebra.Env, xs: Seq[code.Step]): algebra.Env
     failed ⇔ false
-{
-    if i ∉ indices(xs) then env else envFrom(b, algebra.following(b, env, xs[i]), xs, i + 1)
-}
+≔ seqs.fold(xs, env, (env, x) ↦ algebra.following(b, env, x))
 
 fn stepCount(xs: Seq[code.Step], i: ℕ): ℕ
     failed ⇔ false
@@ -347,7 +342,7 @@ fn chosen(w: Work, start: algebra.Env, env: algebra.Env, b: code.Block, i: ℕ, 
     failed ⇔ false
 {
     let at: names.Place ≔ placeOf(b.steps, 0, e.slot.id)
-    let w0: Work ≔ noted(w, Meaning, at, "the types of the parameters say: " ++ keyedFrom(w.base.keyed, 0, countedFrom(w.base.counted, 0, "")))
+    let w0: Work ≔ noted(w, Meaning, at, "the types of the parameters say: " ++ keyedFrom(w.base.keyed, countedFrom(w.base.counted, "")))
     let w1: Work ≔ noted(w0, Meaning, at, algebra.shown(algebra.Each(e.whole)))
     match algebra.grouped(w.base, e.whole) {
         algebra.Refused(why) ↦ Chosen { work ≔ noted(w1, Algebra, at, "keeps the search for each target: " ++ why), block ≔ b, at ≔ i + 1 }
@@ -373,19 +368,13 @@ fn chosen(w: Work, start: algebra.Env, env: algebra.Env, b: code.Block, i: ℕ, 
     }
 }
 
-fn countedFrom(xs: Seq[algebra.Term], i: ℕ, out: Text): Text
+fn countedFrom(xs: Seq[algebra.Term], out: Text): Text
     failed ⇔ false
-{
-    if i ∉ indices(xs) then out
-    else countedFrom(xs, i + 1, out ++ (if out = "" then "" else "; ") ++ "every value of " ++ algebra.shown(xs[i]) ++ " is at least 0")
-}
+≔ seqs.fold(xs, out, (out, x) ↦ out ++ (if out = "" then "" else "; ") ++ "every value of " ++ algebra.shown(x) ++ " is at least 0")
 
-fn keyedFrom(xs: Seq[algebra.Domain], i: ℕ, out: Text): Text
+fn keyedFrom(xs: Seq[algebra.Domain], out: Text): Text
     failed ⇔ false
-{
-    if i ∉ indices(xs) then out
-    else keyedFrom(xs, i + 1, out ++ (if out = "" then "" else "; ") ++ "dom(" ++ algebra.shown(xs[i].map) ++ ") = " ++ algebra.shown(xs[i].keys))
-}
+≔ seqs.fold(xs, out, (out, x) ↦ out ++ (if out = "" then "" else "; ") ++ "dom(" ++ algebra.shown(x.map) ++ ") = " ++ algebra.shown(x.keys))
 
 fn whyNot(x: Attempt): Text
     failed ⇔ false
@@ -525,7 +514,7 @@ fn lowered(t: algebra.Term, next: ℕ): Lowered
                 // 右側の命令は、左側が真のときだけ動かす。
                 else picked(names.Word("Bool"), a, b, Lowered { steps ≔ [], value ≔ code.Truth(false), next ≔ b.next })
             else
-                let all: Many ≔ loweredFrom(xs, 0, Many { steps ≔ [], values ≔ [], next ≔ next })
+                let all: Many ≔ loweredFrom(xs, Many { steps ≔ [], values ≔ [], next ≔ next })
                 Lowered { steps ≔ all.steps, value ≔ walk.rebuilt(x, all.values), next ≔ all.next }
         algebra.Choose(ty, c, yes, no) ↦
             let a: Lowered ≔ lowered(c, next)
@@ -555,27 +544,25 @@ fn loop(g: algebra.Gathering, range: Lowered, values: Seq[algebra.Term]): Lowere
 {
     let item: code.Slot ≔ code.Slot { id ≔ range.next, ty ≔ g.item.ty }
     let slot: code.Slot ≔ code.Slot { id ≔ range.next + 1, ty ≔ g.out }
-    let all: Seq[algebra.Term] ≔ swappedAll(values, algebra.Leaf(code.Variable(g.item.id)), algebra.Leaf(code.Variable(item.id)), 0, [])
-    let inner: Many ≔ loweredFrom(all, 0, Many { steps ≔ [], values ≔ [], next ≔ range.next + 2 })
+    let all: Seq[algebra.Term] ≔ swappedAll(values, algebra.Leaf(code.Variable(g.item.id)), algebra.Leaf(code.Variable(item.id)))
+    let inner: Many ≔ loweredFrom(all, Many { steps ≔ [], values ≔ [], next ≔ range.next + 2 })
     Lowered {
         steps ≔ range.steps ++ [code.Loop(slot, g.kind, g.ty, range.value, item, inner.steps, inner.values)]
         value ≔ code.Variable(slot.id), next ≔ inner.next
     }
 }
 
-fn swappedAll(xs: Seq[algebra.Term], old: algebra.Term, new: algebra.Term, i: ℕ, out: Seq[algebra.Term]): Seq[algebra.Term]
+fn swappedAll(xs: Seq[algebra.Term], old: algebra.Term, new: algebra.Term): Seq[algebra.Term]
     failed ⇔ false
-{
-    if i ∉ indices(xs) then out else swappedAll(xs, old, new, i + 1, out ++ [algebra.swapped(xs[i], old, new)])
-}
+≔ seqs.map(xs, x ↦ algebra.swapped(x, old, new))
 
-fn loweredFrom(xs: Seq[algebra.Term], i: ℕ, out: Many): Many
+fn loweredFrom(xs: Seq[algebra.Term], out: Many): Many
     failed ⇔ false
 {
-    if i ∉ indices(xs) then out
-    else
-        let x: Lowered ≔ lowered(xs[i], out.next)
-        loweredFrom(xs, i + 1, Many { steps ≔ out.steps ++ x.steps, values ≔ out.values ++ [x.value], next ≔ x.next })
+    seqs.fold(xs, out, (out, y) ↦
+        let x: Lowered ≔ lowered(y, out.next)
+        Many { steps ≔ out.steps ++ x.steps, values ≔ out.values ++ [x.value], next ≔ x.next }
+    )
 }
 
 // 使わない命令
@@ -609,22 +596,18 @@ fn isRemovable(b: algebra.Base, x: code.Step): Bool
     match x {
         code.Call(_, target, types, _, _) ↦ algebra.isPlain(b, target, types)
         code.Set(_, _) ↦ true
-        code.Pick(_, _, yes, no) ↦ areRemovable(b, yes.steps, 0) ∧ areRemovable(b, no.steps, 0)
+        code.Pick(_, _, yes, no) ↦ areRemovable(b, yes.steps) ∧ areRemovable(b, no.steps)
         code.Take(_, _, absent) ↦ 0 ∉ indices(absent)
         code.Make(_, _, _) ↦ true
-        code.Loop(_, _, _, _, _, inner, _) ↦ areRemovable(b, inner, 0)
+        code.Loop(_, _, _, _, _, inner, _) ↦ areRemovable(b, inner)
         code.Here(_, _) ↦ true
         _ ↦ false
     }
 }
 
-fn areRemovable(b: algebra.Base, xs: Seq[code.Step], i: ℕ): Bool
+fn areRemovable(b: algebra.Base, xs: Seq[code.Step]): Bool
     failed ⇔ false
-{
-    if i ∉ indices(xs) then true
-    else if isRemovable(b, xs[i]) then areRemovable(b, xs, i + 1)
-    else false
-}
+≔ seqs.all(xs, x ↦ isRemovable(b, x))
 
 // 繰り返しの中で変わらない計算項目は、外で一度だけ計算する。
 
@@ -704,13 +687,9 @@ fn areSearches(xs: Seq[code.Step], i: ℕ): Bool
 
 // 配置。写像の領域は、ほかの値から届かず、これが最後の使用と分かるときだけ上書きする。
 
-fn anySpread(xs: Seq[code.Function], i: ℕ): Bool
+fn anySpread(xs: Seq[code.Function]): Bool
     failed ⇔ false
-{
-    if i ∉ indices(xs) then false
-    else if spreads(xs[i].body) then true
-    else anySpread(xs, i + 1)
-}
+≔ seqs.any(xs, x ↦ spreads(x.body))
 
 fn spreads(b: code.Block): Bool
     failed ⇔ false
@@ -773,7 +752,7 @@ fn roundFrom(p: meaning.Program, xs: Seq[code.Function], i: ℕ, out: Seq[code.F
 fn ownable(f: code.Function): Seq[ℕ]
     failed ⇔ false
 {
-    if repeats(f.body) then [] else idsOf(f.params, 0, [])
+    if repeats(f.body) then [] else idsOf(f.params)
 }
 
 fn place(p: meaning.Program, xs: Seq[code.Function], i: ℕ, owned: Seq[ℕ]): Placing
@@ -796,7 +775,7 @@ fn finalFrom(p: meaning.Program, xs: Seq[code.Function], i: ℕ, out: Rewriting)
         if 0 ∉ indices(f.owned) then
             finalFrom(p, xs, i + 1, Rewriting { functions ≔ out.functions ++ [withBody(f, f.accepts, shared.block, [])], notes ≔ out.notes ++ shared.notes })
         else
-            let ids: Seq[ℕ] ≔ idsAt(f.params, f.owned[0].params, 0, [])
+            let ids: Seq[ℕ] ≔ idsAt(f.params, f.owned[0].params, [])
             let own: Placing ≔ place(p, xs, i, ids)
             let all: Seq[code.Owned] ≔ [code.Owned { params ≔ f.owned[0].params, body ≔ own.block }]
             finalFrom(p, xs, i + 1, Rewriting {
@@ -814,35 +793,33 @@ fn repeats(b: code.Block): Bool
     }
 }
 
-fn idsOf(xs: Seq[code.Slot], i: ℕ, out: Seq[ℕ]): Seq[ℕ]
+fn idsOf(xs: Seq[code.Slot]): Seq[ℕ]
     failed ⇔ false
 {
-    if i ∉ indices(xs) then out else idsOf(xs, i + 1, out ++ [xs[i].id])
+    let start: Seq[ℕ] ≔ []
+    seqs.fold(xs, start, (out, x) ↦ out ++ [x.id])
 }
 
-fn idsAt(xs: Seq[code.Slot], at: Seq[ℕ], i: ℕ, out: Seq[ℕ]): Seq[ℕ]
+fn idsAt(xs: Seq[code.Slot], at: Seq[ℕ], out: Seq[ℕ]): Seq[ℕ]
     failed ⇔ false
 {
-    if i ∉ indices(at) then out
-    else if at[i] ∉ indices(xs) then idsAt(xs, at, i + 1, out)
-    else idsAt(xs, at, i + 1, out ++ [xs[at[i]].id])
+    seqs.fold(at, out, (out, x) ↦
+        if x ∉ indices(xs) then out
+        else out ++ [xs[x].id]
+    )
 }
 
 fn positions(xs: Seq[code.Slot], ids: Seq[ℕ], i: ℕ, out: Seq[ℕ]): Seq[ℕ]
     failed ⇔ false
 {
     if i ∉ indices(xs) then out
-    else if isIn(ids, xs[i].id, 0) then positions(xs, ids, i + 1, out ++ [i])
+    else if isIn(ids, xs[i].id) then positions(xs, ids, i + 1, out ++ [i])
     else positions(xs, ids, i + 1, out)
 }
 
-fn isIn(xs: Seq[ℕ], n: ℕ, i: ℕ): Bool
+fn isIn(xs: Seq[ℕ], n: ℕ): Bool
     failed ⇔ false
-{
-    if i ∉ indices(xs) then false
-    else if xs[i] = n then true
-    else isIn(xs, n, i + 1)
-}
+≔ seqs.any(xs, x ↦ x = n)
 
 // past は、囲むブロックで先に動いた命令
 fn placedBlock(x: Placing, past: Seq[code.Step], i: ℕ): Placing
@@ -908,7 +885,7 @@ fn placedStep(x: Placing, past: Seq[code.Step], i: ℕ): Placing
                 let name: Text ≔ x.functions[k].name
                 if why ≠ "" then withNote(x, Layout, target, "lends the arguments of this " ++ name ++ ", which copies: " ++ why)
                 else
-                    let y: Placing ≔ usedFrom(x, xs, wanted, 0)
+                    let y: Placing ≔ usedFrom(x, xs, wanted)
                     withNote(withBlock(y, replacedAt(b, i, [code.Call(slot, target, types, entities, handed(xs, wanted, 0, []))])), Layout, target,
                         "hands over the arguments of this " ++ name ++ ": this is their last use, and no other value holds their maps")
         _ ↦ x
@@ -929,15 +906,16 @@ fn spreadNoted(x: Placing, at: names.Place, id: ℕ, a: code.Value, op: Text, wh
 fn handed(xs: Seq[code.Value], wanted: Seq[ℕ], i: ℕ, out: Seq[code.Value]): Seq[code.Value]
     failed ⇔ false
 {
-    if i ∉ indices(xs) then out else handed(xs, wanted, i + 1, out ++ [if isIn(wanted, i, 0) then code.Given(xs[i]) else xs[i]])
+    if i ∉ indices(xs) then out else handed(xs, wanted, i + 1, out ++ [if isIn(wanted, i) then code.Given(xs[i]) else xs[i]])
 }
 
-fn usedFrom(x: Placing, xs: Seq[code.Value], wanted: Seq[ℕ], i: ℕ): Placing
+fn usedFrom(x: Placing, xs: Seq[code.Value], wanted: Seq[ℕ]): Placing
     failed ⇔ false
 {
-    if i ∉ indices(wanted) then x
-    else if wanted[i] ∉ indices(xs) then usedFrom(x, xs, wanted, i + 1)
-    else usedFrom(withUsed(x, rootOf(x, xs[wanted[i]])), xs, wanted, i + 1)
+    seqs.fold(wanted, x, (x, y) ↦
+        if y ∉ indices(xs) then x
+        else withUsed(x, rootOf(x, xs[y]))
+    )
 }
 
 fn obstacles(x: Placing, xs: Seq[code.Value], wanted: Seq[ℕ], past: Seq[code.Step], i: ℕ, k: ℕ): Text
@@ -966,27 +944,21 @@ fn obstacle(x: Placing, a: code.Value, same: Seq[code.Step], past: Seq[code.Step
     if root = 0 then "the map is not a stored part of a variable"
     else
         let hidden: Seq[code.Value] ≔ separate(x, a, 0, [])
-        let ids: Seq[ℕ] ≔ aliases(past, hidden, 0, [root])
+        let ids: Seq[ℕ] ≔ aliases(past, hidden, [root])
         let tail: code.Block ≔ code.Block { steps ≔ part(x.block.steps, i + 1, stepCount(x.block.steps, 0), []), end ≔ x.block.end }
-        if usesAny(code.Block { steps ≔ same, end ≔ code.Again([], []) }, hidden, ids, 0) then "the same step also reads " ++ name
-        else if usesAny(tail, hidden, ids, 0) then name ++ " is used later"
-        else if ¬isIn(x.owned, root, 0) ∧ ¬isFresh(past, root, 0) then name ++ " may be held by the caller or by another value"
+        if usesAny(code.Block { steps ≔ same, end ≔ code.Again([], []) }, hidden, ids) then "the same step also reads " ++ name
+        else if usesAny(tail, hidden, ids) then name ++ " is used later"
+        else if ¬isIn(x.owned, root) ∧ ¬isFresh(past, root, 0) then name ++ " may be held by the caller or by another value"
         else ""
 }
 
-fn usesAny(b: code.Block, hidden: Seq[code.Value], ids: Seq[ℕ], i: ℕ): Bool
+fn usesAny(b: code.Block, hidden: Seq[code.Value], ids: Seq[ℕ]): Bool
     failed ⇔ false
-{
-    if i ∉ indices(ids) then false
-    else if walk.laterUses(withoutAll(b, hidden, 0), 0, ids[i]) then true
-    else usesAny(b, hidden, ids, i + 1)
-}
+≔ seqs.any(ids, x ↦ walk.laterUses(withoutAll(b, hidden), 0, x))
 
-fn withoutAll(b: code.Block, hidden: Seq[code.Value], i: ℕ): code.Block
+fn withoutAll(b: code.Block, hidden: Seq[code.Value]): code.Block
     failed ⇔ false
-{
-    if i ∉ indices(hidden) then b else withoutAll(walk.swapBlock(b, hidden[i], code.Truth(false)), hidden, i + 1)
-}
+≔ seqs.fold(hidden, b, (b, x) ↦ walk.swapBlock(b, x, code.Truth(false)))
 
 // 格納した項目だけをたどった元の変数。それ以外の値なら 0。
 fn rootOf(x: Placing, a: code.Value): ℕ
@@ -1058,15 +1030,15 @@ fn separateFrom(all: Seq[scope.Definition], ty: names.Term, root: code.Value, la
 }
 
 // 先に決めた変数のうち、領域を分け合うかもしれないもの
-fn aliases(xs: Seq[code.Step], hidden: Seq[code.Value], i: ℕ, out: Seq[ℕ]): Seq[ℕ]
+fn aliases(xs: Seq[code.Step], hidden: Seq[code.Value], out: Seq[ℕ]): Seq[ℕ]
     failed ⇔ false
 {
-    if i ∉ indices(xs) then out
-    else
-        let id: ℕ ≔ walk.definedBy(xs[i])
-        let one: code.Block ≔ code.Block { steps ≔ [xs[i]], end ≔ code.Again([], []) }
-        if id ≠ 0 ∧ ¬isIn(out, id, 0) ∧ ¬isNumber(xs[i]) ∧ usesAny(one, hidden, out, 0) then aliases(xs, hidden, i + 1, out ++ [id])
-        else aliases(xs, hidden, i + 1, out)
+    seqs.fold(xs, out, (out, x) ↦
+        let id: ℕ ≔ walk.definedBy(x)
+        let one: code.Block ≔ code.Block { steps ≔ [x], end ≔ code.Again([], []) }
+        if id ≠ 0 ∧ ¬isIn(out, id) ∧ ¬isNumber(x) ∧ usesAny(one, hidden, out) then out ++ [id]
+        else out
+    )
 }
 
 // 数か真偽の変数を決めるだけの命令

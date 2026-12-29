@@ -13,7 +13,7 @@ python3 -B wheel/wheel1/check_features.py tmp/wheel/wheel --write    # 表を書
 - 表の後には、処理系が未対応と答える理由のうち、例が触れていないものを並べる。推論で示せないだけのものと、通常は出ないものを含む。
 
 <!-- ここから check_features.py が書く -->
-規則 94 件のうち、済み 53、一部 14、未実装 27。例は 180 個のうち 121 個が通る。
+規則 95 件のうち、済み 62、一部 14、未実装 19。例は 182 個のうち 133 個が通る。
 
 | 仕様 | 規則 | 状態 | 通る例 | 足りないもの |
 | --- | --- | --- | --- | --- |
@@ -25,7 +25,7 @@ python3 -B wheel/wheel1/check_features.py tmp/wheel/wheel --write    # 表を書
 | [02§3](../design/spec/02-expressions.md) | 式の中の if | 済み | 1/1 |  |
 | [02§3](../design/spec/02-expressions.md) | 枝の中の let | 済み | 2/2 |  |
 | [02§3](../design/spec/02-expressions.md) | if let | 済み | 3/3 |  |
-| [02§3](../design/spec/02-expressions.md) | 匿名関数 | 未実装 | 0/2 | `a function type` |
+| [02§3](../design/spec/02-expressions.md) | 匿名関数 | 済み | 2/2 |  |
 | [02§3](../design/spec/02-expressions.md) | 組 | 済み | 5/5 |  |
 | [02§3](../design/spec/02-expressions.md) | match | 済み | 3/3 |  |
 | [02§4](../design/spec/02-expressions.md) | 入れ子のパターン | 済み | 2/2 |  |
@@ -34,8 +34,8 @@ python3 -B wheel/wheel1/check_features.py tmp/wheel/wheel --write    # 表を書
 | [02§3](../design/spec/02-expressions.md) | or | 済み | 6/6 |  |
 | [03§2](../design/spec/03-declarations.md) | モジュールの分割 | 済み | 1/1 |  |
 | [03§2](../design/spec/03-declarations.md) | use と as | 済み | 1/1 |  |
-| [03§4](../design/spec/03-declarations.md) | 関数型の仮引数 | 未実装 | 0/2 | `a function type`、`a function as a value` |
-| [03§1](../design/spec/03-declarations.md) | 関数を返す関数 | 未実装 | 0/1 | `a function type` |
+| [03§4](../design/spec/03-declarations.md) | 関数型の仮引数 | 済み | 2/2 |  |
+| [03§1](../design/spec/03-declarations.md) | 関数を返す関数 | 済み | 1/1 |  |
 | [03§4](../design/spec/03-declarations.md) | 部分型 { x ∈ T \| P } | 一部 | 1/2 | `deciding whether this index is one of the sequence` |
 | [03§5](../design/spec/03-declarations.md) | 型引数を持つ部分型 | 未実装 | 0/1 | `a condition on a type with parameters` |
 | [03§5](../design/spec/03-declarations.md) | 直和型、再帰する直和型 | 済み | 1/1 |  |
@@ -47,9 +47,10 @@ python3 -B wheel/wheel1/check_features.py tmp/wheel/wheel --write    # 表を書
 | [03§2](../design/spec/03-declarations.md) | entry[…] と impl[…] | 済み | 1/1 |  |
 | [04§4](../design/spec/04-names.md) | 引数の型で選ぶ同名の関数 | 済み | 1/1 |  |
 | [04§4](../design/spec/04-names.md) | 同名の証明 | 済み | 1/1 |  |
-| [04§4](../design/spec/04-names.md) | 同名の関数を値として選ぶ | 未実装 | 0/1 | `a function type` |
+| [04§4](../design/spec/04-names.md) | 同名の関数を値として選ぶ | 済み | 1/1 |  |
 | [04§4](../design/spec/04-names.md) | 同名の入口 | 未実装 | 0/1 | `two functions with one name shared with C`（C の出力） |
 | [05§2](../design/spec/05-types.md) | 期待型から決まる型引数 | 済み | 2/2 |  |
+| [05§2](../design/spec/05-types.md) | 型引数に残す条件 | 済み | 2/2 |  |
 | [05§2](../design/spec/05-types.md) | 決まらない型引数を拒否する | 済み | 1/1 |  |
 | [05§3](../design/spec/05-types.md) | 引数や演算の中で直接使う呼び出し | 済み | 5/5 |  |
 | [05§2](../design/spec/05-types.md) | Eq を要求する型引数 | 済み | 1/1 |  |
@@ -59,7 +60,7 @@ python3 -B wheel/wheel1/check_features.py tmp/wheel/wheel --write    # 表を書
 | [05§4](../design/spec/05-types.md) | 写像の所属 S → B、S ⇀ B | 済み | 4/4 |  |
 | [05§4](../design/spec/05-types.md) | 組、列、集合の要素の所属 | 一部 | 2/3 | `deciding whether this value belongs to the type` |
 | [05§4](../design/spec/05-types.md) | 自分自身を含む型の所属 | 未実装 | 0/1 | `a check of this type` |
-| [05§4](../design/spec/05-types.md) | 関数の代入 | 未実装 | 0/1 | `a function type` |
+| [05§4](../design/spec/05-types.md) | 関数の代入 | 済み | 1/1 |  |
 | [05§4](../design/spec/05-types.md) | 型への所属を問う式 | 一部 | 3/5 | `a condition of this type`、`a question about this type` |
 | [05§5](../design/spec/05-types.md) | 示せない所属に検査を残す | 一部 | 1/4 | `deciding whether this index is one of the sequence`、`deciding whether this key is in the map`、`deciding whether this is the number of a Char` |
 | [05§5](../design/spec/05-types.md) | 到達する反例で拒否する | 一部 | 1/3 | `deciding whether this value belongs to the type`、`deciding whether this index is one of the sequence` |
@@ -96,13 +97,13 @@ python3 -B wheel/wheel1/check_features.py tmp/wheel/wheel --write    # 表を書
 | [08§3](../design/spec/08-contracts.md) | 帰納法による証明 | 未実装 | 0/1 | `a proof by induction` |
 | [08§4](../design/spec/08-contracts.md) | ほかのモジュールの証明を使う | 済み | 1/1 |  |
 | [08§4](../design/spec/08-contracts.md) | by で証明を渡す | 未実装 | 0/1 | `by` |
-| [08§5](../design/spec/08-contracts.md) | 関数の trace | 未実装 | 0/1 | `this limit of effects` |
+| [08§5](../design/spec/08-contracts.md) | 関数の trace | 済み | 1/1 |  |
 | [09§2](../design/spec/09-effects.md) | 実体の受け渡しと操作 | 済み | 1/1 |  |
 | [09§3](../design/spec/09-effects.md) | 許可の上限の検査 | 済み | 1/1 |  |
 | [09§2](../design/spec/09-effects.md) | 作用を伴う or、if let、fail { … } | 済み | 3/3 |  |
 | [09§3](../design/spec/09-effects.md) | 個体の生成 fresh | 済み | 2/2 |  |
-| [09§3](../design/spec/09-effects.md) | 作用変数 !E | 未実装 | 0/1 | `this limit of effects` |
-| [09§3](../design/spec/09-effects.md) | 実体を受け取る関数値 | 未実装 | 0/1 | `a function type` |
+| [09§3](../design/spec/09-effects.md) | 作用変数 !E | 済み | 1/1 |  |
+| [09§3](../design/spec/09-effects.md) | 実体を受け取る関数値 | 済み | 1/1 |  |
 | [09§4](../design/spec/09-effects.md) | 外部状態の契約 before、after | 未実装 | 0/1 | `the state of an effect` |
 | [09§5](../design/spec/09-effects.md) | 取引 tx（保留） | 未実装 | 0/1 | `tx` |
 | [10§1](../design/spec/10-tests.md) | 純粋な関数の探索 | 済み | 1/1 |  |
@@ -112,7 +113,7 @@ python3 -B wheel/wheel1/check_features.py tmp/wheel/wheel --write    # 表を書
 | [10§3](../design/spec/10-tests.md) | 作用を持つ関数の探索 | 未実装 | 0/1 | `a search of a function with effects` |
 | [10§3](../design/spec/10-tests.md) | 個体を受け取る関数の探索 | 未実装 | 0/1 | `trying every value of Set[m.P]` |
 
-例が触れていない未対応の理由は 42 種類ある。
+例が触れていない未対応の理由は 59 種類ある。
 
 - ` in a function shared with C`
 - `? in a call in a proof`
@@ -128,31 +129,48 @@ python3 -B wheel/wheel1/check_features.py tmp/wheel/wheel --write    # 表を書
 - `a check of a type that contains itself`
 - `a computed field that uses a later one`
 - `a condition inside a type`
+- `a function as a value here`
+- `a function chosen by this expression`
+- `a function that does not determine a type parameter`
+- `a function that keeps this value`
+- `a function written in a contract`
 - `a map defined on a whole type`
 - `a proof that needs more than this to show the next condition`
+- `a proof that the calls of this trace end`
+- `a proof that this function makes the calls of its trace`
+- `a proof that this is the sequence of the results of the trace`
 - `a proof used without determining a type parameter`
 - `a proof whose steps are not given`
 - `a proof without steps`
 - `a search of a function that calls one whose body is not given`
+- `a trace of a function that calls another function`
+- `a trace of a function that does more than its calls`
 - `a value that may be absent in a contract`
 - `an update of a sequence`
+- `calling a function from this expression`
+- `calling this function`
 - `created`
 - `deciding whether a call keeps the pre of the function`
 - `deciding whether the function keeps this`
+- `deciding whether this function fits the type that receives it`
 - `leaving a function in a proof`
 - `match on this type`
 - `result`
-- `so many types for one function`
+- `so each types for one function`
+- `the effects of a function from this expression`
+- `the trace of a function that is passed`
 - `this body`
 - `this body in a proof`
 - `this call`
 - `this comprehension`
 - `this expression`
 - `this field`
+- `this function type`
+- `this limit of effects`
 - `this name`
 - `this pattern`
 - `this proof`
 - `this step of a proof`
+- `this trace`
 - `this update`
-- `trace`
 - `↓ of anything but a call`

@@ -1,3 +1,5 @@
+use seqs
+
 impl fn decimal(n: ℕ): Text {
     digitsFrom(n, unitOf(n, 1), "")
 }
@@ -68,16 +70,12 @@ fn stemFrom(path: Text, i: ℕ, out: Text): Text
 }
 
 impl fn isPlain(s: Text): Bool {
-    plainFrom(s, 0)
+    plainFrom(s)
 }
 
-fn plainFrom(s: Text, i: ℕ): Bool
+fn plainFrom(s: Text): Bool
     failed ⇔ false
-{
-    if i ∉ indices(s) then true
-    else if isPlainCode(codeOf(s[i])) then plainFrom(s, i + 1)
-    else false
-}
+≔ seqs.all(s, x ↦ isPlainCode(codeOf(x)))
 
 fn isPlainCode(n: ℕ): Bool
     failed ⇔ false

@@ -2,6 +2,7 @@ use names
 use package
 use parser
 use scope
+use seqs
 use shape
 use source
 use tree
@@ -24,14 +25,14 @@ fn failure(reason: names.Reason, what: Text, at: names.Place, other: Seq[names.P
 
 impl fn check(files: Seq[package.File], roots: Seq[Text]): Checked {
     match resolve(files, roots) {
-        Resolved(x) ↦ Matched(x.pairs, declarations(x.routines, 0, []))
+        Resolved(x) ↦ Matched(x.pairs, declarations(x.routines))
         Unresolved(problem) ↦ Rejected(problem)
     }
 }
 
 impl fn resolve(files: Seq[package.File], roots: Seq[Text]): Resolution {
     let all: Bool ≔ 0 ∉ indices(roots)
-    match package.open(files, if all then paths(files, 0, []) else roots) {
+    match package.open(files, if all then paths(files) else roots) {
         package.Ready(p) ↦ resolved(linked(p, all))
         package.Wrong(x) ↦ Unresolved(x)
         _ ↦ Resolved(Linked { scopes ≔ [], definitions ≔ [], routines ≔ [], pairs ≔ [], shared ≔ [], opened ≔ [] })
@@ -80,7 +81,7 @@ fn sharedNames(p: package.Package, choices: Seq[Choice], i: ℕ, out: Seq[Shared
     if i ∉ indices(p.files) then out
     else if p.files[i].role ≠ parser.Platform then sharedNames(p, choices, i + 1, out)
     else
-        let given: Seq[names.Term] ≔ if 0 ∈ indices(choices) ∧ hasEntry(p.files, p.files[i].module, 0) then choices[0].terms else []
+        let given: Seq[names.Term] ≔ if 0 ∈ indices(choices) ∧ hasEntry(p.files, p.files[i].module) then choices[0].terms else []
         sharedNames(p, choices, i + 1, namesFrom(p.files[i], given, 0, out))
 }
 
@@ -93,17 +94,13 @@ fn namesFrom(f: package.Loaded, given: Seq[names.Term], i: ℕ, out: Seq[Shared]
     }])
 }
 
-fn paths(files: Seq[package.File], i: ℕ, out: Seq[Text]): Seq[Text]
+fn paths(files: Seq[package.File]): Seq[Text]
     failed ⇔ false
-{
-    if i ∉ indices(files) then out else paths(files, i + 1, out ++ [files[i].path])
-}
+≔ seqs.map(files, x ↦ x.path)
 
-fn declarations(routines: Seq[Routine], i: ℕ, out: Seq[Declared]): Seq[Declared]
+fn declarations(routines: Seq[Routine]): Seq[Declared]
     failed ⇔ false
-{
-    if i ∉ indices(routines) then out else declarations(routines, i + 1, out ++ [routines[i].about])
-}
+≔ seqs.map(routines, x ↦ x.about)
 
 fn first(path: Text): names.Place
     failed ⇔ false
@@ -120,7 +117,7 @@ fn choicesFrom(p: package.Package, i: ℕ, out: Seq[Choice]): Stage
     else
         let f: package.Loaded ≔ p.files[i]
         if f.role ≠ parser.Entry then choicesFrom(p, i + 1, out)
-        else if ¬onlyPlatform(p.files, f.module, 0) then failure(names.PlatformMismatch, f.platform, first(f.path), [])
+        else if ¬onlyPlatform(p.files, f.module) then failure(names.PlatformMismatch, f.platform, first(f.path), [])
         else if 0 ∉ indices(f.unit.shared) then choicesFrom(p, i + 1, out)
         else if 0 ∈ indices(out) then failure(names.Duplicate, "impl[…]", first(f.path), [out[0].at])
         else match scope.types(scope.Scope { whole ≔ p, file ≔ f, shared ≔ [], about ≔ source.start() }, f.unit.shared) {
@@ -130,21 +127,13 @@ fn choicesFrom(p: package.Package, i: ℕ, out: Seq[Choice]): Stage
         }
 }
 
-fn onlyPlatform(files: Seq[package.Loaded], module: Text, i: ℕ): Bool
+fn onlyPlatform(files: Seq[package.Loaded], module: Text): Bool
     failed ⇔ false
-{
-    if i ∉ indices(files) then true
-    else if files[i].role = parser.Entry ∧ files[i].module ≠ module then false
-    else onlyPlatform(files, module, i + 1)
-}
+≔ ¬seqs.any(files, x ↦ x.role = parser.Entry ∧ x.module ≠ module)
 
-fn hasEntry(files: Seq[package.Loaded], module: Text, i: ℕ): Bool
+fn hasEntry(files: Seq[package.Loaded], module: Text): Bool
     failed ⇔ false
-{
-    if i ∉ indices(files) then false
-    else if files[i].role = parser.Entry ∧ files[i].module = module then true
-    else hasEntry(files, module, i + 1)
-}
+≔ seqs.any(files, x ↦ x.role = parser.Entry ∧ x.module = module)
 
 fn scopesFrom(p: package.Package, choices: Seq[Choice], i: ℕ, out: Seq[scope.Scope]): Stage
     failed ⇔ false
@@ -161,7 +150,7 @@ fn scopesFrom(p: package.Package, choices: Seq[Choice], i: ℕ, out: Seq[scope.S
 fn sharedIn(p: package.Package, choices: Seq[Choice], f: package.Loaded): Stage
     failed ⇔ false
 {
-    let used: Bool ≔ hasEntry(p.files, f.module, 0)
+    let used: Bool ≔ hasEntry(p.files, f.module)
     let given: Seq[names.Term] ≔ if 0 ∈ indices(choices) then choices[0].terms else []
     if f.role ≠ parser.Platform then Bindings([]) else sharedFrom(f, f.unit.shared, used, given, 0, [])
 }
@@ -175,17 +164,13 @@ fn sharedFrom(f: package.Loaded, xs: Seq[tree.Tree], used: Bool, given: Seq[name
     else
         let name: Text ≔ nameOf(xs[i])
         let x: names.Term ≔ if used ∧ i ∈ indices(given) then given[i] else names.Shared(i)
-        if isShared(out, name, 0) then failure(names.Duplicate, name, first(f.path), [])
+        if isShared(out, name) then failure(names.Duplicate, name, first(f.path), [])
         else sharedFrom(f, xs, used, given, i + 1, out ++ [scope.Binding { name ≔ name, value ≔ x, ty ≔ [] }])
 }
 
-fn isShared(all: Seq[scope.Binding], name: Text, i: ℕ): Bool
+fn isShared(all: Seq[scope.Binding], name: Text): Bool
     failed ⇔ false
-{
-    if i ∉ indices(all) then false
-    else if all[i].name = name then true
-    else isShared(all, name, i + 1)
-}
+≔ seqs.any(all, x ↦ x.name = name)
 
 fn nameOf(x: tree.Tree): Text
     failed ⇔ false
@@ -326,19 +311,14 @@ fn added(r: Routine, out: Seq[Routine]): Stage
     failed ⇔ false
 {
     if r.about.name ∈ {"+", "−"} ∧ ¬isOperator(r) then failure(names.Operator, r.about.name, r.about.at, [])
-    else if let y: Routine ≔ partner(out, r, r.way, 0) then failure(names.Duplicate, r.about.name, r.about.at, [y.about.at])
+    else if let y: Routine ≔ partner(out, r, r.way) then failure(names.Duplicate, r.about.name, r.about.at, [y.about.at])
     else Routines(out ++ [r])
 }
 
 // 名前と二つの入力列が等しい宣言
-fn partner(all: Seq[Routine], r: Routine, way: Way, i: ℕ): Routine or none
+fn partner(all: Seq[Routine], r: Routine, way: Way): Routine or none
     failed ⇔ false
-{
-    if i ∉ indices(all) then none
-    else if all[i].way = way ∧ all[i].about.name = r.about.name ∧ all[i].proves = r.proves
-        ∧ all[i].about.module = r.about.module ∧ names.same(all[i].about.inputs, r.about.inputs) then all[i]
-    else partner(all, r, way, i + 1)
-}
+≔ seqs.first(all, x ↦ x.way = way ∧ x.about.name = r.about.name ∧ x.proves = r.proves ∧ x.about.module = r.about.module ∧ names.same(x.about.inputs, r.about.inputs))
 
 // 演算子は左の型の宣言元に置く。作用も不在も失敗も持てない。
 fn isOperator(r: Routine): Bool
@@ -348,7 +328,7 @@ fn isOperator(r: Routine): Bool
     let ys: Seq[names.Term] ≔ r.about.signature.returned
     if 0 ∈ indices(r.about.signature.effects) ∨ 1 ∉ indices(xs) ∨ 2 ∈ indices(xs) ∨ 1 ∉ indices(ys) then false
     else if ownerOf(r.about.inputs) ≠ r.about.module ∨ isOptional(ys[0]) ∨ ys[1] ≠ names.Unordered("limit", []) then false
-    else r.way = Supply ∨ neverFails(r.clauses, 0)
+    else r.way = Supply ∨ neverFails(r.clauses)
 }
 
 fn isOptional(x: names.Term): Bool
@@ -375,13 +355,9 @@ fn ownerOf(x: names.Term): Text
 }
 
 // failed ⇔ false か post ¬failed を宣言したか。
-fn neverFails(clauses: Seq[tree.Tree], i: ℕ): Bool
+fn neverFails(clauses: Seq[tree.Tree]): Bool
     failed ⇔ false
-{
-    if i ∉ indices(clauses) then false
-    else if excludesFailure(clauses[i]) then true
-    else neverFails(clauses, i + 1)
-}
+≔ seqs.any(clauses, x ↦ excludesFailure(x))
 
 fn excludesFailure(c: tree.Tree): Bool
     failed ⇔ false
@@ -419,23 +395,18 @@ fn pairOf(p: package.Package, all: Bool, routines: Seq[Routine], r: Routine, out
     failed ⇔ false
 {
     let d: Declared ≔ r.about
-    if let h: Routine ≔ partner(routines, r, Helper, 0) then failure(names.MissingMarker, d.name, h.about.at, [d.at])
-    else if ¬provides(p.files, d.module, all, 0) then Pairs(out)
-    else if let x: Routine ≔ partner(routines, r, Supply, 0) then
+    if let h: Routine ≔ partner(routines, r, Helper) then failure(names.MissingMarker, d.name, h.about.at, [d.at])
+    else if ¬provides(p.files, d.module, all) then Pairs(out)
+    else if let x: Routine ≔ partner(routines, r, Supply) then
         if sameSignature(d.signature, x.about.signature) then Pairs(out ++ [Pair { public ≔ d.at, supplied ≔ x.about.at }])
         else failure(names.Mismatch, d.name, x.about.at, [d.at])
     else failure(names.MissingImpl, d.name, d.at, [])
 }
 
 // このモジュールの実装か、このプラットフォームの入口を調べる対象に含むか。
-fn provides(files: Seq[package.Loaded], module: Text, all: Bool, i: ℕ): Bool
+fn provides(files: Seq[package.Loaded], module: Text, all: Bool): Bool
     failed ⇔ false
-{
-    if i ∉ indices(files) then false
-    else if files[i].module = module ∧ (files[i].role ∈ {parser.Implementation, parser.Entry} ∨ (all ∧ files[i].role = parser.Header))
-        then true
-    else provides(files, module, all, i + 1)
-}
+≔ seqs.any(files, x ↦ x.module = module ∧ (x.role ∈ {parser.Implementation, parser.Entry} ∨ (all ∧ x.role = parser.Header)))
 
 fn sameSignature(a: scope.Signature, b: scope.Signature): Bool
     failed ⇔ false
@@ -449,7 +420,7 @@ fn suppliesFrom(routines: Seq[Routine], i: ℕ): Stage
 {
     if i ∉ indices(routines) then Done
     else if routines[i].way ≠ Supply then suppliesFrom(routines, i + 1)
-    else if let _: Routine ≔ partner(routines, routines[i], Declaration, 0) then suppliesFrom(routines, i + 1)
+    else if let _: Routine ≔ partner(routines, routines[i], Declaration) then suppliesFrom(routines, i + 1)
     else failure(names.UndeclaredImpl, routines[i].about.name, routines[i].about.at, [])
 }
 

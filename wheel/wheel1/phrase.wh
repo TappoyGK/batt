@@ -1,4 +1,5 @@
 use lexer
+use seqs
 use source
 use tree
 
@@ -399,13 +400,9 @@ fn isPair(x: tree.Tree): Bool
 }
 
 // 添字 i 以降の要素が、対応かどうかでそろっているか。
-fn uniform(xs: Seq[tree.Tree], i: ℕ, pairs: Bool): Bool
+fn uniform(xs: Seq[tree.Tree], pairs: Bool): Bool
     failed ⇔ false
-{
-    if i ∉ indices(xs) then true
-    else if isPair(xs[i]) ≠ pairs then false
-    else uniform(xs, i + 1, pairs)
-}
+≔ ¬seqs.any(xs, x ↦ isPair(x) ≠ pairs)
 
 fn collection(p: Input, i: ℕ, item: Item, close: Text): Parse
     failed ⇔ false
@@ -415,7 +412,7 @@ fn collection(p: Input, i: ℕ, item: Item, close: Text): Parse
         let Many(xs, j) ≔ series(p, item, i + 1)?
         let pairs: Bool ≔ 0 ∈ indices(xs) ∧ isPair(xs[0])
         let whole: tree.Tree ≔ if item = Expression then tree.List(at(p, i).start, xs) else if pairs then tree.Map(xs) else tree.Set(xs)
-        if ¬uniform(xs, 0, pairs) then missing(p, i + 1, "elements of one kind")
+        if ¬uniform(xs, pairs) then missing(p, i + 1, "elements of one kind")
         else if is(p, j, "|") ∧ 1 ∉ indices(xs) then
             let One(condition, k) ≔ expr(p, j + 1)?
             if is(p, k, close) then One(tree.Chosen(whole, condition), k + 1) else missing(p, k, close)

@@ -3,6 +3,7 @@ use layout
 use meaning
 use names
 use scope
+use seqs
 use shape
 use span
 use walk
@@ -33,42 +34,40 @@ impl fn fitted(p: meaning.Program): meaning.Program {
     // 範囲を付けた型がなければ、変わる演算はほとんどない。
     if 0 ∉ indices(p.subsets) then p
     else meaning.Program {
-        definitions ≔ p.definitions, functions ≔ functionsFrom(p.definitions, p.functions, 0, []), subsets ≔ p.subsets, derived ≔ p.derived
+        definitions ≔ p.definitions, functions ≔ functionsFrom(p.definitions, p.functions, []), subsets ≔ p.subsets, derived ≔ p.derived
         checks ≔ p.checks, kept ≔ p.kept, proofs ≔ p.proofs, outside ≔ p.outside, births ≔ p.births, boundary ≔ p.boundary, hidden ≔ p.hidden
         resources ≔ p.resources
     }
 }
 
 // 外から受け取った引数は、調べ終わるまで型に属すると限らないので、accepts と outset は変えない。
-fn functionsFrom(all: Seq[scope.Definition], xs: Seq[code.Function], i: ℕ, out: Seq[code.Function]): Seq[code.Function]
+fn functionsFrom(all: Seq[scope.Definition], xs: Seq[code.Function], out: Seq[code.Function]): Seq[code.Function]
     failed ⇔ false
 {
-    if i ∉ indices(xs) then out
-    else
-        let f: code.Function ≔ xs[i]
-        let env: Env ≔ Env { definitions ≔ all, known ≔ [], declared ≔ declaredFrom(f.known, 0, []) }
-        functionsFrom(all, xs, i + 1, out ++ [code.Function {
+    seqs.fold(xs, out, (out, x) ↦
+        let f: code.Function ≔ x
+        let env: Env ≔ Env { definitions ≔ all, known ≔ [], declared ≔ declaredFrom(f.known, []) }
+        out ++ [code.Function {
             module ≔ f.module, name ≔ f.name, at ≔ f.at, public ≔ f.public, args ≔ f.args, entities ≔ f.entities, params ≔ f.params
-            returns ≔ f.returns, accepts ≔ f.accepts, known ≔ f.known, body ≔ block(env, f.body), owned ≔ ownedFrom(env, f.owned, 0, [])
+            returns ≔ f.returns, accepts ≔ f.accepts, known ≔ f.known, body ≔ block(env, f.body), owned ≔ ownedFrom(env, f.owned)
             outset ≔ f.outset
-        }])
+        }]
+    )
 }
 
-fn ownedFrom(env: Env, xs: Seq[code.Owned], i: ℕ, out: Seq[code.Owned]): Seq[code.Owned]
+fn ownedFrom(env: Env, xs: Seq[code.Owned]): Seq[code.Owned]
     failed ⇔ false
-{
-    if i ∉ indices(xs) then out
-    else ownedFrom(env, xs, i + 1, out ++ [code.Owned { params ≔ xs[i].params, body ≔ block(env, xs[i].body) }])
-}
+≔ seqs.map(xs, x ↦ code.Owned { params ≔ x.params, body ≔ block(env, x.body) })
 
-fn declaredFrom(xs: Seq[code.Claim], i: ℕ, out: Seq[Declared]): Seq[Declared]
+fn declaredFrom(xs: Seq[code.Claim], out: Seq[Declared]): Seq[Declared]
     failed ⇔ false
 {
-    if i ∉ indices(xs) then out
-    else match xs[i] {
-        code.Declared(x, ty) ↦ declaredFrom(xs, i + 1, out ++ [Declared { value ≔ x, ty ≔ ty }])
-        _ ↦ declaredFrom(xs, i + 1, out)
-    }
+    seqs.fold(xs, out, (out, y) ↦
+        match y {
+            code.Declared(x, ty) ↦ out ++ [Declared { value ≔ x, ty ≔ ty }]
+            _ ↦ out
+        }
+    )
 }
 
 fn typeIn(xs: Seq[Declared], x: code.Value, i: ℕ): names.Term or none
@@ -167,7 +166,7 @@ fn value(env: Env, x: code.Value): code.Value
         code.Operation(w, ty, a, b) ↦ code.Operation(w, if isDirect(env, x, w, a, b) then names.Word("int64") else ty, value(env, a), value(env, b))
         _ ↦
             let xs: Seq[code.Value] ≔ walk.childrenOf(x)
-            if 0 ∈ indices(xs) then walk.rebuilt(x, valuesFrom(env, xs, 0, [])) else x
+            if 0 ∈ indices(xs) then walk.rebuilt(x, valuesFrom(env, xs)) else x
     }
 }
 
@@ -178,11 +177,9 @@ fn isDirect(env: Env, x: code.Value, w: Text, a: code.Value, b: code.Value): Boo
     else w ∈ {"=", "≠", "<", "≤", ">", "≥"} ∧ isFit(spanOf(env, a)) ∧ isFit(spanOf(env, b))
 }
 
-fn valuesFrom(env: Env, xs: Seq[code.Value], i: ℕ, out: Seq[code.Value]): Seq[code.Value]
+fn valuesFrom(env: Env, xs: Seq[code.Value]): Seq[code.Value]
     failed ⇔ false
-{
-    if i ∉ indices(xs) then out else valuesFrom(env, xs, i + 1, out ++ [value(env, xs[i])])
-}
+≔ seqs.map(xs, x ↦ value(env, x))
 
 fn block(env: Env, b: code.Block): code.Block
     failed ⇔ false
@@ -196,16 +193,14 @@ fn ending(env: Env, x: code.End): code.End
 {
     match x {
         code.Return(_) ↦ x
-        code.Again(entities, xs) ↦ code.Again(entities, valuesFrom(env, xs, 0, []))
+        code.Again(entities, xs) ↦ code.Again(entities, valuesFrom(env, xs))
         code.Branch(a, yes, no) ↦ code.Branch(value(env, a), block(env, yes), block(env, no))
     }
 }
 
-fn blocksFrom(env: Env, xs: Seq[code.Block], i: ℕ, out: Seq[code.Block]): Seq[code.Block]
+fn blocksFrom(env: Env, xs: Seq[code.Block]): Seq[code.Block]
     failed ⇔ false
-{
-    if i ∉ indices(xs) then out else blocksFrom(env, xs, i + 1, out ++ [block(env, xs[i])])
-}
+≔ seqs.map(xs, x ↦ block(env, x))
 
 fn side(env: Env, x: code.Side): code.Side
     failed ⇔ false
@@ -243,19 +238,19 @@ fn step(env: Env, x: code.Step): code.Step
     failed ⇔ false
 {
     match x {
-        code.Call(slot, target, types, entities, xs) ↦ code.Call(slot, target, types, entities, valuesFrom(env, xs, 0, []))
+        code.Call(slot, target, types, entities, xs) ↦ code.Call(slot, target, types, entities, valuesFrom(env, xs))
         code.Set(slot, a) ↦ code.Set(slot, value(env, a))
         code.Bear(_) ↦ x
         code.Pick(slot, a, yes, no) ↦ code.Pick(slot, value(env, a), side(env, yes), side(env, no))
         code.Leave(a, b) ↦ code.Leave(value(env, a), block(env, b))
-        code.Take(n, slot, absent) ↦ code.Take(n, slot, blocksFrom(env, absent, 0, []))
-        code.Make(slot, a, given) ↦ code.Make(slot, value(env, a), valuesFrom(env, given, 0, []))
+        code.Take(n, slot, absent) ↦ code.Take(n, slot, blocksFrom(env, absent))
+        code.Make(slot, a, given) ↦ code.Make(slot, value(env, a), valuesFrom(env, given))
         code.Require(ty, a, place, exits) ↦ code.Require(ty, value(env, a), place, exits)
         code.Loop(slot, kind, ty, a, item, inner, xs) ↦
             // 列の長さは、番地の幅を超えない。
             let more: Env ≔ if isPositions(a) then knowing(env, item.id, span.between(0, 281474976710655)) else env
             let y: Stepped ≔ stepsFrom(more, inner, 0, [])
-            code.Loop(slot, kind, ty, value(env, a), item, y.steps, valuesFrom(y.env, xs, 0, []))
+            code.Loop(slot, kind, ty, value(env, a), item, y.steps, valuesFrom(y.env, xs))
         code.Refuse(a) ↦ code.Refuse(value(env, a))
         code.Keep(n, kind, a, place) ↦ code.Keep(n, kind, value(env, a), place)
         code.Here(_, _) ↦ x

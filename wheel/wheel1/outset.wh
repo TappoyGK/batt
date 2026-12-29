@@ -2,11 +2,12 @@ use algebra
 use code
 use names
 use scope
+use seqs
 use walk
 
 impl fn plain(f: code.Function): code.Block {
     let s: code.Side ≔ acceptOf(f)
-    let id: ℕ ≔ higher(walk.topOf(s.steps), topOfSlots(f.params, 0, 0)) + 1
+    let id: ℕ ≔ higher(walk.topOf(s.steps), topOfSlots(f.params, 0)) + 1
     code.Block {
         steps ≔ stagesOf(s) ++ [code.Call(code.Slot { id ≔ id, ty ≔ f.returns }, f.at, f.args, positions(f.entities, 0, []), argumentsFrom(f.params, givenOf(f), 0, []))]
         end ≔ code.Return(id)
@@ -35,16 +36,12 @@ fn argumentsFrom(xs: Seq[code.Slot], given: Seq[ℕ], i: ℕ, out: Seq[code.Valu
     failed ⇔ false
 {
     if i ∉ indices(xs) then out
-    else argumentsFrom(xs, given, i + 1, out ++ [if isIn(given, i, 0) then code.Given(code.Variable(xs[i].id)) else code.Variable(xs[i].id)])
+    else argumentsFrom(xs, given, i + 1, out ++ [if isIn(given, i) then code.Given(code.Variable(xs[i].id)) else code.Variable(xs[i].id)])
 }
 
-fn isIn(xs: Seq[ℕ], n: ℕ, i: ℕ): Bool
+fn isIn(xs: Seq[ℕ], n: ℕ): Bool
     failed ⇔ false
-{
-    if i ∉ indices(xs) then false
-    else if xs[i] = n then true
-    else isIn(xs, n, i + 1)
-}
+≔ seqs.any(xs, x ↦ x = n)
 
 fn higher(a: ℕ, b: ℕ): ℕ
     failed ⇔ false
@@ -52,11 +49,9 @@ fn higher(a: ℕ, b: ℕ): ℕ
     if a ≥ b then a else b
 }
 
-fn topOfSlots(xs: Seq[code.Slot], i: ℕ, out: ℕ): ℕ
+fn topOfSlots(xs: Seq[code.Slot], out: ℕ): ℕ
     failed ⇔ false
-{
-    if i ∉ indices(xs) then out else topOfSlots(xs, i + 1, higher(out, xs[i].id))
-}
+≔ seqs.fold(xs, out, (out, x) ↦ higher(out, x.id))
 
 // 条件
 
@@ -73,17 +68,13 @@ fn conditionsOf(x: code.Value): Seq[code.Value]
 fn stagesOf(s: code.Side): Seq[code.Step]
     failed ⇔ false
 {
-    if ¬allDefine(s.steps, 0) then s.steps ++ [code.Refuse(s.value)] else stagesFrom(s.steps, conditionsOf(s.value), 0, [], [])
+    if ¬allDefine(s.steps) then s.steps ++ [code.Refuse(s.value)] else stagesFrom(s.steps, conditionsOf(s.value), 0, [], [])
 }
 
 // どの命令も、一つの変数を決めるだけか
-fn allDefine(xs: Seq[code.Step], i: ℕ): Bool
+fn allDefine(xs: Seq[code.Step]): Bool
     failed ⇔ false
-{
-    if i ∉ indices(xs) then true
-    else if walk.definedBy(xs[i]) = 0 then false
-    else allDefine(xs, i + 1)
-}
+≔ ¬seqs.any(xs, x ↦ walk.definedBy(x) = 0)
 
 // 条件ごとに、まだ動かしていない必要な命令と、断る命令を並べる。done は動かした命令の番号。
 fn stagesFrom(steps: Seq[code.Step], all: Seq[code.Value], i: ℕ, done: Seq[ℕ], out: Seq[code.Step]): Seq[code.Step]
@@ -92,7 +83,7 @@ fn stagesFrom(steps: Seq[code.Step], all: Seq[code.Value], i: ℕ, done: Seq[ℕ
     if i ∉ indices(all) then out
     else
         let some: Seq[ℕ] ≔ neededFor(steps, code.Refuse(all[i]), done)
-        stagesFrom(steps, all, i + 1, done ++ some, out ++ taken(steps, some, 0, []) ++ [code.Refuse(all[i])])
+        stagesFrom(steps, all, i + 1, done ++ some, out ++ taken(steps, some, []) ++ [code.Refuse(all[i])])
 }
 
 fn countOf(xs: Seq[code.Step], i: ℕ): ℕ
@@ -114,8 +105,8 @@ fn neededFrom(steps: Seq[code.Step], left: ℕ, users: Seq[code.Step], done: Seq
     if left = 0 then out
     else
         let i: ℕ ≔ left − 1
-        if i ∉ indices(steps) ∨ isIn(done, i, 0) then neededFrom(steps, i, users, done, out)
-        else if ¬isHere(steps[i]) ∧ anyUses(users, walk.definedBy(steps[i]), 0) then neededFrom(steps, i, users ++ [steps[i]], done, [i] ++ out)
+        if i ∉ indices(steps) ∨ isIn(done, i) then neededFrom(steps, i, users, done, out)
+        else if ¬isHere(steps[i]) ∧ anyUses(users, walk.definedBy(steps[i])) then neededFrom(steps, i, users ++ [steps[i]], done, [i] ++ out)
         else neededFrom(steps, i, users, done, out)
 }
 
@@ -128,20 +119,17 @@ fn isHere(x: code.Step): Bool
     }
 }
 
-fn anyUses(xs: Seq[code.Step], id: ℕ, i: ℕ): Bool
+fn anyUses(xs: Seq[code.Step], id: ℕ): Bool
     failed ⇔ false
-{
-    if i ∉ indices(xs) then false
-    else if walk.stepUses(xs[i], id) then true
-    else anyUses(xs, id, i + 1)
-}
+≔ seqs.any(xs, x ↦ walk.stepUses(x, id))
 
-fn taken(steps: Seq[code.Step], at: Seq[ℕ], i: ℕ, out: Seq[code.Step]): Seq[code.Step]
+fn taken(steps: Seq[code.Step], at: Seq[ℕ], out: Seq[code.Step]): Seq[code.Step]
     failed ⇔ false
 {
-    if i ∉ indices(at) then out
-    else if at[i] ∉ indices(steps) then taken(steps, at, i + 1, out)
-    else taken(steps, at, i + 1, out ++ [steps[at[i]]])
+    seqs.fold(at, out, (out, x) ↦
+        if x ∉ indices(steps) then out
+        else out ++ [steps[x]]
+    )
 }
 
 // 呼び出し先を開く
@@ -184,7 +172,7 @@ fn opened(functions: Seq[code.Function], b: code.Block, i: ℕ, depth: ℕ): cod
                 }
                 if ¬isStraight(inner) then opened(functions, b, i + 1, depth)
                 else
-                    let r: walk.Renaming ≔ walk.Renaming { kept ≔ 0, shift ≔ higher(walk.topOfBlock(b), topOfValues(xs, 0, 0)), from ≔ n, to ≔ slot.id }
+                    let r: walk.Renaming ≔ walk.Renaming { kept ≔ 0, shift ≔ higher(walk.topOfBlock(b), topOfValues(xs, 0)), from ≔ n, to ≔ slot.id }
                     let body: code.Block ≔ bound(walk.renamed(inner, r), f.params, xs, r.shift, 0)
                     let count: ℕ ≔ countOf(body.steps, 0)
                     let more: code.Block ≔ code.Block { steps ≔ part(b.steps, 0, i, []) ++ body.steps ++ part(b.steps, i + 1, countOf(b.steps, 0), []), end ≔ b.end }
@@ -212,14 +200,15 @@ fn ungiven(x: code.Value): code.Value
     }
 }
 
-fn topOfValues(xs: Seq[code.Value], i: ℕ, out: ℕ): ℕ
+fn topOfValues(xs: Seq[code.Value], out: ℕ): ℕ
     failed ⇔ false
 {
-    if i ∉ indices(xs) then out
-    else match ungiven(xs[i]) {
-        code.Variable(n) ↦ topOfValues(xs, i + 1, higher(out, n))
-        _ ↦ topOfValues(xs, i + 1, out)
-    }
+    seqs.fold(xs, out, (out, x) ↦
+        match ungiven(x) {
+            code.Variable(n) ↦ higher(out, n)
+            _ ↦ out
+        }
+    )
 }
 
 // 仮引数を実引数で置き換える。変数でない実引数は、先に変数に入れる。
@@ -247,9 +236,9 @@ fn part(xs: Seq[code.Step], from: ℕ, to: ℕ, out: Seq[code.Step]): Seq[code.S
 impl fn joined(definitions: Seq[scope.Definition], functions: Seq[code.Function], f: code.Function): code.Block or none {
     let s: code.Side ≔ acceptOf(f)
     let first: code.Block ≔ opened(functions, if 0 ∈ indices(f.owned) then f.owned[0].body else f.body, 0, 4)
-    if ¬isStraight(first) ∨ ¬allDefine(s.steps, 0) then none
+    if ¬isStraight(first) ∨ ¬allDefine(s.steps) then none
     else
-        let b: code.Block ≔ walk.renamed(first, walk.Renaming { kept ≔ topOfSlots(f.params, 0, 0), shift ≔ walk.topOf(s.steps), from ≔ 0, to ≔ 0 })
+        let b: code.Block ≔ walk.renamed(first, walk.Renaming { kept ≔ topOfSlots(f.params, 0), shift ≔ walk.topOf(s.steps), from ≔ 0, to ≔ 0 })
         let k: ℕ ≔ updateAt(b.steps, 0)
         if k ∉ indices(b.steps) then none
         else match b.steps[k] {
@@ -325,7 +314,7 @@ fn shapeOf(steps: Seq[code.Step], x: code.Value, range: code.Value): Shape
             else if a = range then coveredBy(b, ty)
             else Other
         code.Variable(n) ↦
-            let i: ℕ ≔ definingAt(steps, n, 0)
+            let i: ℕ ≔ definingAt(steps, n)
             if i ∉ indices(steps) then Other
             else match steps[i] {
                 code.Loop(_, kind, _, _, _, _, _) ↦ if kind = "∀" then Every(i) else Other
@@ -344,13 +333,9 @@ fn coveredBy(x: code.Value, set: names.Term): Shape
     }
 }
 
-fn definingAt(steps: Seq[code.Step], id: ℕ, i: ℕ): ℕ
+fn definingAt(steps: Seq[code.Step], id: ℕ): ℕ
     failed ⇔ false
-{
-    if i ∉ indices(steps) then i
-    else if walk.definedBy(steps[i]) = id ∧ ¬isHere(steps[i]) then i
-    else definingAt(steps, id, i + 1)
-}
+≔ seqs.position(steps, x ↦ walk.definedBy(x) = id ∧ ¬isHere(x))
 
 record Checks {
     definitions: Seq[scope.Definition]
@@ -452,19 +437,15 @@ fn isPlain(definitions: Seq[scope.Definition], ty: names.Term): Bool
 {
     match ty {
         names.Word(_) ↦ true
-        names.Named(_, module, name) ↦ ¬isDefined(definitions, module, name, 0)
+        names.Named(_, module, name) ↦ ¬isDefined(definitions, module, name)
         _ ↦ false
     }
 }
 
 // 個体の種類には、項目もケースもない。
-fn isDefined(all: Seq[scope.Definition], module: Text, name: Text, i: ℕ): Bool
+fn isDefined(all: Seq[scope.Definition], module: Text, name: Text): Bool
     failed ⇔ false
-{
-    if i ∉ indices(all) then false
-    else if all[i].module = module ∧ all[i].name = name ∧ all[i].meaning ≠ scope.Parameters then true
-    else isDefined(all, module, name, i + 1)
-}
+≔ seqs.any(all, x ↦ x.module = module ∧ x.name = name ∧ x.meaning ≠ scope.Parameters)
 
 record Moved {
     ahead: Seq[code.Step]
@@ -481,7 +462,7 @@ fn moving(steps: Seq[code.Step], all: Seq[code.Value], r: code.Rows, i: ℕ, out
             let some: Seq[ℕ] ≔ neededFor(steps, code.Refuse(m), out.done)
             // 範囲の要素は互いに違うので、数が同じで、どれもキーにあれば、二つは等しい。
             moving(steps, all, r, i + 1, Moved {
-                ahead ≔ out.ahead ++ taken(steps, some, 0, []) ++ [code.Refuse(code.AsMany(m, r.range))]
+                ahead ≔ out.ahead ++ taken(steps, some, []) ++ [code.Refuse(code.AsMany(m, r.range))]
                 within ≔ out.within ++ [code.Refuse(code.HasItem(set, code.KeysOf(map, m), code.Variable(r.item.id)))], done ≔ out.done ++ some
             })
         Every(k) ↦
@@ -493,7 +474,7 @@ fn moving(steps: Seq[code.Step], all: Seq[code.Value], r: code.Rows, i: ℕ, out
                     let same: code.Value ≔ code.Variable(r.item.id)
                     let tests: Seq[code.Step] ≔ if 0 ∈ indices(xs) then [code.Refuse(xs[0])] else []
                     moving(steps, all, r, i + 1, Moved {
-                        ahead ≔ out.ahead ++ taken(steps, some, 0, []), within ≔ out.within ++ walk.swapSteps(inner ++ tests, code.Variable(item.id), same)
+                        ahead ≔ out.ahead ++ taken(steps, some, []), within ≔ out.within ++ walk.swapSteps(inner ++ tests, code.Variable(item.id), same)
                         done ≔ out.done ++ some
                     })
                 _ ↦ out

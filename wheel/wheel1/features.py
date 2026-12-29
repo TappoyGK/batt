@@ -148,6 +148,11 @@ FEATURES = [
     ("05§2", "期待型から決まる型引数", [
         f("n: ℤ", "ℤ", "first([]) or n", ("5", "ret 5"), more="fn first[T](xs: Seq[T]): T or none\n    failed ⇔ false\n{\n    if 0 ∈ indices(xs) then xs[0] else none\n}\n"),
         f("n: ℤ", "ℤ or none", "{\n    let x: ℤ ≔ first([])?\n    x\n}", ("5", "ret none"), more="fn first[T](xs: Seq[T]): T or none\n    failed ⇔ false\n{\n    if 0 ∈ indices(xs) then xs[0] else none\n}\n")]),
+    ("05§2", "型引数に残す条件", [
+        f("xs: Seq[ℕ]", "ℕ", "g(xs) or 0", ("[4, 5]", "ret 4"), more="fn g[T](xs: Seq[T]): T or none\n    failed ⇔ false\n{\n    if 0 ∈ indices(xs) then xs[0] else none\n}\n"),
+        f("xs: Seq[ℕ], n: ℕ", "Bool", "any(xs, x ↦ g(x) > n)", ("[4, 5], 5", "ret true"),
+          more="fn g(n: ℕ): ℕ\n    failed ⇔ false\n≔ n + 1\nfn any[T](xs: Seq[T], h: fn(x: T): Bool failed ⇔ false): Bool\n    failed ⇔ false\n≔ from(xs, h, 0)\n"
+               "fn from[T](xs: Seq[T], h: fn(x: T): Bool failed ⇔ false, i: ℕ): Bool\n    failed ⇔ false\n{\n    if i ∉ indices(xs) then false else if h(xs[i]) then true else from(xs, h, i + 1)\n}\n")]),
     ("05§2", "決まらない型引数を拒否する", [
         f("n: ℤ", "ℤ", "g([])", more="fn g[T](xs: Seq[T]): ℤ\n    failed ⇔ false\n≔ ∑(i ∈ indices(xs)) 1\n", want="reject")]),
     ("05§3", "引数や演算の中で直接使う呼び出し", [

@@ -27,6 +27,18 @@ def ways(full):
     return [([], ["-O0"]), (["--direct"], ["-O0"])] if QUICK else full
 
 
+def ready(compiler):
+    """短い版で make が作った処理系を調べるときは、make が今のソースから作った C を使う。
+
+    その処理系も同じ C を出すことは、同じ回に流れる selfhost が確かめる。
+    """
+    made = HERE.parents[1] / "tmp" / "wheel"
+    if not QUICK or Path(compiler).resolve() != made / "wheel":
+        return None
+    newest = max(p.stat().st_mtime for p in HERE.glob("*.wh"))
+    return (made / "wheel.c").read_bytes() if (made / "wheel.c").stat().st_mtime > newest else None
+
+
 def module(compiler, flags):
     """wheel1 の公開関数を一つずつ呼べるプログラム。同じコンパイラ、ソース、設定なら前のものを使う。"""
     flags = ["-O0"] if QUICK else list(flags)
@@ -42,7 +54,7 @@ def module(compiler, flags):
             for old in sorted(folder.glob("?" * 24), key=lambda p: p.stat().st_mtime)[:-6]:
                 old.unlink()
             source, made = folder / "wheel1.c", folder / "made"
-            source.write_bytes(subprocess.run([compiler, "emit", HERE], stdout=subprocess.PIPE, check=True).stdout)
+            source.write_bytes(ready(compiler) or subprocess.run([compiler, "emit", HERE], stdout=subprocess.PIPE, check=True).stdout)
             subprocess.run([os.environ.get("CC", "clang"), "-std=c23", "-Wall", "-Wextra", "-Werror", *flags, "-o", made, source], check=True)
             made.rename(program)
     return program

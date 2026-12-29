@@ -80,3 +80,7 @@ fn sign(s: Scope, x: tree.Tree, clauses: Seq[tree.Tree]): Found
 // 関数の本体か証明の手順
 fn inside(s: Scope, body: tree.Tree, e: Env): Found
     failed ⇔ false
+
+// 関数型のシグネチャ。返す Env には、e の後にその仮引数が続く。
+fn inner(s: Scope, x: tree.Tree, e: Env): Found
+    failed ⇔ false
