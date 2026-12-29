@@ -114,15 +114,52 @@ body       = { "let" binding "≔" expr [ "?" ] NL } exit .
 exit       = [ "ret" | "fail" ] (expr | "none") .
 binding    = typed | "(" typed "," typed { "," typed } ")" | case .
 typed      = (name | "_") ":" type .
-case       = path [ "(" pattern { "," pattern } ")" ] .
-pattern    = "_" | case | "(" pattern "," pattern { "," pattern } ")" .
+case       = [ path select ] caseName [ "(" pattern { "," pattern } ")" ] .
+pattern    = "_" | patternVar | case | "(" pattern "," pattern { "," pattern } ")" .
 ```
 
-- 関数の `≔` の右側または本体の波括弧内、匿名関数、`tx`、`then`、`else`、`match` の各枝には、それぞれ一つの `body` を置く。単独の名前がケースかどうかは宣言で検査する。`let` だけでは出口が足りない。値を捨てるには `let _: T ≔ e` を使う。
+- 関数の `≔` の右側または本体の波括弧内、匿名関数、`tx`、`then`、`else`、`match` の各枝には、それぞれ一つの `body` を置く。`let` だけでは出口が足りない。値を捨てるには `let _: T ≔ e` を使う。
 - `assert` を置けるのは[証明の手順](03-declarations.md#6証明の手順)だけである。
 - `?` は直前の `let` の右辺全体を対象にする。`let x: T ≔ f() or g()?` なら `f() or g()` の結果と照合する。`f(g()?)`、`let x: T ≔ f()? or g()`、`if let x: T ≔ f()? then …` は拒否する。
 - キーワードのない出口が末尾式である。`none` は値を渡さずに終了する指定で、引数や比較の対象にはならない。`ret` と `fail` はそれぞれ正常・異常を明示する。`ret`、`fail`、`?` で枝から抜ける先は、最も内側の関数、匿名関数、`tx` である。
 - [評価と出口](07-evaluation.md)の規則により、末尾の `f()` は f の出口をそのまま渡す。`let x: T ≔ f()` の後の末尾式 `x` は、[取引外で値を受け取った](../02-functions.md#戻り値をいったん変数で受ける場合)後に正常にその値を渡す。処理系が両者を無条件に同じ木へ変換してはならない。
+
+### パターンのケース名と変数
+
+**パターンでは大文字で始まる名前でケースを照合し、小文字で始まる単独の名前で新しい変数を束縛する。** 枝の先頭、組の各位置、ケースの中身で同じ規則を再帰的に使う。入れ子の深さ、見える宣言、枝の右辺によって読み方を変えない。
+
+```wheel
+type Door ≔ Open | Closed | Locked(ℕ)
+
+fn canEnter(x: (Door, ℕ)): Bool
+    failed ⇔ false
+{
+    match x {
+        (Open, _)      ↦ true
+        (Closed, _)    ↦ false
+        (Locked(k), n) ↦ k = n
+    }
+}
+```
+
+- `caseName` は先頭が `A`〜`Z` の[識別子](01-lexical.md#3名前と予約語)。括弧がなければ引数は 0 個。`building.Open` では末尾の `Open` にこの規則を適用する。[ケースの宣言](03-declarations.md#5データと外界の宣言)が見つからなくても変数にはしない。
+- `patternVar` は先頭が `a`〜`z` の無修飾の識別子。その位置のどの値にも一致し、値を束縛する。`_` もどの値にも一致し、名前を導入しない。[使わない変数は拒否する](04-names.md#パターンの名前解決と使用)。
+- `match`、失敗の詰め替え、`let` と `if let` のケース分解、証明の中でも同じ規則を使う。失敗の詰め替えの `none` は不在専用の枝である。`binding` の最上位で変数を受けるときは引き続き `let x: T ≔ e` のように型を書く。
+
+上の例では `canEnter((Open, 3))` は真、`canEnter((Closed, 3))` は偽。`Locked(2)` なら二つ目の値が 2 のときだけ真になる。次の表は `match x` の枝をそれぞれ単独で置いた場合の判定である。
+
+| 枝 | 判定と理由 |
+| --- | --- |
+| `(Open, _) ↦ true` | 拒否。`Closed` と `Locked(_)` を扱っていない |
+| `(Opne, _) ↦ true` | 拒否。`Opne` というケースが見つからない |
+| `(Locked, _) ↦ true` | 拒否。`Locked` には中身のパターンが一つ必要 |
+| `(_, Open) ↦ true` | 拒否。二つ目の型は `ℕ` で、`Open` は `Door` のケース |
+| `(open, _) ↦ true` | 拒否。変数 `open` を使っていない |
+| `(door, _) ↦ door = Open` | 受理。全ケースを受け取り、束縛した値を比較する |
+| `pair ↦ pair = (Open, 3)` | 受理。最上位の変数に組全体を束縛する |
+| `(_, _) ↦ true` | 受理。どの組にも一致し、両方の値を捨てる |
+
+`type Event ≔ Changed(Door)` を加えると、`Changed(Open)` は開いた場合だけに一致する。`Changed(door)` はすべての `Changed` に一致し、引数を変数 `door` に束縛する。
 
 ## 5　適合例
 

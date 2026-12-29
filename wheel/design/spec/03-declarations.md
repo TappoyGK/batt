@@ -152,14 +152,16 @@ data       = "entity" name
            | "record" name [ generics ] [ NL ] "{" member { (NL | ",") member } "}"
            | "type" name [ generics ] "≔" (subset | grid | variant { "|" variant }) .
 member     = named | name "≔" expr .
-variant    = name [ "(" annotation { "," annotation } ")" ] .
+variant    = caseName [ "(" annotation { "," annotation } ")" ] .
 effect     = "effect" name [ [ NL ] "{" named { (NL | ",") named } "}" ] .
 transaction = "tx" name [ NL ] "{" { named NL } method { NL method } "}" .
 method     = "fn" name "(" [ names ] ")" ":" resultType [ "or" "none" ] { NL clause } .
 active     = "tx" path .
 ```
 
-`type Amount ≔ Yen(ℕ)` は一つのケースを持つ直和型。`type Entry ≔ Recorded` の `Recorded` は中身を持たないケース名である。レコードでは `hp: ℕ` の値は構築時に与え、`over ≔ hp = 0` の値は hp から計算する。エフェクトに置く項目は契約で使う状態の宣言に限る。`tx` の状態項目にも同じ制約を課す。メソッドは一つ以上必要で、状態項目の後に並べる。同名のメソッドと追加の実体引数を拒否する。`active` は関数または関数型の `;` より左で取引を借りる型に限る。`clause` は関数と同じ契約節である。
+直和型の各 `caseName` は[パターンのケース名](02-expressions.md#パターンのケース名と変数)と同じく大文字で始める。`type Amount ≔ Yen(ℕ)` は一つのケースを持つ直和型。`type Entry ≔ Recorded` の `Recorded` は中身を持たないケース名である。`type Door ≔ open | Closed` は宣言位置の `open` で拒否する。この制約は型名やモジュール名には及ばない。
+
+レコードでは `hp: ℕ` の値は構築時に与え、`over ≔ hp = 0` の値は hp から計算する。エフェクトに置く項目は契約で使う状態の宣言に限る。`tx` の状態項目にも同じ制約を課す。メソッドは一つ以上必要で、状態項目の後に並べる。同名のメソッドと追加の実体引数を拒否する。`active` は関数または関数型の `;` より左で取引を借りる型に限る。`clause` は関数と同じ契約節である。
 
 ## 6　証明の手順
 
