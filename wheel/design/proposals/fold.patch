@@ -1,0 +1,255 @@
+--- a/facts.spec.wh
++++ b/facts.spec.wh
+@@ -39,5 +39,5 @@
+ // 値の作り方。Called のほかは全域の計算で、同じ部分からは常に同じ値ができる。
+ type How ≔
+-    LengthOf | JoinOf | ListOf | ItemAt | NumberOf | CharOf
++    LengthOf | BeforeLast | Occurrences | Excludes | EachExcludes | JoinOf | ListOf | ItemAt | NumberOf | CharOf
+     | Spelled(Text)
+     | FieldOf(Text)
+--- a/meaning.wh
++++ b/meaning.wh
+@@ -1887,5 +1887,11 @@
+         let v: facts.Valued ≔ facts.build(p.known, facts.Spelled(w), [])
+         let n: facts.Valued ≔ facts.constant(v.facts, facts.integer(spelledLength(w, 1, 0)))
+-        One(plainGot(x.ty, v.value, code.Quoted(w)), knowing(p, withLength(n.facts, v.value, n.value)))
++        let f: facts.Facts ≔ withLength(n.facts, v.value, n.value)
++        if ¬c.static ∨ spelledLength(w, 1, 0) ≠ 1 then One(plainGot(x.ty, v.value, code.Quoted(w)), knowing(p, f))
++        else
++            let z: facts.Valued ≔ facts.constant(f, facts.integer(0))
++            let ch: facts.Valued ≔ facts.build(z.facts, facts.ItemAt, [v.value, z.value])
++            let row: facts.Valued ≔ facts.build(ch.facts, facts.ListOf, [ch.value])
++            One(plainGot(x.ty, v.value, code.Quoted(w)), knowing(p, facts.unite(row.facts, row.value, v.value)))
+ }
+
+@@ -2291,5 +2297,5 @@
+     else if w = "×" then made(r, facts.multiplied(f, a.value, b.value), x.ty, y)
+     else if w = "++" then
+-        let v: facts.Valued ≔ facts.build(f, facts.JoinOf, [a.value, b.value])
++        let v: facts.Valued ≔ if c.static then concatenated(f, a.value, b.value, 0) else facts.build(f, facts.JoinOf, [a.value, b.value])
+         let m: facts.Valued ≔ length(v.facts, a.value)
+         let n: facts.Valued ≔ length(m.facts, b.value)
+@@ -2315,4 +2321,25 @@
+             else condition(knowing(r, v.facts), facts.Is(v.value, true), y)
+         else condition(knowing(r, v.facts), facts.Is(v.value, true), y)
++}
++
++// 連結の単位元と結合則。等しさから際限なく分解せず、右辺の構築を高々六段たどる。
++fn zeroLength(f: facts.Facts, v: ℕ): Bool
++{
++    let n: facts.Valued ≔ length(f, v)
++    let z: facts.Valued ≔ facts.constant(n.facts, facts.integer(0))
++    facts.compare(z.facts, n.value, z.value) = facts.Equal
++}
++
++fn concatenated(f: facts.Facts, a: ℕ, b: ℕ, depth: ℕ): facts.Valued
++{
++    let v: facts.Valued ≔ facts.build(f, facts.JoinOf, [a, b])
++    if zeroLength(f, a) then facts.Valued { value ≔ b, facts ≔ facts.unite(v.facts, v.value, b) }
++    else if zeroLength(f, b) then facts.Valued { value ≔ a, facts ≔ facts.unite(v.facts, v.value, a) }
++    else if depth ≥ 6 then v
++    else if let more: Seq[ℕ] ≔ facts.ownPartsOf(f, b, facts.JoinOf) then
++        let first: facts.Valued ≔ concatenated(v.facts, a, more[0], depth + 1)
++        let last: facts.Valued ≔ concatenated(first.facts, first.value, more[1], depth + 1)
++        facts.Valued { value ≔ v.value, facts ≔ facts.unite(last.facts, v.value, last.value) }
++    else v
+ }
+
+@@ -2667,4 +2694,5 @@
+     let same: facts.Relation ≔ facts.compare(f, a.value, b.value)
+     if same ≠ facts.Open then facts.Always(same = facts.Equal)
++    else if isRow(a.ty) ∧ zeroLength(f, a.value) ∧ zeroLength(f, b.value) then facts.Always(true)
+     else if a.ty = names.Word("Bool") ∧ ¬(isValue(a) ∧ isValue(b)) then facts.iff(a.formula, b.formula)
+     else facts.Same(a.value, b.value, true, isNumber(a.ty))
+@@ -4684,11 +4712,187 @@
+     let t: Path ≔ does(knowing(here, gatheredFacts(r.known, kind, w.value, s.value, natural)),
+         code.Loop(slot, kind, s.ty, s.term, code.Slot { id ≔ a.numbers, ty ≔ item }, inner.steps, values))
+-    if kind ∈ {"∀", "∃"} then condition(t, quantified(inner, kind, ys, w.value), code.Variable(q.numbers))
+-    else
+-        let whole: Path ≔ if kind = "∑" ∧ t.known.thorough ∧ 0 ∈ indices(exprs) then totalKnown(c, exprs[0], s.value, w.value, t) else t
++    if kind ∈ {"∀", "∃"} then
++        let extra: Path ≔ if kind = "∀" ∧ c.static ∧ 0 ∈ indices(exprs) then excluded(c, exprs[0], s.value, w.value, t) else t
++        condition(extra, quantified(inner, kind, ys, w.value), code.Variable(q.numbers))
++    else
++        let extra: Path ≔ if kind = "∑" ∧ c.static then counted(s.value, t) else t
++        let whole: Path ≔ if kind = "∑" ∧ t.known.thorough ∧ 0 ∈ indices(exprs) then totalKnown(c, exprs[0], s.value, w.value, extra) else extra
+         let v: facts.Valued ≔ if kind = "∑" ∧ 0 ∈ indices(ys) then totalled(whole.known, inner.known, ys[0].value, s.value, w.value)
+             else facts.Valued { value ≔ w.value, facts ≔ whole.known }
+-        One(plainGot(ty, v.value, code.Variable(q.numbers)), knowing(whole, v.facts))
++        let final: Path ≔ knowing(whole, v.facts)
++        let learned: Path ≔ if c.static ∧ kind = "Seq" ∧ 0 ∈ indices(exprs) then shorter(c, exprs[0], s.value, v.value, final) else final
++        One(plainGot(ty, v.value, code.Variable(q.numbers)), learned)
++}
++
++// 空でない列の末尾一個を除いた内包表記。範囲・添字・上限が一致するときだけ使う。
++fn shorter(c: Context, x: typed.Expr, range: ℕ, value: ℕ, p: Path): Path
++{
++    let n: ℕ ≔ countGots(c.locals, 0)
++    let i: ℕ ≔ describedAt(p, range, "filter")
++    if i ∉ indices(p.sets) ∨ x.kind ≠ typed.IndexOf ∨ part(x, 1).kind ≠ typed.LocalValue(n) then p
++    else match part(x, 0).kind {
++        typed.LocalValue(j) ↦
++            let d: Described ≔ p.sets[i]
++            if j ∉ indices(c.locals) ∨ d.loose ∨ 0 ∉ indices(d.exprs) ∨ ¬isPositions(p, d.range, c.locals[j].value) then p
++            else
++                let cond: typed.Expr ≔ d.exprs[0]
++                let pos: ℕ ≔ countGots(d.inner.locals, 0)
++                if cond.kind ≠ typed.Operator("<") ∨ part(cond, 0).kind ≠ typed.LocalValue(pos) then p
++                else
++                    let u: typed.Expr ≔ part(cond, 1)
++                    let minus: Bool ≔ u.kind = typed.Operator("−") ∧ part(u, 1).kind = typed.Literal("1")
++                    let bound: typed.Expr ≔ if minus then part(u, 0) else u
++                    match bound.kind {
++                        typed.LocalValue(k) ↦
++                            if k ∉ indices(d.inner.locals) then p
++                            else
++                                let row: ℕ ≔ c.locals[j].value
++                                let len: facts.Valued ≔ length(p.known, row)
++                                let one: facts.Valued ≔ facts.constant(len.facts, facts.integer(1))
++                                let cut: facts.Valued ≔ facts.sum(one.facts, len.value, one.value, −1)
++                                let f: facts.Facts ≔ cut.facts
++                                if facts.compare(f, d.inner.locals[k].value, if minus then len.value else cut.value) ≠ facts.Equal then p
++                                else if ¬facts.proves(f, facts.atLeast(f, len.value, one.value, 0)) then p
++                                else knowing(p, shorterFacts(f, row, value, cut.value))
++                        _ ↦ p
++                    }
++        _ ↦ p
++    }
++}
++
++// indices(xs) から xs[i] = c で選んだ位置の数。c は添字に依存しない一文字に限る。
++fn counted(range: ℕ, p: Path): Path
++{
++    let i: ℕ ≔ describedAt(p, range, "filter")
++    if i ∉ indices(p.sets) then p
++    else
++        let d: Described ≔ p.sets[i]
++        if d.loose ∨ 0 ∉ indices(d.exprs) ∨ d.exprs[0].kind ≠ typed.Operator("=") then p
++        else
++            let x: typed.Expr ≔ part(d.exprs[0], 0)
++            let ch: typed.Expr ≔ part(d.exprs[0], 1)
++            if x.kind ≠ typed.IndexOf ∨ part(x, 1).kind ≠ typed.LocalValue(countGots(d.inner.locals, 0)) ∨ ¬fixedChar(ch) then p
++            else match part(x, 0).kind {
++                typed.LocalValue(j) ↦
++                    if j ∉ indices(d.inner.locals) ∨ ¬isPositions(p, d.range, d.inner.locals[j].value) then p
++                    else match eval(d.inner, ch, p) {
++                        One(y, q) ↦
++                            let size: facts.Valued ≔ sizeOf(q.known, range)
++                            knowing(p, occurrences(size.facts, d.inner.locals[j].value, y.value, size.value))
++                        _ ↦ p
++                    }
++                _ ↦ p
++            }
++}
++
++// ∀i. xs[i] ≠ c と ∀i. ∀j. xs[i][j] ≠ c。範囲と参照が同じ列かを検査する。
++fn excluded(c: Context, x: typed.Expr, range: ℕ, value: ℕ, p: Path): Path
++{
++    let n: ℕ ≔ countGots(c.locals, 0)
++    let nested: Bool ≔ x.kind = typed.Quantify("∀", "∈", 1)
++    let y: typed.Expr ≔ if nested then part(x, 1) else x
++    if y.kind ≠ typed.Operator("≠") ∨ ¬fixedChar(part(y, 1)) then p
++    else if ¬atIndex(part(y, 0), if nested then n + 1 else n) then p
++    else
++        let z: typed.Expr ≔ part(part(y, 0), 0)
++        if nested ∧ (¬atIndex(z, n) ∨ part(x, 0).kind ≠ typed.BuiltIn("indices") ∨ ¬atIndex(part(part(x, 0), 0), n)) then p
++        else
++            let xs: typed.Expr ≔ if nested then part(z, 0) else z
++            if ¬rangesOver(c, xs, range, n, p) then p
++            else if nested ∧ ¬rangesOver(c, part(part(part(x, 0), 0), 0), range, n, p) then p
++            else match eval(c, part(y, 1), p) {
++                One(ch, q) ↦
++                    if let row: Seq[ℕ] ≔ facts.partsOf(p.known, range, facts.IndicesOf) then
++                        knowing(p, excludes(q.known, row[0], ch.value, value, nested))
++                    else p
++                _ ↦ p
++            }
++}
++
++fn atIndex(x: typed.Expr, i: ℕ): Bool
++≔ x.kind = typed.IndexOf ∧ part(x, 1).kind = typed.LocalValue(i)
++
++fn rangesOver(c: Context, x: typed.Expr, range: ℕ, n: ℕ, p: Path): Bool
++{
++    if ¬outside(x, n) then false
++    else match eval(c, x, p) {
++        One(y, q) ↦ isPositions(q, range, y.value)
++        _ ↦ false
++    }
++}
++
++fn outside(x: typed.Expr, n: ℕ): Bool
++{
++    match x.kind {
++        typed.LocalValue(i) ↦ i < n
++        _ ↦ ¬seqs.any(x.parts, y ↦ ¬outside(y, n))
++    }
++}
++
++fn excludes(f: facts.Facts, row: ℕ, ch: ℕ, value: ℕ, nested: Bool): facts.Facts
++{
++    let how: facts.How ≔ if nested then facts.EachExcludes else facts.Excludes
++    let v: facts.Valued ≔ facts.build(f, how, [row, ch])
++    let a: facts.Facts ≔ facts.unite(v.facts, v.value, value)
++    if zeroLength(a, row) then facts.assume(a, facts.Is(value, true))
++    else if let xs: Seq[ℕ] ≔ facts.partsOf(f, row, facts.JoinOf) then
++        if let tail: Seq[ℕ] ≔ facts.partsOf(f, xs[1], facts.ListOf) then
++            if 0 ∉ indices(tail) ∨ 1 ∈ indices(tail) then a
++            else
++                let prev: facts.Valued ≔ facts.build(a, how, [xs[0], ch])
++                let last: facts.Valued ≔ if nested then facts.build(prev.facts, facts.Excludes, [tail[0], ch]) else prev
++                let ok: facts.Formula ≔ if nested then facts.Is(last.value, true) else facts.Same(tail[0], ch, false, false)
++                if facts.proves(last.facts, facts.Is(prev.value, true)) ∧ facts.proves(last.facts, ok) then facts.assume(last.facts, facts.Is(value, true)) else a
++        else a
++    else a
++}
++
++fn fixedChar(x: typed.Expr): Bool
++{
++    if x.kind ≠ typed.IndexOf ∨ part(x, 1).kind ≠ typed.Literal("0") ∨ x.ty ≠ names.Word("Char") then false
++    else match part(x, 0).kind {
++        typed.Literal(_) ↦ true
++        _ ↦ false
++    }
++}
++
++fn occurrences(f: facts.Facts, row: ℕ, ch: ℕ, size: ℕ): facts.Facts
++{
++    let v: facts.Valued ≔ facts.build(f, facts.Occurrences, [row, ch])
++    let a: facts.Facts ≔ facts.unite(v.facts, v.value, size)
++    if zeroLength(a, row) then
++        let z: facts.Valued ≔ facts.constant(a, facts.integer(0))
++        facts.unite(z.facts, v.value, z.value)
++    else if let xs: Seq[ℕ] ≔ facts.partsOf(f, row, facts.JoinOf) then
++        if let tail: Seq[ℕ] ≔ facts.partsOf(f, xs[1], facts.ListOf) then
++            if 0 ∉ indices(tail) ∨ 1 ∈ indices(tail) then a
++            else
++                let prev: facts.Valued ≔ facts.build(a, facts.Occurrences, [xs[0], ch])
++                let same: facts.Formula ≔ facts.Same(tail[0], ch, true, false)
++                if facts.proves(a, same) then
++                    let one: facts.Valued ≔ facts.constant(prev.facts, facts.integer(1))
++                    let next: facts.Valued ≔ facts.sum(one.facts, prev.value, one.value, 1)
++                    facts.unite(next.facts, size, next.value)
++                else if facts.proves(a, facts.negation(same)) then facts.unite(prev.facts, size, prev.value)
++                else a
++        else a
++    else a
++}
++
++// 列を接頭部分と最後の一要素に分解する。末尾に一個追加した列なら追加前の列に戻る。
++fn shorterFacts(f: facts.Facts, row: ℕ, v: ℕ, cut: ℕ): facts.Facts
++{
++    let prefix: facts.Valued ≔ facts.build(withLength(f, v, cut), facts.BeforeLast, [row])
++    let a: facts.Facts ≔ facts.unite(prefix.facts, v, prefix.value)
++    let last: facts.Valued ≔ facts.build(a, facts.ItemAt, [row, cut])
++    let ch: facts.Valued ≔ facts.build(last.facts, facts.ListOf, [last.value])
++    let all: facts.Valued ≔ facts.build(ch.facts, facts.JoinOf, [v, ch.value])
++    let g: facts.Facts ≔ facts.unite(all.facts, all.value, row)
++    if let xs: Seq[ℕ] ≔ facts.partsOf(f, row, facts.JoinOf) then
++        if let tail: Seq[ℕ] ≔ facts.partsOf(f, xs[1], facts.ListOf) then
++            if 0 ∈ indices(tail) ∧ 1 ∉ indices(tail) then facts.unite(facts.unite(g, v, xs[0]), last.value, tail[0]) else g
++        else g
++    else g
+ }
+
+ // 写像 m の ∑(k ∈ dom(m)) m[k]。値 w を、写像ごとに一つの合計と同じにする。

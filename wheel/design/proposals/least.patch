@@ -1,0 +1,178 @@
+--- a/meaning.wh
++++ b/meaning.wh
+@@ -2192,4 +2192,39 @@
+ }
+
++// 範囲の変数と、外から受け取った関数だけを使う条件に限る。
++fn boundedGuard(d: Described): Bool
++{
++    if d.exprs[0].kind ≠ typed.Operator("⇒") then false
++    else
++        let guard: typed.Expr ≔ part(d.exprs[0], 0)
++        let n: ℕ ≔ countGots(d.inner.locals, 0)
++        guard.kind = typed.Operator("⊆") ∧ callsOn(part(guard, 0), n) ∧ part(guard, 1).kind = typed.LocalValue(n)
++}
++
++// ∀s ⊆ u. P(s) ⇒ a ⊆ s を同じ P(t) と t ⊆ u がある枝で具体化する。
++fn withConsequences(c: Context, guard: typed.Expr, i: ℕ, p: Path): Step
++{
++    if i ∉ indices(p.sets) then Next(p)
++    else
++        let d: Described ≔ p.sets[i]
++        if d.loose ∨ d.kind ≠ "∀" ∨ ¬isTrue(p, d.value) ∨ 0 ∉ indices(d.exprs) ∨ ¬boundedGuard(d) then withConsequences(c, guard, i + 1, p)
++        else if let xs: Seq[ℕ] ≔ facts.partsOf(p.known, d.range, facts.SubsetsOf) then
++            let goal: typed.Expr ≔ part(d.exprs[0], 1)
++            let locals: Seq[Got] ≔ c.locals
++            let n: ℕ ≔ countGots(locals, 0)
++            if n = 0 ∨ goal.kind ≠ typed.Operator("⊆") ∨ part(goal, 1).kind ≠ typed.LocalValue(countGots(d.inner.locals, 0)) then withConsequences(c, guard, i + 1, p)
++            else
++                let t: ℕ ≔ locals[n − 1].value
++                let here: Seq[Meant] ≔ [Settled(locals[j].value) | j ∈ indices(locals)]
++                let there: Seq[Meant] ≔ [Settled(d.inner.locals[j].value) | j ∈ indices(d.inner.locals)] ++ [Settled(t)]
++                if ¬expands(c, p, t, xs[0], 0) ∨ ¬agrees(c, p, Formed(guard, here, []), Formed(part(d.exprs[0], 0), there, []), 0) then withConsequences(c, guard, i + 1, p)
++                else if ¬plainLocal(part(goal, 0)) ∧ part(goal, 0).kind ≠ typed.Literal("result") then withConsequences(c, guard, i + 1, p)
++                else
++                    let One(a, q) ≔ eval(withLocals(d.inner, [locals[n − 1]]), part(goal, 0), p)?
++                    let v: facts.Valued ≔ facts.build(q.known, facts.SetJoin("⊆"), [a.value, t])
++                    withConsequences(c, guard, i + 1, holding(knowing(q, v.facts), v.value))
++        else withConsequences(c, guard, i + 1, p)
++}
++
+ // 右は、左だけで決まらないときに評価する。
+ fn shortOf(c: Context, x: typed.Expr, w: Text, p: Path): Step
+@@ -2198,5 +2233,6 @@
+     let not: facts.Formula ≔ facts.negation(a.formula)
+     let Next(start) ≔ follow(c, if w = "∨" then not else a.formula, taken(q, if w = "∨" then not else a.formula))?
+-    let One(b, inner) ≔ eval(c, part(x, 1), start)?
++    let Next(afterGuard) ≔ (if w = "⇒" ∧ c.plain then withConsequences(c, part(x, 0), 0, start) else Next(start))?
++    let One(b, inner) ≔ eval(c, part(x, 1), afterGuard)?
+     // 左だけで決まると分かっていれば、右の呼び出しは起きない。
+     // 左右とも成り立つときに使うので、右で作った集合の定義を残す。
+@@ -2309,5 +2345,6 @@
+         let v: facts.Valued ≔ facts.build(f, facts.SetJoin(w), [a.value, b.value])
+         if w ≠ "⊆" then made(r, v, x.ty, y)
+-        else if expands(c, r, a.value, b.value, 0) ∨ byMonotonicity(c, r, a.value, b.value) then condition(r, facts.Always(true), y)
++        else if expands(c, r, a.value, b.value, 0) ∨ byMonotonicity(c, r, a.value, b.value)
++            ∨ seqs.any(facts.relatedTo(f, facts.SetJoin("⊆"), 1, b.value), z ↦ byMonotonicity(c, r, a.value, z)) then condition(r, facts.Always(true), y)
+         else if let xs: Seq[ℕ] ≔ facts.partsOf(f, a.value, facts.SetOf) then
+             // 取引の状態を調べるときは、書いた要素ごとの条件にする。
+@@ -2324,4 +2361,5 @@
+     if isSame(p, x, y) ∨ seqs.any(facts.relatedTo(p.known, facts.SetJoin("⊆"), 0, x), v ↦ isSame(p, v, y)) then true
+     else if seqs.any(facts.classOf(p.known, x).types, t ↦ boundedBy(p, t, y)) then true
++    else if let items: Seq[ℕ] ≔ facts.partsOf(p.known, x, facts.SetOf) then 0 ∉ indices(items)
+     else if depth ≥ 4 then false
+     else if let xs: Seq[ℕ] ≔ facts.partsOf(p.known, x, facts.SetJoin("∪")) then
+@@ -2553,5 +2591,8 @@
+             else
+                 let v: facts.Valued ≔ facts.build(q.known, facts.SubsetsOf, [s.value])
+-                gather(c, op, plainGot(setOf(s.ty), v.value, code.SubsetsOf(s.ty, s.term)), [inner], x.ty, knowing(q, v.facts))
++                let One(z, t) ≔ gather(c, op, plainGot(setOf(s.ty), v.value, code.SubsetsOf(s.ty, s.term)), [inner], x.ty, knowing(q, v.facts))?
++                if c.plain ∧ op ∈ {"∀", "∃"} ∧ z.formula = facts.Always(true) then truth(apart(q, t), true, code.Truth(true))
++                else if c.plain ∧ op ∈ {"∀", "∃"} ∧ z.formula = facts.Always(false) then truth(apart(q, t), false, code.Truth(false))
++                else One(z, t)
+     }
+ }
+@@ -5459,5 +5500,9 @@
+         let given: typed.Expr ≔ x with { parts ≔ [x.parts[i] | i ∈ indices(x.parts) ∧ i > 0], evidence ≔ [] }
+         let contract: Contract ≔ s.contract with { backing ≔ seqs.map(x.evidence, e ↦ Backing { call ≔ given, proves ≔ e }) }
+-        calling(c, x.ty, x.at, calleeOf(f, s with { contract ≔ contract }, entities), xs, noticedAt(c, x.at, true, c.routine.own, [], r))
++        let skipped: ℕ ≔ countGots(s.ahead, 0) + countTerms(s.effects)
++        let args: Seq[ℕ] ≔ [f.value] ++ valuesOf([xs[i] | i ∈ indices(xs) ∧ i ≥ skipped])
++        let Next(t) ≔ (if c.routine.stopping = ∅ then Next(r) else recall(c, args, 0, r))?
++        let ok: Bool ≔ 0 ∉ indices(s.effects) ∧ 0 ∉ indices(s.limit) ∧ 0 ∉ indices(entities) ∧ seqs.any(t.pledges, k ↦ givesAt(c, t, k, args)) ∧ hasEnded(t, walk.applied(), args)
++        calling(c, x.ty, x.at, calleeOf(f, s with { contract ≔ contract }, entities), xs, noticedAt(c, x.at, ¬ok, walk.applied(), [], t))
+     else unsupported(c, "calling this function", x.at)
+ }
+@@ -5493,5 +5538,9 @@
+             if c.mode ≠ Assuming ∧ ¬hasEnded(r0, walk.applied(), args) then unsupported(c, "a call in a contract that is not known to end", x.at)
+             else if c.mode ≠ Assuming ∧ ¬seqs.any(r0.pledges, k ↦ givesAt(c, r0, k, args)) then unsupported(c, "that this call in a contract gives a value", x.at)
+-            else applying(c, x, s, args, xs, r0)
++            else if c.static then applying(c, x, s, args, xs, r0)
++            else
++                // 検査を残す場合、推論用に仮置きした値を実行時の式に使わない。
++                let Called(y, u) ≔ calling(c, x.ty, x.at, calleeOf(f, s, []), xs, r0)?
++                valued(c, x, y, u)
+     else unsupported(c, "calling this function", x.at)
+ }
+@@ -5963,4 +6012,19 @@
+ }
+
++// 契約を実行時に残す直前に、その節で追加した命令だけを調べる。
++fn enumerates(xs: Seq[code.Step], prefix: Seq[code.Step]): Bool
++≔ ∃i ∈ indices(xs). i ∉ indices(prefix) ∧ (match xs[i] {
++    code.Loop(_, _, _, range, _, body, _) ↦ (match range {
++        code.SubsetsOf(_, _) ↦ true
++        _ ↦ enumerates(body, [])
++    })
++    code.Pick(_, _, a, b) ↦ enumerates(a.steps, []) ∨ enumerates(b.steps, [])
++    code.Leave(_, b) ↦ enumerates(b.steps, [])
++    code.Take(_, _, bs) ↦ seqs.any(bs, b ↦ enumerates(b.steps, []))
++    code.Tally(_, rows) ↦ enumerates(rows.steps, []) ∨ enumerates(rows.inner, [])
++    code.Spread(_, _, _, _, rows) ↦ enumerates(rows.steps, []) ∨ enumerates(rows.inner, [])
++    _ ↦ false
++})
++
+ // 呼び出し先の pre を示すか、呼び出す前の検査として残す。
+ fn keepPremises(c: Context, contract: Contract, xs: Seq[Got], done: Set[ℕ], at: source.Pos, i: ℕ, p: Path): Step
+@@ -5984,4 +6048,5 @@
+         else if p.reached ∧ facts.proves(q.known, facts.negation(y.formula)) then wrong(c, names.Contract, "pre", at)
+         else if asksEnding([k.condition]) then unsupported(c, "a proof that the call in this pre ends", at)
++        else if enumerates(q.steps, p.steps) then wrong(c, names.Unproven, "a precondition over subsets", at)
+         else if asksState([k.condition]) then unsupported(c, "a proof about the state of an effect", at)
+         else if c.plain then unsupported(c, "deciding whether a call keeps the pre of the function", at)
+@@ -6299,4 +6364,7 @@
+     if i ∉ indices(contract.clauses) then Next(p)
+     else if contract.clauses[i].kind ≠ "pre" then assumePremises(c, i + 1, p)
++    else if monotone(c, contract.clauses[i].condition) then
++        let Next(q) ≔ takeMonotone(c, contract.clauses[i].condition, p)?
++        assumePremises(c, i + 1, q)
+     else if isPledged(contract.clauses[i].condition) then
+         let k: typed.Expr ≔ contract.clauses[i].condition
+@@ -6362,4 +6430,5 @@
+     else if r.reached ∧ (same = facts.Different ∨ (¬isDerived(f, claim.x) ∧ ¬isDerived(f, claim.y) ∧ f.free) ∨ keepsReached(f, facts.negation(claim.formula))) then
+         wrong(c, names.Contract, k.kind, k.at)
++    else if enumerates(r.steps, p.steps) then wrong(c, names.Unproven, "a contract over subsets", k.at)
+     else if asksState([k.condition]) then
+         // 操作に渡したキーどうしが同じ場合と違う場合を、分けて調べる。
+@@ -7426,5 +7495,6 @@
+         let One(first, p) ≔ x?
+         let One(y, q) ≔ eval(inside(c, contract.file, c.routine.inputs, [notYet()]), contract.clauses[i].condition, withSteps(p, []))?
+-        if asksEnding([contract.clauses[i].condition]) then
++        if enumerates(q.steps, []) ∧ ¬shows(q, y.formula) then wrong(c, names.Unproven, "a precondition over subsets", contract.clauses[i].at)
++        else if asksEnding([contract.clauses[i].condition]) ∨ enumerates(q.steps, []) then
+             if shows(q, y.formula) then acceptedAll(c, i + 1, One(first, withSteps(q, p.steps)))
+             else unsupported(c, "a proof that the call in this pre ends", contract.clauses[i].at)
+@@ -8085,4 +8155,13 @@
+ // 証明の pre は成り立つと仮定する。
+ // ∀s,t ⊆ u. s ⊆ t ⇒ f(s) ⊆ f(t) に限る。呼び出し側で調べるときはこの前提を使えない。
++fn takeMonotone(c: Context, k: typed.Expr, p: Path): Step
++{
++    let within: Context ≔ inside(c, c.routine.contract.file, c.routine.inputs, [])
++    let Pledged(_, x, inner, q) ≔ allOpened(within, k, [], enter(p, facts.Always(true)))?
++    let Many(_, r) ≔ appliedTo(inner, part(part(x, 1), 0), q)?
++    let Many(_, s) ≔ appliedTo(inner, part(part(x, 1), 1), r)?
++    Next(apart(p, s) with { pledges ≔ p.pledges ++ [Pledge { of ≔ k, within ≔ within }] })
++}
++
+ fn monotone(c: Context, x: typed.Expr): Bool
+ {
+@@ -8174,10 +8253,6 @@
+     else if contract.clauses[i].kind ≠ "pre" then premises(c, i + 1, p)
+     else if monotone(c, contract.clauses[i].condition) then
+-        let k: typed.Expr ≔ contract.clauses[i].condition
+-        let within: Context ≔ inside(c, contract.file, c.routine.inputs, [])
+-        let Pledged(_, x, inner, q) ≔ allOpened(within, k, [], enter(p, facts.Always(true)))?
+-        let Many(_, r) ≔ appliedTo(inner, part(part(x, 1), 0), q)?
+-        let Many(_, s) ≔ appliedTo(inner, part(part(x, 1), 1), r)?
+-        premises(c, i + 1, apart(p, s) with { pledges ≔ p.pledges ++ [Pledge { of ≔ k, within ≔ within }] })
++        let Next(q) ≔ takeMonotone(c, contract.clauses[i].condition, p)?
++        premises(c, i + 1, q)
+     else if subsetPromise(contract.clauses[i].condition) then
+         let k: typed.Expr ≔ contract.clauses[i].condition
+@@ -9068,4 +9143,6 @@
+ {
+     if isSame(p, new, old) then (Keeps, p)
++    else if seqs.any(facts.relatedTo(p.known, facts.SetJoin("⊆"), 0, old), v ↦ isSame(p, v, new)) then
++        (if facts.proves(p.known, facts.Same(new, old, false, false)) then Falls else Keeps, p)
+     else if ¬isIncluded(p, old, new, 0) then (Unclear, p)
+     else if facts.proves(p.known, facts.Same(new, old, false, false)) then (Falls, p)

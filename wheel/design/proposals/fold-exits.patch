@@ -1,0 +1,52 @@
+--- a/meaning.wh
++++ b/meaning.wh
+@@ -4714,5 +4714,9 @@
+     if kind ∈ {"∀", "∃"} then
+         let extra: Path ≔ if kind = "∀" ∧ c.static ∧ 0 ∈ indices(exprs) then excluded(c, exprs[0], s.value, w.value, t) else t
+-        condition(extra, quantified(inner, kind, ys, w.value), code.Variable(q.numbers))
++        let plain: facts.Formula ≔ quantified(inner, kind, ys, w.value)
++        let checked: facts.Formula ≔ if kind = "∀" ∧ 0 ∈ indices(ys) ∧ plain ≠ facts.Always(true) ∧ c.depth = 0 then
++                atPosition(c, s.value, v.value, p.sets, 0, ys[0].formula, plain, inner)
++            else plain
++        condition(extra, checked, code.Variable(q.numbers))
+     else
+         let extra: Path ≔ if kind = "∑" ∧ c.static then counted(s.value, t) else t
+@@ -4970,3 +4974,38 @@
+     else if kind = "∃" ∧ facts.proves(p.known, facts.negation(ys[0].formula)) then facts.Always(false)
+     else facts.Is(v, true)
++}
++
++// 同じ列の位置について既に示した全称を、今調べている任意の位置に適用する。
++// 仮定を持ち出さず、新しい全称が成立したかだけを返す。
++fn atPosition(c: Context, range: ℕ, v: ℕ, all: Seq[Described], i: ℕ, goal: facts.Formula, other: facts.Formula, p: Path): facts.Formula
++{
++    if i ∉ indices(all) then other
++    else
++        let d: Described ≔ all[i]
++        if d.kind ≠ "∀" ∨ d.loose ∨ ¬isSame(p, range, d.range) ∨ ¬isTrue(p, d.value) ∨ hasCall(d.exprs, 0) then
++            atPosition(c, range, v, all, i + 1, goal, other, p)
++        else if let _: Seq[ℕ] ≔ facts.partsOf(p.known, range, facts.IndicesOf) then
++            match applied(c, d, 0, v, p) {
++                One(y, q) ↦
++                    let f: facts.Facts ≔ facts.assume(q.known, y.formula)
++                    if facts.proves(f, goal) ∨ splitAtRead(f, c.locals, 0, range, v, goal) then facts.Always(true)
++                    else atPosition(c, range, v, all, i + 1, goal, other, p)
++                _ ↦ atPosition(c, range, v, all, i + 1, goal, other, p)
++            }
++        else other
++}
++
++// この列の読み出しに使った位置 i があれば、j < i, j = i, i < j の三通りを調べる。
++fn splitAtRead(f: facts.Facts, xs: Seq[Got], k: ℕ, range: ℕ, j: ℕ, goal: facts.Formula): Bool
++{
++    if k ∉ indices(xs) then false
++    else if xs[k].ty ≠ names.Word("ℤ") then splitAtRead(f, xs, k + 1, range, j, goal)
++    else if let row: Seq[ℕ] ≔ facts.partsOf(f, range, facts.IndicesOf) then
++        let i: ℕ ≔ xs[k].value
++        if let _: ℕ ≔ facts.knownAs(f, facts.ItemAt, [row[0], i]) then
++            facts.proves(facts.assume(f, facts.atLeast(f, i, j, 1)), goal)
++                ∧ facts.proves(facts.assume(f, facts.Same(i, j, true, true)), goal)
++                ∧ facts.proves(facts.assume(f, facts.atLeast(f, j, i, 1)), goal)
++        else splitAtRead(f, xs, k + 1, range, j, goal)
++    else false
+ }

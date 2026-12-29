@@ -1,0 +1,9 @@
+--- a/meaning.wh
++++ b/meaning.wh
+@@ -4989,5 +4989,5 @@
+                 One(y, q) ↦
+                     let f: facts.Facts ≔ facts.assume(q.known, y.formula)
+-                    if facts.proves(f, goal) ∨ splitAtRead(f, c.locals, 0, range, v, goal) then facts.Always(true)
++                    if facts.proves(f, goal) ∨ splitAtRead(f, c.locals ++ d.inner.locals, 0, range, v, goal) then facts.Always(true)
+                     else atPosition(c, range, v, all, i + 1, goal, other, p)
+                 _ ↦ atPosition(c, range, v, all, i + 1, goal, other, p)
