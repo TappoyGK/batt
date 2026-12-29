@@ -11,7 +11,6 @@ from amount import CORES, QUICK, many, module
 from collections import Counter
 from concurrent.futures import ProcessPoolExecutor
 import contextlib
-from fractions import Fraction
 import io
 import os
 from pathlib import Path
@@ -80,8 +79,8 @@ def term(x):
             return (SPACES[space], module, name)
         case ("Member", module, ty, name):
             return ("field", ("type", module, ty), name)
-        case ("Grid", base, n, d):
-            return ("grid", base, Fraction(n, d))
+        case ("Grid", base, size):
+            return ("grid", base, size)
         case ("Unordered", tag, xs):
             return (tag, frozenset(map(term, xs)))
         case ("Node", "with" | "record", (head, *fields)):

@@ -1,6 +1,7 @@
 use code
 use facts
 use generic
+use grid
 use layout
 use lexer
 use names
@@ -358,7 +359,7 @@ fn matchedCalls(c: Context, todo: Seq[Piece], k: ℕ, all: Seq[Piece], i: ℕ, a
         let e: Event ≔ p.calls[i]
         match e.caller {
             OfValue ↦
-                let v: facts.Valued ≔ facts.constant(p.known, facts.Number(k))
+                let v: facts.Valued ≔ facts.constant(p.known, facts.integer(k))
                 let item: facts.Valued ≔ facts.build(v.facts, facts.ItemAt, [todo[0].over, v.value])
                 let q: Path ≔ knowing(p, item.facts)
                 if todo[0].entities ≠ e.entities ∨ ¬areArguments(q, todo[0].args, e.args, item.value, 0) then
@@ -417,7 +418,7 @@ fn areSamePieces(p: Path, xs: Seq[Argument], ys: Seq[Argument], i: ℕ): Bool
 fn isPast(p: Path, xs: ℕ, k: ℕ): Bool
     failed ⇔ false
 {
-    let v: facts.Valued ≔ facts.constant(p.known, facts.Number(k))
+    let v: facts.Valued ≔ facts.constant(p.known, facts.integer(k))
     let n: facts.Valued ≔ length(v.facts, xs)
     facts.proves(n.facts, facts.atLeast(n.facts, v.value, n.value, 0))
 }
@@ -426,7 +427,7 @@ fn isPast(p: Path, xs: ℕ, k: ℕ): Bool
 fn isWithin(p: Path, xs: ℕ, k: ℕ): Bool
     failed ⇔ false
 {
-    let v: facts.Valued ≔ facts.constant(p.known, facts.Number(k))
+    let v: facts.Valued ≔ facts.constant(p.known, facts.integer(k))
     let n: facts.Valued ≔ length(v.facts, xs)
     facts.proves(n.facts, facts.atLeast(n.facts, n.value, v.value, 1))
 }
@@ -445,7 +446,7 @@ fn isRest(c: Context, ys: ℕ, xs: ℕ, k: ℕ, p: Path): Step
             let v: facts.Valued ≔ facts.any(p.known)
             let Next(q) ≔ enters(c, v.value, p.sets[r].range, knowing(p, v.facts))?
             let One(test, s) ≔ applied(c, p.sets[r], 0, v.value, q)?
-            let from: facts.Valued ≔ facts.constant(s.known, facts.Number(k))
+            let from: facts.Valued ≔ facts.constant(s.known, facts.integer(k))
             let later: facts.Formula ≔ facts.atLeast(from.facts, v.value, from.value, 0)
             let kept: Bool ≔ facts.proves(facts.assume(from.facts, test.formula), later)
             let only: Bool ≔ facts.proves(facts.assume(from.facts, facts.negation(test.formula)), facts.negation(later))
@@ -571,7 +572,7 @@ fn keepsReached(f: facts.Facts, x: facts.Formula): Bool
     match x {
         facts.Always(b) ↦ b
         facts.Is(v, _) ↦ ¬isDerived(f, v)
-        facts.Same(a, b, same, _) ↦ same ∧ f.free ∧ ¬isDerived(f, a) ∧ ¬isDerived(f, b)
+        facts.Same(a, b, same, _) ↦ same ∧ f.free ∧ ¬facts.isFormed(f, a) ∧ ¬facts.isFormed(f, b) ∧ ¬isDerived(f, a) ∧ ¬isDerived(f, b)
         facts.Both(a, b) ↦ keepsReached(f, a) ∧ keepsReached(f, b)
         _ ↦ false
     }
@@ -608,7 +609,7 @@ fn made(p: Path, x: facts.Valued, ty: names.Term, y: code.Value): Step
 fn number(p: Path, n: ℤ): facts.Valued
     failed ⇔ false
 {
-    facts.constant(p.known, facts.Number(n))
+    facts.constant(p.known, facts.integer(n))
 }
 
 fn truth(p: Path, b: Bool, x: code.Value): Step
@@ -907,12 +908,20 @@ fn isOpened(c: Context, t: names.Term, p: Path): Bool
     else false
 }
 
+fn gridOf(c: Context, t: names.Term): shape.Grid or none
+    failed ⇔ false
+≔ shape.gridOf(c.definitions, t)
+
 // 値は型に属すると分かっている。
 fn learn(c: Context, v: ℕ, t: names.Term, p: Path): Step
     failed ⇔ false
 {
     if t = names.Word("ℕ") then Next(knowing(p, facts.asNatural(p.known, v)))
+    else if t = names.Word("ℚ") then Next(knowing(p, facts.inDomain(p.known, v, facts.Rational)))
     else if isBare(c, t) then Next(p)
+    else if let g: shape.Grid ≔ gridOf(c, t) then
+        let f: facts.Facts ≔ if shapeOf(c, t) = names.Word("ℚ") then facts.inDomain(p.known, v, facts.Rational) else p.known
+        Next(knowing(p, facts.asMultiple(facts.asMember(f, v, names.Grid(g.base, g.size)), v, g.size)))
     else if let x: names.Term ≔ aliasOf(c, t) then learn(c, v, x, p)
     else if isNode(t, "in") then enters(c, v, regionOf(t), p)
     else if isNode(t, "→") then
@@ -939,6 +948,13 @@ fn membership(c: Context, x: Got, t: names.Term, p: Path): Step
 {
     let k: facts.Class ≔ facts.classOf(p.known, x.value)
     if facts.isMember(p.known, x.value, t) ∨ isBare(c, t) then Holds(facts.Always(true), p)
+    else if let g: shape.Grid ≔ gridOf(c, t) then
+        let v: facts.Valued ≔ facts.multipleOf(p.known, x.value, g.size)
+        let q: Path ≔ knowing(p, v.facts)
+        match facts.multiple(q.known, x.value, g.size) {
+            facts.Truth(b) ↦ Holds(facts.Always(b), q)
+            _ ↦ Holds(facts.Is(v.value, true), q)
+        }
     else if t = names.Word("ℕ") then
         if k.natural then Holds(facts.Always(true), p)
         else
@@ -1037,7 +1053,7 @@ fn receiveData(c: Context, x: Got, t: names.Term, kind: Text, at: source.Pos, ex
     if y = facts.Always(true) then Next(q)
     else
         let k: facts.Class ≔ facts.classOf(q.known, x.value)
-        let free: Bool ≔ t = names.Word("ℕ") ∧ ¬k.derived ∧ ¬k.negative ∧ q.known.free
+        let free: Bool ≔ if let _: shape.Grid ≔ gridOf(c, t) then facts.isLoose(q.known, x.value) else t = names.Word("ℕ") ∧ ¬k.derived ∧ ¬k.negative ∧ q.known.free
         let never: Bool ≔ facts.proves(q.known, facts.negation(y))
         if q.reached ∧ (free ∨ never) then wrong(c, names.Membership, kind, at)
         else if facts.proves(q.known, y) then learn(c, x.value, t, q)
@@ -1069,7 +1085,17 @@ fn evals(c: Context, xs: Seq[typed.Expr], i: ℕ, p: Path, out: Seq[Got]): Step
         evals(c, xs, i + 1, q, out ++ [x])
 }
 
+// 有理数の値は、整数とは限らないものとして推論に使う。
 fn eval(c: Context, x: typed.Expr, p: Path): Step
+    failed ⇔ false
+{
+    if x.ty ≠ names.Word("ℚ") then evaluated(c, x, p)
+    else
+        let One(y, q) ≔ evaluated(c, x, p)?
+        One(y, knowing(q, facts.inDomain(q.known, y.value, facts.Rational)))
+}
+
+fn evaluated(c: Context, x: typed.Expr, p: Path): Step
     failed ⇔ false
 {
     match x.kind {
@@ -1122,7 +1148,7 @@ fn eval(c: Context, x: typed.Expr, p: Path): Step
         typed.SequenceOf ↦
             let Many(xs, q) ≔ evals(c, x.parts, 0, p, [])?
             let v: facts.Valued ≔ facts.build(q.known, facts.ListOf, valuesOf(xs))
-            let n: facts.Valued ≔ facts.constant(v.facts, facts.Number(count(x.parts, 0)))
+            let n: facts.Valued ≔ facts.constant(v.facts, facts.integer(count(x.parts, 0)))
             One(plainGot(x.ty, v.value, code.Items(x.ty, codesOf(xs))), knowing(q, withLength(n.facts, v.value, n.value)))
         typed.Choose ↦ pick(c, x, false, Pure, p)
         typed.Returns ↦ if c.static then endsIn(c, part(x, 0), p) else unsupported(c, "↓", x.at)
@@ -1152,7 +1178,7 @@ fn eval(c: Context, x: typed.Expr, p: Path): Step
                 if k.kind = typed.LocalValue(countGots(c.locals, 0)) then gather(c, kind, s, [part(x, n + 1)], x.ty, q)
                 else unsupported(c, "a map whose keys are computed", k.at)
         typed.Combine(op, more) ↦
-            if op ∉ {"∑", "∏"} ∨ x.ty ≠ names.Word("ℤ") then unsupported(c, op, x.at)
+            if op ∉ {"∑", "∏"} then unsupported(c, op, x.at)
             else
                 let One(s, q) ≔ rangeOf(c, x, more, p)?
                 gather(c, op, s, [part(x, if more then 2 else 1)], x.ty, q)
@@ -1291,12 +1317,17 @@ fn literal(c: Context, x: typed.Expr, w: Text, p: Path): Step
         else if w = "defined" then condition(p, facts.Is(c.ended[0].has, true), code.ExitDefined(c.ended[0].id))
         else condition(p, facts.Is(c.ended[0].fails, true), code.ExitFailed(c.ended[0].id))
     else if x.ty = names.Word("ℤ") then made(p, number(p, integer(w, 0)), x.ty, code.Integer(false, w))
-    else if x.ty = names.Word("ℚ") then unsupported(c, "a rational number", x.at)
+    else if x.ty = names.Word("ℚ") then fraction(grid.decimal(w), p)
     else
         let v: facts.Valued ≔ facts.build(p.known, facts.Spelled(w), [])
-        let n: facts.Valued ≔ facts.constant(v.facts, facts.Number(spelledLength(w, 1, 0)))
+        let n: facts.Valued ≔ facts.constant(v.facts, facts.integer(spelledLength(w, 1, 0)))
         One(plainGot(x.ty, v.value, code.Quoted(w)), knowing(p, withLength(n.facts, v.value, n.value)))
 }
+
+// 有理数の定数
+fn fraction(x: ℚ, p: Path): Step
+    failed ⇔ false
+≔ made(p, facts.constant(p.known, facts.Number(x)), names.Word("ℚ"), code.Fraction(x))
 
 fn integer(w: Text, out: ℤ): ℤ
     failed ⇔ false
@@ -1498,10 +1529,9 @@ fn itemAt(f: facts.Facts, xs: ℕ, i: ℕ): facts.Valued
     failed ⇔ false
 {
     let items: Seq[ℕ] ≔ facts.partsOf(f, xs, facts.ListOf) or []
-    match facts.classOf(f, i).constant {
-        facts.Number(n) ↦ if n ∈ indices(items) then facts.Valued { value ≔ items[n], facts ≔ f } else facts.build(f, facts.ItemAt, [xs, i])
-        _ ↦ facts.build(f, facts.ItemAt, [xs, i])
-    }
+    let k: facts.Class ≔ facts.classOf(f, i)
+    if let n: ℤ ≔ facts.integerIn(k.constant) then if n ∈ indices(items) then facts.Valued { value ≔ items[n], facts ≔ f } else facts.build(f, facts.ItemAt, [xs, i])
+    else facts.build(f, facts.ItemAt, [xs, i])
 }
 
 fn learnItems(c: Context, v: ℕ, types: Seq[names.Term], i: ℕ, p: Path): Step
@@ -1519,9 +1549,9 @@ fn scalar(p: Path, n: ℕ): Step
     failed ⇔ false
 {
     let zero: facts.Valued ≔ number(p, 0)
-    let a: facts.Valued ≔ facts.constant(zero.facts, facts.Number(55295))
-    let b: facts.Valued ≔ facts.constant(a.facts, facts.Number(57344))
-    let d: facts.Valued ≔ facts.constant(b.facts, facts.Number(1114111))
+    let a: facts.Valued ≔ facts.constant(zero.facts, facts.integer(55295))
+    let b: facts.Valued ≔ facts.constant(a.facts, facts.integer(57344))
+    let d: facts.Valued ≔ facts.constant(b.facts, facts.integer(1114111))
     let ends: facts.Formula ≔ facts.both(facts.atLeast(d.facts, n, zero.value, 0), facts.atLeast(d.facts, d.value, n, 0))
     let gap: facts.Formula ≔ facts.either(facts.atLeast(d.facts, a.value, n, 0), facts.atLeast(d.facts, n, b.value, 0))
     Holds(facts.both(ends, gap), knowing(p, d.facts))
@@ -1549,7 +1579,9 @@ fn unary(c: Context, x: typed.Expr, w: Text, p: Path): Step
 {
     let One(y, q) ≔ eval(c, part(x, 0), p)?
     if w = "¬" then condition(q, facts.negation(y.formula), code.Not(y.term))
-    else if y.ty ≠ names.Word("ℤ") then unsupported(c, "a rational number", x.at)
+    else if y.ty = names.Word("ℚ") then
+        let One(zero, r) ≔ fraction(0.0, q)?
+        made(r, facts.sum(r.known, zero.value, y.value, −1), x.ty, code.Operation("−", y.ty, zero.term, y.term))
     else
         let zero: facts.Valued ≔ number(q, 0)
         made(q, facts.sum(zero.facts, zero.value, y.value, −1), x.ty, negated(y.term))
@@ -1633,9 +1665,34 @@ fn binary(c: Context, x: typed.Expr, w: Text, p: Path): Step
 {
     let One(a, q) ≔ eval(c, part(x, 0), p)?
     let One(b, r) ≔ eval(c, part(x, 1), q)?
+    let f: facts.Facts ≔ r.known
+    if (a.ty = names.Word("ℤ") ∧ b.ty = names.Word("ℚ")) ∨ (a.ty = names.Word("ℚ") ∧ b.ty = names.Word("ℤ")) ∨ (w = "÷" ∧ a.ty = names.Word("ℤ")) then
+        // 有理数の中で使う整数は、整数と分かっている値にする。
+        let more: Path ≔ knowing(r, asWhole(asWhole(f, a), b))
+        operated(c, x, w, rational(a), rational(b), more)
+    else operated(c, x, w, a, b, r)
+}
+
+fn asWhole(f: facts.Facts, x: Got): facts.Facts
+    failed ⇔ false
+{
+    if x.ty = names.Word("ℤ") then facts.inDomain(f, x.value, facts.Whole) else f
+}
+
+fn rational(x: Got): Got
+    failed ⇔ false
+{
+    if x.ty = names.Word("ℤ") then plainGot(names.Word("ℚ"), x.value, code.RationalOf(x.term)) else x
+}
+
+fn operated(c: Context, x: typed.Expr, w: Text, a: Got, b: Got, r: Path): Step
+    failed ⇔ false
+{
     let y: code.Value ≔ code.Operation(w, a.ty, a.term, b.term)
     let f: facts.Facts ≔ r.known
-    if a.ty = names.Word("ℚ") ∨ b.ty = names.Word("ℚ") ∨ w = "÷" then unsupported(c, "a rational number", x.at)
+    if w = "÷" then
+        let Next(s) ≔ divisible(c, b, x.at, r)?
+        made(s, facts.quotient(s.known, a.value, b.value), x.ty, y)
     else if w = "+" then made(r, facts.sum(f, a.value, b.value, 1), x.ty, y)
     else if w = "−" then made(r, facts.sum(f, a.value, b.value, −1), x.ty, y)
     else if w = "×" then made(r, facts.multiplied(f, a.value, b.value), x.ty, y)
@@ -1647,9 +1704,9 @@ fn binary(c: Context, x: typed.Expr, w: Text, p: Path): Step
         One(plainGot(x.ty, v.value, y), knowing(r, withLength(s.facts, v.value, s.value)))
     else if w ∈ {"=", "⇔"} then condition(r, equal(f, a, b), y)
     else if w = "≠" then condition(r, facts.negation(equal(f, a, b)), y)
-    else if w = "<" then condition(r, facts.atLeast(f, b.value, a.value, 1), y)
+    else if w = "<" then condition(r, facts.above(f, b.value, a.value), y)
     else if w = "≤" then condition(r, facts.atLeast(f, b.value, a.value, 0), y)
-    else if w = ">" then condition(r, facts.atLeast(f, a.value, b.value, 1), y)
+    else if w = ">" then condition(r, facts.above(f, a.value, b.value), y)
     else if w = "≥" then condition(r, facts.atLeast(f, a.value, b.value, 0), y)
     else if isMap(a.ty) then unsupported(c, "an operation on maps", x.at)
     else
@@ -1657,13 +1714,33 @@ fn binary(c: Context, x: typed.Expr, w: Text, p: Path): Step
         if w = "⊆" then condition(knowing(r, v.facts), facts.Is(v.value, true), y) else made(r, v, x.ty, y)
 }
 
+// 0 でない数で割ること。示せなければ、割る前の検査を残す。
+fn divisible(c: Context, x: Got, at: source.Pos, p: Path): Step
+    failed ⇔ false
+{
+    let One(zero, q) ≔ fraction(0.0, p)?
+    let y: facts.Formula ≔ facts.negation(equal(q.known, x, zero))
+    if shows(q, y) then Next(q)
+    else if q.reached ∧ (facts.proves(q.known, facts.negation(y)) ∨ facts.isLoose(q.known, x.value)) then wrong(c, names.Contract, "÷", at)
+    else if c.plain ∨ ¬q.asked ∨ q.unclear ∨ facts.isObscure(q.known, y) then unsupported(c, "deciding whether this divisor is 0", at)
+    else
+        let place: names.Place ≔ names.Place { file ≔ c.file, at ≔ at }
+        let r: Path ≔ does(q, code.Keep(0, "pre", code.Operation("≠", x.ty, x.term, zero.term), place))
+        let note: Kept ≔ Kept { module ≔ c.routine.about.module, name ≔ c.routine.about.name, kind ≔ "÷", at ≔ place }
+        Next(assume(if isNoted(r.kept, note) then r else noted(r, note), y))
+}
+
+fn isNumber(t: names.Term): Bool
+    failed ⇔ false
+≔ t = names.Word("ℤ") ∨ t = names.Word("ℚ")
+
 fn equal(f: facts.Facts, a: Got, b: Got): facts.Formula
     failed ⇔ false
 {
     let same: facts.Relation ≔ facts.compare(f, a.value, b.value)
     if same ≠ facts.Open then facts.Always(same = facts.Equal)
     else if a.ty = names.Word("Bool") ∧ ¬(isValue(a) ∧ isValue(b)) then facts.iff(a.formula, b.formula)
-    else facts.Same(a.value, b.value, true, a.ty = names.Word("ℤ"))
+    else facts.Same(a.value, b.value, true, isNumber(a.ty))
 }
 
 // 真偽値について分かっていることが、すべて値にあること
@@ -1908,7 +1985,7 @@ fn partedFrom(c: Context, x: typed.Expr, d: Got, first: Step, one: Path, other: 
             }
         (One(a, _), One(b, two)) ↦
             let One(v, s) ≔ picked(c, x.ty, d.term, a, one, b, two, r)?
-            if ¬c.static ∨ x.ty ≠ names.Word("ℤ") ∨ ¬isBody(other) then One(v, s)
+            if ¬c.static ∨ ¬isNumber(x.ty) ∨ ¬isBody(other) then One(v, s)
             else
                 // 証明の中では、どちらの枝の値かも覚える。
                 let yes: facts.Formula ≔ facts.both(d.formula, facts.Same(v.value, a.value, true, true))
@@ -2863,6 +2940,7 @@ fn testOf(c: Context, x: Got, t: names.Term, within: Seq[names.Term], p: Path): 
     failed ⇔ false
 {
     if t = names.Word("ℕ") then One(truthOf(code.IsMember(t, x.term)), p)
+    else if let _: shape.Grid ≔ gridOf(c, t) then One(truthOf(code.IsMember(t, x.term)), p)
     else if let y: names.Term ≔ aliasOf(c, t) then testOf(c, x, y, within, p)
     else if isNamedSubset(c, t) then One(truthOf(code.IsMember(t, x.term)), p)
     else if let r: Refined ≔ refinedOf(c, t, p) then testRefined(c, x, r, within, p)
@@ -2875,7 +2953,7 @@ fn testOf(c: Context, x: Got, t: names.Term, within: Seq[names.Term], p: Path): 
     else if isMap(t) then testMap(c, x, shape.partsOf(t), isNode(t, "→"), within, p)
     else if isNode(t, "tuple") then testTuple(c, x, shape.partsOf(t), 0, within, code.Truth(true), p)
     else match t {
-        names.Grid(_, _, _) ↦ unsupported(c, "a check of this type", c.routine.about.at.at)
+
         names.Named(_, _, _) ↦ testRecord(c, x, t, within, p)
         _ ↦ if 0 ∈ indices(shape.argumentsOf(t)) then testRecord(c, x, t, within, p) else One(truthOf(code.Truth(true)), p)
     }
@@ -2980,7 +3058,7 @@ fn isRestricted(c: Context, t: names.Term, seen: Seq[names.Term]): Bool
     if t = names.Word("ℕ") then true
     else if isAmong(seen, t) then false
     else match t {
-        names.Grid(_, _, _) ↦ true
+        names.Grid(_, _) ↦ true
         names.Node(tag, xs) ↦
             if tag ∈ {"apply", "tuple"} then seqs.any(xs, x ↦ isRestricted(c, x, seen)) ∨ (0 ∈ indices(shape.argumentsOf(t)) ∧ holdsRestricted(c, t, seen ++ [t]))
             else tag ≠ "fn" ∧ tag ≠ "closed"
@@ -3128,10 +3206,10 @@ fn totalled(f: facts.Facts, inner: facts.Facts, item: ℕ, range: ℕ, whole: �
 {
     let k: facts.Class ≔ facts.classOf(inner, item)
     match k.constant {
-        facts.Number(n) ↦
+        facts.Number(_) ↦
             let size: facts.Valued ≔ sizeOf(f, range)
-            let zero: facts.Valued ≔ facts.constant(size.facts, facts.Number(0))
-            facts.sum(zero.facts, zero.value, size.value, n)
+            let one: facts.Valued ≔ facts.constant(facts.inDomain(size.facts, size.value, facts.Whole), k.constant)
+            facts.multiplied(one.facts, size.value, one.value)
         _ ↦ facts.Valued { value ≔ whole, facts ≔ f }
     }
 }
@@ -5252,14 +5330,15 @@ fn noting(c: Context, x: facts.Formula, p: Path): Step
     follow(c, x, if p.known.free ∧ facts.proves(p.known, x) then p else knowing(p, facts.assume(p.known, x)))
 }
 
-// 反例を探すときの入力。Any は任意の値、Size は列の長さ。
-type Sample ≔ Any | Amount(ℤ) | Answer(Bool) | Size(ℕ)
+// 反例を探すときの入力。Any は任意の値、Half は 0.5、Size は列の長さ。
+type Sample ≔ Any | Amount(ℤ) | Half | Answer(Bool) | Size(ℕ)
 
 fn samplesOf(c: Context, t: names.Term): Seq[Sample]
     failed ⇔ false
 {
     let ty: names.Term ≔ shapeOf(c, t)
     if ty = names.Word("ℤ") then [Amount(0), Amount(1), Amount(2), Amount(−1)]
+    else if ty = names.Word("ℚ") then [Amount(0), Amount(1), Half, Amount(−1)]
     else if ty = names.Word("Bool") then [Answer(false), Answer(true)]
     else if let _: names.Term ≔ itemOf(ty) then [Size(0), Size(1), Size(2)]
     else [Any]
@@ -5333,10 +5412,11 @@ fn sampleFacts(f: facts.Facts, v: ℕ, x: Sample): facts.Facts
 {
     match x {
         Any ↦ f
-        Amount(n) ↦ equalTo(f, v, facts.Number(n))
+        Amount(n) ↦ equalTo(f, v, facts.integer(n))
+        Half ↦ equalTo(f, v, facts.Number(0.5))
         Answer(b) ↦ equalTo(f, v, facts.Truth(b))
         Size(n) ↦
-            let k: facts.Valued ≔ facts.constant(f, facts.Number(n))
+            let k: facts.Valued ≔ facts.constant(f, facts.integer(n))
             withLength(k.facts, v, k.value)
     }
 }
@@ -5433,6 +5513,7 @@ fn shownSample(x: Sample): Text
     match x {
         Any ↦ ""
         Amount(n) ↦ "value " ++ (if n < 0 then "−" ++ spelling.decimal(sizeIn(n)) else spelling.decimal(sizeIn(n)))
+        Half ↦ "value 0.5"
         Answer(b) ↦ if b then "value true" else "value false"
         Size(n) ↦ "length " ++ spelling.decimal(n)
     }

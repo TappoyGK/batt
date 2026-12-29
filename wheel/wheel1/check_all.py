@@ -46,7 +46,7 @@ def checks(wheel):
     for name in ("types", "pairing", "parser", "lexer"):
         out[f"{name} safe"] = one(name, wheel, *SAFE)
         out[f"{name} -O0"] = one(name, wheel, "-O0")
-    for name in ("search", "game", "proofs", "effects", "births"):
+    for name in ("search", "game", "proofs", "effects", "births", "rationals"):
         out[name] = one(name, wheel)
     adapter = [sys.executable, "-B", "wheel/wheel1/adapter.py", wheel]
     for flags in (["-O0"], ["-O2"], SAFE):

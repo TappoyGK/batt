@@ -30,6 +30,7 @@ HALF = "fn g(n: ℤ): ℤ or none\n    failed ⇔ false\n{\n    if n > 0 then n 
 FALL = "fn g(n: ℤ): ℤ\n    failed ⇔ n < 0\n{\n    if n < 0 then fail n else n\n}\n"
 UP = "fn g(n: ℤ): ℤ\n    failed ⇔ false\n    post result = n + 1\n≔ n + 1\n"
 BOUNDED = "record W {\n    a: ℕ\n    b: { x ∈ ℕ | x < a }\n}\n"
+GRIDS = "type Position ≔ 10⁻² × ℤ\ntype Velocity ≔ 10⁻³ × ℤ\n"
 SAME = "fn g(n: ℤ): ℤ\n    failed ⇔ false\n≔ n\n"
 DOOR = "type Door ≔ Open | Closed | Locked(ℕ)\ntype Event ≔ Changed(Door)\nrecord Box { k: ℕ }\n"
 HEALTH = "type Health ≔ Hp(ℕ)\ntype Damage ≔ Power(ℕ)\n"
@@ -233,8 +234,30 @@ FEATURES = [
     ("05§4", "刻み d × ℤ の所属", [
         f("n: ℤ", "2 × ℤ", "n × 2", ("3", "ret 6")),
         f("n: ℤ", "2 × ℤ", "g(n)", ("4", "ret 4"), more="fn g(n: ℤ): ℤ\n    failed ⇔ false\n≔ n\n"),
-        f("x: 0.25 × ℤ", "0.25 × ℤ", "x + 0.5", want="accept"),
-        f("x: 2⁻² × ℤ", "(1 ÷ 4) × ℤ", "x", want="accept")]),
+        f("x: 0.25 × ℤ", "0.25 × ℤ", "x + 0.5", ("0.75", "ret 1.25")),
+        f("x: 2⁻² × ℤ", "(1 ÷ 4) × ℤ", "x", ("-0.25", "ret -0.25")),
+        f("n: ℤ", "2 × ℤ", "n", want="reject"),
+        f("n: ℤ", "2 × ℤ", "n × 2 + 1", want="reject"),
+        f("x: ℚ", "0.5 × ℤ", "x", want="reject"),
+        f("n: 3 × ℤ", "ℕ", "n", want="reject"),
+        f("n: 4 × ℤ", "2 × ℤ", "n + 6", ("-8", "ret -2")),
+        f("n: 4 × ℤ, m: 6 × ℤ", "2 × ℤ", "n − m × 3", ("4, 6", "ret -14")),
+        f("n: 2 × ℤ", "4 × ℤ", "n", want="reject"),
+        f("n: 2 × ℤ", "ℚ", "{\n    let half: 1 × ℤ ≔ half(n)\n    half ÷ 1\n}", ("6", "ret 3.0"), more="fn half(n: 2 × ℤ): ℤ\n    failed ⇔ false\n≔ n − 3\n"),
+        f("xs: Seq[ℤ]", "Seq[2 × ℤ]", "[xs[i] × 2 | i ∈ indices(xs)]", ("[1, 2]", "ret [2, 4]")),
+        f("n: ℤ", "ℤ", "if n ∈ Three then h(n) else 0", ("9", "ret 9"), ("10", "ret 0"), types="type Three ≔ 3 × ℤ\n", more="fn h(n: Three): ℤ\n    failed ⇔ false\n≔ n\n")]),
+    ("06§2", "分解能の型", [
+        f("n: ℤ", "ℚ", "{\n    let x: Position ≔ 0.33\n    let scaled: Position ≔ x × 100\n    let half: ℚ ≔ x ÷ 2\n    let back: Position ≔ half × 2\n    scaled + half + back\n}", ("0", "ret 33.495"), types=GRIDS),
+        f("n: ℤ", "ℚ", "{\n    let x: Position ≔ 0.33\n    let half: Position ≔ x ÷ 2\n    half\n}", types=GRIDS, want="reject"),
+        f("x: Position", "ℚ", "{\n    let half: Position ≔ x ÷ 2\n    half\n}", types=GRIDS, want="reject"),
+        f("x: Position", "Position", "(x ÷ 2) × 2", ("0.33", "ret 0.33"), types=GRIDS),
+        f("x: Position", "Velocity", "x", ("0.33", "ret 0.33"), types=GRIDS),
+        f("x: Velocity", "Position", "x", types=GRIDS, want="reject"),
+        f("x: Velocity", "Position", "if x ∈ Position then x else 0.0", ("0.33", "ret 0.33"), ("0.331", "ret 0.0"), types=GRIDS),
+        f("x: Velocity", "Position", "g(x)", ("0.25", "ret 0.25"), types=GRIDS, more="fn g(x: Velocity): Velocity\n    failed ⇔ false\n≔ x\n"),
+        f("x: Near", "Near", "−x", ("-300.0", "ret 300.0"), types=GRIDS + "type Near ≔ { x ∈ Position | −300.0 ≤ x ∧ x ≤ 300.0 }\n"),
+        f("n: ℤ", "ℚ", "x", types="type A ≔ 0.0 × ℤ\n", want="reject"),
+        f("n: ℤ", "ℤ", "n", types="type A ≔ (1 ÷ 0) × ℤ\n", want="reject")]),
     ("05§4", "集合を型に使う位置", [
         f("s: Set[ℤ], n: s", "ℤ", "n", ("{1, 2}, 2", "ret 2")),
         f("xs: Seq[ℤ], i: indices(xs)", "ℤ", "xs[i]", ("[5, 6], 1", "ret 6"))]),
@@ -268,11 +291,21 @@ FEATURES = [
     # 06 組み込みの型と演算
     ("06§2", "ℤ の四則と比較", [f("a: ℤ, b: ℤ", "Bool", "a × b + 1 ≥ a − b", ("2, 3", "ret true"))]),
     ("06§2", "ℚ の計算", [
-        f("a: ℤ, b: { n ∈ ℤ | n ≠ 0 }", "ℚ", "a ÷ b"),
+        f("a: ℤ, b: { n ∈ ℤ | n ≠ 0 }", "ℚ", "a ÷ b", ("6, 3", "ret 2.0"), ("1, -3", "ret -1 ÷ 3"), ("3, 8", "ret 0.375")),
         f("n: ℤ", "Bool", "1 ÷ 3 × 3 = 1.0", ("0", "ret true")),
         f("n: ℤ", "Bool", "0.10 + 0.20 = 0.30", ("0", "ret true")),
-        f("x: ℚ", "ℚ", "x × 2 − 0.5"),
-        f("x: ℚ", "Bool", "x < 0.5")]),
+        f("x: ℚ", "ℚ", "x × 2 − 0.5", ("1 ÷ 3", "ret 1 ÷ 6"), ("-0.25", "ret -1.0")),
+        f("x: ℚ", "Bool", "x < 0.5", ("0.49", "ret true"), ("1 ÷ 2", "ret false")),
+        f("x: ℚ, n: ℤ", "ℚ", "−x + n", ("0.5, 2", "ret 1.5")),
+        f("x: ℚ, y: ℚ", "ℚ", "x × y ÷ 100000000000000000000000000000", ("123456789012345678901234567890123.5, 2.0", "ret 2469.13578024691357802469135780247")),
+        f("x: ℚ", "ℚ", "if x = 0.0 then 0.0 else 1 ÷ x", ("0.8", "ret 1.25"), ("0.0", "ret 0.0")),
+        f("n: ℤ", "ℚ", "1 ÷ n", want="reject"),
+        f("n: ℤ", "ℚ", "1 ÷ 0", want="reject"),
+        f("n: ℤ", "Bool", "6 ÷ 3 = 2", want="reject"),
+        f("x: ℚ", "ℚ", "g(x)", ("0.5", "ret 0.5"), more="fn g(x: ℚ): ℚ\n    failed ⇔ false\n    post result ≥ x ∧ result < x + 1\n≔ x\n"),
+        f("x: { q ∈ ℚ | 0.0 < q ∧ q < 1.0 }", "ℤ", "g(x)", ("0.5", "ret 1"), more="fn g(x: ℚ): ℤ\n    pre x > 0.0 ∧ x × 2 < 3.0\n    failed ⇔ false\n≔ 1\n"),
+        f("s: Set[ℚ]", "Set[ℚ]", "{ x × 2 | x ∈ s }", ("{1 ÷ 2, 1.0}", "ret {1.0, 2.0}")),
+        f("n: ℤ", "ℚ", "{\n    let d: ℤ ≔ g(n)\n    6 ÷ d\n}", ("4", "ret 1.5"), more="fn g(n: ℤ): ℤ\n    failed ⇔ false\n≔ n\n")]),
     ("06§2", "値の等値", [
         f("t: Tree", "Bool", "t = Leaf", ("Leaf", "ret true"), types=TREE),
         f("s: Set[ℤ]", "Bool", "s = {1, 2}", ("{2, 1}", "ret true")),
@@ -311,7 +344,8 @@ FEATURES = [
     ("06§5", "∑ と ∏", [
         f("s: Set[ℤ]", "ℤ", "∑(x ∈ s | x > 1) x", ("{1, 2, 3}", "ret 5")),
         f("s: Set[ℤ]", "ℤ", "∏(x ∈ s) x", ("{2, 3}", "ret 6")),
-        f("s: Set[ℤ]", "ℚ", "∑(x ∈ s) (x ÷ 2)")]),
+        f("s: Set[ℤ]", "ℚ", "∑(x ∈ s) (x ÷ 2)", ("{1, 2}", "ret 1.5"), ("{}", "ret 0.0")),
+        f("s: Set[ℚ]", "ℚ", "∏(x ∈ s) x", ("{0.5, 0.25}", "ret 0.125"))]),
     ("06§5", "⋃ と ⋂", [
         f("s: Set[ℤ]", "Set[ℤ]", "⋃(x ∈ s) {x, x + 1}", ("{1, 2}", "ret {1, 2, 3}")),
         f("s: { t ∈ Set[ℤ] | t ≠ ∅ }", "Set[ℤ]", "⋂(x ∈ s) {x, x + 1}", ("{1, 2}", "ret {2}"))]),
@@ -405,6 +439,9 @@ FEATURES = [
 # 10 全数検査と反例の探索。search に渡す関数は m.f で、探索のプログラムが作れるかを見る。
 SEARCHES = [
     ("10§1", "純粋な関数の探索", [f("a: Bool, n: ℕ", "ℕ", "if a then n else 0")]),
+    ("10§1", "有理数と刻みの探索", [
+        f("x: ℚ", "ℚ", "x × 2"),
+        f("x: 0.5 × ℤ, n: 2 × ℤ", "0.5 × ℤ", "x + n")]),
     ("10§1", "依存する引数の探索", [f("xs: Seq[ℤ], i: indices(xs)", "ℤ", "xs[i]")]),
     ("10§1", "型引数を持つ関数の探索", [f("xs: Seq[T]", "Seq[T]", "xs", generics="[T]")]),
     ("10§1", "同名の関数の探索", [f("n: ℤ", "ℤ", "n", public=f"fn f(b: Bool): ℤ\n    {FAILS}\n", more="impl fn f(b: Bool): ℤ ≔ 0\n")]),

@@ -103,7 +103,7 @@ fn shape(k: Known, t: names.Term, seen: Seq[names.Term]): Shaped
 {
     match t {
         names.Word(w) ↦ One(if w = "ℕ" then names.Word("ℤ") else t)
-        names.Grid(base, _, _) ↦ One(names.Word(base))
+        names.Grid(base, _) ↦ One(names.Word(base))
         names.Named(_, module, name) ↦ expanded(k, t, module, name, seen)
         names.Local(_) ↦ element(k, t, seen)
         names.Member(_, _, _) ↦ element(k, t, seen)
@@ -279,5 +279,22 @@ fn isMember(x: names.Term): Bool
     match x {
         names.Member(_, _, _) ↦ true
         _ ↦ false
+    }
+}
+
+impl fn gridOf(all: Seq[scope.Definition], t: names.Term): Grid or none {
+    match t {
+        names.Grid(base, size) ↦ Grid { base ≔ base, size ≔ size }
+        names.Named(_, module, name) ↦ if let x: names.Term ≔ definitionOf(all, module, name, "", scope.Alias, 0) then written(x) else none
+        _ ↦ none
+    }
+}
+
+fn written(t: names.Term): Grid or none
+    failed ⇔ false
+{
+    match t {
+        names.Grid(base, size) ↦ Grid { base ≔ base, size ≔ size }
+        _ ↦ none
     }
 }

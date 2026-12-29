@@ -12,6 +12,7 @@ from concurrent.futures import ProcessPoolExecutor
 import copyreg
 import contextlib
 from dataclasses import replace
+from fractions import Fraction
 import io
 import os
 from pathlib import Path
@@ -32,7 +33,7 @@ ROLES = {".spec.wh": "Header", ".wh": "Implementation", ".entry.wh": "Entry", ".
          ".effect.wh": "EffectFile"}
 HEADS = {"Fn": "fn", "ImplFn": "impl fn", "Proof": "proof", "ImplProof": "impl proof", "EntryFn": "entry fn",
          "OperationFn": "operation"}
-WORD = re.compile(r'\s*("(?:[^"\\]|\\.)*"|[^\W\d]\w*|\d+|[()\[\]{},≔])')
+WORD = re.compile(r'\s*("(?:[^"\\]|\\.)*"|[^\W\d]\w*|\d+(?:\.\d+)?|[()\[\]{},≔÷])')
 ESCAPES = {"n": "\n", "r": "\r", "t": "\t", "0": "\0"}
 CHANGES = many(4000)
 
@@ -68,7 +69,12 @@ class Shown:
             return self.items("]", self.value)
         if word[0] == '"':
             return re.sub(r"\\(.)", lambda m: ESCAPES.get(m[1], m[1]), word[1:-1])
+        if "." in word and word[0].isdigit():
+            return Fraction(word)
         if word.isdigit():
+            if self.words[self.i:self.i + 1] == ["÷"]:
+                self.i += 2
+                return Fraction(int(word), int(self.words[self.i - 1]))
             return int(word)
         if word in ("true", "false"):
             return word == "true"

@@ -22,6 +22,18 @@ static bool wh_trying;
     return n % 2 == 1 ? wh_add(wh_small(half), wh_small(1)) : wh_small(-half);
 }
 
+// 0, 1, -1, 1/2, -1/2, 2, -2, 1/3, ...: a walk down the tree of all fractions, by the bits of the number.
+[[maybe_unused]] static wh_ratio wh_rank_ratio(uint64_t n) {
+    if (n == 0) return wh_ratio_of(wh_small(0));
+    uint64_t at = (n + 1) / 2;
+    int64_t top = 1, bottom = 1;
+    for (int bit = 62 - __builtin_clzll(at); bit >= 0; bit--) {
+        if (at >> bit & 1) top += bottom;
+        else bottom += top;
+    }
+    return (wh_ratio){ wh_small(n % 2 == 1 ? top : -top), wh_small(bottom) };
+}
+
 [[maybe_unused]] static wh_char wh_rank_char(uint64_t n) { return (wh_char)(n < 0xD800 ? n : n + 0x800); }
 
 [[maybe_unused]] static wh_entity wh_rank_entity(uint64_t n) { return (wh_entity){ .id = (int64_t)(n & INT64_MAX) }; }

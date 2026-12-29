@@ -27,6 +27,7 @@ impl fn childrenOf(x: code.Value): Seq[code.Value] {
         code.Given(a) ↦ [a]
         code.NumberOf(a) ↦ [a]
         code.CharOf(a) ↦ [a]
+        code.RationalOf(a) ↦ [a]
         code.IsNew(a) ↦ [a]
         code.Closure(_, _, _, xs) ↦ xs
         _ ↦ []
@@ -65,6 +66,7 @@ impl fn rebuilt(x: code.Value, parts: Seq[code.Value]): code.Value {
         code.Given(_) ↦ code.Given(a)
         code.NumberOf(_) ↦ code.NumberOf(a)
         code.CharOf(_) ↦ code.CharOf(a)
+        code.RationalOf(_) ↦ code.RationalOf(a)
         code.IsNew(_) ↦ code.IsNew(a)
         code.Closure(ty, target, types, _) ↦ code.Closure(ty, target, types, parts)
         _ ↦ x

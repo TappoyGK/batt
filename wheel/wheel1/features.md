@@ -13,12 +13,12 @@ python3 -B wheel/wheel1/check_features.py tmp/wheel/wheel --write    # 表を書
 - 表の後には、処理系が未対応と答える理由のうち、例が触れていないものを並べる。推論で示せないだけのものと、通常は出ないものを含む。
 
 <!-- ここから check_features.py が書く -->
-規則 98 件のうち、済み 72、一部 12、未実装 14。例は 234 個のうち 194 個が通る。
+規則 100 件のうち、済み 78、一部 10、未実装 12。例は 268 個のうち 240 個が通る。
 
 | 仕様 | 規則 | 状態 | 通る例 | 足りないもの |
 | --- | --- | --- | --- | --- |
 | [01§3](../design/spec/01-lexical.md) | 名前、予約語、コメント | 済み | 1/1 |  |
-| [01§4](../design/spec/01-lexical.md) | 整数、小数の数 | 一部 | 1/2 | `a rational number` |
+| [01§4](../design/spec/01-lexical.md) | 整数、小数の数 | 済み | 2/2 |  |
 | [01§5](../design/spec/01-lexical.md) | 文字列とエスケープ | 済み | 1/1 |  |
 | [02§1](../design/spec/02-expressions.md) | 改行をまたぐ式 | 済み | 1/1 |  |
 | [02§2](../design/spec/02-expressions.md) | 演算子の優先順位 | 済み | 1/1 |  |
@@ -58,17 +58,18 @@ python3 -B wheel/wheel1/check_features.py tmp/wheel/wheel --write    # 表を書
 | [05§3](../design/spec/05-types.md) | 引数や演算の中で直接使う呼び出し | 済み | 5/5 |  |
 | [05§2](../design/spec/05-types.md) | Eq を要求する型引数 | 済み | 1/1 |  |
 | [05§4](../design/spec/05-types.md) | ℕ の所属 | 済み | 1/1 |  |
-| [05§4](../design/spec/05-types.md) | 刻み d × ℤ の所属 | 未実装 | 0/4 | `a condition of this type`、`a rational number`、`ℚ in a generated program`（C の出力） |
+| [05§4](../design/spec/05-types.md) | 刻み d × ℤ の所属 | 済み | 14/14 |  |
+| [06§2](../design/spec/06-operations.md) | 分解能の型 | 済み | 11/11 |  |
 | [05§4](../design/spec/05-types.md) | 集合を型に使う位置 | 済み | 2/2 |  |
 | [05§4](../design/spec/05-types.md) | 写像の所属 S → B、S ⇀ B | 済み | 4/4 |  |
 | [05§4](../design/spec/05-types.md) | 組、列、集合の要素の所属 | 一部 | 2/3 | `deciding whether this value belongs to the type` |
 | [05§4](../design/spec/05-types.md) | 自分自身を含む型の所属 | 済み | 2/2 |  |
 | [05§4](../design/spec/05-types.md) | 関数の代入 | 済み | 1/1 |  |
-| [05§4](../design/spec/05-types.md) | 型への所属を問う式 | 一部 | 3/5 | `a condition of this type`、`a question about this type` |
+| [05§4](../design/spec/05-types.md) | 型への所属を問う式 | 一部 | 4/5 | `a question about this type` |
 | [05§5](../design/spec/05-types.md) | 示せない所属に検査を残す | 一部 | 1/4 | `deciding whether this index is one of the sequence`、`deciding whether this key is in the map`、`deciding whether this is the number of a Char` |
 | [05§5](../design/spec/05-types.md) | 到達する反例で拒否する | 一部 | 1/3 | `deciding whether this value belongs to the type`、`deciding whether this index is one of the sequence` |
 | [06§2](../design/spec/06-operations.md) | ℤ の四則と比較 | 済み | 1/1 |  |
-| [06§2](../design/spec/06-operations.md) | ℚ の計算 | 未実装 | 0/5 | `a rational number` |
+| [06§2](../design/spec/06-operations.md) | ℚ の計算 | 済み | 15/15 |  |
 | [06§2](../design/spec/06-operations.md) | 値の等値 | 済み | 4/4 |  |
 | [06§3](../design/spec/06-operations.md) | 真偽の演算 | 済み | 1/1 |  |
 | [06§3](../design/spec/06-operations.md) | 量化 ∀ ∃ | 一部 | 2/4 | `this quantifier` |
@@ -79,7 +80,7 @@ python3 -B wheel/wheel1/check_features.py tmp/wheel/wheel --write    # 表を書
 | [06§4](../design/spec/06-operations.md) | 集合と写像の内包 | 一部 | 3/5 | `a map whose keys are computed` |
 | [06§4](../design/spec/06-operations.md) | キーを計算する写像のリテラル | 一部 | 1/2 | `deciding whether these keys are different` |
 | [06§4](../design/spec/06-operations.md) | 列の内包 | 済み | 2/2 |  |
-| [06§5](../design/spec/06-operations.md) | ∑ と ∏ | 一部 | 2/3 | `∑` |
+| [06§5](../design/spec/06-operations.md) | ∑ と ∏ | 済み | 4/4 |  |
 | [06§5](../design/spec/06-operations.md) | ⋃ と ⋂ | 未実装 | 0/2 | `⋃`、`⋂` |
 | [06§6](../design/spec/06-operations.md) | 利用者の + と − | 済み | 1/1 |  |
 | [07§2](../design/spec/07-evaluation.md) | ret、fail、none の四つの出口 | 済み | 1/1 |  |
@@ -110,13 +111,14 @@ python3 -B wheel/wheel1/check_features.py tmp/wheel/wheel --write    # 表を書
 | [09§4](../design/spec/09-effects.md) | 外部状態の契約 before、after | 未実装 | 0/1 | `the state of an effect` |
 | [09§5](../design/spec/09-effects.md) | 取引 tx（保留） | 未実装 | 0/1 | `tx` |
 | [10§1](../design/spec/10-tests.md) | 純粋な関数の探索 | 済み | 1/1 |  |
+| [10§1](../design/spec/10-tests.md) | 有理数と刻みの探索 | 済み | 2/2 |  |
 | [10§1](../design/spec/10-tests.md) | 依存する引数の探索 | 済み | 1/1 |  |
 | [10§1](../design/spec/10-tests.md) | 型引数を持つ関数の探索 | 未実装 | 0/1 | `a search of a function with type parameters` |
 | [10§1](../design/spec/10-tests.md) | 同名の関数の探索 | 未実装 | 0/1 | `a search of one of several functions with the same name` |
 | [10§3](../design/spec/10-tests.md) | 作用を持つ関数の探索 | 未実装 | 0/1 | `a search of a function with effects` |
 | [10§3](../design/spec/10-tests.md) | 個体を受け取る関数の探索 | 未実装 | 0/1 | `trying every value of Set[m.P]` |
 
-例が触れていない未対応の理由は 61 種類ある。
+例が触れていない未対応の理由は 63 種類ある。
 
 - ` in a function shared with C`
 - `? in a call in a proof`
@@ -132,6 +134,7 @@ python3 -B wheel/wheel1/check_features.py tmp/wheel/wheel --write    # 表を書
 - `a check of this type`
 - `a computed field of this kind as a type`
 - `a computed field that uses itself in another value`
+- `a condition of this type`
 - `a condition on a type with parameters`
 - `a function as a value here`
 - `a function chosen by this expression`
@@ -156,6 +159,7 @@ python3 -B wheel/wheel1/check_features.py tmp/wheel/wheel --write    # 表を書
 - `created`
 - `deciding whether a call keeps the pre of the function`
 - `deciding whether the function keeps this`
+- `deciding whether this divisor is 0`
 - `deciding whether this function fits the type that receives it`
 - `leaving a function in a proof`
 - `match on this type`

@@ -1,0 +1,50 @@
+// a = b × times + rest。a ≥ 0、b > 0 で使う。
+record Quotient {
+    times: ℕ
+    rest: ℚ
+}
+
+fn divided(a: ℚ, b: ℚ): Quotient
+    failed ⇔ false
+{
+    if a < b ∨ b ≤ 0.0 then Quotient { times ≔ 0, rest ≔ a }
+    else
+        let q: Quotient ≔ divided(a, b + b)
+        if q.rest ≥ b then Quotient { times ≔ q.times + q.times + 1, rest ≔ q.rest − b }
+        else Quotient { times ≔ q.times + q.times, rest ≔ q.rest }
+}
+
+impl fn size(x: ℚ): ℚ {
+    if x < 0.0 then −x else x
+}
+
+impl fn floor(x: ℚ): ℤ {
+    let q: Quotient ≔ divided(size(x), 1.0)
+    if x ≥ 0.0 then q.times else if q.rest = 0.0 then −q.times else −q.times − 1
+}
+
+impl fn common(a: ℚ, b: ℚ): ℚ {
+    if b = 0.0 then a
+    else if a = b ∨ (b = 1.0 ∧ a ∈ Exact) then b
+    else
+        let q: Quotient ≔ divided(a, b)
+        common(b, q.rest)
+}
+
+// x と 1 に共通の単位は、1 を分母で割ったもの。
+fn count(x: ℚ, unit: ℚ): ℕ
+    failed ⇔ false
+{
+    if unit = 0.0 then 0
+    else
+        let q: Quotient ≔ divided(x ÷ unit, 1.0)
+        q.times
+}
+
+impl fn top(x: ℚ): ℕ {
+    count(size(x), common(size(x), 1.0))
+}
+
+impl fn bottom(x: ℚ): ℕ {
+    count(1.0, common(size(x), 1.0))
+}

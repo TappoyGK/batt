@@ -7,6 +7,7 @@ use names
 type Value ≔
     Variable(ℕ)
     | Integer(Bool, Text)                         // 負かどうかと数字
+    | Fraction(ℚ)
     | Truth(Bool)
     | Quoted(Text)                                // 原文の綴り
     | Minus(Value)
@@ -31,6 +32,7 @@ type Value ≔
     | Given(Value)                                // 呼び出し先に渡し切る実引数。この後では使わない
     | NumberOf(Value)
     | CharOf(Value)
+    | RationalOf(Value)                           // 整数を有理数の型の値にする
     | IsNew(Value)                                // この関数が始まった後に生まれた個体か
     | Closure(names.Term, names.Place, Seq[names.Term], Seq[Value])    // 関数の値。型の形、関数の位置と型引数、先頭の仮引数に渡しておく値
     | ExitValue(ℕ)

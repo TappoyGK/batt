@@ -26,7 +26,11 @@ typedef struct {
 
 typedef struct { int64_t small; } wh_int;
 
+// A rational number: without a common divisor, and 'bottom' is positive. Equal numbers have one form.
+typedef struct { wh_int top, bottom; } wh_ratio;
+
 typedef struct { bool failed, defined; wh_int value; } wh_exit_int;
+typedef struct { bool failed, defined; wh_ratio value; } wh_exit_ratio;
 typedef struct { bool failed, defined; bool value; } wh_exit_bool;
 
 typedef uint32_t wh_char;
@@ -293,6 +297,108 @@ static int wh_compare_size(const wh_big *a, const wh_big *b) {
     return wh_mul_big(a, b);
 }
 
+// The quotient, rounded towards 0, and the rest, which has the sign of 'a'. 'b' is not 0.
+[[gnu::noinline]] static wh_int wh_divide_big(wh_int a, wh_int b, wh_int *rest) {
+    const wh_big *x = wh_widen(a), *y = wh_widen(b);
+    if (wh_compare_size(x, y) < 0) return *rest = a, wh_small(0);
+    wh_big *q = wh_new(x->len), *r = wh_new(x->len + 1);
+    q->negative = x->negative != y->negative;
+    r->negative = x->negative;
+    if (y->len == 1) {
+        uint64_t left = 0;
+        for (size_t i = x->len; i-- > 0;) {
+            left = left * WH_BASE + x->limb[i];
+            q->limb[i] = (uint32_t)(left / y->limb[0]);
+            left %= y->limb[0];
+        }
+        r->limb[0] = (uint32_t)left;
+    } else {
+        // Long division, with the highest limb of the divisor made at least half of the base.
+        size_t n = y->len;
+        uint64_t scale = WH_BASE / ((uint64_t)y->limb[n - 1] + 1), carry = 0;
+        for (size_t i = 0; i < x->len; i++) {
+            uint64_t s = x->limb[i] * scale + carry;
+            r->limb[i] = (uint32_t)(s % WH_BASE);
+            carry = s / WH_BASE;
+        }
+        r->limb[x->len] = (uint32_t)carry;
+        wh_big *d = wh_new(n);
+        carry = 0;
+        for (size_t i = 0; i < n; i++) {
+            uint64_t s = y->limb[i] * scale + carry;
+            d->limb[i] = (uint32_t)(s % WH_BASE);
+            carry = s / WH_BASE;
+        }
+        for (size_t j = x->len - n + 1; j-- > 0;) {
+            uint64_t high = (uint64_t)r->limb[j + n] * WH_BASE + r->limb[j + n - 1];
+            uint64_t guess = high / d->limb[n - 1], over = high % d->limb[n - 1];
+            while (guess >= WH_BASE || (over < WH_BASE && guess * d->limb[n - 2] > over * WH_BASE + r->limb[j + n - 2])) guess--, over += d->limb[n - 1];
+            uint64_t taken = 0;
+            for (size_t i = 0; i < n; i++) {
+                taken += guess * d->limb[i];
+                int64_t s = (int64_t)r->limb[i + j] - (int64_t)(taken % WH_BASE);
+                taken = taken / WH_BASE + (s < 0);
+                r->limb[i + j] = (uint32_t)(s < 0 ? s + WH_BASE : s);
+            }
+            int64_t top = (int64_t)r->limb[j + n] - (int64_t)taken;
+            r->limb[j + n] = (uint32_t)(top < 0 ? 0 : top);
+            if (top < 0) { // one too many
+                guess--;
+                uint32_t up = 0;
+                for (size_t i = 0; i < n; i++) {
+                    uint32_t s = r->limb[i + j] + d->limb[i] + up;
+                    up = s >= WH_BASE;
+                    r->limb[i + j] = up ? s - WH_BASE : s;
+                }
+            }
+            q->limb[j] = (uint32_t)guess;
+        }
+        uint64_t left = 0;
+        for (size_t i = n; i-- > 0;) {
+            left = left * WH_BASE + r->limb[i];
+            r->limb[i] = (uint32_t)(left / scale);
+            left %= scale;
+        }
+    }
+    *rest = wh_normal(r);
+    return wh_normal(q);
+}
+[[maybe_unused]] static wh_int wh_divide(wh_int a, wh_int b, wh_int *rest) {
+    if (wh_is_big(a) || wh_is_big(b)) return wh_divide_big(a, b, rest);
+    *rest = wh_small(a.small % b.small);
+    return wh_small(a.small / b.small);
+}
+[[maybe_unused]] static bool wh_divides(wh_int step, wh_int a) {
+    wh_int rest;
+    wh_divide(a, step, &rest);
+    return rest.small == 0;
+}
+
+static wh_int wh_minus(wh_int a) { return wh_sub(wh_small(0), a); }
+static bool wh_is_negative(wh_int a) { return wh_is_big(a) ? wh_big_of(a)->negative : a.small < 0; }
+static wh_int wh_common_divisor(wh_int a, wh_int b) {
+    for (wh_int rest; b.small != 0; a = b, b = rest) wh_divide(a, b, &rest);
+    return wh_is_negative(a) ? wh_minus(a) : a;
+}
+// 'bottom' is not 0.
+static wh_ratio wh_ratio_from(wh_int top, wh_int bottom) {
+    wh_int g = wh_common_divisor(top, bottom), rest;
+    if (wh_is_negative(bottom)) g = wh_minus(g);
+    if (g.small == 1) return (wh_ratio){ top, bottom };
+    return (wh_ratio){ wh_divide(top, g, &rest), wh_divide(bottom, g, &rest) };
+}
+[[maybe_unused]] static wh_ratio wh_ratio_of(wh_int a) { return (wh_ratio){ a, wh_small(1) }; }
+[[maybe_unused]] static wh_ratio wh_add_ratio(wh_ratio a, wh_ratio b) {
+    return wh_ratio_from(wh_add(wh_mul(a.top, b.bottom), wh_mul(b.top, a.bottom)), wh_mul(a.bottom, b.bottom));
+}
+[[maybe_unused]] static wh_ratio wh_sub_ratio(wh_ratio a, wh_ratio b) {
+    return wh_ratio_from(wh_sub(wh_mul(a.top, b.bottom), wh_mul(b.top, a.bottom)), wh_mul(a.bottom, b.bottom));
+}
+[[maybe_unused]] static wh_ratio wh_mul_ratio(wh_ratio a, wh_ratio b) { return wh_ratio_from(wh_mul(a.top, b.top), wh_mul(a.bottom, b.bottom)); }
+[[maybe_unused]] static wh_ratio wh_div_ratio(wh_ratio a, wh_ratio b) { return wh_ratio_from(wh_mul(a.top, b.bottom), wh_mul(a.bottom, b.top)); }
+[[maybe_unused]] static int wh_compare_ratio(wh_ratio a, wh_ratio b) { return wh_compare(wh_mul(a.top, b.bottom), wh_mul(b.top, a.bottom)); }
+[[maybe_unused]] static bool wh_is_multiple(wh_ratio a, wh_int top, wh_int bottom) { return wh_divides(wh_mul(a.bottom, top), wh_mul(a.top, bottom)); }
+
 [[maybe_unused]] static inline bool wh_is_natural(wh_int a) { return a.small >= 0 || (wh_is_big(a) && !wh_big_of(a)->negative); }
 
 // Of a number from outside. A host that has int64_t gives them as they are, from WH_LEAST up.
@@ -305,6 +411,7 @@ static int wh_compare_size(const wh_big *a, const wh_big *b) {
 [[maybe_unused]] static inline bool wh_equal_int(wh_int a, wh_int b) {
     return a.small == b.small || (wh_is_big(a) && wh_is_big(b) && wh_compare_big(a, b) == 0);
 }
+[[maybe_unused]] static bool wh_equal_ratio(wh_ratio a, wh_ratio b) { return wh_equal_int(a.top, b.top) && wh_equal_int(a.bottom, b.bottom); }
 [[maybe_unused]] static bool wh_equal_bool(bool a, bool b) { return a == b; }
 [[maybe_unused]] static bool wh_equal_entity(wh_entity a, wh_entity b) { return a.id == b.id; }
 // At least 0: the difference, or 0. It is not taken when it would be less.
@@ -326,6 +433,7 @@ static inline uint64_t wh_mix(uint64_t h, uint64_t x) {
     for (size_t i = 0; i < b->len; i++) h = wh_mix(h, b->limb[i]);
     return h;
 }
+[[maybe_unused]] static uint64_t wh_hash_ratio(wh_ratio a) { return wh_mix(wh_hash_int(a.top), wh_hash_int(a.bottom)); }
 [[maybe_unused]] static uint64_t wh_hash_bool(bool a) { return a; }
 [[maybe_unused]] static uint64_t wh_hash_char(wh_char a) { return wh_mix(0, a); }
 [[maybe_unused]] static uint64_t wh_hash_entity(wh_entity a) { return wh_mix(0, (uint64_t)a.id); }
@@ -366,6 +474,31 @@ static inline uint64_t wh_mix(uint64_t h, uint64_t x) {
     return wh_read_int(digits, out);
 }
 
+// A decimal, or two integers with "÷" between them.
+[[maybe_unused]] static bool wh_parse_ratio(const char **s, wh_ratio *out) {
+    const char *p = *s + strspn(*s, " ");
+    size_t sign = *p == '-', n = strspn(p + sign, "0123456789"), m = 0;
+    if (n == 0) return false;
+    if (p[sign + n] == '.') {
+        m = strspn(p + sign + n + 1, "0123456789");
+        if (m == 0) return false;
+        char *top = wh_alloc(sign + n + m + 1), *bottom = wh_alloc(m + 2);
+        memcpy(top, p, sign + n);
+        memcpy(top + sign + n, p + sign + n + 1, m);
+        memset(bottom, '0', m + 1);
+        bottom[0] = '1';
+        *s = p + sign + n + 1 + m;
+        wh_int a, b;
+        if (!wh_read_int(top, &a) || !wh_read_int(bottom, &b)) return false;
+        *out = wh_ratio_from(a, b);
+        return true;
+    }
+    wh_int a, b;
+    if (!wh_parse_int(s, &a) || !wh_token(s, "÷") || !wh_parse_int(s, &b) || b.small == 0) return false;
+    *out = wh_ratio_from(a, b);
+    return true;
+}
+
 [[maybe_unused]] static bool wh_parse_bool(const char **s, bool *out) {
     *out = wh_token(s, "true");
     return *out || wh_token(s, "false");
@@ -385,6 +518,7 @@ static inline uint64_t wh_mix(uint64_t h, uint64_t x) {
         return wh_parse_##N(&s, out) && s[strspn(s, " ")] == 0; \
     }
 WH_READ(entity, wh_entity)
+WH_READ(ratio, wh_ratio)
 
 [[maybe_unused]] static wh_int wh_literal(const char *s) {
     wh_int n;
@@ -407,6 +541,23 @@ WH_READ(entity, wh_entity)
     for (size_t i = b->len - 1; i-- > 0;) printf("%09u", (unsigned)b->limb[i]);
 }
 
+// A decimal if there is one that is exact, and otherwise the two integers.
+[[maybe_unused]] static void wh_print_ratio(wh_ratio a) {
+    wh_int left = a.bottom, rest;
+    for (wh_int next; next = wh_divide(left, wh_small(2), &rest), rest.small == 0;) left = next;
+    for (wh_int next; next = wh_divide(left, wh_small(5), &rest), rest.small == 0;) left = next;
+    if (left.small != 1) {
+        wh_print_int(a.top);
+        printf(" ÷ ");
+        wh_print_int(a.bottom);
+        return;
+    }
+    if (wh_is_negative(a.top)) printf("-");
+    wh_print_int(wh_divide(wh_is_negative(a.top) ? wh_minus(a.top) : a.top, a.bottom, &rest));
+    printf(".");
+    if (rest.small == 0) printf("0");
+    while (rest.small != 0) wh_print_int(wh_divide(wh_mul(rest, wh_small(10)), a.bottom, &rest));
+}
 [[maybe_unused]] static void wh_print_bool(bool b) { printf("%s", b ? "true" : "false"); }
 [[maybe_unused]] static void wh_print_entity(wh_entity a) { printf("#%lld", (long long)a.id); }
 [[maybe_unused]] static void wh_print_char(wh_char c) { printf("Code(%u)", (unsigned)c); }

@@ -4,6 +4,7 @@ use outset
 use layout
 use meaning
 use names
+use ratio
 use report
 use seqs
 use shape
@@ -168,7 +169,7 @@ fn typeNamed(key: Text): Text
     failed ⇔ false
 {
     if key = "bool" then "bool"
-    else if key ∈ {"int", "char", "entity"} then "wh_" ++ key
+    else if key ∈ {"int", "ratio", "char", "entity"} then "wh_" ++ key
     else "wh_t" ++ key
 }
 
@@ -239,6 +240,7 @@ fn value(c: Context, x: code.Value): Text
     match x {
         code.Variable(n) ↦ variable(n)
         code.Integer(negative, digits) ↦ integer(negative, significant(digits, 0))
+        code.Fraction(x) ↦ "(wh_ratio){ " ++ integer(x < 0.0, spelling.decimal(ratio.top(x))) ++ ", " ++ integer(false, spelling.decimal(ratio.bottom(x))) ++ " }"
         code.Truth(b) ↦ if b then "true" else "false"
         code.Quoted(word) ↦
             if word = "\"\"" then "(" ++ typeOf(c, textType()) ++ "){ .len = 0 }"
@@ -279,6 +281,7 @@ fn value(c: Context, x: code.Value): Text
         code.Given(a) ↦ value(c, a)
         code.NumberOf(a) ↦ "wh_small(" ++ value(c, a) ++ ")"
         code.CharOf(a) ↦ "(wh_char)" ++ value(c, a) ++ ".small"
+        code.RationalOf(a) ↦ "wh_ratio_of(" ++ value(c, a) ++ ")"
         code.IsNew(a) ↦ "(" ++ value(c, a) ++ ".id > born)"
         code.Closure(ty, target, types, xs) ↦
             "wh_bind_" ++ spelling.decimal(closureAt(c.plan.closures, code.Closure(ty, target, types, []))) ++ "(" ++ valuesFrom(c, xs, "") ++ ")"
@@ -546,6 +549,7 @@ fn operation(w: Text, key: Text, x: Text, y: Text): Text
     else if w = "△" then "wh_differ_" ++ key ++ "(" ++ x ++ ", " ++ y ++ ")"
     else if w = "⊆" then "wh_within_" ++ key ++ "(" ++ x ++ ", " ++ y ++ ")"
     else if w = "++" then "wh_join_" ++ key ++ "(" ++ x ++ ", " ++ y ++ ")"
+    else if key = "ratio" then rational(w, x, y)
     else if w = "+" then "wh_add(" ++ x ++ ", " ++ y ++ ")"
     else if w = "∸" then "wh_less(" ++ x ++ ", " ++ y ++ ")"
     else if w = "−" then "wh_sub(" ++ x ++ ", " ++ y ++ ")"
@@ -557,6 +561,20 @@ fn operation(w: Text, key: Text, x: Text, y: Text): Text
     else if key ∈ {"bool", "char"} then "(" ++ x ++ " " ++ comparison(w) ++ " " ++ y ++ ")"
     else if w = "≠" then "(!wh_equal_" ++ key ++ "(" ++ x ++ ", " ++ y ++ "))"
     else "wh_equal_" ++ key ++ "(" ++ x ++ ", " ++ y ++ ")"
+}
+
+// 有理数の演算
+fn rational(w: Text, x: Text, y: Text): Text
+    failed ⇔ false
+{
+    let all: Text ≔ "(" ++ x ++ ", " ++ y ++ ")"
+    if w = "+" then "wh_add_ratio" ++ all
+    else if w = "−" then "wh_sub_ratio" ++ all
+    else if w = "×" then "wh_mul_ratio" ++ all
+    else if w = "÷" then "wh_div_ratio" ++ all
+    else if w = "=" then "wh_equal_ratio" ++ all
+    else if w = "≠" then "(!wh_equal_ratio" ++ all ++ ")"
+    else "(wh_compare_ratio" ++ all ++ " " ++ comparison(w) ++ " 0)"
 }
 
 // 結果が収まると分かっている演算
@@ -593,11 +611,23 @@ fn member(c: Context, ty: names.Term, x: Text): Text
 {
     let l: layout.Layout ≔ c.plan
     if ty = names.Word("ℕ") then "wh_is_natural(" ++ x ++ ")"
+    else if let y: Text ≔ stepped(l, ty, x) then y
     else if layout.subsetAt(l, ty) ∈ indices(l.subsets) then
         "wh_belongs_" ++ spelling.decimal(layout.subsetAt(l, ty)) ++ "(" ++ x ++ ")"
     else if layout.testAt(l, ty) ∈ indices(l.tests) then "wh_each_" ++ spelling.decimal(layout.testAt(l, ty)) ++ "(" ++ x ++ ")"
     else "true"
 }
+
+// 刻みの整数倍か
+fn stepped(l: layout.Layout, ty: names.Term, x: Text): Text or none
+    failed ⇔ false
+{
+    let g: shape.Grid ≔ shape.gridOf(l.definitions, ty)?
+    let size: Text ≔ integer(false, spelling.decimal(ratio.top(g.size)))
+    if g.base = "ℤ" then "wh_divides(" ++ size ++ ", " ++ x ++ ")" else "wh_is_multiple(" ++ x ++ ", " ++ size ++ ", " ++ integer(false, spelling.decimal(ratio.bottom(g.size))) ++ ")"
+}
+
+
 
 // 命令
 
@@ -959,7 +989,8 @@ fn loop(whole: Context, slot: code.Slot, kind: Text, ty: names.Term, range: code
     let own: Seq[Found] ≔ if part ≠ "" ∧ isPath(whole, range) then [Found { all ≔ range, key ≔ code.Variable(item.id), run ≔ false, name ≔ "i" ++ n }] else []
     let some: Seq[Look] ≔ besides(looksFrom(whole, [item.id] ++ definedIn(inner), directFrom(inner, []) ++ xs, 0, []), own)
     let c: Context ≔ placedIn(whole, own ++ foundFrom(some, item.id, slot.id, 0, []) ++ whole.places)
-    let start: Text ≔ if kind = "∑" then "wh_small(0)" else if kind = "∏" then "wh_small(1)" else if kind = "∀" then "true"
+    let unit: Text ≔ if keyOf(whole, slot.ty) = "ratio" then "wh_ratio_of(wh_small(" else "(wh_small("
+    let start: Text ≔ if kind = "∑" then unit ++ "0))" else if kind = "∏" then unit ++ "1))" else if kind = "∀" then "true"
         else if kind = "∃" then "false" else "{ .len = 0 }"
     // 列の位置は、集合を作らずに数える。
     let positions: Text ≔ match range {
@@ -1141,10 +1172,11 @@ fn besides(xs: Seq[Look], own: Seq[Found]): Seq[Look]
 fn gathered(key: Text, kind: Text, to: Text, item: Text, x: Text): Text
     failed ⇔ false
 {
+    let kin: Text ≔ if key = "ratio" then "_ratio" else ""
     if kind = "filter" then "if (" ++ x ++ ") " ++ to ++ " = wh_push_" ++ key ++ "(" ++ to ++ ", " ++ item ++ ");"
     else if kind = "Set" then to ++ " = wh_and_" ++ key ++ "(" ++ to ++ ", " ++ x ++ ");"
-    else if kind = "∑" then to ++ " = wh_add(" ++ to ++ ", " ++ x ++ ");"
-    else if kind = "∏" then to ++ " = wh_mul(" ++ to ++ ", " ++ x ++ ");"
+    else if kind = "∑" then to ++ " = wh_add" ++ kin ++ "(" ++ to ++ ", " ++ x ++ ");"
+    else if kind = "∏" then to ++ " = wh_mul" ++ kin ++ "(" ++ to ++ ", " ++ x ++ ");"
     else if kind = "∀" then "if (!" ++ x ++ ") { " ++ to ++ " = false; break; }"
     else "if (" ++ x ++ ") { " ++ to ++ " = true; break; }"
 }

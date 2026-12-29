@@ -90,7 +90,7 @@ WRITTEN = """
 (n: Tiny): Small | | n − 1 | no-checks
 (n: Small): Tiny | | n | unsupported
 (n: Even): ℤ | | n | no-checks
-(n: ℤ): Even | | n | unsupported
+(n: ℤ): Even | | n | membership
 (n: ℤ): Tiny | | if n > 0 ∧ n < 10 then n else 1 | no-checks
 (n: ℤ): Tiny | | any(n) | checks
 (n: ℤ): ℤ | failed ⇔ false | n | no-checks

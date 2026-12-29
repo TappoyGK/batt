@@ -4,8 +4,7 @@ impl fn same(a: Term, b: Term): Bool {
     match (a, b) {
         (Node(tag, xs), Node(other, ys)) ↦ tag = other ∧ allSame(xs, ys)
         (Unordered(tag, xs), Unordered(other, ys)) ↦ tag = other ∧ within(xs, ys) ∧ within(ys, xs)
-        // n ÷ d の値で比べる。
-        (Grid(base, n, d), Grid(other, m, e)) ↦ base = other ∧ n × e = m × d
+
         _ ↦ a = b
     }
 }

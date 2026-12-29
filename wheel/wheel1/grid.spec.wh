@@ -1,7 +1,12 @@
+use names
 use tree
 
-// 刻み d × ℤ の d。Exact は基底型と、値 n ÷ d。
-type Step ≔ Exact(Text, ℤ, ℤ) | ZeroDivisor | NotPositive
+// 刻みの基底型と大きさ
+type Step ≔ Exact(Text, names.Size) | ZeroDivisor | NotPositive
 
 fn read(size: tree.Tree): Step
+    failed ⇔ false
+
+// 小数の綴りの値
+fn decimal(word: Text): ℚ
     failed ⇔ false

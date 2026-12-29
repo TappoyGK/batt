@@ -290,7 +290,7 @@ fn step(s: Scope, size: tree.Tree): Found
     failed ⇔ false
 {
     match grid.read(size) {
-        grid.Exact(base, n, d) ↦ One(names.Grid(base, n, d))
+        grid.Exact(base, size) ↦ One(names.Grid(base, size))
         grid.ZeroDivisor ↦ vague(s, names.ZeroDivisor, "")
         grid.NotPositive ↦ vague(s, names.BadStep, "")
     }
