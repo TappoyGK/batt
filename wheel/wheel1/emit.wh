@@ -6,6 +6,7 @@ use meaning
 use names
 use report
 use shape
+use span
 use spelling
 use walk
 
@@ -246,6 +247,7 @@ fn value(c: Context, x: code.Value): Text
         code.Minus(a) ↦ "wh_sub(wh_small(0), " ++ value(c, a) ++ ")"
         code.Not(a) ↦ "(!" ++ value(c, a) ++ ")"
         code.Operation(w, ty, a, b) ↦ if let s: Text ≔ covering(c, w, a, b) then s
+            else if ty = names.Word("int64") then direct(w, value(c, a), value(c, b))
             else if c.quick ∧ keyOf(c, ty) = "int" then quickOperation(c.flat, w, value(c, a), value(c, b))
             else operation(w, keyOf(c, ty), value(c, a), value(c, b))
         code.AsMany(a, b) ↦ "(" ++ value(c, a) ++ ".len == " ++ value(c, b) ++ ".len)"
@@ -469,6 +471,14 @@ fn operation(w: Text, key: Text, x: Text, y: Text): Text
     else if key ∈ {"bool", "char"} then "(" ++ x ++ " " ++ comparison(w) ++ " " ++ y ++ ")"
     else if w = "≠" then "(!wh_equal_" ++ key ++ "(" ++ x ++ ", " ++ y ++ "))"
     else "wh_equal_" ++ key ++ "(" ++ x ++ ", " ++ y ++ ")"
+}
+
+// 結果が収まると分かっている演算
+fn direct(w: Text, x: Text, y: Text): Text
+    failed ⇔ false
+{
+    if w ∈ {"+", "−", "×"} then "wh_small(" ++ x ++ ".small " ++ (if w = "−" then "-" else if w = "×" then "*" else w) ++ " " ++ y ++ ".small)"
+    else "(" ++ x ++ ".small " ++ comparison(w) ++ " " ++ y ++ ".small)"
 }
 
 fn quickOperation(flat: Bool, w: Text, x: Text, y: Text): Text
@@ -1911,7 +1921,26 @@ fn subsetsFrom(c: Context, out: Text, i: ℕ): Text
     else
         let start: Text ≔ line(out ++ "\n", 0, subsetHead(c, i, xs[i].base) ++ " {")
         let base: Text ≔ line(start, 1, "if (!" ++ member(c, xs[i].base, "v1") ++ ") return false;")
-        subsetsFrom(c, line(given(labelled(c, "s" ++ spelling.decimal(i)), xs[i].condition, base), 0, "}"), i + 1)
+        let range: span.Span ≔ span.ofType(c.plan.definitions, xs[i].ty)
+        let body: Text ≔ if span.isExact(c.plan.definitions, xs[i].ty) ∧ span.widthOf(range) ≠ "" then inRange(range, start)
+            else given(labelled(c, "s" ++ spelling.decimal(i)), xs[i].condition, base)
+        subsetsFrom(c, line(body, 0, "}"), i + 1)
+}
+
+// 一語に入らない数の表し方は、どの下限よりも小さい。
+fn inRange(x: span.Span, out: Text): Text
+    failed ⇔ false
+{
+    line(out, 1, "return v1.small >= " ++ endOf(x.low) ++ " && v1.small <= " ++ endOf(x.high) ++ ";")
+}
+
+fn endOf(x: span.End): Text
+    failed ⇔ false
+{
+    match x {
+        span.Open ↦ "0"
+        span.At(n) ↦ spelling.signed(n)
+    }
 }
 
 fn eachFrom(c: Context, i: ℕ, out: Text): Text
@@ -2555,6 +2584,7 @@ fn crossingIn(p: meaning.Program, xs: Seq[names.Term], i: ℕ, out: Seq[names.Te
         border.Fields(ys) ↦ crossingIn(p, xs, i + 1, crossingIn(p, fieldTypes(ys, 0, []), 0, out ++ [xs[i]]))
         border.Cases(ys) ↦ crossingIn(p, xs, i + 1, crossingIn(p, partTypes(ys, 0, []), 0, out ++ [xs[i]]))
         border.Hidden ↦ crossingIn(p, xs, i + 1, out ++ [xs[i]])
+        border.Ranged(_, _, _) ↦ crossingIn(p, xs, i + 1, out ++ [xs[i]])
         _ ↦ crossingIn(p, xs, i + 1, out)
     }
 }
@@ -2577,7 +2607,7 @@ fn insideOf(p: meaning.Program, ty: names.Term): names.Term
 {
     match ty {
         names.Named(_, module, name) ↦ chosenFor(p.hidden, module, name, 0, ty)
-        names.Node(tag, xs) ↦ names.Node(tag, insideAll(p, xs, 0, []))
+        names.Node(tag, xs) ↦ if tag = "ranged" then names.Word("ℤ") else names.Node(tag, insideAll(p, xs, 0, []))
         _ ↦ ty
     }
 }
@@ -2726,6 +2756,33 @@ fn carriersFrom(c: Context, p: meaning.Program, xs: Seq[names.Term], i: ℕ, out
     if i ∉ indices(xs) then out else carriersFrom(c, p, xs, i + 1, carriersOf(c, p, xs, xs[i], i, out))
 }
 
+fn eachIn(c: Context, p: meaning.Program, xs: Seq[names.Term], item: names.Term): Text
+    failed ⇔ false
+{
+    match border.carried(p, item) {
+        border.Ranged(_, low, high) ↦ "WH_IN_RANGED(items, a, " ++ low ++ ", " ++ high ++ ")"
+        _ ↦ carriedEach(carrier(c, p, xs, item, "wh_in_"))
+    }
+}
+
+fn eachOut(c: Context, p: meaning.Program, xs: Seq[names.Term], item: names.Term): Text
+    failed ⇔ false
+{
+    match border.carried(p, item) {
+        border.Ranged(width, _, _) ↦ "for (size_t i = 0; i < a.len; i++) items[i] = (" ++ width ++ "_t)a.items[i].small;"
+        _ ↦ carriedEach(carrier(c, p, xs, item, "wh_out_"))
+    }
+}
+
+fn isRanged(p: meaning.Program, ty: names.Term): Bool
+    failed ⇔ false
+{
+    match border.carried(p, ty) {
+        border.Ranged(_, _, _) ↦ true
+        _ ↦ false
+    }
+}
+
 // 列の要素を、その要素の変換 one で運ぶ文。整数はまとめて運ぶ。
 fn carriedEach(one: Text): Text
     failed ⇔ false
@@ -2746,20 +2803,25 @@ fn carriersOf(c: Context, p: meaning.Program, xs: Seq[names.Term], ty: names.Ter
     match border.carried(p, ty) {
         border.Listed(item) ↦
             let room: Text ≔ line(line(taking, 1, "wh_room *room;"), 1, typeNamed(insideKind(c, p, item).key) ++ " *items = wh_items_" ++ key ++ "(a.len, a.len, &room);")
-            let each: Text ≔ line(room, 1, carriedEach(carrier(c, p, xs, item, "wh_in_")))
+            let each: Text ≔ line(room, 1, eachIn(c, p, xs, item))
             let start: Text ≔ line(line(line(each, 1, "return (wh_t" ++ key ++ "){ a.len, items, room };"), 0, "}"), 0, giving)
-            let given: Text ≔ line(itemsOf(item, start), 1, carriedEach(carrier(c, p, xs, item, "wh_out_")))
+            let given: Text ≔ line(itemsOf(item, start), 1, eachOut(c, p, xs, item))
             line(line(given, 1, "return (" ++ name ++ "){ a.len, items };"), 0, "}")
         border.Placed(item) ↦
             // キーは、引数の列の位置のすべて
             let start: Text ≔ itemsOf(item, line(out ++ "\n", 0, giving))
             let one: Text ≔ carrier(c, p, xs, item, "wh_out_")
             let given: Text ≔ if one = "wh_out_int" then line(start, 1, "WH_OUT_PLACED(items, a)")
+                else if isRanged(p, item) then line(start, 1, "WH_OUT_PLACED_RANGED(items, a)")
                 else
                     line(line(line(line(start, 1, "for (size_t i = 0; i < a.len; i++) {"), 2,
                         "if (!wh_is_index(a.items[i].key, a.len)) wh_stop(\"a result for C has a key that is no position\");"), 2,
                         "items[a.items[i].key.small] = " ++ one ++ "(a.items[i].value);"), 1, "}")
             line(line(given, 1, "return (" ++ name ++ "){ a.len, items };"), 0, "}")
+        border.Ranged(width, low, high) ↦
+            let test: Text ≔ line(taking, 1, "if (WH_OUTSIDE((int64_t)a, " ++ low ++ ", " ++ high ++ ")) wh_outside();")
+            let start: Text ≔ line(line(line(test, 1, "return wh_small((int64_t)a);"), 0, "}"), 0, giving)
+            line(line(start, 1, "return (" ++ width ++ "_t)a.small;"), 0, "}")
         border.Fields(ys) ↦
             let start: Text ≔ line(line(line(taking, 1, "return (wh_t" ++ key ++ "){ " ++ takenFields(c, p, xs, ys, 0, "") ++ " };"), 0, "}"), 0, giving)
             line(line(start, 1, "return (" ++ name ++ "){ " ++ givenFields(c, p, xs, ys, 0, "") ++ " };"), 0, "}")

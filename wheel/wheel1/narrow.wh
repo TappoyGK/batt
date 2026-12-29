@@ -1,0 +1,264 @@
+use code
+use layout
+use meaning
+use names
+use scope
+use shape
+use span
+use walk
+
+// 両端の分かった変数
+record Known {
+    id: ℕ
+    reach: span.Span
+}
+
+record Declared {
+    value: code.Value
+    ty: names.Term
+}
+
+record Env {
+    definitions: Seq[scope.Definition]
+    known: Seq[Known]
+    declared: Seq[Declared]
+}
+
+record Stepped {
+    env: Env
+    steps: Seq[code.Step]
+}
+
+impl fn fitted(p: meaning.Program): meaning.Program {
+    // 範囲を付けた型がなければ、変わる演算はほとんどない。
+    if 0 ∉ indices(p.subsets) then p
+    else meaning.Program {
+        definitions ≔ p.definitions, functions ≔ functionsFrom(p.definitions, p.functions, 0, []), subsets ≔ p.subsets, derived ≔ p.derived
+        checks ≔ p.checks, kept ≔ p.kept, proofs ≔ p.proofs, outside ≔ p.outside, births ≔ p.births, boundary ≔ p.boundary, hidden ≔ p.hidden
+        resources ≔ p.resources
+    }
+}
+
+// 外から受け取った引数は、調べ終わるまで型に属すると限らないので、accepts と outset は変えない。
+fn functionsFrom(all: Seq[scope.Definition], xs: Seq[code.Function], i: ℕ, out: Seq[code.Function]): Seq[code.Function]
+    failed ⇔ false
+{
+    if i ∉ indices(xs) then out
+    else
+        let f: code.Function ≔ xs[i]
+        let env: Env ≔ Env { definitions ≔ all, known ≔ [], declared ≔ declaredFrom(f.known, 0, []) }
+        functionsFrom(all, xs, i + 1, out ++ [code.Function {
+            module ≔ f.module, name ≔ f.name, at ≔ f.at, public ≔ f.public, args ≔ f.args, entities ≔ f.entities, params ≔ f.params
+            returns ≔ f.returns, accepts ≔ f.accepts, known ≔ f.known, body ≔ block(env, f.body), owned ≔ ownedFrom(env, f.owned, 0, [])
+            outset ≔ f.outset
+        }])
+}
+
+fn ownedFrom(env: Env, xs: Seq[code.Owned], i: ℕ, out: Seq[code.Owned]): Seq[code.Owned]
+    failed ⇔ false
+{
+    if i ∉ indices(xs) then out
+    else ownedFrom(env, xs, i + 1, out ++ [code.Owned { params ≔ xs[i].params, body ≔ block(env, xs[i].body) }])
+}
+
+fn declaredFrom(xs: Seq[code.Claim], i: ℕ, out: Seq[Declared]): Seq[Declared]
+    failed ⇔ false
+{
+    if i ∉ indices(xs) then out
+    else match xs[i] {
+        code.Declared(x, ty) ↦ declaredFrom(xs, i + 1, out ++ [Declared { value ≔ x, ty ≔ ty }])
+        _ ↦ declaredFrom(xs, i + 1, out)
+    }
+}
+
+fn typeIn(xs: Seq[Declared], x: code.Value, i: ℕ): names.Term or none
+    failed ⇔ false
+{
+    if i ∉ indices(xs) then ret none
+    else if xs[i].value = x then xs[i].ty
+    else typeIn(xs, x, i + 1)
+}
+
+// ソースで宣言した型。別名は開かない。
+fn typeOf(env: Env, x: code.Value): names.Term or none
+    failed ⇔ false
+{
+    if let ty: names.Term ≔ typeIn(env.declared, x, 0) then ty
+    else match x {
+        code.FieldAt(ty, _, label) ↦ fieldType(env, ty, label)
+        code.IndexAt(_, a, _) ↦ if let ty: names.Term ≔ typeOf(env, a) then itemOf(env, ty, 0) else ret none
+        code.Given(a) ↦ typeOf(env, a)
+        _ ↦ ret none
+    }
+}
+
+fn itemOf(env: Env, ty: names.Term, depth: ℕ): names.Term or none
+    failed ⇔ false
+{
+    if depth > 100 then ret none
+    else match ty {
+        names.Named(_, module, name) ↦
+            if let x: names.Term ≔ shape.definitionOf(env.definitions, module, name, "", scope.Alias, 0) then itemOf(env, x, depth + 1) else ret none
+        _ ↦ if let item: names.Term ≔ layout.itemOf(ty) then item else ret none
+    }
+}
+
+fn isFit(x: span.Span): Bool
+    failed ⇔ false
+{
+    // これより小さい数は、処理系の中では別の形を取る。
+    span.isWithin(x, −9223090561878065152, 9223372036854775807)
+}
+
+fn knowing(env: Env, id: ℕ, x: span.Span): Env
+    failed ⇔ false
+{
+    if isFit(x) then Env { definitions ≔ env.definitions, known ≔ env.known ++ [Known { id ≔ id, reach ≔ x }], declared ≔ env.declared } else env
+}
+
+fn lookup(xs: Seq[Known], id: ℕ, i: ℕ): span.Span
+    failed ⇔ false
+{
+    if i ∉ indices(xs) then span.all()
+    else if xs[i].id = id then xs[i].reach
+    else lookup(xs, id, i + 1)
+}
+
+fn spanOf(env: Env, x: code.Value): span.Span
+    failed ⇔ false
+{
+    if let ty: names.Term ≔ typeOf(env, x) then span.both(span.ofType(env.definitions, ty), computed(env, x)) else computed(env, x)
+}
+
+fn computed(env: Env, x: code.Value): span.Span
+    failed ⇔ false
+{
+    match x {
+        code.Variable(n) ↦ lookup(env.known, n, 0)
+        code.Integer(negative, digits) ↦
+            let n: ℕ ≔ span.ofDigits(digits)
+            if negative then span.between(−n, −n) else span.between(n, n)
+        code.Minus(a) ↦ span.difference(span.between(0, 0), spanOf(env, a))
+        code.Operation(w, _, a, b) ↦
+            if w = "+" then span.sum(spanOf(env, a), spanOf(env, b))
+            else if w = "−" then span.difference(spanOf(env, a), spanOf(env, b))
+            else if w = "×" then span.product(spanOf(env, a), spanOf(env, b))
+            else span.all()
+        _ ↦ span.all()
+    }
+}
+
+fn fieldType(env: Env, ty: names.Term, label: Text): names.Term or none
+    failed ⇔ false
+{
+    match ty {
+        names.Named(_, module, name) ↦
+            if let x: names.Term ≔ shape.definitionOf(env.definitions, module, name, label, scope.Stored, 0) then x else ret none
+        _ ↦ ret none
+    }
+}
+
+fn value(env: Env, x: code.Value): code.Value
+    failed ⇔ false
+{
+    match x {
+        code.Operation(w, ty, a, b) ↦ code.Operation(w, if isDirect(env, x, w, a, b) then names.Word("int64") else ty, value(env, a), value(env, b))
+        _ ↦
+            let xs: Seq[code.Value] ≔ walk.childrenOf(x)
+            if 0 ∈ indices(xs) then walk.rebuilt(x, valuesFrom(env, xs, 0, [])) else x
+    }
+}
+
+fn isDirect(env: Env, x: code.Value, w: Text, a: code.Value, b: code.Value): Bool
+    failed ⇔ false
+{
+    if w ∈ {"+", "−", "×"} then isFit(spanOf(env, a)) ∧ isFit(spanOf(env, b)) ∧ isFit(spanOf(env, x))
+    else w ∈ {"=", "≠", "<", "≤", ">", "≥"} ∧ isFit(spanOf(env, a)) ∧ isFit(spanOf(env, b))
+}
+
+fn valuesFrom(env: Env, xs: Seq[code.Value], i: ℕ, out: Seq[code.Value]): Seq[code.Value]
+    failed ⇔ false
+{
+    if i ∉ indices(xs) then out else valuesFrom(env, xs, i + 1, out ++ [value(env, xs[i])])
+}
+
+fn block(env: Env, b: code.Block): code.Block
+    failed ⇔ false
+{
+    let x: Stepped ≔ stepsFrom(env, b.steps, 0, [])
+    code.Block { steps ≔ x.steps, end ≔ ending(x.env, b.end) }
+}
+
+fn ending(env: Env, x: code.End): code.End
+    failed ⇔ false
+{
+    match x {
+        code.Return(_) ↦ x
+        code.Again(entities, xs) ↦ code.Again(entities, valuesFrom(env, xs, 0, []))
+        code.Branch(a, yes, no) ↦ code.Branch(value(env, a), block(env, yes), block(env, no))
+    }
+}
+
+fn blocksFrom(env: Env, xs: Seq[code.Block], i: ℕ, out: Seq[code.Block]): Seq[code.Block]
+    failed ⇔ false
+{
+    if i ∉ indices(xs) then out else blocksFrom(env, xs, i + 1, out ++ [block(env, xs[i])])
+}
+
+fn side(env: Env, x: code.Side): code.Side
+    failed ⇔ false
+{
+    let y: Stepped ≔ stepsFrom(env, x.steps, 0, [])
+    code.Side { steps ≔ y.steps, value ≔ value(y.env, x.value) }
+}
+
+fn stepsFrom(env: Env, xs: Seq[code.Step], i: ℕ, out: Seq[code.Step]): Stepped
+    failed ⇔ false
+{
+    if i ∉ indices(xs) then Stepped { env ≔ env, steps ≔ out }
+    else stepsFrom(following(env, xs[i]), xs, i + 1, out ++ [step(env, xs[i])])
+}
+
+fn following(env: Env, x: code.Step): Env
+    failed ⇔ false
+{
+    match x {
+        code.Set(slot, a) ↦ knowing(env, slot.id, span.both(span.ofType(env.definitions, slot.ty), spanOf(env, a)))
+        _ ↦ env
+    }
+}
+
+fn isPositions(x: code.Value): Bool
+    failed ⇔ false
+{
+    match x {
+        code.IndicesOf(_, _) ↦ true
+        _ ↦ false
+    }
+}
+
+fn step(env: Env, x: code.Step): code.Step
+    failed ⇔ false
+{
+    match x {
+        code.Call(slot, target, types, entities, xs) ↦ code.Call(slot, target, types, entities, valuesFrom(env, xs, 0, []))
+        code.Set(slot, a) ↦ code.Set(slot, value(env, a))
+        code.Bear(_) ↦ x
+        code.Pick(slot, a, yes, no) ↦ code.Pick(slot, value(env, a), side(env, yes), side(env, no))
+        code.Leave(a, b) ↦ code.Leave(value(env, a), block(env, b))
+        code.Take(n, slot, absent) ↦ code.Take(n, slot, blocksFrom(env, absent, 0, []))
+        code.Make(slot, a, given) ↦ code.Make(slot, value(env, a), valuesFrom(env, given, 0, []))
+        code.Require(ty, a, place, exits) ↦ code.Require(ty, value(env, a), place, exits)
+        code.Loop(slot, kind, ty, a, item, inner, xs) ↦
+            // 列の長さは、番地の幅を超えない。
+            let more: Env ≔ if isPositions(a) then knowing(env, item.id, span.between(0, 281474976710655)) else env
+            let y: Stepped ≔ stepsFrom(more, inner, 0, [])
+            code.Loop(slot, kind, ty, value(env, a), item, y.steps, valuesFrom(y.env, xs, 0, []))
+        code.Refuse(a) ↦ code.Refuse(value(env, a))
+        code.Keep(n, kind, a, place) ↦ code.Keep(n, kind, value(env, a), place)
+        code.Here(_, _) ↦ x
+        // 行ごとの更新は、普段の形のループが別に速い道を持つ。
+        code.Tally(_, _) ↦ x
+        code.Spread(_, _, _, _, _) ↦ x
+    }
+}

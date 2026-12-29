@@ -1,0 +1,296 @@
+# 日時: 2026-12-29 09:16 JST
+# チップ: Apple M3 Max、14 コア、36 GB、ページ 16384 バイト
+# OS: macOS 27.3、Darwin 27.3.0
+# Clang: Apple clang version 21.0.0 (clang-2100.5.3.3)
+# 設定: -std=c23 -O3
+# コミット: 641eb18、wheel に未コミットの変更あり
+# game.hand.c の SHA-256: 49b738afff24ea84
+# game.drive.c の SHA-256: 5735144a88ff3aa9
+# game.made.c の SHA-256: 5c1a8eadfae718d9
+# game.h の SHA-256: 72aeaf7d05d68530
+# allocator.c の SHA-256: 7d323b9e035eb5b7
+# ranged.py の SHA-256: 05345f311a15c500
+# runtime.c の SHA-256: 28f583d3ff821dc7
+# made.gen.c の SHA-256: 6e09de16074dd0ed
+# 試行: <版> <time か peak> <条件> <反復>
+# 照合 hand: matched 142
+# 照合 made: matched 142
+part	update	2000000	1	hand	3793792
+part	update	2000000	1	made	83449750
+part	update	2000000	2	hand	3773333
+part	update	2000000	2	made	83075000
+part	update	2000000	3	hand	4374875
+part	update	2000000	3	made	82780250
+part	update	2000000	4	hand	3592292
+part	update	2000000	4	made	84350666
+part	update	2000000	5	hand	3857333
+part	update	2000000	5	made	84023458
+part	mix	30000	1	hand	7361250
+part	mix	30000	1	made	26907750
+part	mix	30000	2	hand	7392750
+part	mix	30000	2	made	26721500
+part	mix	30000	3	hand	7356166
+part	mix	30000	3	made	26577292
+part	mix	30000	4	hand	7524708
+part	mix	30000	4	made	26786000
+part	mix	30000	5	hand	7413959
+part	mix	30000	5	made	26469458
+part	draw	200000	1	hand	33583167
+part	draw	200000	1	made	93011041
+part	draw	200000	2	hand	33762917
+part	draw	200000	2	made	93510625
+part	draw	200000	3	hand	29564250
+part	draw	200000	3	made	93282084
+part	draw	200000	4	hand	29018750
+part	draw	200000	4	made	93010958
+part	draw	200000	5	hand	36973167
+part	draw	200000	5	made	93287750
+count	AA	made	10	36170	92627120	32520
+time	AA	1359	1	1	1	hand	139173250
+time	AA	1359	1	1	2	made	472966209
+time	AA	1359	1	2	3	made	468522833
+time	AA	1359	1	2	4	hand	135545292
+time	AA	1359	1	3	5	hand	126700458
+time	AA	1359	1	3	6	made	468458125
+time	AA	1359	1	4	7	made	469111125
+time	AA	1359	1	4	8	hand	125933916
+time	AA	1359	1	5	9	hand	135693083
+time	AA	1359	1	5	10	made	472435833
+time	AA	1359	1	6	11	made	467967000
+time	AA	1359	1	6	12	hand	127178708
+time	AA	1359	1	7	13	hand	127423250
+time	AA	1359	1	7	14	made	473943666
+time	AA	1359	1	8	15	made	469308458
+time	AA	1359	1	8	16	hand	127008125
+time	AA	1359	1	9	17	hand	125742000
+time	AA	1359	1	9	18	made	471196167
+time	AA	1359	1	10	19	made	480328792
+time	AA	1359	1	10	20	hand	127245583
+time	AA	1359	1	11	21	hand	128147875
+time	AA	1359	1	11	22	made	477191333
+time	AA	1359	1	12	23	made	478469000
+time	AA	1359	1	12	24	hand	129189500
+time	AA	1359	1	13	25	hand	129965875
+time	AA	1359	1	13	26	made	496725333
+time	AA	1359	1	14	27	made	474139916
+time	AA	1359	1	14	28	hand	127457834
+time	AA	1359	1	15	29	hand	125697500
+time	AA	1359	1	15	30	made	469724083
+time	AA	1359	1	16	31	made	473442250
+time	AA	1359	1	16	32	hand	127333166
+time	AA	1359	1	17	33	hand	124963417
+time	AA	1359	1	17	34	made	472730958
+time	AA	1359	1	18	35	made	471120875
+time	AA	1359	1	18	36	hand	129766708
+time	AA	1359	1	19	37	hand	126734791
+time	AA	1359	1	19	38	made	475563875
+time	AA	1359	1	20	39	made	472943833
+time	AA	1359	1	20	40	hand	135141792
+time	AA	1359	1	21	41	hand	126998459
+time	AA	1359	1	21	42	made	471150541
+time	AA	1359	1	22	43	made	470042917
+time	AA	1359	1	22	44	hand	125805417
+time	AA	1359	1	23	45	hand	125385083
+time	AA	1359	1	23	46	made	469950917
+time	AA	1359	1	24	47	made	473188500
+time	AA	1359	1	24	48	hand	128408791
+time	AA	1359	1	25	49	hand	128032917
+time	AA	1359	1	25	50	made	474188875
+time	AA	1359	1	26	51	made	469658583
+time	AA	1359	1	26	52	hand	128236458
+time	AA	1359	1	27	53	hand	126150791
+time	AA	1359	1	27	54	made	469674041
+time	AA	1359	1	28	55	made	472584959
+time	AA	1359	1	28	56	hand	125531500
+time	AA	1359	1	29	57	hand	135660084
+time	AA	1359	1	29	58	made	472049709
+time	AA	1359	1	30	59	made	470410500
+time	AA	1359	1	30	60	hand	139304459
+time	AA	1359	1	31	61	hand	125415083
+time	AA	1359	1	31	62	made	469744709
+time	AA	1359	2	1	63	made	465070417
+time	AA	1359	2	1	64	hand	131246459
+time	AA	1359	2	2	65	hand	133275750
+time	AA	1359	2	2	66	made	476956209
+time	AA	1359	2	3	67	made	470203458
+time	AA	1359	2	3	68	hand	132130166
+time	AA	1359	2	4	69	hand	136516041
+time	AA	1359	2	4	70	made	475388292
+time	AA	1359	2	5	71	made	472246084
+time	AA	1359	2	5	72	hand	135897416
+time	AA	1359	2	6	73	hand	127386042
+time	AA	1359	2	6	74	made	472479334
+time	AA	1359	2	7	75	made	470505333
+time	AA	1359	2	7	76	hand	124726750
+time	AA	1359	2	8	77	hand	128272458
+time	AA	1359	2	8	78	made	468853167
+time	AA	1359	2	9	79	made	469209959
+time	AA	1359	2	9	80	hand	126249584
+time	AA	1359	2	10	81	hand	127726041
+time	AA	1359	2	10	82	made	472129833
+time	AA	1359	2	11	83	made	468856792
+time	AA	1359	2	11	84	hand	128139917
+time	AA	1359	2	12	85	hand	129062416
+time	AA	1359	2	12	86	made	473926750
+time	AA	1359	2	13	87	made	473942750
+time	AA	1359	2	13	88	hand	126788333
+time	AA	1359	2	14	89	hand	126395583
+time	AA	1359	2	14	90	made	466138083
+time	AA	1359	2	15	91	made	469380375
+time	AA	1359	2	15	92	hand	126265125
+time	AA	1359	2	16	93	hand	131589375
+time	AA	1359	2	16	94	made	470119917
+time	AA	1359	2	17	95	made	466974792
+time	AA	1359	2	17	96	hand	126362167
+time	AA	1359	2	18	97	hand	136341625
+time	AA	1359	2	18	98	made	470225333
+time	AA	1359	2	19	99	made	473095458
+time	AA	1359	2	19	100	hand	127739875
+time	AA	1359	2	20	101	hand	126769041
+time	AA	1359	2	20	102	made	473222625
+time	AA	1359	2	21	103	made	467808292
+time	AA	1359	2	21	104	hand	124751000
+time	AA	1359	2	22	105	hand	124984750
+time	AA	1359	2	22	106	made	471788000
+time	AA	1359	2	23	107	made	468292542
+time	AA	1359	2	23	108	hand	129010375
+time	AA	1359	2	24	109	hand	126541250
+time	AA	1359	2	24	110	made	474276083
+time	AA	1359	2	25	111	made	472486292
+time	AA	1359	2	25	112	hand	126742750
+time	AA	1359	2	26	113	hand	126285958
+time	AA	1359	2	26	114	made	468073833
+time	AA	1359	2	27	115	made	468218583
+time	AA	1359	2	27	116	hand	129875250
+time	AA	1359	2	28	117	hand	127632834
+time	AA	1359	2	28	118	made	472938917
+time	AA	1359	2	29	119	made	467935125
+time	AA	1359	2	29	120	hand	127530250
+time	AA	1359	2	30	121	hand	134989375
+time	AA	1359	2	30	122	made	471119750
+time	AA	1359	2	31	123	made	490167791
+time	AA	1359	2	31	124	hand	127513083
+peak	AA	100	1	1	1	hand	1540096
+peak	AA	100	1	1	2	made	1802240
+peak	AA	100	1	2	3	made	1818624
+peak	AA	100	1	2	4	hand	1540096
+peak	AA	100	1	3	5	hand	1540096
+peak	AA	100	1	3	6	made	1851392
+peak	AA	100	1	4	7	made	1818624
+peak	AA	100	1	4	8	hand	1540096
+peak	AA	100	1	5	9	hand	1540096
+peak	AA	100	1	5	10	made	1835008
+peak	AA	100	1	6	11	made	1802240
+peak	AA	100	1	6	12	hand	1540096
+peak	AA	100	1	7	13	hand	1540096
+peak	AA	100	1	7	14	made	1818624
+peak	AA	100	1	8	15	made	1818624
+peak	AA	100	1	8	16	hand	1540096
+peak	AA	100	1	9	17	hand	1540096
+peak	AA	100	1	9	18	made	1851392
+peak	AA	100	1	10	19	made	1835008
+peak	AA	100	1	10	20	hand	1540096
+peak	AA	100	1	11	21	hand	1540096
+peak	AA	100	1	11	22	made	1818624
+peak	AA	100	1	12	23	made	1818624
+peak	AA	100	1	12	24	hand	1540096
+peak	AA	100	1	13	25	hand	1540096
+peak	AA	100	1	13	26	made	1835008
+peak	AA	100	1	14	27	made	1818624
+peak	AA	100	1	14	28	hand	1540096
+peak	AA	100	1	15	29	hand	1540096
+peak	AA	100	1	15	30	made	1835008
+peak	AA	100	1	16	31	made	1835008
+peak	AA	100	1	16	32	hand	1540096
+peak	AA	100	1	17	33	hand	1540096
+peak	AA	100	1	17	34	made	1818624
+peak	AA	100	1	18	35	made	1818624
+peak	AA	100	1	18	36	hand	1540096
+peak	AA	100	1	19	37	hand	1540096
+peak	AA	100	1	19	38	made	1802240
+peak	AA	100	1	20	39	made	1802240
+peak	AA	100	1	20	40	hand	1540096
+peak	AA	100	1	21	41	hand	1540096
+peak	AA	100	1	21	42	made	1802240
+peak	AA	100	1	22	43	made	1818624
+peak	AA	100	1	22	44	hand	1540096
+peak	AA	100	1	23	45	hand	1540096
+peak	AA	100	1	23	46	made	1835008
+peak	AA	100	1	24	47	made	1818624
+peak	AA	100	1	24	48	hand	1540096
+peak	AA	100	1	25	49	hand	1540096
+peak	AA	100	1	25	50	made	1835008
+peak	AA	100	1	26	51	made	1818624
+peak	AA	100	1	26	52	hand	1540096
+peak	AA	100	1	27	53	hand	1540096
+peak	AA	100	1	27	54	made	1835008
+peak	AA	100	1	28	55	made	1818624
+peak	AA	100	1	28	56	hand	1540096
+peak	AA	100	1	29	57	hand	1540096
+peak	AA	100	1	29	58	made	1835008
+peak	AA	100	1	30	59	made	1835008
+peak	AA	100	1	30	60	hand	1540096
+peak	AA	100	1	31	61	hand	1540096
+peak	AA	100	1	31	62	made	1818624
+peak	AA	100	2	1	63	made	1802240
+peak	AA	100	2	1	64	hand	1540096
+peak	AA	100	2	2	65	hand	1556480
+peak	AA	100	2	2	66	made	1851392
+peak	AA	100	2	3	67	made	1818624
+peak	AA	100	2	3	68	hand	1540096
+peak	AA	100	2	4	69	hand	1540096
+peak	AA	100	2	4	70	made	1818624
+peak	AA	100	2	5	71	made	1818624
+peak	AA	100	2	5	72	hand	1540096
+peak	AA	100	2	6	73	hand	1540096
+peak	AA	100	2	6	74	made	1818624
+peak	AA	100	2	7	75	made	1818624
+peak	AA	100	2	7	76	hand	1540096
+peak	AA	100	2	8	77	hand	1540096
+peak	AA	100	2	8	78	made	1818624
+peak	AA	100	2	9	79	made	1851392
+peak	AA	100	2	9	80	hand	1540096
+peak	AA	100	2	10	81	hand	1540096
+peak	AA	100	2	10	82	made	1851392
+peak	AA	100	2	11	83	made	1835008
+peak	AA	100	2	11	84	hand	1540096
+peak	AA	100	2	12	85	hand	1540096
+peak	AA	100	2	12	86	made	1835008
+peak	AA	100	2	13	87	made	1818624
+peak	AA	100	2	13	88	hand	1540096
+peak	AA	100	2	14	89	hand	1540096
+peak	AA	100	2	14	90	made	1835008
+peak	AA	100	2	15	91	made	1818624
+peak	AA	100	2	15	92	hand	1540096
+peak	AA	100	2	16	93	hand	1540096
+peak	AA	100	2	16	94	made	1802240
+peak	AA	100	2	17	95	made	1835008
+peak	AA	100	2	17	96	hand	1540096
+peak	AA	100	2	18	97	hand	1540096
+peak	AA	100	2	18	98	made	1818624
+peak	AA	100	2	19	99	made	1818624
+peak	AA	100	2	19	100	hand	1540096
+peak	AA	100	2	20	101	hand	1540096
+peak	AA	100	2	20	102	made	1818624
+peak	AA	100	2	21	103	made	1835008
+peak	AA	100	2	21	104	hand	1540096
+peak	AA	100	2	22	105	hand	1540096
+peak	AA	100	2	22	106	made	1835008
+peak	AA	100	2	23	107	made	1818624
+peak	AA	100	2	23	108	hand	1540096
+peak	AA	100	2	24	109	hand	1540096
+peak	AA	100	2	24	110	made	1802240
+peak	AA	100	2	25	111	made	1835008
+peak	AA	100	2	25	112	hand	1523712
+peak	AA	100	2	26	113	hand	1540096
+peak	AA	100	2	26	114	made	1818624
+peak	AA	100	2	27	115	made	1818624
+peak	AA	100	2	27	116	hand	1540096
+peak	AA	100	2	28	117	hand	1523712
+peak	AA	100	2	28	118	made	1818624
+peak	AA	100	2	29	119	made	1851392
+peak	AA	100	2	29	120	hand	1540096
+peak	AA	100	2	30	121	hand	1540096
+peak	AA	100	2	30	122	made	1851392
+peak	AA	100	2	31	123	made	1835008
+peak	AA	100	2	31	124	hand	1540096

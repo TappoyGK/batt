@@ -1,4 +1,5 @@
 use names
+use span
 
 impl fn nothing(): Facts {
     Facts {
@@ -598,7 +599,94 @@ impl fn multiplied(f: Facts, a: ℕ, b: ℕ): Valued {
         let v: Valued ≔ product(f, args)
         // 二乗と、負でない数どうしの積は、負でない。
         let natural: Bool ≔ if find(f, a) = find(f, b) then true else proves(f, AtLeast(x)) ∧ proves(f, AtLeast(y))
-        if natural then Valued { value ≔ v.value, facts ≔ asNatural(v.facts, v.value) } else v
+        let w: Facts ≔ if natural then asNatural(v.facts, v.value) else v.facts
+        let range: span.Span ≔ span.product(spanOf(f, x), spanOf(f, y))
+        Valued { value ≔ v.value, facts ≔ if span.isFinite(range) then inSpan(w, v.value, range) else w }
+}
+
+// 一つの値だけについての条件から分かる範囲
+fn spanOf(f: Facts, x: Linear): span.Span
+    failed ⇔ false
+{
+    let parts: span.Span ≔ spanFrom(f, x.parts, 0, span.between(x.plus, x.plus))
+    if 1 ∈ indices(x.parts) then alikeSpan(f, x, 0, parts) else parts
+}
+
+// いくつかの値の和についての条件。行との差か和が定数なら、x の下限か上限が分かる。
+fn alikeSpan(f: Facts, x: Linear, i: ℕ, out: span.Span): span.Span
+    failed ⇔ false
+{
+    if i ∉ indices(f.rows) then out
+    else
+        let row: Linear ≔ settled(f, f.rows[i])
+        let less: Linear ≔ combined(row, 1, x, −1)
+        let more: Linear ≔ combined(row, 1, x, 1)
+        if 0 ∉ indices(less.parts) then alikeSpan(f, x, i + 1, span.both(out, bounded(1, less.plus)))
+        else if 0 ∉ indices(more.parts) then alikeSpan(f, x, i + 1, span.both(out, bounded(−1, more.plus)))
+        else alikeSpan(f, x, i + 1, out)
+}
+
+fn spanFrom(f: Facts, xs: Seq[Part], i: ℕ, out: span.Span): span.Span
+    failed ⇔ false
+{
+    if i ∉ indices(xs) then out
+    else spanFrom(f, xs, i + 1, span.sum(out, span.scaled(valueSpan(f, xs[i].value), xs[i].times)))
+}
+
+fn valueSpan(f: Facts, v: ℕ): span.Span
+    failed ⇔ false
+{
+    let k: Class ≔ classOf(f, v)
+    let start: span.Span ≔ if k.natural then span.Span { low ≔ span.At(0), high ≔ span.Open } else span.all()
+    rowSpan(f, find(f, v), 0, start)
+}
+
+fn rowSpan(f: Facts, v: ℕ, i: ℕ, out: span.Span): span.Span
+    failed ⇔ false
+{
+    if i ∉ indices(f.rows) then out
+    else
+        let x: Linear ≔ settled(f, f.rows[i])
+        if 0 ∉ indices(x.parts) ∨ 1 ∈ indices(x.parts) then rowSpan(f, v, i + 1, out)
+        else if x.parts[0].value ≠ v then rowSpan(f, v, i + 1, out)
+        // v × times + plus ≥ 0
+        else rowSpan(f, v, i + 1, span.both(out, bounded(x.parts[0].times, x.plus)))
+}
+
+// 係数が 1 か −1 のものだけを使う。ほかも同じ形に直されていることが多い。
+fn bounded(times: ℤ, plus: ℤ): span.Span
+    failed ⇔ false
+{
+    if times = 1 then span.Span { low ≔ span.At(−plus), high ≔ span.Open }
+    else if times = −1 then span.Span { low ≔ span.Open, high ≔ span.At(plus) }
+    else span.all()
+}
+
+impl fn rangeOf(f: Facts, v: ℕ): span.Span {
+    span.both(spanOf(f, formOf(f, v)), valueSpan(f, v))
+}
+
+impl fn inSpan(f: Facts, v: ℕ, x: span.Span): Facts {
+    atMost(atLeastEnd(f, v, x.low), v, x.high)
+}
+
+fn atLeastEnd(f: Facts, v: ℕ, x: span.End): Facts
+    failed ⇔ false
+{
+    match x {
+        span.Open ↦ f
+        // 負でないことは、行にせずに持つ。
+        span.At(m) ↦ if m = 0 then asNatural(f, v) else withRow(f, Linear { parts ≔ [Part { value ≔ find(f, v), times ≔ 1 }], plus ≔ −m })
+    }
+}
+
+fn atMost(f: Facts, v: ℕ, x: span.End): Facts
+    failed ⇔ false
+{
+    match x {
+        span.Open ↦ f
+        span.At(n) ↦ withRow(f, Linear { parts ≔ [Part { value ≔ find(f, v), times ≔ −1 }], plus ≔ n })
+    }
 }
 
 fn withRow(f: Facts, x: Linear): Facts

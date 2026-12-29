@@ -11,3 +11,12 @@ typedef struct { int64_t small; const Wheel_Digits *large; } Wheel_Int;
 
 typedef struct { bool failed, defined; Wheel_Int value; } Wheel_Int__Exit;
 typedef struct { bool failed, defined; bool value; } Wheel_Bool__Exit;
+
+// An integer whose declared bounds fit is the narrowest of these types, unsigned if it is never negative.
+typedef struct { bool failed, defined; int8_t value; } Wheel_Int8__Exit;
+typedef struct { bool failed, defined; int16_t value; } Wheel_Int16__Exit;
+typedef struct { bool failed, defined; int32_t value; } Wheel_Int32__Exit;
+typedef struct { bool failed, defined; int64_t value; } Wheel_Int64__Exit;
+typedef struct { bool failed, defined; uint8_t value; } Wheel_UInt8__Exit;
+typedef struct { bool failed, defined; uint16_t value; } Wheel_UInt16__Exit;
+typedef struct { bool failed, defined; uint32_t value; } Wheel_UInt32__Exit;

@@ -3,6 +3,7 @@ use code
 use outset
 use meaning
 use names
+use narrow
 use scope
 use shape
 use source
@@ -13,7 +14,7 @@ impl fn improve(p: meaning.Program): Improved {
     let first: Rewriting ≔ functionsFrom(p, 0, Rewriting { functions ≔ [], notes ≔ [] })
     // 上書きや複製がなければ、配置で決めることもない。
     let last: Rewriting ≔ if anySpread(first.functions, 0) then entered(p, placed(p, first), 0) else first
-    Improved { program ≔ withFunctions(p, last.functions), notes ≔ last.notes }
+    Improved { program ≔ narrow.fitted(withFunctions(p, last.functions)), notes ≔ last.notes }
 }
 
 // 外から始める本体。引数の検査を、更新のループに合わせる。

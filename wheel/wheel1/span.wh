@@ -1,0 +1,269 @@
+use names
+use scope
+use shape
+use spelling
+
+impl fn all(): Span {
+    Span { low ≔ Open, high ≔ Open }
+}
+
+impl fn between(low: ℤ, high: ℤ): Span {
+    Span { low ≔ At(low), high ≔ At(high) }
+}
+
+fn lower(a: ℤ, b: ℤ): ℤ
+    failed ⇔ false
+{
+    if a ≤ b then a else b
+}
+
+fn higher(a: ℤ, b: ℤ): ℤ
+    failed ⇔ false
+{
+    if a ≥ b then a else b
+}
+
+impl fn both(a: Span, b: Span): Span {
+    Span { low ≔ tighter(a.low, b.low, true), high ≔ tighter(a.high, b.high, false) }
+}
+
+impl fn either(a: Span, b: Span): Span {
+    Span { low ≔ looser(a.low, b.low, true), high ≔ looser(a.high, b.high, false) }
+}
+
+fn looser(a: End, b: End, down: Bool): End
+    failed ⇔ false
+{
+    match a {
+        Open ↦ Open
+        At(m) ↦ match b {
+            Open ↦ Open
+            At(n) ↦ At(if down then lower(m, n) else higher(m, n))
+        }
+    }
+}
+
+fn tighter(a: End, b: End, up: Bool): End
+    failed ⇔ false
+{
+    match a {
+        Open ↦ b
+        At(m) ↦ match b {
+            Open ↦ a
+            At(n) ↦ At(if up then higher(m, n) else lower(m, n))
+        }
+    }
+}
+
+impl fn isFinite(a: Span): Bool {
+    a.low ≠ Open ∧ a.high ≠ Open
+}
+
+impl fn isWithin(a: Span, low: ℤ, high: ℤ): Bool {
+    match a.low {
+        Open ↦ false
+        At(m) ↦ match a.high {
+            Open ↦ false
+            At(n) ↦ low ≤ m ∧ n ≤ high
+        }
+    }
+}
+
+fn added(a: End, b: End, times: ℤ): End
+    failed ⇔ false
+{
+    match a {
+        Open ↦ Open
+        At(m) ↦ match b {
+            Open ↦ Open
+            At(n) ↦ At(m + times × n)
+        }
+    }
+}
+
+impl fn sum(a: Span, b: Span): Span {
+    Span { low ≔ added(a.low, b.low, 1), high ≔ added(a.high, b.high, 1) }
+}
+
+impl fn difference(a: Span, b: Span): Span {
+    Span { low ≔ added(a.low, b.high, −1), high ≔ added(a.high, b.low, −1) }
+}
+
+impl fn scaled(a: Span, times: ℤ): Span {
+    if times = 0 then between(0, 0)
+    else if times > 0 then Span { low ≔ endTimes(a.low, times), high ≔ endTimes(a.high, times) }
+    else Span { low ≔ endTimes(a.high, times), high ≔ endTimes(a.low, times) }
+}
+
+fn endTimes(a: End, times: ℤ): End
+    failed ⇔ false
+{
+    match a {
+        Open ↦ Open
+        At(n) ↦ At(n × times)
+    }
+}
+
+impl fn product(a: Span, b: Span): Span {
+    match a.low {
+        Open ↦ all()
+        At(m) ↦ match a.high {
+            Open ↦ all()
+            At(n) ↦ match b.low {
+                Open ↦ all()
+                At(s) ↦ match b.high {
+                    Open ↦ all()
+                    At(t) ↦ between(lower(lower(m × s, m × t), lower(n × s, n × t)), higher(higher(m × s, m × t), higher(n × s, n × t)))
+                }
+            }
+        }
+    }
+}
+
+impl fn widthOf(a: Span): Text {
+    if isWithin(a, 0, 255) then "uint8"
+    else if isWithin(a, 0, 65535) then "uint16"
+    else if isWithin(a, 0, 4294967295) then "uint32"
+    else if isWithin(a, −128, 127) then "int8"
+    else if isWithin(a, −32768, 32767) then "int16"
+    else if isWithin(a, −2147483648, 2147483647) then "int32"
+    else if isWithin(a, −9223090561878065152, 9223372036854775807) then "int64"
+    else ""
+}
+
+impl fn ofType(all: Seq[scope.Definition], ty: names.Term): Span {
+    spanOf(all, ty, false, 0)
+}
+
+// 別名の中では、部分型の値が最初の束縛になる。ほかの場所に直接書いた部分型は、条件を使わない。
+fn spanOf(definitions: Seq[scope.Definition], ty: names.Term, inside: Bool, depth: ℕ): Span
+    failed ⇔ false
+{
+    if depth > 100 then all()
+    else match ty {
+        names.Word(w) ↦ if w = "ℕ" then Span { low ≔ At(0), high ≔ Open } else all()
+        names.Named(_, module, name) ↦
+            if let x: names.Term ≔ shape.definitionOf(definitions, module, name, "", scope.Alias, 0) then spanOf(definitions, x, true, depth + 1)
+            else all()
+        names.Node(tag, xs) ↦
+            if tag ≠ "subset" ∨ 1 ∉ indices(xs) then all()
+            else both(spanOf(definitions, xs[0], false, depth + 1), if inside then ofCondition(xs[1]) else all())
+        _ ↦ all()
+    }
+}
+
+impl fn isExact(all: Seq[scope.Definition], ty: names.Term): Bool {
+    isRange(all, ty, false, 0)
+}
+
+fn isRange(definitions: Seq[scope.Definition], ty: names.Term, inside: Bool, depth: ℕ): Bool
+    failed ⇔ false
+{
+    if depth > 100 then false
+    else match ty {
+        names.Word(w) ↦ w = "ℕ" ∨ w = "ℤ"
+        names.Named(_, module, name) ↦
+            if let x: names.Term ≔ shape.definitionOf(definitions, module, name, "", scope.Alias, 0) then isRange(definitions, x, true, depth + 1)
+            else false
+        names.Node(tag, xs) ↦
+            if tag ≠ "subset" ∨ 1 ∉ indices(xs) ∨ ¬inside then false else isPlain(xs[1]) ∧ isRange(definitions, xs[0], false, depth + 1)
+        _ ↦ false
+    }
+}
+
+impl fn ofCondition(x: names.Term): Span {
+    match x {
+        names.Node(op, xs) ↦
+            if 1 ∉ indices(xs) then all()
+            else if op = "∧" then both(ofCondition(xs[0]), ofCondition(xs[1]))
+            else if xs[0] = names.Local(0) then compared(op, literal(xs[1]))
+            else if xs[1] = names.Local(0) then compared(turned(op), literal(xs[0]))
+            else all()
+        _ ↦ all()
+    }
+}
+
+impl fn isPlain(x: names.Term): Bool {
+    match x {
+        names.Node(op, xs) ↦
+            if 1 ∉ indices(xs) then false
+            else if op = "∧" then isPlain(xs[0]) ∧ isPlain(xs[1])
+            else if op ∉ {"=", "<", "≤", ">", "≥"} then false
+            else if xs[0] = names.Local(0) then literal(xs[1]) ≠ Open
+            else xs[1] = names.Local(0) ∧ literal(xs[0]) ≠ Open
+        _ ↦ false
+    }
+}
+
+fn turned(op: Text): Text
+    failed ⇔ false
+{
+    if op = "<" then ">" else if op = ">" then "<" else if op = "≤" then "≥" else if op = "≥" then "≤" else op
+}
+
+// 値と n の比較
+fn compared(op: Text, n: End): Span
+    failed ⇔ false
+{
+    match n {
+        Open ↦ all()
+        At(k) ↦
+            if op = "=" then between(k, k)
+            else if op = "<" then Span { low ≔ Open, high ≔ At(k − 1) }
+            else if op = "≤" then Span { low ≔ Open, high ≔ n }
+            else if op = ">" then Span { low ≔ At(k + 1), high ≔ Open }
+            else if op = "≥" then Span { low ≔ n, high ≔ Open }
+            else all()
+    }
+}
+
+fn literal(x: names.Term): End
+    failed ⇔ false
+{
+    match x {
+        names.Word(w) ↦ if areDigits(w, 0) then At(ofDigits(w)) else Open
+        names.Node(tag, xs) ↦ if tag = "−" ∧ 0 ∈ indices(xs) ∧ 1 ∉ indices(xs) then negated(literal(xs[0])) else Open
+        _ ↦ Open
+    }
+}
+
+fn negated(x: End): End
+    failed ⇔ false
+{
+    match x {
+        Open ↦ Open
+        At(n) ↦ At(−n)
+    }
+}
+
+fn isDigit(c: Char): Bool
+    failed ⇔ false
+{
+    let n: ℕ ≔ spelling.codeOf(c)
+    48 ≤ n ∧ n ≤ 57
+}
+
+fn areDigits(s: Text, i: ℕ): Bool
+    failed ⇔ false
+{
+    if i ∉ indices(s) then i > 0
+    else if isDigit(s[i]) then areDigits(s, i + 1)
+    else false
+}
+
+impl fn ofDigits(digits: Text): ℕ {
+    digitsFrom(digits, 0, 0)
+}
+
+fn digitsFrom(s: Text, i: ℕ, out: ℕ): ℕ
+    failed ⇔ false
+{
+    if i ∉ indices(s) then out else digitsFrom(s, i + 1, if isDigit(s[i]) then 10 × out + digit(s[i]) else out)
+}
+
+fn digit(c: Char): ℕ
+    failed ⇔ false
+{
+    let n: ℕ ≔ spelling.codeOf(c)
+    if n < 48 then 0 else n − 48
+}

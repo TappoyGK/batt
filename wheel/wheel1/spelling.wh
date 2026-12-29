@@ -39,6 +39,10 @@ fn digit(d: ℕ): Text
     if d ∈ indices(all) then [all[d]] else ""
 }
 
+impl fn signed(n: ℤ): Text {
+    if n ≥ 0 then decimal(n) else "-" ++ decimal(−n)
+}
+
 impl fn quoted(s: Text): Text {
     quotedFrom(s, 0, "\"")
 }

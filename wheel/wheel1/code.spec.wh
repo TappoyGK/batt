@@ -84,6 +84,7 @@ record Rows {
     amount: Value
 }
 
+// 型が int64 の Operation は、二つの値も結果も 64 ビットに収まると分かっている。最適化だけが作る。
 // Operation の "∸" は、下限を 0 とする引き算。最適化だけが作る。
 // Loop の集め方は次のどれか。
 //   filter  値が真の要素の集合      Set  値の集合      Seq  範囲の順の値の列      →  要素から値への写像
@@ -108,6 +109,7 @@ record Derived {
 type Claim ≔ Keyed(Value, Value)                  // 写像と、その定義域
     | Counted(Value)                              // 値がすべて非負の写像
     | Natural(Value)
+    | Declared(Value, names.Term)                 // 値と、整数の範囲を付けて宣言した型
 
 // 引数を渡し切る呼び出しのための、別の本体。params は渡し切る引数の番号。
 record Owned {

@@ -496,7 +496,7 @@ def delayed():
     yield s
 
 
-def random_scripts(rng):
+def random_scripts(rng, size=2**31):
     for _ in range(SCRIPTS):
         s = Script()
         s.acquire()
@@ -509,7 +509,7 @@ def random_scripts(rng):
             elif kind < 0.8:
                 s.acquire()
             elif kind < 0.95 or not s.over():
-                s.mix(tuple(rng.randrange(-2**31, 2**31) for _ in range(rng.randrange(1, 9))))
+                s.mix(tuple(rng.randrange(-size, size) for _ in range(rng.randrange(1, 9))))
             else:
                 s.restart()
         s.draw()

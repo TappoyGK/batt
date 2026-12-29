@@ -3,6 +3,7 @@
     python3 -B wheel/wheel1/speed/measure.py <wheel1 の実行ファイル> <結果を書くファイル>
 
 結果のファイルの名前で対象を選ぶ。impact.tsv は命中処理の 8 条件、game.tsv は対戦ゲームの 1 条件。
+ranged.tsv は、同じ対戦ゲームの整数に範囲を付けたもの（ranged.py）。
 
 手順と判定の規則は wheel/wheel0/optimization.md の「実用性能の測定手順」に従う。
 - 測る前に、両方の版の答えを独立の計算と照合する。命中は drive.c、ゲームは設計側の Python モデルで行う。
@@ -12,7 +13,7 @@
 - 値と実行順は、除かずに全部を結果のファイルに書く。
 
 結果のファイルを渡して --judge を付けると、測らずに同じ値から判定だけをやり直す。
-ほかの重い処理を止めてから動かすこと。命中は 3 分、ゲームは 1 分ほどかかる。
+ほかの重い処理を止めてから動かすこと。命中は 3 分、ゲームはどちらも 1 分ほどかかる。
 """
 import hashlib
 import platform
@@ -22,6 +23,8 @@ import sys
 import tempfile
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
+
+import ranged
 
 HERE = Path(__file__).resolve().parent
 ROOT = HERE.parents[2]
@@ -64,22 +67,28 @@ class Game:
     def shown(pair):
         return "`(A, A)` 240 回"
 
+    flags, size = [], 2**31
+
     @staticmethod
-    def sides(compiler, made):
-        folder = ROOT / "wheel/design/examples/game"
+    def source(home):
+        return ROOT / "wheel/design/examples/game"
+
+    @classmethod
+    def sides(cls, compiler, made):
+        folder = cls.source(made.parent)
         for name in ("port.spec", "arcade.platform"):
             (made.parent / f"{name}.h").write_text(said(compiler, "header", f"{name}.wh", folder) + "\n")
         made.write_text(said(compiler, "app", folder) + "\n")
         include = ["-I", made.parent, "-I", "../include"]
         return {"hand": [["game.hand.c"]], "made": [[*include, x] for x in ("game.made.c", made, "../allocator.c")]}
 
-    @staticmethod
-    def check(program):
+    @classmethod
+    def check(cls, program):
         sys.path.insert(0, str(HERE.parent))
         import check_game as game
         if list(map(int, said(program, "pulse").split())) != list(game.play.PULSE):
             sys.exit(f"{program}: another pulse")
-        scripts = [*game.schedules(), *game.delayed(), *game.random_scripts(random.Random(0))]
+        scripts = [*game.schedules(), *game.delayed(), *game.random_scripts(random.Random(0), cls.size)]
         for s in scripts:
             done = subprocess.run([str(program), "play"], input=s.text(), capture_output=True, text=True)
             if done.returncode != 0 or done.stdout.splitlines() != s.answers:
@@ -87,18 +96,32 @@ class Game:
         return f"matched {len(scripts)}"
 
 
-TARGETS = {"impact": Impact, "game": Game}
+class Ranged(Game):
+    files = [*Game.files, "ranged.py"]
+    flags, size = ["-DRANGED"], 2**15
+
+    @staticmethod
+    def shown(pair):
+        return "範囲付き、`(A, A)` 240 回"
+
+    @staticmethod
+    def source(home):
+        return ranged.write(home / "ranged")
+
+
+TARGETS = {"impact": Impact, "game": Game, "ranged": Ranged}
 
 
 def build(target, compiler, folder):
     made = folder / "made.gen.c"
+    own = getattr(target, "flags", [])
     count = ["-Dmalloc=count_malloc", "-Dcalloc=count_calloc", "-Dfree=count_free"]
     for name, sources in target.sides(compiler, made).items():
         for kind, flags, more in (name, [], []), (f"{name}.count", count, ["count.c"]):
             objects = [folder / f"{kind}.{i}.o" for i in range(len(sources))]
             for source, out in zip(sources, objects):
-                said("clang", *FLAGS, *flags, "-c", *source, "-o", out)
-            said("clang", *FLAGS, "-o", folder / kind, target.drive, *more, *objects)
+                said("clang", *FLAGS, *own, *flags, "-c", *source, "-o", out)
+            said("clang", *FLAGS, *own, "-o", folder / kind, target.drive, *more, *objects)
     return made
 
 

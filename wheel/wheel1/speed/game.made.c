@@ -69,7 +69,18 @@ void take(void) {
     now.home->users++;
 }
 
-void mix(const int32_t *block, size_t n, int64_t *out) {
+#ifdef RANGED
+void mix(const Sample *block, size_t n, Mixed *out) {
+    Wheel_Allocator *own = Wheel_Allocator__create();
+    auto e = Wheel_arcade__Entry_mix(own, held.state, (Wheel__Seq_arcade_E){ held.len, held.events }, (Wheel__Seq__Int16){ n, block });
+    if (e.failed || !e.defined || e.value.len != n) abort();
+    for (size_t i = 0; i < n; i++) out[i] = e.value.items[i];
+    Wheel_Allocator__destroy(own);
+}
+
+static int64_t small(uint16_t n) { return n; }
+#else
+void mix(const Sample *block, size_t n, Mixed *out) {
     Wheel_Allocator *own = Wheel_Allocator__create();
     Wheel_Int *given = Wheel_Allocator__alloc(own, n, sizeof *given);
     for (size_t i = 0; i < n; i++) given[i] = (Wheel_Int){ block[i], nullptr };
@@ -88,6 +99,7 @@ static int64_t small(Wheel_Int n) {
     if (n.large != nullptr) abort();
     return n.small;
 }
+#endif
 
 static_assert(PAPER == (int)Wheel_port_Ink__Case_Paper && ROSE == (int)Wheel_port_Ink__Case_Rose && C == (int)Wheel_port_Button__Case_C);
 

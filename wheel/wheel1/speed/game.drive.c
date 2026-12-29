@@ -39,19 +39,19 @@ void restart(int64_t x, int64_t y, int64_t w, int64_t h, const char *text, size_
     else add((uint64_t)(x + 3 * y + 5 * w + 7 * h)), words(text, bytes);
 }
 
-static void sounded(const int64_t *out, size_t n) {
+static void sounded(const Mixed *out, size_t n) {
     uint64_t t = 0;
     for (size_t i = 0; i < n; i++) t += (uint64_t)out[i] * (2 * i + 1);
     add(t);
 }
 
-static int32_t pulse[SAMPLES];
-static int64_t out[SAMPLES];
+static Sample pulse[SAMPLES];
+static Mixed out[SAMPLES];
 
 static void prepare(void) {
     for (int i = 0; i < SAMPLES; i++) {
         double x = i / 800.0;
-        pulse[i] = (int32_t)nearbyint(1100 * sin(2 * M_PI * (9.0 * i / 800 - 3 * (x * x))) * ((1 - x) * (1 - x)));
+        pulse[i] = (Sample)nearbyint(1100 * sin(2 * M_PI * (9.0 * i / 800 - 3 * (x * x))) * ((1 - x) * (1 - x)));
     }
 }
 
@@ -80,11 +80,11 @@ static int play(void) {
             case 'd': draw(), printf("\n"); break;
             case 'a': take(); break;
             case 'm': {
-                int32_t block[64];
+                Sample block[64];
                 size_t n = 0;
-                for (char *p = strtok(s + 1, " \n"); p != nullptr && n < 64; p = strtok(nullptr, " \n")) block[n++] = (int32_t)atoll(p);
+                for (char *p = strtok(s + 1, " \n"); p != nullptr && n < 64; p = strtok(nullptr, " \n")) block[n++] = (Sample)atoll(p);
                 mix(block, n, out);
-                for (size_t i = 0; i < n; i++) printf("%lld ", out[i]);
+                for (size_t i = 0; i < n; i++) printf("%lld ", (long long)out[i]);
                 printf("\n");
                 break;
             }

@@ -337,7 +337,7 @@ fn visit(l: Layout, x: code.Value): Layout
         code.Quoted(word) ↦ withLiteral(add(l, sequenceOf("Char")), word)
         code.Minus(a) ↦ visit(l, a)
         code.Not(a) ↦ visit(l, a)
-        code.Operation(_, ty, a, b) ↦ visit(visit(add(l, ty), a), b)
+        code.Operation(_, ty, a, b) ↦ visit(visit(if ty = names.Word("int64") then l else add(l, ty), a), b)
         code.Items(ty, xs) ↦ visitAll(add(l, ty), xs, 0)
         code.Fields(ty, xs) ↦ visitAll(add(l, ty), xs, 0)
         code.CaseValue(ty, _, xs) ↦ visitAll(add(l, ty), xs, 0)

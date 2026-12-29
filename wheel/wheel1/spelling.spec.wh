@@ -3,6 +3,10 @@
 fn decimal(n: ℕ): Text
     failed ⇔ false
 
+// C の整数。負なら - を付ける。
+fn signed(n: ℤ): Text
+    failed ⇔ false
+
 // C の文字列リテラル。引用符を含む。
 fn quoted(s: Text): Text
     failed ⇔ false

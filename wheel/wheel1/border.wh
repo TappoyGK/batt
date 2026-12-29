@@ -5,6 +5,7 @@ use report
 use scope
 use shape
 use solve
+use span
 use spelling
 
 fn isText(ty: names.Term): Bool
@@ -19,11 +20,44 @@ fn expanded(p: meaning.Program, ty: names.Term): names.Term
 {
     match shape.headOf(ty) {
         names.Named(_, module, name) ↦
-            if let x: names.Term ≔ shape.definitionOf(p.definitions, module, name, "", scope.Alias, 0) then
+            if span.isExact(p.definitions, ty) ∧ span.widthOf(span.ofType(p.definitions, ty)) ≠ "" then ranged(span.ofType(p.definitions, ty))
+            else if let x: names.Term ≔ shape.definitionOf(p.definitions, module, name, "", scope.Alias, 0) then
                 expanded(p, solve.instantiate(x, shape.argumentsOf(ty)))
             else partsExpanded(p, ty)
         _ ↦ partsExpanded(p, ty)
     }
+}
+
+// 範囲の分かる整数の型。C の型の幅と両端で表す。
+fn ranged(a: span.Span): names.Term
+    failed ⇔ false
+{
+    match a.low {
+        span.Open ↦ names.Word("ℤ")
+        span.At(m) ↦ match a.high {
+            span.Open ↦ names.Word("ℤ")
+            span.At(n) ↦ names.Node("ranged", [names.Word(span.widthOf(a)), names.Word(spelling.signed(m)), names.Word(spelling.signed(n))])
+        }
+    }
+}
+
+fn wordAt(xs: Seq[names.Term], i: ℕ): Text
+    failed ⇔ false
+{
+    if i ∉ indices(xs) then ""
+    else match xs[i] {
+        names.Word(w) ↦ w
+        _ ↦ ""
+    }
+}
+
+// uint16 を UInt16 にする。
+fn capital(width: Text): Text
+    failed ⇔ false
+{
+    if width = "int8" then "Int8" else if width = "int16" then "Int16" else if width = "int32" then "Int32" else if width = "int64" then "Int64"
+    else if width = "uint8" then "UInt8" else if width = "uint16" then "UInt16" else if width = "uint32" then "UInt32"
+    else ""
 }
 
 fn partsExpanded(p: meaning.Program, ty: names.Term): names.Term
@@ -127,7 +161,12 @@ fn formOf(p: meaning.Program, ty: names.Term): Carried
             if isHidden(p.hidden, module, name, 0) then Hidden
             else if isInterface(module) then declaredFrom(p, shape.argumentsOf(ty), module, name, 0, [], [])
             else Foreign
-        names.Node(tag, xs) ↦ if tag = "→" ∧ 1 ∈ indices(xs) ∧ isPositions(xs[0]) then Placed(xs[1]) else Foreign
+        names.Node(tag, xs) ↦
+            if tag = "→" ∧ 1 ∈ indices(xs) ∧ isPositions(xs[0]) then Placed(xs[1])
+            // 条件は、入口が引数を受け入れるときに調べる。
+            else if tag = "subset" ∧ 0 ∈ indices(xs) then formOf(p, xs[0])
+            else if tag = "ranged" then Ranged(wordAt(xs, 0), wordAt(xs, 1), wordAt(xs, 2))
+            else Foreign
         _ ↦ Foreign
     }
 }
@@ -199,6 +238,7 @@ impl fn typeName(ty: names.Term): Text {
     else match shape.headOf(ty) {
         names.Word(w) ↦ if w = "Bool" then "bool" else "Wheel_Int"
         names.Named(_, module, name) ↦ stem(module) ++ "_" ++ name ++ argumentNames(shape.argumentsOf(ty))
+        names.Node(tag, xs) ↦ if tag = "subset" ∧ 0 ∈ indices(xs) then typeName(xs[0]) else if tag = "ranged" then wordAt(xs, 0) ++ "_t" else "missing"
         _ ↦ "missing"
     }
 }
@@ -233,13 +273,20 @@ fn within(ty: names.Term): Text
     else if let item: names.Term ≔ sequenceItem(ty) then "__Seq" ++ within(item)
     else match shape.headOf(ty) {
         names.Word(w) ↦ if w = "Bool" then "__Bool" else "__Int"
+        names.Node(tag, xs) ↦ if tag = "subset" ∧ 0 ∈ indices(xs) then within(xs[0]) else if tag = "ranged" then "__" ++ capital(wordAt(xs, 0)) else "missing"
         names.Named(_, module, name) ↦ "_" ++ spelling.moduleOf(module) ++ "_" ++ name ++ argumentNames(shape.argumentsOf(ty))
         _ ↦ "missing"
     }
 }
 
 impl fn exitName(ty: names.Term): Text {
-    if ty = names.Word("Bool") then "Wheel_Bool__Exit" else typeName(ty) ++ "__Exit"
+    match ty {
+        names.Node(tag, xs) ↦
+            if tag = "subset" ∧ 0 ∈ indices(xs) then exitName(xs[0])
+            else if tag = "ranged" then "Wheel_" ++ capital(wordAt(xs, 0)) ++ "__Exit"
+            else typeName(ty) ++ "__Exit"
+        _ ↦ if ty = names.Word("Bool") then "Wheel_Bool__Exit" else typeName(ty) ++ "__Exit"
+    }
 }
 
 // C の予約語と、標準のヘッダーが置き換える名前には _ を付ける。wheel の名前に _ はない。
@@ -337,7 +384,54 @@ fn foreignResult(p: meaning.Program, b: meaning.Boundary): Seq[names.Term]
     failed ⇔ false
 {
     let ty: names.Term ≔ givenBy(p, b)
-    if ¬isCarried(p, ty, []) ∨ (b.operates ∧ isPlaced(p, ty)) then [ty] else []
+    if ¬isCarried(p, ty, []) ∨ (b.operates ∧ (isPlaced(p, ty) ∨ isConditional(p, ty))) then [ty] else []
+}
+
+// 範囲のほかの条件を持つか。操作の結果では、C が返した値について条件を調べられない。
+fn isConditional(p: meaning.Program, ty: names.Term): Bool
+    failed ⇔ false
+{
+    if isSubset(ty) then true
+    else match carried(p, ty) {
+        Listed(item) ↦ isConditional(p, item)
+        Placed(item) ↦ isConditional(p, item)
+        Fields(xs) ↦ anyField(p, xs, 0)
+        Cases(xs) ↦ anyCase(p, xs, 0)
+        _ ↦ false
+    }
+}
+
+fn isSubset(ty: names.Term): Bool
+    failed ⇔ false
+{
+    match ty {
+        names.Node(tag, _) ↦ tag = "subset"
+        _ ↦ false
+    }
+}
+
+fn anyField(p: meaning.Program, xs: Seq[Field], i: ℕ): Bool
+    failed ⇔ false
+{
+    if i ∉ indices(xs) then false
+    else if isConditional(p, xs[i].ty) then true
+    else anyField(p, xs, i + 1)
+}
+
+fn anyCase(p: meaning.Program, xs: Seq[Case], i: ℕ): Bool
+    failed ⇔ false
+{
+    if i ∉ indices(xs) then false
+    else if anyPart(p, xs[i].parts, 0) then true
+    else anyCase(p, xs, i + 1)
+}
+
+fn anyPart(p: meaning.Program, xs: Seq[names.Term], i: ℕ): Bool
+    failed ⇔ false
+{
+    if i ∉ indices(xs) then false
+    else if isConditional(p, xs[i]) then true
+    else anyPart(p, xs, i + 1)
 }
 
 fn isRepeated(xs: Seq[meaning.Boundary], b: meaning.Boundary, i: ℕ, count: ℕ): Bool
@@ -488,12 +582,15 @@ fn provided(p: meaning.Program, ty: names.Term, w: Writing): Writing
     failed ⇔ false
 {
     let name: Text ≔ typeName(ty)
+    let base: Seq[names.Term] ≔ if isSubset(ty) then shape.partsOf(ty) else []
     if isAmong(w.done, name, 0) then w
+    else if 0 ∈ indices(base) then provided(p, base[0], w)
     else match carried(p, ty) {
         Hidden ↦ written(w, name, "\n" ++ ended(name, "typedef const struct " ++ name ++ "__Value *"))
         Listed(item) ↦ if name = "Wheel_Texts" then w else listed(name, item, provided(p, item, w))
         Placed(item) ↦ if name = "Wheel_Texts" then w else listed(name, item, provided(p, item, w))
         Whole(_) ↦ numbered(w)
+        Ranged(_, _, _) ↦ numbered(w)
         Truth ↦ numbered(w)
         Fields(xs) ↦
             if isElsewhere(ty, w.file) then fromOther(ty, w)

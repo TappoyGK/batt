@@ -41,6 +41,7 @@ fn withClaim(b: Base, x: code.Claim): Base
             definitions ≔ b.definitions, functions ≔ b.functions, keyed ≔ b.keyed
             counted ≔ b.counted ++ [termOf(b, empty, m)], natural ≔ b.natural
         }
+        code.Declared(_, _) ↦ b
         code.Natural(n) ↦ Base {
             definitions ≔ b.definitions, functions ≔ b.functions, keyed ≔ b.keyed, counted ≔ b.counted
             natural ≔ b.natural ++ [termOf(b, empty, n)]

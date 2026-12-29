@@ -91,6 +91,32 @@ enum { WH_BLOCK = 64 };
         for (size_t k = start; odd && k < end; k++) items[k] = wh_out_int(a[k]);
     }
 }
+// Numbers with declared bounds, which have a C type of their own.
+#define WH_OUTSIDE(n, low, high) ((n) < (int64_t)(low) || (n) > (int64_t)(high))
+[[maybe_unused, noreturn, gnu::cold, gnu::noinline]] static void wh_outside(void) { wh_stop("a number from C is outside the bounds it is declared with"); }
+#define WH_IN_RANGED(to, a, low, high) \
+    do { \
+        bool odd = false; \
+        for (size_t i = 0; i < a.len; i++) { \
+            const int64_t n = a.items[i]; \
+            odd |= (n < (int64_t)(low)) | (n > (int64_t)(high)); \
+            to[i] = wh_small(n); \
+        } \
+        if (odd) wh_outside(); \
+    } while (false);
+#define WH_OUT_PLACED_RANGED(to, a) \
+    do { \
+        bool odd = false; \
+        for (size_t i = 0; i < a.len; i++) { \
+            odd |= a.items[i].key.small != (int64_t)i; \
+            to[i] = (typeof(*to))a.items[i].value.small; \
+        } \
+        for (size_t i = 0; odd && i < a.len; i++) { \
+            if (!wh_is_index(a.items[i].key, a.len)) wh_stop("a result for C has a key that is no position"); \
+            to[a.items[i].key.small] = (typeof(*to))a.items[i].value.small; \
+        } \
+    } while (false);
+
 // Those of a map whose keys are the positions, which are in order as a rule.
 #define WH_OUT_PLACED(items, a) \
     for (size_t i = 0; i < a.len;) { \

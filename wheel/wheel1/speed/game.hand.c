@@ -42,13 +42,17 @@ void take(void) {
     pending = 0;
 }
 
-void mix(const int32_t *block, size_t n, int64_t *out) {
+void mix(const Sample *block, size_t n, Mixed *out) {
     if (n == 0) abort();
     bool low = held.hp[0] <= 8 || held.hp[1] <= 8;
     // 発音の和は、取得せずに 2 億回以上続けて撃たない限り 31 ビットに収まる。
     if (taken >= INT32_MAX) abort();
     int32_t gain = (int32_t)taken + (low && !over(&held));
-    for (size_t i = 0; i < n; i++) out[i] = (int64_t)gain * block[i];
+#ifdef RANGED
+    // 65535 で飽和するので、積は 32 ビットに収まる。
+    if (gain > 65535) gain = 65535;
+#endif
+    for (size_t i = 0; i < n; i++) out[i] = (Mixed)gain * block[i];
 }
 
 #define LABEL(x, y, text, ink) label(x, y, text, sizeof text - 1, ink)

@@ -576,7 +576,8 @@ def headers(wheel, base):
                ("a case with a set", "type T ≔ A(Set[ℤ])\neffect Fs\nfn Fs!get(p: Text): T\n", 3),
                ("a type with itself", "type T ≔ A | B(Seq[T])\neffect Fs\nfn Fs!get(p: Text): T\n", 3),
                ("positions of an argument", "effect Fs\nfn Fs!get(p: Seq[ℤ]): (indices(p) → ℤ)\n", 3),
-               ("a condition", "type T ≔ { t ∈ Text | t ≠ \"\" }\neffect Fs\nfn Fs!get(p: T): Text\n", 3),
+               ("a condition on what C is given", "type T ≔ { t ∈ Text | t ≠ \"\" }\neffect Fs\nfn Fs!get(p: T): Text\n", 0),
+               ("a condition on what C gives", "type T ≔ { t ∈ Text | t ≠ \"\" }\neffect Fs\nfn Fs!get(p: Text): T\n", 3),
                ("two parts", "type T ≔ A(Text, Text)\neffect Fs\nfn Fs!get(p: Text): T\n", 0), ("a type that no function uses", "type Odd ≔ A(ℤ)\neffect Fs\nfn Fs!get(p: Text): Text\n", 0),
                ("a type that is not there", "effect Fs\nfn Fs!get(p: T): Text\n", 1)]
     for name, source, want in refused:

@@ -5,8 +5,9 @@ use names
 // 名前の _ は利用者の名前どうしをつなぎ、__ の後ろはこの処理系が付けた役割を表す。
 
 // 境目を越えられる値。Whole は整数で、ℕ なら true。Placed は、引数の列の位置から値への写像。
+// Ranged は、両端の決まった整数。C の型の幅と、C で書いた下限と上限。
 // Hidden は、アプリが選び、C からは中身が見えない型。Foreign は、C での形を決めていない型。
-type Carried ≔ PlainText | Whole(Bool) | Truth | Listed(names.Term) | Placed(names.Term) | Fields(Seq[Field]) | Cases(Seq[Case]) | Hidden | Foreign
+type Carried ≔ PlainText | Whole(Bool) | Ranged(Text, Text, Text) | Truth | Listed(names.Term) | Placed(names.Term) | Fields(Seq[Field]) | Cases(Seq[Case]) | Hidden | Foreign
 
 record Field {
     label: Text

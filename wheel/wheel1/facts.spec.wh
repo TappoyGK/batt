@@ -1,4 +1,5 @@
 use names
+use span
 
 // 本体の一つの経路で、値について分かっていること。経路が進むと増えるだけで減らない。
 // 値は番号で表す。同じ値だと分かった番号は、分かっていることを共有する。
@@ -178,4 +179,11 @@ fn proves(f: Facts, x: Formula): Bool
 
 // 終わった経路の後を f から続ける。経路で作った番号は残し、そこで分かったことは残さない。
 fn leave(f: Facts, path: Facts): Facts
+    failed ⇔ false
+
+// 一つの値だけについての条件から分かる、整数の範囲
+fn rangeOf(f: Facts, v: ℕ): span.Span
+    failed ⇔ false
+
+fn inSpan(f: Facts, v: ℕ, x: span.Span): Facts
     failed ⇔ false

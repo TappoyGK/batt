@@ -1,0 +1,5 @@
+use meaning
+
+// 範囲から 64 ビットに収まると分かる整数の演算に、型 int64 を付ける。C では、収まるかを調べない。
+fn fitted(p: meaning.Program): meaning.Program
+    failed ⇔ false

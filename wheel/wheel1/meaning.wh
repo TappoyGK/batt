@@ -9,6 +9,7 @@ use parser
 use scope
 use shape
 use solve
+use span
 use source
 use spelling
 use tree
@@ -557,8 +558,29 @@ fn itemsMembership(c: Context, x: Got, t: names.Term, item: names.Term, p: Path)
         let v: facts.Valued ≔ facts.opaque(n.facts)
         if facts.compare(v.facts, n.value, zero.value) = facts.Equal then Holds(facts.Always(true), knowing(p, v.facts))
         else
-            let Proven(yes, q) ≔ allMade(c, x.value, item, 0, p)?
-            if yes then Holds(facts.Always(true), q) else Holds(facts.Is(v.value, true), knowing(p, v.facts))
+            let Proven(yes, q) ≔ allTyped(c, facts.classOf(p.known, x.value).types, item, 0, p)?
+            if yes then Holds(facts.Always(true), q)
+            else itemsMade(c, x, item, v, q)
+}
+
+// 列の要素の型がどれも t に属すると分かっているか。types は列の属する型。
+fn allTyped(c: Context, types: Seq[names.Term], t: names.Term, i: ℕ, p: Path): Step
+    failed ⇔ false
+{
+    if i ∉ indices(types) then Proven(false, p)
+    else if let item: names.Term ≔ itemOf(types[i]) then
+        let v: facts.Valued ≔ facts.any(p.known)
+        let Next(q) ≔ learn(c, v.value, item, knowing(p, v.facts))?
+        let Proven(yes, r) ≔ proveMember(c, v.value, t, q)?
+        if yes then Proven(true, apart(p, r)) else allTyped(c, types, t, i + 1, apart(p, r))
+    else allTyped(c, types, t, i + 1, p)
+}
+
+fn itemsMade(c: Context, x: Got, item: names.Term, v: facts.Valued, p: Path): Step
+    failed ⇔ false
+{
+    let Proven(yes, q) ≔ allMade(c, x.value, item, 0, p)?
+    if yes then Holds(facts.Always(true), q) else Holds(facts.Is(v.value, true), knowing(p, v.facts))
 }
 
 fn allMembers(c: Context, xs: Seq[ℕ], ty: names.Term, t: names.Term, i: ℕ, out: facts.Formula, p: Path): Step
@@ -1250,7 +1272,10 @@ fn picked(ty: names.Term, test: code.Value, a: Got, first: Path, b: Got, second:
     let s: Path ≔ numbered(left(r, second))
     let natural: Bool ≔ ty = names.Word("ℤ") ∧ isNatural(first, a.value) ∧ isNatural(second, b.value)
     let v: facts.Valued ≔ facts.opaque(s.known)
-    One(plainGot(ty, v.value, code.Variable(s.numbers)), does(knowing(s, if natural then facts.asNatural(v.facts, v.value) else v.facts),
+    let known: facts.Facts ≔ if natural then facts.asNatural(v.facts, v.value) else v.facts
+    // どちらの枝の値も入る範囲
+    let range: span.Span ≔ if ty = names.Word("ℤ") then span.either(facts.rangeOf(first.known, a.value), facts.rangeOf(second.known, b.value)) else span.all()
+    One(plainGot(ty, v.value, code.Variable(s.numbers)), does(knowing(s, facts.inSpan(known, v.value, range)),
         code.Pick(code.Slot { id ≔ s.numbers, ty ≔ ty }, test, code.Side { steps ≔ first.steps, value ≔ a.term },
             code.Side { steps ≔ second.steps, value ≔ b.term })))
 }
@@ -2854,7 +2879,7 @@ fn binding(c: Context, x: typed.Expr, pattern: typed.Pattern, passes: Bool, p: P
             else
                 let Typed(t, q0) ≔ settle(c, types[0], c.locals, [], q)?
                 let Next(r) ≔ receive(c, y, t, "let", x.at, [], q0)?
-                bound(c, y, flags[0], r)
+                if flags[0] ∧ ¬c.plain ∧ isFinite(c, t) then declaredAs(y, t, r) else bound(c, y, flags[0], r)
         typed.OfCode(flags) ↦
             let One(n, r) ≔ numberOf(y, q)?
             bound(c, n, 0 ∈ indices(flags) ∧ flags[0], r)
@@ -2866,6 +2891,14 @@ fn binding(c: Context, x: typed.Expr, pattern: typed.Pattern, passes: Bool, p: P
             else openCase(c, z, module, ty, name, flags, r)
         typed.Anything ↦ unsupported(c, "this pattern", x.at)
     }
+}
+
+// 範囲を付けて宣言した変数。後の段階が範囲を使えるよう、宣言した型を残す。
+fn declaredAs(x: Got, t: names.Term, p: Path): Step
+    failed ⇔ false
+{
+    let q: Path ≔ numbered(p)
+    Opened([Got { ty ≔ x.ty, value ≔ x.value, term ≔ code.Variable(q.numbers), formula ≔ x.formula }], does(q, code.Set(code.Slot { id ≔ q.numbers, ty ≔ t }, x.term)))
 }
 
 fn bound(c: Context, x: Got, named: Bool, p: Path): Step
@@ -3299,9 +3332,26 @@ fn claims(c: Context, x: Got, t: names.Term, p: Path): Seq[code.Claim]
     failed ⇔ false
 {
     let xs: Seq[names.Term] ≔ shape.partsOf(t)
-    if holdsNaturals(c, t) then [code.Natural(x.term)]
+    if isRanged(c, t) then [code.Declared(x.term, t)] ++ (if holdsNaturals(c, t) then [code.Natural(x.term)] else [])
+    else if holdsNaturals(c, t) then [code.Natural(x.term)]
     else if ¬isMap(t) ∨ 0 ∉ indices(xs) ∨ 1 ∉ indices(xs) then []
     else (if isNode(t, "→") then keyed(x, xs[0], p) else []) ++ (if holdsNaturals(c, xs[1]) then [code.Counted(x.term)] else [])
+}
+
+// 両端の決まった整数の型か、その列
+fn isRanged(c: Context, t: names.Term): Bool
+    failed ⇔ false
+{
+    if isFinite(c, t) then true
+    else if let y: names.Term ≔ aliasOf(c, t) then isRanged(c, y)
+    else if let item: names.Term ≔ itemOf(t) then isFinite(c, item)
+    else false
+}
+
+fn isFinite(c: Context, t: names.Term): Bool
+    failed ⇔ false
+{
+    span.isFinite(span.ofType(definitions(c), t))
 }
 
 fn keyed(x: Got, t: names.Term, p: Path): Seq[code.Claim]
