@@ -41,7 +41,7 @@ def finite():
 
 def private():
     points = Search("points")
-    wrong = change(points, "health.wh/points.wh", "Hp(n) ↦ n", "Hp(n) ↦ 0")
+    wrong = change(points, "health.wh/points.wh", "Hp(n) ↦ n", "Hp(_) ↦ 0")
     result = Search("points", changes=wrong).run()
     assert result.status == "counterexample" and result.witness == ((1,), ())
     weak = {k: v.replace("    post h = Hp(result)\n", "") for k, v in wrong.items()}

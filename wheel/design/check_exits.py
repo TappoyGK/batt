@@ -19,6 +19,18 @@ from names import Scope
 HEADER, BRANCHES, CHOICE = BLOCK.findall(document("spec/07-evaluation"))
 
 
+def patterns():
+    source, = (s for s in BLOCK.findall(document("spec/02-expressions")) if s.startswith("type Door ≔"))
+    scope = Scope(provide({"m.spec.wh": "", "m.wh": source}), "m.wh")
+    fn, = (d for d in scope.unit.declarations if d.name == "canEnter")
+    body = scope.term(fn.body, scope.routine(fn)[1])
+    opened, closed, locked = (scope.lookup(name, "value") for name in ("Open", "Closed", "Locked"))
+    for door, n, expected in ((Case(opened), 3, True), (Case(closed), 3, False),
+                              (Case(locked, (2,)), 2, True), (Case(locked, (2,)), 3, False)):
+        assert receive(Evaluation().body(body, ((door, n),))) is expected
+    print("patterns: canEnter distinguishes Open, Closed and both key comparisons")
+
+
 def choice_body():
     files = {
         "store.tx.wh": "tx Source { fn read(): ℕ }",
@@ -296,7 +308,7 @@ def payments():
 def violations():
     # 戻り値が同じでも、出口を変えれば詰め替え前に transfer の post に反する。
     wrong = transfer_program(("payment.wh", "fail ledger.Err(e)", "ret ledger.Err(e)"))
-    paid = transfer_program(("checkout.wh", "↦ Declined(e)", "↦ Paid"))
+    paid = transfer_program(("checkout.wh", "ledger.Err(e) ↦ Declined(e)", "ledger.Err(_) ↦ Paid"))
     for program, entry, blame in ((wrong, "settle", "transfer"), (wrong, "submit", "transfer"),
                                   (paid, "settle", "settle")):
         initial = State(10, 2)
@@ -316,6 +328,7 @@ def violations():
 if __name__ == "__main__":
     if not __debug__:
         raise SystemExit("Run without -O so that assertions are checked.")
+    patterns()
     branches()
     absence()
     explicit_exit()

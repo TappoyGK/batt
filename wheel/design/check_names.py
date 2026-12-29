@@ -2,6 +2,7 @@
 import argparse
 from pathlib import Path
 
+from check_expressions import parse
 from check_lexical import ROOT
 from check_modules import InvalidModule, SPECIAL
 from names import GeneratedIdentifier, Package, Scope
@@ -205,6 +206,39 @@ def check_scopes():
     print("scopes: fresh bindings, if let, match, aggregate and lexical shadowing OK")
 
 
+def check_patterns():
+    header = """type Door ≔ Open | Closed | Locked(ℕ)
+type Event ≔ Changed(Door) | Same
+fn Other(): Door
+"""
+    scope = Scope(public({"m.spec.wh": "use building\n" + header, "building.spec.wh": header}), "m.spec.wh")
+
+    def resolve(source):
+        return scope.term(parse(source, body=True), {"x": ("local", 0), None: 1})
+
+    opened = ("value", "m.spec.wh", "Open")
+    changed = ("value", "m.spec.wh", "Changed")
+    other = ("value", "building.spec.wh", "Open")
+    match = resolve("match x { (Changed(Open), building.Open) ↦ true\npair ↦ pair = x }")[1][1]
+    assert match[2][1] == ("tuple", ("case", changed, opened), other)
+    assert match[3][1] == ("bind", 0)
+    assert match[3][2] == ("body", ("tail", ("=", ("local", 1), ("local", 0))))
+    resolve("let Changed(x) ≔ x?\nx")
+    resolve("let (X: Door, y: Door) ≔ x\nX")
+    resolve("match x { Locked(k) ↦ let _: { n ∈ ℕ | n ≤ k } ≔ 0\ntrue }")
+    resolve("match x { Locked(_) ↦ true }")
+    reject("unknown value Opne", resolve, "match x { (Opne, _) ↦ true }")
+    reject("expected case", resolve, "match x { Other ↦ true }")
+    reject("duplicate binding", resolve, "match x { (a, a) ↦ a }")
+    for source in ("match x { (open, _) ↦ true }", "match x { Locked(open) ↦ x.open }",
+                   "match x { Locked(open) ↦ let open: ℕ ≔ 0\nopen }",
+                   "match x { Locked(open) ↦ 0\nopen ↦ open }",
+                   "let Changed(open) ≔ x?\nx", "if let Changed(open) ≔ x then x else x",
+                   "Other() fail { Changed(open) ↦ Closed }"):
+        reject(f"unused pattern variable open at byte {source.encode().index(b'open')}", resolve, source)
+    print("patterns: nested cases, qualified references, bindings, shadowing and unused variables OK")
+
+
 def check_generated_identifiers():
     ledger = """record LedgerState { label: Text }
 tx Ledger {
@@ -258,6 +292,7 @@ if __name__ == "__main__":
         check_signatures()
         check_platforms()
         check_scopes()
+        check_patterns()
         check_generated_identifiers()
         check_examples()
     else:

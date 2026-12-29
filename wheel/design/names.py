@@ -60,6 +60,13 @@ def declare(env, names):
     return result
 
 
+def check_used(unused):
+    if unused:
+        name = next(iter(unused.values()))
+        where = f" at byte {name.byte}" if hasattr(name, "byte") else ""
+        raise InvalidModule(f"unused pattern variable {name}{where}")
+
+
 @dataclass(frozen=True)
 class GeneratedIdentifier:
     """処理系生成識別子。表示名を利用者の宣言の検索に使わない。"""
@@ -366,29 +373,44 @@ class Scope:
                     self.pkg.data["field", identity, name] = derived
         self.pkg.data[identity] = fields
 
-    def pattern(self, pat, env, names, *, root=True):
-        if pat in ("_", "none"):
-            return pat
-        if isinstance(pat, str):
-            if root:
-                return self.lookup(pat, "value")
-            names.append(pat)
-            return ("bind", len(names) - 1)
-        if pat[0] == ".":
-            return self.term(pat, env)
-        if pat[0] == ":":
-            return (":", self.pattern(pat[1], env, names, root=False), self.term(pat[2], env, "type"))
-        if pat[0] == "case":
-            head = ("case", self.term(pat[1], env))
-            parts = pat[2:]
-        else:
-            head, parts = ("tuple",), pat[1:]
-        return (*head, *(self.pattern(p, env, names, root=False) for p in parts))
+    def bind(self, pat, env, unused):
+        names, variables = [], []
 
-    def bind(self, pat, env):
-        names = []
-        tree = self.pattern(pat, env, names)
-        return tree, declare(env, names)
+        def slot(name):
+            if name == "_":
+                return name
+            names.append(name)
+            return ("bind", len(names) - 1)
+
+        def constructor(path):
+            ref = self.term(path, env)
+            require(ref == "Code" or self.pkg.kinds.get(ref) == "case", f"expected case {path}")
+            return ref
+
+        def pattern(p):
+            if p in ("_", "none"):
+                return p
+            if isinstance(p, str):
+                if p[0].isupper():
+                    return constructor(p)
+                variables.append(p)
+                return slot(p)
+            if p[0] == ".":
+                return constructor(p)
+            if p[0] == ":":
+                return (":", slot(p[1]), self.term(p[2], env, "type"))
+            if p[0] == "case":
+                return ("case", constructor(p[1]), *map(pattern, p[2:]))
+            return ("tuple", *map(pattern, p[1:]))
+
+        tree = pattern(pat)
+        local = declare(env, names)
+        # 同名の変数を区別し、別の枝で同じ番号を使っても参照を混ぜない。
+        for name in variables:
+            index = local[name][1]
+            unused[index] = name
+            local["pattern", index] = unused
+        return tree, local
 
     def domain(self, node, env):
         # ∈ の右の Seq[T] と buckets[i] は式の構文木ではどちらも index。
@@ -416,7 +438,10 @@ class Scope:
         """束縛名を位置に置き換え、別名を宣言元に戻す。項目名はそのまま残す。"""
         if isinstance(node, str):
             if node in env:
-                return env[node]
+                ref = env[node]
+                if ref[0] == "local" and ("pattern", ref[1]) in env:
+                    env["pattern", ref[1]].pop(ref[1], None)
+                return ref
             if node in self.shared:
                 actual = self.shared[node]
                 require(actual[0] != "limit", f"effect used as type {node}")
@@ -481,24 +506,31 @@ class Scope:
             name, base, predicate = parts
             return ("subset", self.term(base, env, "type"), self.term(predicate, declare(env, [name])))
         if tag in ("body", "steps"):
-            items = []
+            items, unused = [], {}
             for part in parts:
                 if part[0] in ("let", "let?"):
                     value = self.term(part[2], env)
-                    pat, env = self.bind(part[1], env)
+                    pat, env = self.bind(part[1], env, unused)
                     items.append((part[0], pat, value))
                 else:
                     items.append(self.term(part, env))
+            check_used(unused)
             return (tag, *items)
         if tag == "if" and parts[0][0] == "let":
             _, pattern, value = parts[0]
-            pat, local = self.bind(pattern, env)
-            return (tag, ("let", pat, self.term(value, env)), self.term(parts[1], local), self.term(parts[2], env))
+            unused = {}
+            pat, local = self.bind(pattern, env, unused)
+            condition = ("let", pat, self.term(value, env))
+            yes = self.term(parts[1], local)
+            check_used(unused)
+            return (tag, condition, yes, self.term(parts[2], env))
         if tag in ("match", "convert"):
             arms = []
             for _, pattern, body in parts[1:]:
-                pat, local = self.bind(pattern, env)
+                unused = {}
+                pat, local = self.bind(pattern, env, unused)
                 arms.append(("↦", pat, self.term(body, local)))
+                check_used(unused)
             return (tag, self.term(parts[0], env), *arms)
         if tag in ("∈", "∉"):
             return (tag, self.term(parts[0], env), self.domain(parts[1], env))

@@ -99,6 +99,14 @@ class Reader:
             node = (".", node, self.name())
         return node
 
+    def case_name(self, *, qualified=False):
+        name = self.path() if qualified else self.name()
+        # 修飾名の末尾だけを調べる。区切りの点は修飾名を続けない。
+        last = self.tokens[self.i - 1]
+        if not last.spelling[0].isupper():
+            raise Invalid("expected case name", last.start, last.line, last.column)
+        return name
+
     def series(self, read):
         items = [read()]
         while self.eat(","):
@@ -292,6 +300,9 @@ class Reader:
         self.take(CLOSE[opener])
         return (kind, *entries)
 
+    def pattern_variable(self):
+        return self.token.kind == "name" and self.at()[0].islower() and self.at(1) != "."
+
     def pattern(self):
         if self.eat("_"):
             return "_"
@@ -301,10 +312,13 @@ class Reader:
             rest = self.series(self.pattern)
             self.take(")")
             return ("tuple", first, *rest)
+        if self.pattern_variable():
+            start = self.token.start
+            return Located(self.name(), start)
         return self.case()
 
     def case(self):
-        name = self.path()
+        name = self.case_name(qualified=True)
         if not self.eat("("):
             return name
         args = self.series(self.pattern)
@@ -489,7 +503,7 @@ class Reader:
             self.take(",")
             target = ("tuple", first, *self.series(self.typed))
             self.take(")")
-        elif self.at(1) == ":":
+        elif self.at(1) == ":" or self.pattern_variable():
             target = self.typed()
         else:
             target = self.case()
@@ -601,13 +615,29 @@ def check_boundaries():
     assert parse("p ∧ q ∧ r ∨ s or t") == parse("(((p ∧ q) ∧ r) ∨ s) or t")
     assert parse("∑(i ∈ s) x[i] × y") == parse("(∑(i ∈ s) x[i]) × y")
     assert parse("match x { A ↦ a }")[1] == "x"
+    assert parse("match x { pair ↦ pair }")[2][1] == "pair"
+    assert parse("match x { (building.Open, Locked(k)) ↦ k }")[2][1] == (
+        "tuple", (".", "building", "Open"), ("case", "Locked", "k"))
+    assert body("let building.Locked(k) ≔ x?\nk")[1][1] == ("case", (".", "building", "Locked"), "k")
+    assert body("let Upper: T ≔ x\nUpper")[1][1] == (":", "Upper", "T")
+    for source, at in (("match x { building.open ↦ 0 }", "open"),
+                       ("match x { building. ↦ 0 }", "building"),
+                       ("let v≔ facts.Valued ≔ x\nv", "≔")):
+        try:
+            body(source)
+        except Invalid as error:
+            assert error.offset == source.encode().index(at.encode()), (source, error)
+        else:
+            raise AssertionError(source)
     assert parse("match C { v ≔ x } { A ↦ a }")[1][0] == "record"
     assert parse("{ x ↦ x }")[0] == "map" and parse("{ (x ↦ x) }")[0] == "set"
     assert parse("tx db as s { s!read(k) or s!fallback(k) }")[0] == "transaction"
     assert parse("tx a as s { s!read(k) } or tx b as s { s!read(k) }")[0] == "or"
     assert parse("∀x ∈ s. p(x) ⇒ q") != parse("(∀x ∈ s. p(x)) ⇒ q")
     assert parse("max(0, w.hp[p] − ∑(b ∈ hits | target[b] = p) power[b])")[3][2][1][-1][0] == "="
-    for expr in ("f\n(a)", "f\n[i]", "a\n− b", "x = ¬p", "a +", "if p then a",
+    for expr in ("match x { locked(k) ↦ k }", "match x { Changed(locked(k)) ↦ k }",
+                 "match x { building.open ↦ true }", "f() fail { err.bad(_) ↦ Bad }",
+                 "f\n(a)", "f\n[i]", "a\n− b", "x = ¬p", "a +", "if p then a",
                  "∀x ∈ r.items.x.ok", "x ↦", "f(g()?)", "x?", "f() fail { E ↦ ret Ok }",
                  "if let x: T ≔ f()? then x else 0", "f() fail { E ↦ fail F }",
                  "f() fail { E ↦ if p then ret Ok else Bad }",
@@ -617,7 +647,8 @@ def check_boundaries():
                  "record(x)", "use(x)", "none = x", "[none]", "{a, b ↦ c}", "(x,)",
                  "match x { A ↦ a B ↦ b }", "tx db as s { let x: T ≔ 1 }", "tx db as s { }", "tx { 0 }", "f(_)"):
         reject(expr)
-    for source in ("let x: T ≔ f()", "let x: T ≔ f()? or g()\nx", "let x: T ≔ f()??\nx",
+    for source in ("let v ≔ x\nv", "let locked(k) ≔ x\nk", "let building.open ≔ x\nx",
+                   "let x: T ≔ f()", "let x: T ≔ f()? or g()\nx", "let x: T ≔ f()??\nx",
                    "let x: T ≔ f()\n?\nx", "let x: T ≔ a x", "g()\nf()", "ret\nx",
                    "fail\nErr(e)", "ret x\ny", "let x: T ≔ none\nx", "ret _", "assert x", "let a: Seq[] ≔ xs\na"):
         reject(source, body=True)

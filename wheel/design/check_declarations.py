@@ -161,7 +161,7 @@ class FileReader(Reader):
 
     def definition(self):
         def variant():
-            name = self.name()
+            name = self.case_name()
             if not self.eat("("):
                 return ("case", name)
             items = self.series(self.annotation)
@@ -354,6 +354,7 @@ def check_boundaries():
     invalid = {
         ".spec.wh": (
             "use target\non viewer", "use f.g", "use m as entry", "on a\non b",
+            "type Door ≔ open | Closed", "type Door ≔ Open | locked(ℕ)",
             "type Arg ≔ One(T) |\nfn f(): T", "fn f(): T { x }", "fn f(): T\n≔ x",
             "fn f(): T\nuse other", "fn f(): T fn g(): T", "fn f(): T\npost result =",
             "fn f(): fn(x: ℕ): ℕ\nfailed ⇔ false", "fn (+)(x, y: T): T", "fn (=)(x: T, y: T): Bool",

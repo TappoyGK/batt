@@ -407,7 +407,7 @@ impl fn settle(s: tx ledger.Ledger; t: ledger.Request): Outcome
 | --- | --- |
 | `ledger.Err(e) ↦ Declined(e)` | `fail Declined(e)`。決済の契約を満たす |
 | `ledger.Err(e) ↦ ret Paid` | 構文で拒否。詰め替えの右辺から正常終了できない |
-| `ledger.Err(e) ↦ Paid` | 出口は `fail Paid`。決済の `post failed ⇔ result ≠ Paid` に反するので拒否 |
+| `ledger.Err(_) ↦ Paid` | 出口は `fail Paid`。決済の `post failed ⇔ result ≠ Paid` に反するので拒否 |
 
 `Paid` という名前には特別な意味を持たせない。この契約を外した場合、`fail Paid` も取引を取り消すが、値だけを見た利用側は決済が成立したと誤認し得る。成功を表す値と正常終了を対応させたい関数は、公開仕様でその関係を約束する。
 

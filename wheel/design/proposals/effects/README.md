@@ -135,6 +135,7 @@ Wheel_fs_ReadResult__Exit Wheel_viewer__Entry_openFile(
 | `fs.Fs` | 提供者の不完全型へのポインタ。プラットフォームが呼び出し中の生存を保証する。同じ型の実体を二つ渡せる。Wheel の値として保存したり返したりできない |
 | `Text` | `Wheel_Text` は `bytes` と `const unsigned char *data`。正しい UTF-8 のバイト数。終端文字は不要で、本文に U+0000 を含められる。Wheel の `len` は Unicode スカラー値の個数 |
 | `Seq[Text]` | `Wheel_Texts` は要素数 `len` と `const Wheel_Text *items`。外側と各要素で寿命の規則を守る。長さ 0 ならポインタは NULL でもよい |
+| `ℚ` と `ℚ` を基底とする型 | [有理数の受け渡し](#有理数の受け渡し)に従い、分子と分母をそれぞれ `Wheel_Int` で渡す |
 | 選択型 | 宣言順のタグと、そのケースだけに対応するデータ。`Data(t)` は `tag = Wheel_fs_ReadResult__Case_Data` と `as_Data = t`。引数のない `NotFound` はタグだけを読む |
 | 出口 | `failed`、`defined`、結果型の `value`。`defined` が偽のとき `value` を読まない。`or none` のない宣言で不在を渡すのは提供者の違反 |
 
@@ -146,6 +147,42 @@ Wheel_fs_ReadResult__Exit Wheel_viewer__Entry_openFile(
 | `fail none` | true | false | なし |
 
 `readFile` は `or none` を宣言していない。三つのケースについてそれぞれ正常と異常があり、六通りの組合せを許す。今回の `disk.c` はファイルが存在しなければ `ret NotFound`、不正な UTF-8 なら `fail ReadError("read failed")` を選ぶ。別の提供者が `fail NotFound` を返すこともできる。ケース名と終了方法を結びつけるには、提供者が `post` にその関係を明記する必要がある。外部実装が契約を守ることは引き続き信用する。
+
+### 有理数の受け渡し
+
+**初版の決定。** C と共有する入口・外部操作の値引数と結果には `Wheel_Rational` を使う。レコードの項目、ケースの中身、列の要素でも同じ型を使う。処理系は共通ヘッダー [wheel/wheel1/include/numbers.h](../../../wheel1/include/numbers.h) の `Wheel_Int` に続けて次の二つを提供する。コンパイラは有理数を使う公開宣言から作る C ヘッダーで `numbers.h` を取り込む。アプリごとに型を再定義しない。
+
+```c
+typedef struct {
+    Wheel_Int numerator;
+    Wheel_Int denominator;
+} Wheel_Rational;
+
+typedef struct {
+    bool failed, defined;
+    Wheel_Rational value;
+} Wheel_Rational__Exit;
+```
+
+`numerator` は分子、`denominator` は分母。どちらも符号付き多倍長整数で、64 ビットに収まれば `small`、収まらなければ `large` が指す桁を使う。`Wheel_Rational__Exit` は結果そのものが有理数の呼び出しで、正常・異常と値の有無を一緒に返すための型である。`defined` が偽なら `value` は読まず、分母の検査もしない。
+
+例えばプラットフォーム作者が 0.375 を入口に渡すとき、引数を次のように書ける。
+
+```c
+Wheel_Rational speed = {
+    .numerator = { .small = 3 },
+    .denominator = { .small = 8 }
+};
+```
+
+| 向き | 処理系が保証すること |
+| --- | --- |
+| C から Wheel | 分母が 0 なら境界での契約違反として停止する。未約分の値と負の分母を受け入れ、正の分母を持つ既約分数に直す。例えば `6/16` は `3/8`、`6/−18` は `−1/3` になる |
+| Wheel から C | 常に正の分母を持つ既約分数を渡す。整数 n は `n/1`、ゼロは `0/1` となる |
+
+分母 0 は `fail` や不在を表さない。例えば C のゼロ初期化だけで作った `Wheel_Rational` は、値が必要な位置には渡せない。分子・分母の桁の保持には[引数と結果の寿命](#いつまで保持できるか)の規則をそれぞれ適用する。
+
+[刻み](../../spec/06-operations.md#刻み)の基底が `ℚ` の場合も実際の値を渡す。例えば `2⁻⁷ × ℤ` の 0.375 は `3/8` として渡す。処理系内部で刻みの個数 48 として保持する場合も C 側での意味は変わらない。C からの値は正規化してから宣言した刻みや範囲への所属を検査し、丸めない。`1/3` はこの刻みに属さない。`ℤ` を基底とする型には従来の整数の規則を使う。
 
 ### C の名前
 

@@ -42,13 +42,29 @@ def bind(pattern, end):
             return () if slot == "_" else (value,)
         case ("value", _, _):
             return () if value == Case(pattern) else None
-        case ("case", ref, "_"):
-            return () if isinstance(value, Case) and value.ref == ref and len(value.fields) == 1 else None
-        case ("case", ref, ("bind", 0)):
-            return value.fields if isinstance(value, Case) and value.ref == ref else None
+        case ("bind", _):
+            return (value,)
         case "_":
             return ()
-    raise NotImplementedError(pattern)
+        case ("case", ref, *parts):
+            if not isinstance(value, Case) or value.ref != ref:
+                return None
+            fields = value.fields
+        case ("tuple", *parts):
+            if not isinstance(value, tuple):
+                return None
+            fields = value
+        case _:
+            raise NotImplementedError(pattern)
+    if len(parts) != len(fields):
+        return None
+    additions = []
+    for part, field in zip(parts, fields):
+        bound = bind(part, normal(field))
+        if bound is None:
+            return None
+        additions.extend(bound)
+    return tuple(additions)
 
 
 class Evaluation:
@@ -129,6 +145,8 @@ class Evaluation:
                 return normal(natural(token))
             case ("local", index):
                 return normal(env[index])
+            case ("=", left, right):
+                return normal(receive(self.expr(left, env)) == receive(self.expr(right, env)))
             case ("value", _, _) if node in self.constructors:
                 return normal(Case(node))
             case (".", base, name):
