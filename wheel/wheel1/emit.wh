@@ -2016,7 +2016,7 @@ fn subsetsFrom(c: Context, out: Text, i: ℕ): Text
     if i ∉ indices(xs) then out
     else
         let start: Text ≔ line(out ++ "\n", 0, subsetHead(c, i, xs[i].base) ++ " {")
-        let base: Text ≔ line(start, 1, "if (!" ++ member(c, xs[i].base, "v1") ++ ") return false;")
+        let base: Text ≔ if names.same(xs[i].base, xs[i].ty) then start else line(start, 1, "if (!" ++ member(c, xs[i].base, "v1") ++ ") return false;")
         let range: span.Span ≔ span.ofType(c.plan.definitions, xs[i].ty)
         let body: Text ≔ if span.isExact(c.plan.definitions, xs[i].ty) ∧ span.widthOf(range) ≠ "" then inRange(range, start)
             else given(labelled(c, "s" ++ spelling.decimal(i)), xs[i].condition, base)

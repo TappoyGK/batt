@@ -78,6 +78,8 @@ record Facts {
     choices: Choices
     apart: Seq[Formula]
     impossible: Bool
+    // 値の等しさのほかに条件がない。
+    free ≔ 0 ∉ indices(rows) ∧ choices = NoChoice ∧ 0 ∉ indices(apart)
 }
 
 record Valued {
@@ -148,9 +150,7 @@ fn compare(f: Facts, a: ℕ, b: ℕ): Relation
 fn born(f: Facts, v: ℕ, id: ℕ, since: ℕ): Constant
     failed ⇔ false
 
-// 値の等しさのほかに条件がない。
-fn isFree(f: Facts): Bool
-    failed ⇔ false
+
 
 fn negation(x: Formula): Formula
     failed ⇔ false

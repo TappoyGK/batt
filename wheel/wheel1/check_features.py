@@ -15,14 +15,18 @@ import tempfile
 
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
+import amount  # noqa: E402
 from features import FEATURES, SEARCHES  # noqa: E402
 
+COMPILER = Path(sys.argv[1]).resolve() if len(sys.argv) > 1 else None
 CHAPTERS = {"01": "01-lexical.md", "02": "02-expressions.md", "03": "03-declarations.md", "04": "04-names.md", "05": "05-types.md",
             "06": "06-operations.md", "07": "07-evaluation.md", "08": "08-contracts.md", "09": "09-effects.md", "10": "10-tests.md"}
 
 
 def run(*command):
-    done = subprocess.run([str(x) for x in command], capture_output=True, text=True)
+    # 例ごとに作るプログラムは一度しか呼ばないので、使い続けるのは処理系だけにする。
+    start = amount.run if command[0] == COMPILER else subprocess.run
+    done = start([str(x) for x in command], capture_output=True, text=True)
     return done.returncode, done.stdout, done.stderr
 
 
@@ -94,7 +98,7 @@ def unseen(reasons):
 def main():
     if len(sys.argv) < 2:
         sys.exit(__doc__)
-    compiler = Path(sys.argv[1]).resolve()
+    compiler = COMPILER
     items = [(x, False) for x in FEATURES] + [(x, True) for x in SEARCHES]
     jobs = [(i, k, e, s) for i, ((_, _, examples), s) in enumerate(items) for k, e in enumerate(examples)]
     with tempfile.TemporaryDirectory(prefix="wheel-features-") as base, ThreadPoolExecutor(os.cpu_count()) as pool:

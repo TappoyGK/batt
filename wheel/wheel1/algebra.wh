@@ -32,19 +32,10 @@ fn withClaim(b: Base, x: code.Claim): Base
 {
     let empty: Env ≔ Env { all ≔ [], next ≔ 0 }
     match x {
-        code.Keyed(m, s) ↦ Base {
-            definitions ≔ b.definitions, functions ≔ b.functions
-            keyed ≔ b.keyed ++ [Domain { map ≔ termOf(b, empty, m), keys ≔ termOf(b, empty, s) }], counted ≔ b.counted, natural ≔ b.natural
-        }
-        code.Counted(m) ↦ Base {
-            definitions ≔ b.definitions, functions ≔ b.functions, keyed ≔ b.keyed
-            counted ≔ b.counted ++ [termOf(b, empty, m)], natural ≔ b.natural
-        }
+        code.Keyed(m, s) ↦ b with { keyed ≔ b.keyed ++ [Domain { map ≔ termOf(b, empty, m), keys ≔ termOf(b, empty, s) }] }
+        code.Counted(m) ↦ b with { counted ≔ b.counted ++ [termOf(b, empty, m)] }
         code.Declared(_, _) ↦ b
-        code.Natural(n) ↦ Base {
-            definitions ≔ b.definitions, functions ≔ b.functions, keyed ≔ b.keyed, counted ≔ b.counted
-            natural ≔ b.natural ++ [termOf(b, empty, n)]
-        }
+        code.Natural(n) ↦ b with { natural ≔ b.natural ++ [termOf(b, empty, n)] }
     }
 }
 
@@ -439,10 +430,7 @@ impl fn swapped(t: Term, old: Term, new: Term): Term {
         Leaf(_) ↦ t
         Made(x, xs) ↦ Made(x, swappedAll(xs, old, new))
         Choose(ty, c, yes, no) ↦ Choose(ty, swapped(c, old, new), swapped(yes, old, new), swapped(no, old, new))
-        Each(g) ↦ Each(Gathering {
-            kind ≔ g.kind, ty ≔ g.ty, out ≔ g.out, item ≔ g.item, range ≔ swapped(g.range, old, new)
-            test ≔ swapped(g.test, old, new), values ≔ swappedAll(g.values, old, new)
-        })
+        Each(g) ↦ Each(g with { range ≔ swapped(g.range, old, new), test ≔ swapped(g.test, old, new), values ≔ swappedAll(g.values, old, new) })
     }
 }
 

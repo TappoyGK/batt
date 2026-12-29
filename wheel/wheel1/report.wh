@@ -139,6 +139,7 @@ fn ruleOf(x: names.Problem): Text
         names.Contract ↦ "contract"
         names.Assertion ↦ "assert"
         names.Circular ↦ "proof"
+        names.NeedsItself ↦ "cycle"
         names.Permission ↦ "permission"
         names.Effects ↦ "effect"
         _ ↦ "type"

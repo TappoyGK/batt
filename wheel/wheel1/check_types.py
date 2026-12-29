@@ -293,7 +293,8 @@ WRITTEN = """
 (s: Only): ℤ | let Only(n) ≔ s?; n | NoAbsence
 (s: Only): ℤ | let Only(n, _) ≔ s; n | Arguments
 (t: Tree[ℤ]): Tree[ℤ] | let Fork(_, a, _) ≔ t?; a | ok
-(t: Tree[ℤ]): Tree[Bool] | let Fork(_, _, _) ≔ t?; Leaf | Unsupported
+(t: Tree[ℤ]): Tree[Bool] | let Fork(_, _, _) ≔ t?; Leaf | ok
+(t: Tree[ℤ]): Tree[Bool] | let Leaf ≔ t?; Leaf | TypeMismatch
 (n: ℤ): S or none | let Box(_, _) ≔ gone(n)?; Dot | ok
 (n: ℤ): S | let Box(_, _) ≔ gone(n)?; Dot | NoAbsence
 (c: Char): ℤ | let Code(n) ≔ c; n | ok
@@ -397,7 +398,9 @@ def written():
     for source, answer in (("type A ≔ { n ∈ ℤ | n }", "TypeMismatch"), ("type A ≔ { n ∈ ℤ | n > 0 }", "ok"),
                            ("type A ≔ B(Missing)", "Unknown"), ("type A[T] ≔ B(T) | C\ntype D ≔ E(A)", "Arity"),
                            ("type A[T] ≔ B(T) | C\ntype D ≔ E(A[ℤ])", "ok"), ("type A ≔ B({ n ∈ ℤ | n })", "TypeMismatch"),
-                           ("record A { x: ℤ, y ≔ x + 1 }", "Unsupported")):
+                           ("record A { x: ℤ, y ≔ x + 1 }", "ok"), ("record A { x: ℤ, y ≔ z + 1, z ≔ x }", "ok"),
+                           ("record A { x: ℤ, y ≔ z + 1, z ≔ y }", "NeedsItself"), ("record A { x: ℤ, y: { n ∈ ℤ | n < x } }", "ok"),
+                           ("record A { x: ℤ, y: { n ∈ ℤ | n + x } }", "TypeMismatch")):
         out.append(({"m.spec.wh": source}, ("m.spec.wh",), answer))
     return out
 

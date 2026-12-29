@@ -353,7 +353,7 @@ fn subset(s: Scope, name: lexer.Token, base: tree.Tree, condition: tree.Tree, e:
 {
     let One(b) ≔ annotation(s, base, e)?
     let One(c) ≔ value(s, condition, bind(e, name.spelling, names.Local(e.next), []))?
-    One(names.Node("subset", [b, c]))
+    One(names.Node("subset", [b, c, names.Count(e.next)]))
 }
 
 fn gives(s: Scope, x: tree.Tree, optional: Bool, limit: tree.Tree, e: Env): Found
@@ -957,10 +957,12 @@ fn membersOf(s: Scope, name: Text, members: Seq[tree.Tree], e: Env, out: Seq[Def
     membersFrom(s, name, members, 0, withMembers(s, name, xs, e), out)
 }
 
-// 項目は宣言順によらず互いに見える。
+// 項目は宣言順によらず互いに見える。最初の束縛は、そのレコード。
 fn withMembers(s: Scope, name: Text, xs: Seq[Text], e: Env): Env
     failed ⇔ false
-≔ seqs.fold(xs, e, (e, x) ↦ bind(e, x, names.Member(s.file.module, name, x), []))
+{
+    seqs.fold(xs, e, (e, x) ↦ bind(e, x, names.Member(s.file.module, name, x), [])) with { next ≔ 1 }
+}
 
 fn membersFrom(s: Scope, name: Text, members: Seq[tree.Tree], i: ℕ, e: Env, out: Seq[Definition]): Found
     failed ⇔ false

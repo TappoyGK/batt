@@ -13,7 +13,7 @@ python3 -B wheel/wheel1/check_features.py tmp/wheel/wheel --write    # 表を書
 - 表の後には、処理系が未対応と答える理由のうち、例が触れていないものを並べる。推論で示せないだけのものと、通常は出ないものを含む。
 
 <!-- ここから check_features.py が書く -->
-規則 98 件のうち、済み 65、一部 14、未実装 19。例は 205 個のうち 156 個が通る。
+規則 98 件のうち、済み 72、一部 12、未実装 14。例は 234 個のうち 194 個が通る。
 
 | 仕様 | 規則 | 状態 | 通る例 | 足りないもの |
 | --- | --- | --- | --- | --- |
@@ -39,14 +39,14 @@ python3 -B wheel/wheel1/check_features.py tmp/wheel/wheel --write    # 表を書
 | [03§2](../design/spec/03-declarations.md) | use と as | 済み | 1/1 |  |
 | [03§4](../design/spec/03-declarations.md) | 関数型の仮引数 | 済み | 2/2 |  |
 | [03§1](../design/spec/03-declarations.md) | 関数を返す関数 | 済み | 2/2 |  |
-| [03§4](../design/spec/03-declarations.md) | 部分型 { x ∈ T \| P } | 一部 | 1/2 | `deciding whether this index is one of the sequence` |
-| [03§5](../design/spec/03-declarations.md) | 型引数を持つ部分型 | 未実装 | 0/1 | `a condition on a type with parameters` |
+| [03§4](../design/spec/03-declarations.md) | 部分型 { x ∈ T \| P } | 済み | 13/13 |  |
+| [03§5](../design/spec/03-declarations.md) | 型引数を持つ部分型 | 済み | 2/2 |  |
 | [03§5](../design/spec/03-declarations.md) | 直和型、再帰する直和型 | 済み | 1/1 |  |
-| [03§5](../design/spec/03-declarations.md) | 型引数を持つデータ | 一部 | 2/3 | `passing on a case with other type arguments` |
-| [03§5](../design/spec/03-declarations.md) | レコードの計算で決まる項目 | 一部 | 1/3 | `this computed field`、`a computed field of a record with type parameters` |
-| [03§5](../design/spec/03-declarations.md) | 計算で決まる項目を型に使う | 未実装 | 0/2 | `a computed field of this kind as a type` |
+| [03§5](../design/spec/03-declarations.md) | 型引数を持つデータ | 済み | 5/5 |  |
+| [03§5](../design/spec/03-declarations.md) | レコードの計算で決まる項目 | 済み | 7/7 |  |
+| [03§5](../design/spec/03-declarations.md) | 計算で決まる項目を型に使う | 一部 | 1/2 | `⋃` |
 | [03§5](../design/spec/03-declarations.md) | 項目の型が前の項目に依存するレコード | 済み | 1/1 |  |
-| [03§5](../design/spec/03-declarations.md) | 項目の条件が前の項目を使うレコード | 未実装 | 0/1 | `a record with a condition` |
+| [03§5](../design/spec/03-declarations.md) | 項目の条件が前の項目を使うレコード | 済み | 10/10 |  |
 | [03§2](../design/spec/03-declarations.md) | entry[…] と impl[…] | 済み | 1/1 |  |
 | [04§4](../design/spec/04-names.md) | 引数の型で選ぶ同名の関数 | 済み | 1/1 |  |
 | [04§4](../design/spec/04-names.md) | 同名の証明 | 済み | 1/1 |  |
@@ -62,7 +62,7 @@ python3 -B wheel/wheel1/check_features.py tmp/wheel/wheel --write    # 表を書
 | [05§4](../design/spec/05-types.md) | 集合を型に使う位置 | 済み | 2/2 |  |
 | [05§4](../design/spec/05-types.md) | 写像の所属 S → B、S ⇀ B | 済み | 4/4 |  |
 | [05§4](../design/spec/05-types.md) | 組、列、集合の要素の所属 | 一部 | 2/3 | `deciding whether this value belongs to the type` |
-| [05§4](../design/spec/05-types.md) | 自分自身を含む型の所属 | 未実装 | 0/1 | `a check of this type` |
+| [05§4](../design/spec/05-types.md) | 自分自身を含む型の所属 | 済み | 2/2 |  |
 | [05§4](../design/spec/05-types.md) | 関数の代入 | 済み | 1/1 |  |
 | [05§4](../design/spec/05-types.md) | 型への所属を問う式 | 一部 | 3/5 | `a condition of this type`、`a question about this type` |
 | [05§5](../design/spec/05-types.md) | 示せない所属に検査を残す | 一部 | 1/4 | `deciding whether this index is one of the sequence`、`deciding whether this key is in the map`、`deciding whether this is the number of a Char` |
@@ -92,7 +92,7 @@ python3 -B wheel/wheel1/check_features.py tmp/wheel/wheel --write    # 表を書
 | [08§2](../design/spec/08-contracts.md) | pre | 済み | 2/2 |  |
 | [08§2](../design/spec/08-contracts.md) | defined ⇔ と failed ⇔ | 済み | 1/1 |  |
 | [08§2](../design/spec/08-contracts.md) | 契約の中の呼び出し | 済み | 2/2 |  |
-| [08§2](../design/spec/08-contracts.md) | 型の条件の中の呼び出し | 未実装 | 0/1 | `a call in a condition of a type` |
+| [08§2](../design/spec/08-contracts.md) | 型の条件の中の呼び出し | 済み | 2/2 |  |
 | [08§5](../design/spec/08-contracts.md) | pre に書く停止の命題 | 未実装 | 0/1 | `↓` |
 | [08§3](../design/spec/08-contracts.md) | 証明 proof と assert | 済み | 1/1 |  |
 | [08§3](../design/spec/08-contracts.md) | 証明の let、if、match | 済み | 1/1 |  |
@@ -116,7 +116,7 @@ python3 -B wheel/wheel1/check_features.py tmp/wheel/wheel --write    # 表を書
 | [10§3](../design/spec/10-tests.md) | 作用を持つ関数の探索 | 未実装 | 0/1 | `a search of a function with effects` |
 | [10§3](../design/spec/10-tests.md) | 個体を受け取る関数の探索 | 未実装 | 0/1 | `trying every value of Set[m.P]` |
 
-例が触れていない未対応の理由は 59 種類ある。
+例が触れていない未対応の理由は 61 種類ある。
 
 - ` in a function shared with C`
 - `? in a call in a proof`
@@ -129,9 +129,10 @@ python3 -B wheel/wheel1/check_features.py tmp/wheel/wheel --write    # 表を書
 - `a call in a proof that no public proof of its module gives a value`
 - `a call in a proof that no public proof of its module shows to end`
 - `a call that does not determine a type parameter`
-- `a check of a type that contains itself`
-- `a computed field that uses a later one`
-- `a condition inside a type`
+- `a check of this type`
+- `a computed field of this kind as a type`
+- `a computed field that uses itself in another value`
+- `a condition on a type with parameters`
 - `a function as a value here`
 - `a function chosen by this expression`
 - `a function that does not determine a type parameter`
@@ -166,6 +167,7 @@ python3 -B wheel/wheel1/check_features.py tmp/wheel/wheel --write    # 表を書
 - `this body in a proof`
 - `this call`
 - `this comprehension`
+- `this computed field`
 - `this expression`
 - `this field`
 - `this function type`

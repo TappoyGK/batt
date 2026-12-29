@@ -27,10 +27,7 @@ fn entered(p: meaning.Program, x: Rewriting, i: ℕ): Rewriting
         let f: code.Function ≔ x.functions[i]
         if 0 ∉ indices(f.accepts) ∨ 0 ∉ indices(f.public) then entered(p, x, i + 1)
         else if let b: code.Block ≔ outset.joined(p.definitions, x.functions, f) then
-            let g: code.Function ≔ code.Function {
-                module ≔ f.module, name ≔ f.name, at ≔ f.at, public ≔ f.public, args ≔ f.args, entities ≔ f.entities, params ≔ f.params, returns ≔ f.returns
-                accepts ≔ f.accepts, known ≔ f.known, body ≔ f.body, owned ≔ f.owned, outset ≔ [b]
-            }
+            let g: code.Function ≔ f with { outset ≔ [b] }
             entered(p, Rewriting {
                 functions ≔ replacedFunction(x.functions, i, g)
                 notes ≔ x.notes ++ [Note {
@@ -53,10 +50,7 @@ record Rewriting {
 fn withFunctions(p: meaning.Program, xs: Seq[code.Function]): meaning.Program
     failed ⇔ false
 {
-    meaning.Program {
-        definitions ≔ p.definitions, functions ≔ xs, subsets ≔ p.subsets, derived ≔ p.derived, checks ≔ p.checks, kept ≔ p.kept
-        proofs ≔ p.proofs, outside ≔ p.outside, births ≔ p.births, boundary ≔ p.boundary, hidden ≔ p.hidden, resources ≔ p.resources
-    }
+    p with { functions ≔ xs }
 }
 
 fn functionsFrom(p: meaning.Program, i: ℕ, out: Rewriting): Rewriting
@@ -99,10 +93,7 @@ fn acceptNotes(p: meaning.Program, f: code.Function, i: ℕ): Seq[Note]
 fn withBody(f: code.Function, accepts: Seq[code.Side], b: code.Block, owned: Seq[code.Owned]): code.Function
     failed ⇔ false
 {
-    code.Function {
-        module ≔ f.module, name ≔ f.name, at ≔ f.at, public ≔ f.public, args ≔ f.args, entities ≔ f.entities, params ≔ f.params, returns ≔ f.returns
-        accepts ≔ accepts, known ≔ f.known, body ≔ b, owned ≔ owned, outset ≔ []
-    }
+    f with { accepts ≔ accepts, body ≔ b, owned ≔ owned, outset ≔ [] }
 }
 
 fn slotCount(xs: Seq[code.Slot], i: ℕ): ℕ
@@ -151,16 +142,13 @@ record Worked {
 fn noted(w: Work, layer: Layer, at: names.Place, what: Text): Work
     failed ⇔ false
 {
-    Work {
-        base ≔ w.base, function ≔ w.function, next ≔ w.next
-        notes ≔ w.notes ++ [Note { layer ≔ layer, function ≔ w.function, own ≔ false, at ≔ at, what ≔ what }]
-    }
+    w with { notes ≔ w.notes ++ [Note { layer ≔ layer, function ≔ w.function, own ≔ false, at ≔ at, what ≔ what }] }
 }
 
 fn numbered(w: Work, next: ℕ): Work
     failed ⇔ false
 {
-    Work { base ≔ w.base, function ≔ w.function, next ≔ next, notes ≔ w.notes }
+    w with { next ≔ next }
 }
 
 fn block(w: Work, start: algebra.Env, b: code.Block): Worked
@@ -292,12 +280,9 @@ fn isCheaper(a: Candidate, b: Candidate): Bool
     else a.copies < b.copies
 }
 
-fn cheapest(xs: Seq[Candidate], i: ℕ, best: Candidate): Candidate
+fn cheapest(xs: seqs.Full[Candidate]): Candidate
     failed ⇔ false
-{
-    if i ∉ indices(xs) then best
-    else cheapest(xs, i + 1, if xs[i].refused = "" ∧ isCheaper(xs[i], best) then xs[i] else best)
-}
+≔ seqs.fold(xs, xs[0], (best, x) ↦ if x.refused = "" ∧ isCheaper(x, best) then x else best)
 
 fn candidatesNoted(w: Work, at: names.Place, xs: Seq[Candidate], i: ℕ, best: Text): Work
     failed ⇔ false
@@ -357,12 +342,12 @@ fn chosen(w: Work, start: algebra.Env, env: algebra.Env, b: code.Block, i: ℕ, 
                 Candidate { name ≔ "sums by key", products ≔ 0, scans ≔ 1, tables ≔ 2, copies ≔ copies, refused ≔ whyNot(tally) },
                 Candidate { name ≔ "update by row", products ≔ 0, scans ≔ 1, tables ≔ 0, copies ≔ 1, refused ≔ whyNot(direct) }
             ]
-            let best: Candidate ≔ cheapest(all, 0, all[0])
+            let best: Candidate ≔ cheapest(all)
             let done: Chosen ≔ match if best.name = "update by row" then direct else if best.name = "sums by key" then tally else Fails("") {
                 Works(y) ↦ y
                 Fails(_) ↦ Chosen { work ≔ w2, block ≔ b, at ≔ i + 1 }
             }
-            Chosen { work ≔ candidatesNoted(done.work, at, all, 0, best.name), block ≔ done.block, at ≔ done.at }
+            done with { work ≔ candidatesNoted(done.work, at, all, 0, best.name) }
     }
 }
 
@@ -520,10 +505,7 @@ fn lowered(t: algebra.Term, next: ℕ): Lowered
             picked(ty, a, y, lowered(no, y.next))
         algebra.Each(g) ↦
             if g.kind ≠ "filter" ∧ g.test ≠ algebra.Leaf(code.Truth(true)) then
-                let some: algebra.Gathering ≔ algebra.Gathering {
-                    kind ≔ "filter", ty ≔ g.ty, out ≔ g.ty, item ≔ g.item, range ≔ g.range, test ≔ g.test
-                    values ≔ [algebra.Leaf(code.Variable(g.item.id))]
-                }
+                let some: algebra.Gathering ≔ g with { kind ≔ "filter", out ≔ g.ty, values ≔ [algebra.Leaf(code.Variable(g.item.id))] }
                 loop(g, lowered(algebra.Each(some), next), g.values)
             else loop(g, lowered(g.range, next), if g.kind = "filter" then [g.test] else g.values)
     }
@@ -837,26 +819,19 @@ fn placedBlock(x: Placing, past: Seq[code.Step], i: ℕ): Placing
 fn withBlock(x: Placing, b: code.Block): Placing
     failed ⇔ false
 {
-    Placing {
-        functions ≔ x.functions, definitions ≔ x.definitions, function ≔ x.function, owned ≔ x.owned, used ≔ x.used, notes ≔ x.notes, block ≔ b
-    }
+    x with { block ≔ b }
 }
 
 fn withNote(x: Placing, layer: Layer, at: names.Place, what: Text): Placing
     failed ⇔ false
 {
-    Placing {
-        functions ≔ x.functions, definitions ≔ x.definitions, function ≔ x.function, owned ≔ x.owned, used ≔ x.used
-        notes ≔ x.notes ++ [Note { layer ≔ layer, function ≔ x.function, own ≔ 0 ∈ indices(x.owned), at ≔ at, what ≔ what }], block ≔ x.block
-    }
+    x with { notes ≔ x.notes ++ [Note { layer ≔ layer, function ≔ x.function, own ≔ 0 ∈ indices(x.owned), at ≔ at, what ≔ what }] }
 }
 
 fn withUsed(x: Placing, id: ℕ): Placing
     failed ⇔ false
 {
-    Placing {
-        functions ≔ x.functions, definitions ≔ x.definitions, function ≔ x.function, owned ≔ x.owned, used ≔ x.used ++ [id], notes ≔ x.notes, block ≔ x.block
-    }
+    x with { used ≔ x.used ++ [id] }
 }
 
 fn placedStep(x: Placing, past: Seq[code.Step], i: ℕ): Placing

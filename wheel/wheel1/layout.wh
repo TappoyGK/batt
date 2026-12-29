@@ -99,10 +99,7 @@ fn ownerFrom(xs: Seq[Kind], x: Kind, i: ℕ): Kind
 fn withKind(l: Layout, x: Kind): Layout
     failed ⇔ false
 {
-    Layout {
-        definitions ≔ l.definitions, subsets ≔ l.subsets, derived ≔ l.derived, kinds ≔ l.kinds ++ [x], count ≔ if x.own then l.count + 1 else l.count
-        literals ≔ l.literals, tests ≔ l.tests, closures ≔ l.closures
-    }
+    l with { kinds ≔ l.kinds ++ [x], count ≔ if x.own then l.count + 1 else l.count }
 }
 
 fn shapeOf(l: Layout, ty: names.Term): names.Term
@@ -131,7 +128,7 @@ fn add(l: Layout, ty: names.Term): Layout
         else
             let more: Layout ≔ add(l, base)
             let x: Kind ≔ kindOf(more, base)
-            withKind(more, Kind { ty ≔ ty, key ≔ x.key, form ≔ x.form, own ≔ false })
+            withKind(more, x with { ty ≔ ty, own ≔ false })
 }
 
 impl fn exitOf(ty: names.Term): names.Term or none {
@@ -226,7 +223,7 @@ fn declared(all: Seq[scope.Definition], args: Seq[names.Term], module: Text, nam
     else if all[i].meaning = scope.Parameters then declared(all, args, module, name, i + 1, fields, cases)
     else if all[i].meaning = scope.Stored then
         declared(all, args, module, name, i + 1, fields ++ [Member { label ≔ all[i].field, ty ≔ solve.instantiate(fieldShape(all, all[i]), args) }], cases)
-    else if all[i].meaning = scope.Computed then declared(all, args, module, name, i + 1, fields, cases)
+    else if all[i].meaning ∈ {scope.Computed, scope.Inferred} then declared(all, args, module, name, i + 1, fields, cases)
     else if all[i].meaning = scope.CaseOf then
         declared(all, args, module, name, i + 1, fields, cases ++ [Variant { label ≔ all[i].field, parts ≔ shape.partsOf(solve.instantiate(all[i].body, args)) }])
     else Missing
@@ -274,10 +271,7 @@ fn tested(l: Layout, ty: names.Term): Layout
         if ¬isTested(l, item) ∨ testAt(l, ty) ∈ indices(l.tests) then l
         else
             let more: Layout ≔ tested(l, item)
-            Layout {
-                definitions ≔ more.definitions, subsets ≔ more.subsets, derived ≔ more.derived, kinds ≔ more.kinds, count ≔ more.count
-                literals ≔ more.literals, tests ≔ more.tests ++ [ty], closures ≔ more.closures
-            }
+            more with { tests ≔ more.tests ++ [ty] }
     else l
 }
 
@@ -295,10 +289,7 @@ fn withLiteral(l: Layout, word: Text): Layout
     failed ⇔ false
 {
     if word = "\"\"" ∨ literalAt(l, word) ∈ indices(l.literals) then l
-    else Layout {
-        definitions ≔ l.definitions, subsets ≔ l.subsets, derived ≔ l.derived, kinds ≔ l.kinds, count ≔ l.count
-        literals ≔ l.literals ++ [word], tests ≔ l.tests, closures ≔ l.closures
-    }
+    else l with { literals ≔ l.literals ++ [word] }
 }
 
 // 命令列をたどる

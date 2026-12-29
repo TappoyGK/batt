@@ -28,14 +28,6 @@ record Routine {
     traces: Seq[typed.Clause]       // trace の右辺。clauses には入れない
 }
 
-// 部分型の条件か、関数型の契約。契約なら promise に置き、condition は使わない。Local(0) がその値。of は条件の付いた型の宣言で、型の中に書いた条件なら Word("")。
-record Condition {
-    at: names.Place
-    of: names.Term
-    condition: typed.Expr
-    promise: Seq[typed.Promise]
-}
-
 // 計算で決まる項目。Local(0) がそのレコード。
 record Derived {
     module: Text
@@ -50,8 +42,8 @@ record Program {
     linked: pairing.Linked
     routines: Seq[Routine]
     derived: Seq[Derived]
-    conditions: Seq[Condition]
-    promises: Seq[typed.Promise]
+
+    promises: Seq[typed.Promise]    // 書いた関数型の契約と、部分型の条件
     sought: Seq[names.Place]
 }
 

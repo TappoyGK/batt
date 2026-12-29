@@ -37,14 +37,10 @@ fn solved(s: solve.Solved, x: scope.Signature, vars: Seq[names.Term], i: ℕ, ou
 impl fn routineWith(r: typing.Routine, args: Seq[names.Term]): typing.Routine {
     let s: scope.Signature ≔ r.about.signature
     typing.Routine {
-        about ≔ pairing.Declared {
-            at ≔ r.about.at, module ≔ r.about.module, name ≔ r.about.name
-            signature ≔ scope.Signature {
+        about ≔ r.about with { signature ≔ scope.Signature {
                 generics ≔ [], effects ≔ typesWith(s.effects, args), values ≔ typesWith(s.values, args)
                 returned ≔ typesWith(s.returned, args)
-            }
-            inputs ≔ solve.instantiate(r.about.inputs, args)
-        }
+            }, inputs ≔ solve.instantiate(r.about.inputs, args) }
         proves ≔ r.proves, clauses ≔ clausesWith(r.clauses, args), body ≔ exprsWith(r.body, args), needs ≔ r.needs, gaps ≔ r.gaps, promises ≔ [], traces ≔ []
     }
 }
@@ -86,9 +82,11 @@ impl fn promised(xs: Seq[typed.Clause], args: Seq[names.Term]): Seq[typed.Clause
     clausesWith(xs, args)
 }
 
+impl fn expressed(x: typed.Expr, args: Seq[names.Term]): typed.Expr ≔ exprWith(x, args)
+
 fn clausesWith(xs: Seq[typed.Clause], args: Seq[names.Term]): Seq[typed.Clause]
     failed ⇔ false
-≔ seqs.map(xs, x ↦ typed.Clause { at ≔ x.at, kind ≔ x.kind, condition ≔ exprWith(x.condition, args) })
+≔ seqs.map(xs, x ↦ x with { condition ≔ exprWith(x.condition, args) })
 
 fn exprsWith(xs: Seq[typed.Expr], args: Seq[names.Term]): Seq[typed.Expr]
     failed ⇔ false
@@ -97,10 +95,7 @@ fn exprsWith(xs: Seq[typed.Expr], args: Seq[names.Term]): Seq[typed.Expr]
 fn exprWith(x: typed.Expr, args: Seq[names.Term]): typed.Expr
     failed ⇔ false
 {
-    typed.Expr {
-        at ≔ x.at, kind ≔ kindWith(x.kind, args), ty ≔ solve.instantiate(x.ty, args), absent ≔ x.absent
-        parts ≔ exprsWith(x.parts, args)
-    }
+    x with { kind ≔ kindWith(x.kind, args), ty ≔ solve.instantiate(x.ty, args), parts ≔ exprsWith(x.parts, args) }
 }
 
 fn kindWith(x: typed.Kind, args: Seq[names.Term]): typed.Kind

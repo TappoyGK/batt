@@ -247,9 +247,7 @@ impl fn joined(definitions: Seq[scope.Definition], functions: Seq[code.Function]
                 else
                     let start: Moved ≔ Moved { ahead ≔ stagesFrom(s.steps, values(all, 0, j, []), 0, [], []), within ≔ [], done ≔ stagedBy(s.steps, all, j, 0, []) }
                     let m: Moved ≔ moving(s.steps, all, r, j, start)
-                    let rows: code.Rows ≔ code.Rows {
-                        ty ≔ r.ty, range ≔ r.range, item ≔ r.item, steps ≔ m.within ++ r.steps, test ≔ r.test, inner ≔ r.inner, key ≔ r.key, amount ≔ r.amount
-                    }
+                    let rows: code.Rows ≔ r with { steps ≔ m.within ++ r.steps }
                     code.Block {
                         steps ≔ m.ahead ++ part(b.steps, 0, k, []) ++ [code.Spread(slot, a, own, op, rows)] ++ part(b.steps, k + 1, countOf(b.steps, 0), [])
                         end ≔ b.end

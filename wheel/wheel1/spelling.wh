@@ -1,5 +1,7 @@
 use seqs
 
+type Digit ≔ { n ∈ ℕ | n < 10 }
+
 impl fn decimal(n: ℕ): Text {
     digitsFrom(n, unitOf(n, 1), "")
 }
@@ -15,14 +17,14 @@ fn unitOf(n: ℕ, unit: ℕ): ℕ
 fn digitsFrom(n: ℕ, unit: ℕ, out: Text): Text
     failed ⇔ false
 {
-    let d: ℕ ≔ timesIn(n, unit, 0)
+    let d: Digit ≔ timesIn(n, unit, 0)
     let next: ℕ ≔ below(unit, 1)
     let rest: ℤ ≔ n − unit × d
     let more: Text ≔ out ++ digit(d)
     if unit ≤ 1 ∨ rest < 0 then more else digitsFrom(rest, next, more)
 }
 
-fn timesIn(n: ℕ, unit: ℕ, d: ℕ): ℕ
+fn timesIn(n: ℕ, unit: ℕ, d: Digit): Digit
     failed ⇔ false
 {
     if d ≥ 9 ∨ unit × (d + 1) > n then d else timesIn(n, unit, d + 1)
@@ -34,11 +36,11 @@ fn below(unit: ℕ, x: ℕ): ℕ
     if x × 10 ≥ unit then x else below(unit, x × 10)
 }
 
-fn digit(d: ℕ): Text
+fn digit(d: Digit): Text
     failed ⇔ false
 {
     let all: Text ≔ "0123456789"
-    if d ∈ indices(all) then [all[d]] else ""
+    [all[d]]
 }
 
 impl fn signed(n: ℤ): Text {

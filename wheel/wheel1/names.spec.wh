@@ -34,11 +34,12 @@ type Reason ≔
     | Domain | EntryArguments | Operator
     | NoMatch | Ambiguous | TypeMismatch | NeedType | NeedEq | NeedValue | NoAbsence | MayFail | MayLeave
     | Arguments | BadPattern | LeavesOut | Unused | Unsupported
-    | Membership | Contract | Assertion | Circular
+    | Membership | Contract | Assertion | Circular | NeedsItself
     | Permission | Effects
     | MissingImpl | MissingMarker | UndeclaredImpl | Mismatch
 
 // MayFail と MayLeave は、値を直接使う位置の式が、異常終了するか途中で関数から出ること。
+// Circular は証明の循環。NeedsItself は、計算で決まる項目か部分型の条件が、それ自身を先に必要とすること。
 // Unused は、パターンで束縛した変数を一度も使わないこと。
 // NotPublic は、修飾したファイルがその名前を公開していないこと。
 // what は問題の名前。other は比べた相手の位置で、なければ空。given は反例の入力を一つずつ書いたもの。

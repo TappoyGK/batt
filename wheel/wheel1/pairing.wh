@@ -231,7 +231,7 @@ fn dataPos(d: tree.Tree): source.Pos
 fn at(s: scope.Scope, about: source.Pos): scope.Scope
     failed ⇔ false
 {
-    scope.Scope { whole ≔ s.whole, file ≔ s.file, shared ≔ s.shared, about ≔ about }
+    s with { about ≔ about }
 }
 
 // 関数、証明、操作
@@ -295,10 +295,7 @@ fn shaped(definitions: Seq[scope.Definition], r: Routine, out: Seq[Routine]): St
     let d: Declared ≔ r.about
     match shape.inputs(definitions, d.signature) {
         shape.One(x) ↦
-            let known: Routine ≔ Routine {
-                way ≔ r.way, proves ≔ r.proves, within ≔ r.within, env ≔ r.env, clauses ≔ r.clauses, body ≔ r.body, source ≔ r.source
-                about ≔ Declared { module ≔ d.module, name ≔ d.name, at ≔ d.at, signature ≔ d.signature, inputs ≔ x }
-            }
+            let known: Routine ≔ r with { about ≔ d with { inputs ≔ x } }
             // 操作の重なりは、パッケージを開くときに調べてある。
             if r.way = OperationWay then Routines(out ++ [known]) else added(known, out)
         shape.Unclear(what) ↦ failure(names.Domain, what, d.at, [])

@@ -15,7 +15,7 @@
 import amount
 from amount import QUICK
 from collections import defaultdict
-from concurrent.futures import ThreadPoolExecutor
+from concurrent.futures import ProcessPoolExecutor, ThreadPoolExecutor
 import os
 from pathlib import Path
 import random
@@ -50,7 +50,10 @@ def hp(new, kind="max(0, w.hp[p] − {})"):
 def each(f):
     """相手ごとの威力の合計を f に渡す。"""
     def answer(h, hits, n):
-        return {p: f(v, sum(x for q, x in hits if q == p), n) if any(q == p for q, _ in hits) else v for p, v in h.items()}
+        sums = defaultdict(int)
+        for q, x in hits:
+            sums[q] += x
+        return {p: f(v, sums[p], n) if p in sums else v for p, v in h.items()}
     return answer
 
 
@@ -536,7 +539,8 @@ def main():
         sys.exit(__doc__)
     compiler = Path(sys.argv[1]).resolve()
     with tempfile.TemporaryDirectory(prefix="wheel1-") as folder:
-        with ThreadPoolExecutor(4) as pool:
+        # 答えの計算はどれも Python なので、スレッドでは同時に進まない。
+        with ProcessPoolExecutor(4) as pool:
             jobs = [pool.submit(f, compiler, folder) for f in (impact_calls, conditions, variants, scans)]
             (wrong, calls), (more, table), (rest, runs), (last, looked) = [job.result() for job in jobs]
     if os.environ.get("COUNTS"):

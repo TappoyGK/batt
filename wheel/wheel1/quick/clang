@@ -1,7 +1,7 @@
 #!/bin/sh
 # 短い版の検査で使う clang。前処理した C と引数が前と同じなら、前に作ったものを使う。
 # macOS は新しい実行ファイルの初回起動を一つずつ調べるので、作り直すたびに待たされる。
-# WH_CLANG は本物の clang、WH_BUILT は作ったものを置くフォルダー。
+# WH_CLANG は本物の clang、WH_VERSION はその版、WH_BUILT は作ったものを置くフォルダー。
 out= options= inputs= last=
 for x; do
     case $last in
@@ -31,7 +31,7 @@ trap 'rm -f "$text"' EXIT
     done
     exec "$WH_CLANG" -E -P "$@"
 ) >"$text" 2>/dev/null || exec "$WH_CLANG" "$@"
-key=$({ "$WH_CLANG" --version; echo "$options"; cat "$text"; } | sha256sum | cut -c1-40)
+key=$({ echo "$WH_VERSION"; echo "$options"; cat "$text"; } | sha256sum | cut -c1-40)
 made=$WH_BUILT/$key
 if [ ! -f "$made" ]; then
     "$WH_CLANG" "$@" || exit

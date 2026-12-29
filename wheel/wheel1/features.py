@@ -12,7 +12,7 @@ def f(params, returns, body, *calls, types="", more="", contract=FAILS, public="
     lines = "".join(f"    {c}\n" for c in contract.split("; ") if c)
     body = body if body.startswith("{\n") else "≔ " + body
     # 列、文字、直和型はコマンドの引数で渡せないので、引数を書き込んだ公開関数を通して呼ぶ。
-    if calls and any(x in params for x in ("Seq", "Text", "Char", "Tree", "Health", "Door", "Event")):
+    if calls and any(x in params for x in ("Seq", "Text", "Char", "Tree", "Health", "Door", "Event", "Full")):
         ended = f"    {FAILS}\n" if FAILS in contract else ""
         for i, (args, answer) in enumerate(calls):
             public += f"fn run{i}(): {returns}\n{ended}"
@@ -29,6 +29,8 @@ def files(want="accept", **named):
 HALF = "fn g(n: ℤ): ℤ or none\n    failed ⇔ false\n{\n    if n > 0 then n else none\n}\n"
 FALL = "fn g(n: ℤ): ℤ\n    failed ⇔ n < 0\n{\n    if n < 0 then fail n else n\n}\n"
 UP = "fn g(n: ℤ): ℤ\n    failed ⇔ false\n    post result = n + 1\n≔ n + 1\n"
+BOUNDED = "record W {\n    a: ℕ\n    b: { x ∈ ℕ | x < a }\n}\n"
+SAME = "fn g(n: ℤ): ℤ\n    failed ⇔ false\n≔ n\n"
 DOOR = "type Door ≔ Open | Closed | Locked(ℕ)\ntype Event ≔ Changed(Door)\nrecord Box { k: ℕ }\n"
 HEALTH = "type Health ≔ Hp(ℕ)\ntype Damage ≔ Power(ℕ)\n"
 OUT = "type Reply ≔ Ok | Err(ℤ)\ntype Out ≔ Paid | Declined(ℤ)\n"
@@ -145,27 +147,54 @@ FEATURES = [
           more="fn twice(g: fn(x: ℤ): ℤ failed ⇔ false): (fn(x: ℤ): ℤ failed ⇔ false)\n    failed ⇔ false\n≔ x ↦ g(g(x))\n")]),
     ("03§4", "部分型 { x ∈ T | P }", [
         f("n: Few", "Few", "if n > 0 then n − 1 else 0", ("3", "ret 2"), types="type Few ≔ { n ∈ ℕ | n < 9 }\n"),
-        f("xs: { s ∈ Seq[ℤ] | 0 ∈ indices(s) }", "ℤ", "xs[0]", ("[4]", "ret 4"))]),
-    ("03§5", "型引数を持つ部分型", [f("xs: Full[ℤ]", "ℤ", "xs[0]", ("[4]", "ret 4"), types="type Full[T] ≔ { s ∈ Seq[T] | 0 ∈ indices(s) }\n")]),
+        f("xs: { s ∈ Seq[ℤ] | 0 ∈ indices(s) }", "ℤ", "xs[0]", ("[4]", "ret 4")),
+        f("n: ℤ", "Seq[{ x ∈ ℤ | x > 0 }]", "[1, 2]", ("0", "ret [1, 2]")),
+        f("n: ℤ", "Seq[{ x ∈ ℤ | x > 0 }]", "[1, 0]",want="reject"),
+        f("xs: Seq[{ x ∈ ℤ | x > 0 }]", "{ x ∈ ℤ | x ≥ 0 }", "if 0 ∈ indices(xs) then xs[0] else 0", ("[4]", "ret 4")),
+        f("a: ℕ, b: { x ∈ ℕ | x < a }", "ℕ", "a − b", ("5, 2", "ret 3")),
+        f("a: ℕ, b: { x ∈ ℕ | x < a }", "ℕ", "a − b", ("5, 5", "")),
+        f("xs: Seq[ℤ], i: { k ∈ indices(xs) | xs[k] > 0 }", "{ x ∈ ℤ | x > 0 }", "xs[i]", ("[5, 6], 1", "ret 6")),
+        f("n: ℤ", "ℤ", "g([5, −1], 1)",want="reject",more="fn g(xs: Seq[ℤ], i: { k ∈ indices(xs) | xs[k] > 0 }): ℤ\n    failed ⇔ false\n≔ xs[i]\n"),
+        f("a: ℕ", "{ x ∈ ℕ | x > a }", "a + 1", ("5", "ret 6")),
+        f("a: ℕ", "ℕ", "{\n    let b: { x ∈ ℤ | x > a } ≔ g(a)\n    b − a\n}", ("5", "ret 1"),more="fn g(a: ℕ): { x ∈ ℕ | x > a }\n    failed ⇔ false\n≔ a + 1\n"),
+        f("n: ℤ", "ℤ", "{\n    let b: { x ∈ ℤ | x > n } ≔ g(n + 1)\n    b\n}", ("5", "ret 6"),more=SAME),
+        f("n: ℤ", "ℤ", "n",want="reject",types="type A ≔ { n ∈ ℤ | g(n) }\n",public="fn g(n: A): Bool\n    failed ⇔ false\n",more="impl fn g(n: A): Bool ≔ n > 0\n")]),
+    ("03§5", "型引数を持つ部分型", [f("xs: Full[ℤ]", "ℤ", "xs[0]", ("[4]", "ret 4"), types="type Full[T] ≔ { s ∈ Seq[T] | 0 ∈ indices(s) }\n"),
+        f("n: ℤ", "ℤ", "head([n, 1])", ("4", "ret 4"),more="fn head[T](xs: { s ∈ Seq[T] | 0 ∈ indices(s) }): T\n    failed ⇔ false\n≔ xs[0]\n")]),
     ("03§5", "直和型、再帰する直和型", [f("n: ℤ", "Tree", "Fork(Leaf, n, Leaf)", ("4", "ret Fork(Leaf, 4, Leaf)"), types=TREE)]),
     ("03§5", "型引数を持つデータ", [
         f("n: ℤ", "Maybe[ℤ]", "Some(n)", ("4", "ret Some(4)"), types="type Maybe[T] ≔ Some(T) | Nothing\n"),
         f("n: ℤ", "ℤ", "{\n    let p: Pair[ℤ] ≔ Pair { a ≔ n, b ≔ 1 }\n    p.a + p.b\n}", ("4", "ret 5"), types="record Pair[T] {\n    a: T\n    b: T\n}\n"),
         f("n: ℤ", "Maybe[Bool]", "{\n    let Some(x) ≔ g(n)?\n    Some(x > 1)\n}", ("0", "ret Nothing"), ("2", "ret Some(true)"), types="type Maybe[T] ≔ Some(T) | Nothing\n",
-          more="fn g(n: ℤ): Maybe[ℤ]\n    failed ⇔ false\n≔ if n > 0 then Some(n) else Nothing\n")]),
+          more="fn g(n: ℤ): Maybe[ℤ]\n    failed ⇔ false\n≔ if n > 0 then Some(n) else Nothing\n"),
+        f("n: ℤ", "Res[Bool]", "{\n    let Good(x) ≔ g(n)?\n    Good(x > 1)\n}", ("0", "ret Bad(7)"), ("2", "ret Good(true)"),types="type Res[T] ≔ Good(T) | Bad(ℕ) | Odd\n",more="fn g(n: ℤ): Res[ℤ]\n    failed ⇔ false\n≔ if n > 0 then Good(n) else Bad(7)\n"),
+        f("n: ℤ", "Res[Bool]", "{\n    let Good(Some(x)) ≔ g(n)?\n    Good(x > 1)\n}",want="reject",types="type Res[T] ≔ Good(T) | Bad(ℕ)\ntype Opt ≔ Some(ℤ) | Nothing\n",more="fn g(n: ℤ): Res[Opt]\n    failed ⇔ false\n≔ if n > 0 then Good(Some(n)) else Bad(7)\n")]),
     ("03§5", "レコードの計算で決まる項目", [
         f("n: ℕ", "Bool", "{\n    let w: W ≔ W { hp ≔ n }\n    w.over\n}", ("0", "ret true"), types="record W {\n    hp: ℕ\n    over ≔ hp = 0\n}\n"),
         f("n: ℕ", "ℕ", "{\n    let w: W ≔ W { hp ≔ n }\n    w.a\n}", ("1", "ret 3"), types="record W {\n    hp: ℕ\n    a ≔ b + 1\n    b ≔ hp + 1\n}\n"),
-        f("n: ℤ", "ℤ", "{\n    let w: W[ℤ] ≔ W { a ≔ n }\n    w.b\n}", ("1", "ret 1"), types="record W[T] {\n    a: T\n    b ≔ a\n}\n")]),
+        f("n: ℤ", "ℤ", "{\n    let w: W[ℤ] ≔ W { a ≔ n }\n    w.b\n}", ("1", "ret 1"), types="record W[T] {\n    a: T\n    b ≔ a\n}\n"),
+        f("n: ℤ", "ℤ", "n",want="reject",types="record W {\n    k: ℤ\n    a ≔ b + k\n    b ≔ a + 1\n}\n"),
+        f("n: ℤ", "ℤ", "n",want="reject",types="record W {\n    k: ℤ\n    a ≔ ¬b\n    b ≔ ¬a\n}\n"),
+        f("n: ℤ", "W[ℤ]", "W { a ≔ n }", ("1", "ret W { a ≔ 1, b ≔ [1], c ≔ true }"),types="record W[T] {\n    a: T\n    b ≔ [a]\n    c ≔ 0 ∈ indices(b)\n}\n"),
+        f("n: ℤ", "ℤ", "{\n    let w: W ≔ W { a ≔ n }\n    w.b\n}", ("1", "ret 2"),types="record W {\n    a: ℤ\n    b ≔ g(a)\n}\n",public="fn g(n: ℤ): ℤ\n    failed ⇔ false\nproof q(n: ℤ)\n    post g(n)↓\n",more="impl fn g(n: ℤ): ℤ ≔ n + 1\nimpl proof q(n: ℤ) {\n    assert n = n\n}\n")]),
     ("03§5", "計算で決まる項目を型に使う", [
-        f("n: ℕ", "ℕ", "{\n    let w: W ≔ W { hp ≔ {1 ↦ n}, low ≔ {1} }\n    ∑(p ∈ w.low) 1\n}", ("4", "ret 1"),
+        f("n: ℕ", "ℕ", "{\n    let w: W ≔ W { hp ≔ {1 ↦ n + 1}, low ≔ {1} }\n    ∑(p ∈ w.low) 1\n}", ("4", "ret 1"),
           types="record W {\n    hp: ℤ ⇀ ℕ\n    alive ≔ { p ∈ dom(hp) | hp[p] > 0 }\n    low: Set[alive]\n}\n"),
         f("n: ℕ", "ℕ", "{\n    let w: W ≔ W { s ≔ {n}, m ≔ {n ↦ 1} }\n    ∑(p ∈ dom(w.m)) w.m[p]\n}", ("4", "ret 1"),
           types="record W {\n    s: Set[ℕ]\n    all ≔ ⋃(x ∈ s) {x, x + 1}\n    m: all ⇀ ℕ\n}\n")]),
     ("03§5", "項目の型が前の項目に依存するレコード", [
         f("n: ℕ", "ℕ", "{\n    let w: W ≔ W { s ≔ {n}, m ≔ {n ↦ 7} }\n    w.m[n]\n}", ("4", "ret 7"), types="record W {\n    s: Set[ℕ]\n    m: s → ℕ\n}\n")]),
     ("03§5", "項目の条件が前の項目を使うレコード", [
-        f("n: ℕ", "ℕ", "{\n    let w: W ≔ W { a ≔ n + 1, b ≔ n }\n    w.b\n}", ("4", "ret 4"), types="record W {\n    a: ℕ\n    b: { x ∈ ℕ | x < a }\n}\n")]),
+        f("n: ℕ", "ℕ", "{\n    let w: W ≔ W { a ≔ n + 1, b ≔ n }\n    w.b\n}", ("4", "ret 4"), types="record W {\n    a: ℕ\n    b: { x ∈ ℕ | x < a }\n}\n"),
+        f("n: ℕ", "ℕ", "{\n    let w: W ≔ W { a ≔ n, b ≔ n }\n    w.b\n}",want="reject",types=BOUNDED),
+        f("w: W", "ℕ", "w.a − w.b", ("W { a ≔ 5, b ≔ 2 }", "ret 3"),types=BOUNDED),
+        f("w: W", "ℕ", "w.a − w.b", ("W { a ≔ 5, b ≔ 5 }", ""),types=BOUNDED),
+        f("w: W", "W", "w with { a ≔ w.a + 1 }", ("W { a ≔ 5, b ≔ 4 }", "ret W { a ≔ 6, b ≔ 4 }"),types=BOUNDED),
+        f("w: W, n: ℤ", "W", "w with { b ≔ g(n) }",want="reject",types=BOUNDED),
+        f("n: ℤ", "Bool", "{\n    let w: Fun ≔ Fun { act ≔ x ↦ x > n, k ≔ n }\n    let h: (fn(x: ℤ): Bool failed ⇔ false) ≔ w.act\n    h(w.k + 1)\n}", ("2", "ret true"),types="record Fun {\n    act: fn(x: ℤ): Bool failed ⇔ false\n    k: ℤ\n}\n"),
+        f("n: ℤ", "Bool", "{\n    let w: Fun ≔ Fun { act ≔ x ↦ x > n, k ≔ n }\n    w.act(w.k + 1)\n}", ("2", "ret true"),types="record Fun {\n    act: fn(x: ℤ): Bool failed ⇔ false\n    k: ℤ\n}\n"),
+        f("n: ℤ", "ℤ", "{\n    let w: Fun ≔ Fun { k ≔ n, act ≔ x ↦ x + n }\n    w.act(1)\n}", ("2", "ret 3"),types="record Fun {\n    k: ℤ\n    act: fn(x: ℤ): ℤ\n        failed ⇔ false\n        post result = x + k\n}\n"),
+        f("n: ℤ", "ℤ", "{\n    let w: P[ℤ] ≔ P { xs ≔ [n], i ≔ 0 }\n    w.xs[w.i]\n}", ("4", "ret 4"),types="record P[T] {\n    xs: Seq[T]\n    i: { k ∈ ℕ | k ∈ indices(xs) }\n}\n")]),
     ("03§2", "entry[…] と impl[…]", [
         files(sys_platform="entry[S, E]\n\nentry fn init(): S !E\n    failed ⇔ false\n", main_entry="on sys\nuse m\n\nimpl[ℤ, !{}]\n\nimpl fn init(): ℤ ≔ m.f(1)\n",
               m_spec=f"fn f(n: ℤ): ℤ\n    {FAILS}\n", m="impl fn f(n: ℤ): ℤ ≔ n\n")]),
@@ -219,7 +248,8 @@ FEATURES = [
         f("n: ℤ", "Seq[ℕ]", "g(n)", ("2", "ret [2]"), more="fn g(n: ℤ): Seq[ℤ]\n    failed ⇔ false\n≔ [n]\n"),
         f("n: ℤ", "Set[ℕ]", "g(n)", ("2", "ret {2}"), more="fn g(n: ℤ): Set[ℤ]\n    failed ⇔ false\n≔ {n}\n")]),
     ("05§4", "自分自身を含む型の所属", [
-        f("n: ℤ", "List[ℕ]", "g(n)", ("2", "ret More(2, End)"), types="type List[T] ≔ End | More(T, List[T])\n", more="fn g(n: ℤ): List[ℤ]\n    failed ⇔ false\n≔ More(n, End)\n")]),
+        f("n: ℤ", "List[ℕ]", "g(n)", ("2", "ret More(2, End)"), types="type List[T] ≔ End | More(T, List[T])\n", more="fn g(n: ℤ): List[ℤ]\n    failed ⇔ false\n≔ More(n, End)\n"),
+        f("n: ℤ", "List[ℕ]", "g(n)", ("3", "ret More(3, End)"),types="type List[T] ≔ End | More(T, List[T])\n",more="fn g(n: ℤ): List[ℤ]\n    failed ⇔ false\n≔ More(n, End)\n")]),
     ("05§4", "関数の代入", [
         f("n: ℤ", "ℤ", "{\n    let h: fn(x: ℕ): ℤ failed ⇔ false ≔ g\n    h(3) + n\n}", ("1", "ret 5"), more=UP)]),
     ("05§4", "型への所属を問う式", [
@@ -318,7 +348,8 @@ FEATURES = [
         f("n: ℕ", "ℕ", "g(n)", ("2", "ret 2"), contract=FAILS + "; post result = g(n)", public=f"fn g(n: ℕ): ℕ\n    {FAILS}\n", more="impl fn g(n: ℕ): ℕ ≔ if n = 0 then 0 else g(n − 1) + 1\n")]),
     ("08§2", "型の条件の中の呼び出し", [
         f("n: ℤ", "ℤ", "if n ∈ Good then 1 else 0", ("3", "ret 1"), types="type Good ≔ { n ∈ ℤ | g(n) }\n", public=f"fn g(n: ℤ): Bool\n    {FAILS}\n    post result ⇔ n > 0\nproof q(n: ℤ)\n    post g(n)↓\n    post g(n) = (n > 0)\n",
-          more="impl fn g(n: ℤ): Bool ≔ n > 0\nimpl proof q(n: ℤ) {\n    assert n = n\n}\n")]),
+          more="impl fn g(n: ℤ): Bool ≔ n > 0\nimpl proof q(n: ℤ) {\n    assert n = n\n}\n"),
+        ({"m.spec.wh":"use k\n\nfn f(n: ℤ): ℤ\n    failed ⇔ false\n","m.wh":"use k\n\nimpl fn f(n: ℤ): ℤ ≔ if n ∈ k.Good then 1 else 0\n","k.spec.wh":"type Good ≔ { n ∈ ℤ | g(n) }\nfn g(n: ℤ): Bool\n    failed ⇔ false\n    post result ⇔ n > 0\nproof q(n: ℤ)\n    post g(n)↓\n","k.wh":"impl fn g(n: ℤ): Bool ≔ n > 0\nimpl proof q(n: ℤ) {\n    assert n = n\n}\n"},(("3","ret 1"),("0","ret 0")),"accept")]),
     ("08§5", "pre に書く停止の命題", [
         f("n: ℤ", "ℤ", "g(n)", contract="pre g(n)↓; " + FAILS, public=f"fn g(n: ℤ): ℤ\n    {FAILS}\n", more="impl fn g(n: ℤ): ℤ ≔ n\n")]),
     ("08§3", "証明 proof と assert", [

@@ -70,7 +70,14 @@ def main():
             server = built.parent / "serve.dylib"
             subprocess.run(["clang", "-std=c23", "-Wall", "-Wextra", "-Werror", "-O1", "-dynamiclib", "-o", server, HERE / "quick" / "serve.c"], check=True)
             os.environ["WH_SERVER"] = str(server)
-        os.environ |= {"WH_CLANG": shutil.which("clang"), "WH_BUILT": str(built), "PATH": f"{HERE / 'quick'}:{os.environ['PATH']}"}
+        clang = shutil.which("clang")
+        if clang == "/usr/bin/clang" and sys.platform == "darwin":
+            # これは本物を探して起動し直すだけのものなので、先に一度だけ探しておく。
+            find = lambda *args: subprocess.run(["xcrun", *args], capture_output=True, text=True, check=True).stdout.strip()
+            clang = find("-f", "clang")
+            os.environ.setdefault("SDKROOT", find("--show-sdk-path"))
+        version = subprocess.run([clang, "--version"], capture_output=True, text=True, check=True).stdout
+        os.environ |= {"WH_CLANG": clang, "WH_VERSION": version, "WH_BUILT": str(built), "PATH": f"{HERE / 'quick'}:{os.environ['PATH']}"}
     if len(sys.argv) < 2:
         sys.exit(__doc__)
     wheel, wanted = Path(sys.argv[1]).resolve(), sys.argv[2:]

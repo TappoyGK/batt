@@ -50,10 +50,6 @@ fn tighter(a: End, b: End, up: Bool): End
     }
 }
 
-impl fn isFinite(a: Span): Bool {
-    a.low ≠ Open ∧ a.high ≠ Open
-}
-
 impl fn isWithin(a: Span, low: ℤ, high: ℤ): Bool {
     match (a.low, a.high) {
         (At(m), At(n)) ↦ low ≤ m ∧ n ≤ high

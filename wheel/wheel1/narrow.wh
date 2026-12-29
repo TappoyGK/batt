@@ -33,11 +33,7 @@ record Stepped {
 impl fn fitted(p: meaning.Program): meaning.Program {
     // 範囲を付けた型がなければ、変わる演算はほとんどない。
     if 0 ∉ indices(p.subsets) then p
-    else meaning.Program {
-        definitions ≔ p.definitions, functions ≔ functionsFrom(p.definitions, p.functions, []), subsets ≔ p.subsets, derived ≔ p.derived
-        checks ≔ p.checks, kept ≔ p.kept, proofs ≔ p.proofs, outside ≔ p.outside, births ≔ p.births, boundary ≔ p.boundary, hidden ≔ p.hidden
-        resources ≔ p.resources
-    }
+    else p with { functions ≔ functionsFrom(p.definitions, p.functions, []) }
 }
 
 // 外から受け取った引数は、調べ終わるまで型に属すると限らないので、accepts と outset は変えない。
@@ -47,11 +43,7 @@ fn functionsFrom(all: Seq[scope.Definition], xs: Seq[code.Function], out: Seq[co
     seqs.fold(xs, out, (out, x) ↦
         let f: code.Function ≔ x
         let env: Env ≔ Env { definitions ≔ all, known ≔ [], declared ≔ declaredFrom(f.known, []) }
-        out ++ [code.Function {
-            module ≔ f.module, name ≔ f.name, at ≔ f.at, public ≔ f.public, args ≔ f.args, entities ≔ f.entities, params ≔ f.params
-            returns ≔ f.returns, accepts ≔ f.accepts, known ≔ f.known, body ≔ block(env, f.body), owned ≔ ownedFrom(env, f.owned)
-            outset ≔ f.outset
-        }]
+        out ++ [f with { body ≔ block(env, f.body), owned ≔ ownedFrom(env, f.owned) }]
     )
 }
 
@@ -114,7 +106,7 @@ fn isFit(x: span.Span): Bool
 fn knowing(env: Env, id: ℕ, x: span.Span): Env
     failed ⇔ false
 {
-    if isFit(x) then Env { definitions ≔ env.definitions, known ≔ env.known ++ [Known { id ≔ id, reach ≔ x }], declared ≔ env.declared } else env
+    if isFit(x) then env with { known ≔ env.known ++ [Known { id ≔ id, reach ≔ x }] } else env
 }
 
 fn lookup(xs: Seq[Known], id: ℕ, i: ℕ): span.Span

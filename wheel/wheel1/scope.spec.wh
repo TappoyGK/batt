@@ -34,7 +34,8 @@ record Signature {
 
 // Alias は部分型と刻みの型の定義。Computed は計算で決まる項目、CaseOf は中身の型を並べた Node。
 // Parameters は型引数の個数。Alias と Parameters の field は空。
-type Meaning ≔ Alias | Parameters | Stored | Computed | CaseOf
+// Inferred は、計算で決まる項目の型の形。型検査が加える。
+type Meaning ≔ Alias | Parameters | Stored | Computed | Inferred | CaseOf
 
 record Definition {
     module: Text

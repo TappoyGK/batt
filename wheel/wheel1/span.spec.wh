@@ -7,6 +7,7 @@ type End ≔ Open | At(ℤ)
 record Span {
     low: End
     high: End
+    finite ≔ low ≠ Open ∧ high ≠ Open
 }
 
 fn all(): Span
@@ -22,8 +23,7 @@ fn both(a: Span, b: Span): Span
 fn either(a: Span, b: Span): Span
     failed ⇔ false
 
-fn isFinite(a: Span): Bool
-    failed ⇔ false
+
 
 fn isWithin(a: Span, low: ℤ, high: ℤ): Bool
     failed ⇔ false

@@ -141,9 +141,7 @@ fn bracketed(p: phrase.Input, item: phrase.Item, i: ℕ): phrase.Parse
 fn declarations(role: Role, p: phrase.Input, i: ℕ, unit: Unit, out: Seq[tree.Tree]): Parsed
     failed ⇔ false
 {
-    if phrase.is(p, i, "") then File(Unit {
-        platform ≔ unit.platform, imports ≔ unit.imports, shared ≔ unit.shared, declarations ≔ out
-    })
+    if phrase.is(p, i, "") then File(unit with { declarations ≔ out })
     else match declaration(role, p, i) {
         phrase.One(x, j) ↦
             if phrase.is(p, j, "\n") then declarations(role, p, j + 1, unit, out ++ [x])

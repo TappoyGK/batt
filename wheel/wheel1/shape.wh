@@ -1,6 +1,7 @@
 use names
 use scope
 use seqs
+use solve
 
 // assigned は、先行する仮引数の形。
 record Known {
@@ -135,8 +136,11 @@ fn nodeShape(k: Known, t: names.Term, tag: Text, xs: Seq[names.Term], seen: Seq[
     failed ⇔ false
 {
     if tag = "." then element(k, t, seen)
+    else if tag = "apply" ∧ 0 ∈ indices(xs) ∧ isAlias(k, xs[0]) then
+        // 型引数を持つ部分型
+        if seenIn(seen, t) then Unclear("type") else shape(k, solve.instantiate(aliasOf(k, xs[0]), restOf(xs, 1, [])), seen ++ [t])
     else if tag = "in" ∧ 1 ∈ indices(xs) then One(xs[1])
-    else if tag = "subset" ∧ 0 ∈ indices(xs) then shape(k, xs[0], seen)
+    else if tag ∈ {"subset", "where"} ∧ 0 ∈ indices(xs) then shape(k, xs[0], seen)
     else if tag = "fn" ∧ 3 ∈ indices(xs) then functionShape(k, partsOf(xs[0]), partsOf(xs[1]), partsOf(xs[2]))
     // 契約を除いた後の形
     else if tag = "fn" then One(t)
@@ -147,6 +151,20 @@ fn nodeShape(k: Known, t: names.Term, tag: Text, xs: Seq[names.Term], seen: Seq[
         let Many(ys) ≔ shapes(k, xs, 0, seen, [])?
         One(names.Node(if tag = "⇀" then "→" else tag, ys))
 }
+
+// 宣言した部分型か刻みの型の中身。ほかの型ならそのまま。
+fn aliasOf(k: Known, t: names.Term): names.Term
+    failed ⇔ false
+{
+    match t {
+        names.Named(_, module, name) ↦ definitionOf(k.all, module, name, "", scope.Alias, 0) or t
+        _ ↦ t
+    }
+}
+
+fn isAlias(k: Known, t: names.Term): Bool
+    failed ⇔ false
+≔ ¬names.same(aliasOf(k, t), t)
 
 fn shapes(k: Known, xs: Seq[names.Term], i: ℕ, seen: Seq[names.Term], out: Seq[names.Term]): Shaped
     failed ⇔ false
@@ -226,7 +244,8 @@ fn fieldType(k: Known, x: names.Term, owner: names.Term, field: Text, seen: Seq[
 {
     match owner {
         names.Named(_, module, name) ↦
-            if let y: names.Term ≔ definitionOf(k.all, module, name, field, scope.Computed, 0) then
+            if let y: names.Term ≔ definitionOf(k.all, module, name, field, scope.Inferred, 0) then One(y)
+            else if let y: names.Term ≔ definitionOf(k.all, module, name, field, scope.Computed, 0) then
                 derivedType(k, y, field, seen ++ [x])
             else if let y: names.Term ≔ definitionOf(k.all, module, name, field, scope.Stored, 0) then shape(k, y, seen ++ [x])
             else Unclear(field)

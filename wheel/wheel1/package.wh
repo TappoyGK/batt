@@ -209,9 +209,7 @@ fn link(files: Seq[Loaded], i: ℕ, out: Seq[Loaded]): Opened
         else if ¬reaches(files, f) then wrong(names.PlatformMismatch, f.platform, start)
         else
             let Aliases(aliases, _) ≔ effects(f.path, aliasesOf(files, f.platform), 0, f.aliases)?
-            link(files, i + 1, out ++ [Loaded {
-                path ≔ f.path, role ≔ f.role, module ≔ f.module, platform ≔ f.platform, aliases ≔ aliases, unit ≔ f.unit
-            }])
+            link(files, i + 1, out ++ [f with { aliases ≔ aliases }])
 }
 
 fn platformOf(files: Seq[Loaded], path: Text): Text

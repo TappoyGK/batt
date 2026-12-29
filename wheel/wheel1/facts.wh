@@ -26,10 +26,7 @@ fn noForm(): Linear
 fn push(f: Facts, x: Class, form: Linear): Facts
     failed ⇔ false
 {
-    Facts {
-        count ≔ f.count + 1, origins ≔ f.origins ++ [x], forms ≔ f.forms ++ [form], roots ≔ f.roots ++ [f.count]
-        classes ≔ f.classes ++ [x], made ≔ f.made, rows ≔ f.rows, choices ≔ f.choices, apart ≔ f.apart, impossible ≔ f.impossible
-    }
+    f with { count ≔ f.count + 1, origins ≔ f.origins ++ [x], forms ≔ f.forms ++ [form], roots ≔ f.roots ++ [f.count], classes ≔ f.classes ++ [x] }
 }
 
 fn pushed(f: Facts, x: Class, form: Linear): Valued
@@ -90,29 +87,21 @@ fn replaced(xs: Seq[Class], at: ℕ, x: Class): Seq[Class]
 fn withClass(f: Facts, v: ℕ, x: Class, impossible: Bool): Facts
     failed ⇔ false
 {
-    Facts {
-        count ≔ f.count, origins ≔ f.origins, forms ≔ f.forms, roots ≔ f.roots, classes ≔ replaced(f.classes, find(f, v), x)
-        made ≔ f.made, rows ≔ f.rows, choices ≔ f.choices, apart ≔ f.apart, impossible ≔ f.impossible ∨ impossible
-    }
+    f with { classes ≔ replaced(f.classes, find(f, v), x), impossible ≔ f.impossible ∨ impossible }
 }
 
 impl fn asNatural(f: Facts, v: ℕ): Facts {
     let x: Class ≔ classOf(f, v)
     if x.natural then f
     else
-        let more: Facts ≔ withClass(f, v, Class {
-            natural ≔ true, negative ≔ x.negative, computed ≔ x.computed, derived ≔ x.derived, constant ≔ x.constant, types ≔ x.types
-        }, x.negative)
+        let more: Facts ≔ withClass(f, v, x with { natural ≔ true }, x.negative)
         if hasForm(f, v) then withRow(more, formOf(f, v)) else more
 }
 
 impl fn asMember(f: Facts, v: ℕ, ty: names.Term): Facts {
     let x: Class ≔ classOf(f, v)
     if holds(x.types, ty) then f
-    else withClass(f, v, Class {
-        natural ≔ x.natural, negative ≔ x.negative, computed ≔ x.computed, derived ≔ x.derived, constant ≔ x.constant
-        types ≔ x.types ++ [ty]
-    }, false)
+    else withClass(f, v, x with { types ≔ x.types ++ [ty] }, false)
 }
 
 fn holds(xs: Seq[names.Term], x: names.Term): Bool
@@ -147,10 +136,8 @@ fn join(f: Facts, a: ℕ, b: ℕ): Facts
         constant ≔ c, types ≔ x.types ++ y.types
     }
     let clash: Bool ≔ (x.constant ≠ Unknown ∧ y.constant ≠ Unknown) ∨ areOtherCases(f, i, find(f, b)) ∨ areBornApart(f, i, find(f, b))
-    Facts {
-        count ≔ f.count, origins ≔ f.origins, forms ≔ f.forms, roots ≔ redirected(f.roots, find(f, b), i)
-        classes ≔ replaced(f.classes, i, merged), made ≔ f.made, rows ≔ more.rows, choices ≔ f.choices, apart ≔ f.apart
-        impossible ≔ more.impossible ∨ clash ∨ (merged.natural ∧ merged.negative)
+    f with {
+        roots ≔ redirected(f.roots, find(f, b), i), classes ≔ replaced(f.classes, i, merged), rows ≔ more.rows, impossible ≔ more.impossible ∨ clash ∨ (merged.natural ∧ merged.negative)
     }
 }
 
@@ -227,11 +214,7 @@ fn knownFrom(f: Facts, how: How, args: Seq[ℕ], i: ℕ): ℕ or none
 }
 
 impl fn remember(f: Facts, how: How, args: Seq[ℕ], v: ℕ): Facts {
-    Facts {
-        count ≔ f.count, origins ≔ f.origins, forms ≔ f.forms, roots ≔ f.roots, classes ≔ f.classes
-        made ≔ f.made ++ [Made { how ≔ how, args ≔ args, value ≔ v }]
-        rows ≔ f.rows, choices ≔ f.choices, apart ≔ f.apart, impossible ≔ f.impossible
-    }
+    f with { made ≔ f.made ++ [Made { how ≔ how, args ≔ args, value ≔ v }] }
 }
 
 impl fn build(f: Facts, how: How, args: Seq[ℕ]): Valued {
@@ -410,10 +393,6 @@ fn caseOf(f: Facts, root: ℕ, i: ℕ): Text
     }
 }
 
-impl fn isFree(f: Facts): Bool {
-    0 ∉ indices(f.rows) ∧ f.choices = NoChoice ∧ 0 ∉ indices(f.apart)
-}
-
 impl fn leave(f: Facts, path: Facts): Facts {
     leaveMade(leaveValues(f, path, f.count), path, f.count)
 }
@@ -566,7 +545,7 @@ impl fn multiplied(f: Facts, a: ℕ, b: ℕ): Valued {
         let natural: Bool ≔ if find(f, a) = find(f, b) then true else proves(f, AtLeast(x)) ∧ proves(f, AtLeast(y))
         let w: Facts ≔ if natural then asNatural(v.facts, v.value) else v.facts
         let range: span.Span ≔ span.product(spanOf(f, x), spanOf(f, y))
-        Valued { value ≔ v.value, facts ≔ if span.isFinite(range) then inSpan(w, v.value, range) else w }
+        Valued { value ≔ v.value, facts ≔ if range.finite then inSpan(w, v.value, range) else w }
 }
 
 // 一つの値だけについての条件から分かる範囲
@@ -656,11 +635,7 @@ fn withRow(f: Facts, x: Linear): Facts
 {
     let some: Bool ≔ 0 ∈ indices(x.parts)
     if ¬some ∧ x.plus ≥ 0 then f
-    else Facts {
-        count ≔ f.count, origins ≔ f.origins, forms ≔ f.forms, roots ≔ f.roots, classes ≔ f.classes, made ≔ f.made
-        rows ≔ if some then f.rows ++ [x] else f.rows
-        choices ≔ f.choices, apart ≔ f.apart, impossible ≔ f.impossible ∨ ¬some
-    }
+    else f with { rows ≔ if some then f.rows ++ [x] else f.rows, impossible ≔ f.impossible ∨ ¬some }
 }
 
 // 割り算。a ≥ 0、b > 0 で使う。
@@ -907,10 +882,7 @@ fn contradicted(f: Facts): Facts
 fn withChoices(f: Facts, x: Choices): Facts
     failed ⇔ false
 {
-    Facts {
-        count ≔ f.count, origins ≔ f.origins, forms ≔ f.forms, roots ≔ f.roots, classes ≔ f.classes, made ≔ f.made
-        rows ≔ f.rows, choices ≔ x, apart ≔ f.apart, impossible ≔ f.impossible
-    }
+    f with { choices ≔ x }
 }
 
 fn withChoice(f: Facts, a: Formula, b: Formula): Facts
@@ -922,10 +894,7 @@ fn withChoice(f: Facts, a: Formula, b: Formula): Facts
 fn withApart(f: Facts, x: Formula): Facts
     failed ⇔ false
 {
-    Facts {
-        count ≔ f.count, origins ≔ f.origins, forms ≔ f.forms, roots ≔ f.roots, classes ≔ f.classes, made ≔ f.made
-        rows ≔ f.rows, choices ≔ f.choices, apart ≔ f.apart ++ [x], impossible ≔ f.impossible
-    }
+    f with { apart ≔ f.apart ++ [x] }
 }
 
 fn isImpossible(f: Facts): Bool

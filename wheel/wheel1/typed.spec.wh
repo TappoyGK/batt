@@ -63,11 +63,14 @@ record Clause {
     condition: Expr
 }
 
-// 書いた関数型と、その契約。仮引数は base 番からの束縛で、それより前は型を書いた場所の束縛。
+// 書いた関数型と、その契約。または部分型と、その条件。関数型の仮引数か部分型の値は base 番からの束縛で、
+// それより前は型を書いた場所の束縛。shapes はその束縛の型の形。
 record Promise {
     ty: names.Term
+    module: Text
     file: Text
-    base: ℕ
+    shapes: Seq[names.Term]
+    base ≔ ∑(i ∈ indices(shapes)) 1
     clauses: Seq[Clause]
     traced: Bool                          // trace があるか。clauses には入れない
 }

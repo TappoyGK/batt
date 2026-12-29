@@ -558,13 +558,13 @@ fn provided(p: meaning.Program, ty: names.Term, w: Writing): Writing
 fn numbered(w: Writing): Writing
     failed ⇔ false
 {
-    Writing { file ≔ w.file, done ≔ w.done, others ≔ w.others, numbers ≔ true, out ≔ w.out }
+    w with { numbers ≔ true }
 }
 
 fn written(w: Writing, name: Text, text: Text): Writing
     failed ⇔ false
 {
-    Writing { file ≔ w.file, done ≔ w.done ++ [name], others ≔ w.others, numbers ≔ w.numbers, out ≔ w.out ++ text }
+    w with { done ≔ w.done ++ [name], out ≔ w.out ++ text }
 }
 
 fn ended(name: Text, start: Text): Text
@@ -601,7 +601,7 @@ fn isElsewhere(ty: names.Term, file: Text): Bool
 fn fromOther(ty: names.Term, w: Writing): Writing
     failed ⇔ false
 {
-    Writing { file ≔ w.file, done ≔ w.done, others ≔ modulesFrom([ty], w.others), numbers ≔ w.numbers, out ≔ w.out }
+    w with { others ≔ modulesFrom([ty], w.others) }
 }
 
 fn providedFields(p: meaning.Program, xs: Seq[Field], w: Writing): Writing

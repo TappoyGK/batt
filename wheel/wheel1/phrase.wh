@@ -10,7 +10,7 @@ impl fn input(tokens: Seq[lexer.Token], end: lexer.Token): Input {
 fn inside(p: Input, converting: Bool): Input
     failed ⇔ false
 {
-    Input { tokens ≔ p.tokens, end ≔ p.end, converting ≔ converting }
+    p with { converting ≔ converting }
 }
 
 impl fn at(p: Input, i: ℕ): lexer.Token {

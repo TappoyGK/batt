@@ -1,5 +1,8 @@
 // 列を先頭からたどる計算。渡した関数は、結果が決まるまで、先頭の要素から順に一つずつ呼ぶ。
 
+// 要素が一つはある列
+type Full[A] ≔ { xs ∈ Seq[A] | 0 ∈ indices(xs) }
+
 fn any[A](xs: Seq[A], test: fn(x: A): Bool
     failed ⇔ false
 ): Bool
