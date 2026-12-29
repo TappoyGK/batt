@@ -2,10 +2,11 @@ use names
 use ratio
 use seqs
 use span
+use table
 
 impl fn nothing(): Facts {
     Facts {
-        count ≔ 0, origins ≔ [], forms ≔ [], roots ≔ [], classes ≔ [], made ≔ [], rows ≔ [], choices ≔ NoChoice
+        count ≔ 0, origins ≔ table.Table { old ≔ [], base ≔ 0, late ≔ [], recent ≔ 0 }, forms ≔ table.Table { old ≔ [], base ≔ 0, late ≔ [], recent ≔ 0 }, roots ≔ [], classes ≔ table.Table { old ≔ [], base ≔ 0, late ≔ [], recent ≔ 0 }, made ≔ [], rows ≔ [], choices ≔ NoChoice
         apart ≔ [], impossible ≔ false, thorough ≔ false
     }
 }
@@ -13,29 +14,24 @@ impl fn nothing(): Facts {
 // 値を作る
 
 fn blank(): Class
-    failed ⇔ false
 {
     Class { natural ≔ false, negative ≔ false, computed ≔ false, derived ≔ false, constant ≔ Unknown, domain ≔ Unsaid, types ≔ [] }
 }
 
 fn noForm(): Linear
-    failed ⇔ false
 ≔ linear([], 0.0)
 
 fn linear(parts: Seq[Part], plus: ℚ): Linear
-    failed ⇔ false
 {
     Linear { parts ≔ parts, plus ≔ plus, strict ≔ false }
 }
 
 fn push(f: Facts, x: Class, form: Linear): Facts
-    failed ⇔ false
 {
-    f with { count ≔ f.count + 1, origins ≔ f.origins ++ [x], forms ≔ f.forms ++ [form], roots ≔ f.roots ++ [f.count], classes ≔ f.classes ++ [x] }
+    f with { count ≔ f.count + 1, origins ≔ table.push(f.origins, x), forms ≔ table.push(f.forms, form), roots ≔ f.roots ++ [f.count], classes ≔ table.push(f.classes, x) }
 }
 
 fn pushed(f: Facts, x: Class, form: Linear): Valued
-    failed ⇔ false
 {
     Valued { value ≔ f.count, facts ≔ push(f, x, form) }
 }
@@ -49,13 +45,12 @@ impl fn opaque(f: Facts): Valued {
 }
 
 fn derived(f: Facts, form: Linear): Valued
-    failed ⇔ false
 {
     pushed(f, Class { natural ≔ false, negative ≔ false, computed ≔ false, derived ≔ true, constant ≔ Unknown, domain ≔ Unsaid, types ≔ [] }, form)
 }
 
 impl fn constant(f: Facts, x: Constant): Valued {
-    if let i: ℕ ≔ constantFrom(f.classes, x, 0) then Valued { value ≔ i, facts ≔ f }
+    if let i: ℕ ≔ table.find(f.classes, y ↦ y.constant = x) then Valued { value ≔ i, facts ≔ f }
     else
         let (natural: Bool, negative: Bool) ≔ match x {
             Number(n) ↦ (n ≥ 0.0, n < 0.0)
@@ -64,35 +59,21 @@ impl fn constant(f: Facts, x: Constant): Valued {
         pushed(f, Class { natural ≔ natural, negative ≔ negative, computed ≔ false, derived ≔ false, constant ≔ x, domain ≔ Unsaid, types ≔ [] }, noForm())
 }
 
-fn constantFrom(all: Seq[Class], x: Constant, i: ℕ): ℕ or none
-    failed ⇔ false
-{
-    if i ∉ indices(all) then none
-    else if all[i].constant = x then i
-    else constantFrom(all, x, i + 1)
-}
-
 // 同じ値のまとまり
 
 fn find(f: Facts, v: ℕ): ℕ
-    failed ⇔ false
 {
     if v ∈ indices(f.roots) then f.roots[v] else v
 }
 
 impl fn classOf(f: Facts, v: ℕ): Class {
     let i: ℕ ≔ find(f, v)
-    if i ∈ indices(f.classes) then f.classes[i] else blank()
+    table.at(f.classes, i) or blank()
 }
 
-fn replaced(xs: Seq[Class], at: ℕ, x: Class): Seq[Class]
-    failed ⇔ false
-≔ [if i = at then x else xs[i] | i ∈ indices(xs)]
-
 fn withClass(f: Facts, v: ℕ, x: Class, impossible: Bool): Facts
-    failed ⇔ false
 {
-    f with { classes ≔ replaced(f.classes, find(f, v), x), impossible ≔ f.impossible ∨ impossible }
+    f with { classes ≔ table.set(f.classes, find(f, v), x), impossible ≔ f.impossible ∨ impossible }
 }
 
 impl fn asNatural(f: Facts, v: ℕ): Facts {
@@ -115,11 +96,10 @@ impl fn inDomain(f: Facts, v: ℕ, x: Domain): Facts {
     if k.domain ≠ Unsaid ∨ k.constant ≠ Unknown then f
     else
         let more: Facts ≔ withClass(f, v, k with { domain ≔ x }, false)
-        more with { origins ≔ [if i = v then (f.origins[i] with { domain ≔ x }) else f.origins[i] | i ∈ indices(f.origins)] }
+        more with { origins ≔ table.set(f.origins, v, (table.at(f.origins, v) or blank()) with { domain ≔ x }) }
 }
 
 fn holds(xs: Seq[names.Term], x: names.Term): Bool
-    failed ⇔ false
 ≔ seqs.any(xs, y ↦ y = x)
 
 impl fn isMember(f: Facts, v: ℕ, ty: names.Term): Bool {
@@ -128,7 +108,6 @@ impl fn isMember(f: Facts, v: ℕ, ty: names.Term): Bool {
 }
 
 fn redirected(xs: Seq[ℕ], from: ℕ, to: ℕ): Seq[ℕ]
-    failed ⇔ false
 {
     let start: Seq[ℕ] ≔ []
     seqs.fold(xs, start, (out, x) ↦ out ++ [if x = from then to else x])
@@ -136,7 +115,6 @@ fn redirected(xs: Seq[ℕ], from: ℕ, to: ℕ): Seq[ℕ]
 
 // 等しい二つの値の一方だけに分かっていることを、どちらの値にも書く。
 fn sharedDomain(f: Facts, a: ℕ, b: ℕ): Facts
-    failed ⇔ false
 {
     let x: Class ≔ classOf(f, a)
     let y: Class ≔ classOf(f, b)
@@ -148,7 +126,6 @@ fn sharedDomain(f: Facts, a: ℕ, b: ℕ): Facts
 
 // 違う値だった二つをまとめる。
 fn join(given: Facts, a: ℕ, b: ℕ): Facts
-    failed ⇔ false
 {
     let f: Facts ≔ sharedDomain(given, a, b)
     let i: ℕ ≔ find(f, a)
@@ -166,12 +143,11 @@ fn join(given: Facts, a: ℕ, b: ℕ): Facts
     }
     let clash: Bool ≔ (x.constant ≠ Unknown ∧ y.constant ≠ Unknown) ∨ (x.domain = Whole ∧ isBroken(c)) ∨ areOtherCases(f, i, find(f, b)) ∨ areBornApart(f, i, find(f, b))
     f with {
-        roots ≔ redirected(f.roots, find(f, b), i), classes ≔ replaced(f.classes, i, merged), rows ≔ more.rows, impossible ≔ more.impossible ∨ clash ∨ (merged.natural ∧ merged.negative)
+        roots ≔ redirected(f.roots, find(f, b), i), classes ≔ table.set(f.classes, i, merged), rows ≔ more.rows, impossible ≔ more.impossible ∨ clash ∨ (merged.natural ∧ merged.negative)
     }
 }
 
 fn isBroken(x: Constant): Bool
-    failed ⇔ false
 {
     match x {
         Number(n) ↦ n ∉ ratio.Exact
@@ -180,7 +156,6 @@ fn isBroken(x: Constant): Bool
 }
 
 fn equalForms(f: Facts, a: Linear, b: Linear): Facts
-    failed ⇔ false
 {
     withRow(withRow(f, less(a, b)), less(b, a))
 }
@@ -191,33 +166,26 @@ impl fn unite(f: Facts, a: ℕ, b: ℕ): Facts {
 
 // 同じ部分から同じ作り方をした値も等しい。a の組が広がった後に、新しく分かる等しさを加える。
 fn closed(f: Facts, a: ℕ): Facts
-    failed ⇔ false
-{
-    if let i: ℕ ≔ twinFrom(f, a, 0) then
-        let j: ℕ ≔ twinOf(f, i, 0)
-        if i ∈ indices(f.made) ∧ j ∈ indices(f.made) then
-            let v: ℕ ≔ f.made[i].value
-            let more: Facts ≔ closed(join(f, v, f.made[j].value), v)
-            closed(more, a)
-        else f
-    else f
-}
+≔ closedFrom(f, a, 0)
 
-fn twinFrom(f: Facts, a: ℕ, i: ℕ): ℕ or none
-    failed ⇔ false
+// i 番より前に加える等しさは残っていない。途中で広がった別の組については、内側の closed が調べ終える。
+fn closedFrom(f: Facts, a: ℕ, i: ℕ): Facts
 {
-    if i ∉ indices(f.made) then none
-    else if touches(f, f.made[i].args, find(f, a)) ∧ twinOf(f, i, 0) ∈ indices(f.made) then i
-    else twinFrom(f, a, i + 1)
+    if i ∉ indices(f.made) then f
+    else if ¬touches(f, f.made[i].args, find(f, a)) then closedFrom(f, a, i + 1)
+    else
+        let j: ℕ ≔ twinOf(f, i, 0)
+        if j ∉ indices(f.made) then closedFrom(f, a, i + 1)
+        else
+            let v: ℕ ≔ f.made[i].value
+            closedFrom(closed(join(f, v, f.made[j].value), v), a, i)
 }
 
 fn touches(f: Facts, args: Seq[ℕ], root: ℕ): Bool
-    failed ⇔ false
 ≔ seqs.any(args, x ↦ find(f, x) = root)
 
 // i 番と同じ作り方で、まだ別の値とされているもの。なければ列の長さ以上。
 fn twinOf(f: Facts, i: ℕ, j: ℕ): ℕ
-    failed ⇔ false
 {
     if j ∉ indices(f.made) ∨ i ∉ indices(f.made) then j
     else if isMade(f, f.made[j], f.made[i].how, f.made[i].args) ∧ find(f, f.made[i].value) ≠ find(f, f.made[j].value) then j
@@ -225,13 +193,11 @@ fn twinOf(f: Facts, i: ℕ, j: ℕ): ℕ
 }
 
 fn isMade(f: Facts, x: Made, how: How, args: Seq[ℕ]): Bool
-    failed ⇔ false
 {
     sameArgs(f, x.args, args, 0) ∧ x.how = how
 }
 
 fn sameArgs(f: Facts, a: Seq[ℕ], b: Seq[ℕ], i: ℕ): Bool
-    failed ⇔ false
 {
     if i ∉ indices(a) then i ∉ indices(b)
     else if i ∉ indices(b) then false
@@ -244,7 +210,6 @@ impl fn askingOf(f: Facts, v: ℕ): Asking or none {
 }
 
 fn askingFrom(f: Facts, v: ℕ, i: ℕ): Asking or none
-    failed ⇔ false
 {
     if i ∉ indices(f.made) then none
     else if f.made[i].value ≠ v ∨ 0 ∉ indices(f.made[i].args) then askingFrom(f, v, i + 1)
@@ -259,7 +224,6 @@ impl fn knownAs(f: Facts, how: How, args: Seq[ℕ]): ℕ or none {
 }
 
 fn knownFrom(f: Facts, how: How, args: Seq[ℕ], i: ℕ): ℕ or none
-    failed ⇔ false
 {
     if i ∉ indices(f.made) then none
     else if isMade(f, f.made[i], how, args) then f.made[i].value
@@ -267,7 +231,12 @@ fn knownFrom(f: Facts, how: How, args: Seq[ℕ], i: ℕ): ℕ or none
 }
 
 impl fn remember(f: Facts, how: How, args: Seq[ℕ], v: ℕ): Facts {
-    f with { made ≔ f.made ++ [Made { how ≔ how, args ≔ args, value ≔ v }] }
+    let g: Facts ≔ f with { made ≔ f.made ++ [Made { how ≔ how, args ≔ args, value ≔ v }] }
+    match how {
+        // 別の経路で同じ入力から得た値と、同じ値になる。
+        Called(target) ↦ if let w: ℕ ≔ knownAs(f, Echo(target), args) then unite(g, v, w) else g
+        _ ↦ g
+    }
 }
 
 impl fn build(f: Facts, how: How, args: Seq[ℕ]): Valued {
@@ -299,7 +268,6 @@ impl fn ownPartsOf(f: Facts, v: ℕ, how: How): Seq[ℕ] or none {
 }
 
 fn ownFrom(f: Facts, v: ℕ, how: How, i: ℕ): Seq[ℕ] or none
-    failed ⇔ false
 {
     if i ∉ indices(f.made) then none
     else if f.made[i].value = v ∧ f.made[i].how = how then f.made[i].args
@@ -307,7 +275,6 @@ fn ownFrom(f: Facts, v: ℕ, how: How, i: ℕ): Seq[ℕ] or none
 }
 
 fn partsFrom(f: Facts, root: ℕ, how: How, i: ℕ): Seq[ℕ] or none
-    failed ⇔ false
 {
     if i ∉ indices(f.made) then none
     else if find(f, f.made[i].value) = root ∧ f.made[i].how = how then f.made[i].args
@@ -323,7 +290,7 @@ impl fn compare(f: Facts, a: ℕ, b: ℕ): Relation {
     else if hasForm(f, a) ∨ hasForm(f, b) then
         let d: Linear ≔ less(formOf(f, a), formOf(f, b))
         if 0 ∈ indices(d.parts) then Open else if d.plus = 0.0 then Equal else Different
-    else if areOtherCases(f, find(f, a), find(f, b)) ∨ areBornApart(f, find(f, a), find(f, b)) then Different
+    else if areOtherCases(f, find(f, a), find(f, b)) ∨ areBornApart(f, find(f, a), find(f, b)) ∨ haveOtherParts(f, find(f, a), find(f, b), 4) then Different
     else Open
 }
 
@@ -335,7 +302,6 @@ record Birth {
 }
 
 fn areBornApart(f: Facts, a: ℕ, b: ℕ): Bool
-    failed ⇔ false
 {
     let x: Birth ≔ birthOf(f, a, 0)
     let y: Birth ≔ birthOf(f, b, 0)
@@ -347,7 +313,6 @@ fn areBornApart(f: Facts, a: ℕ, b: ℕ): Bool
 
 // 関数の中の、どの時期に生まれたか。分からなければ番号は 0。
 fn birthOf(f: Facts, root: ℕ, i: ℕ): Birth
-    failed ⇔ false
 {
     if i ∉ indices(f.made) then Birth { id ≔ 0, since ≔ 0 }
     else match f.made[i].how {
@@ -359,7 +324,6 @@ fn birthOf(f: Facts, root: ℕ, i: ℕ): Birth
 }
 
 fn isKnownTrue(f: Facts, v: ℕ): Bool
-    failed ⇔ false
 {
     let x: Class ≔ classOf(f, v)
     x.constant = Truth(true)
@@ -367,7 +331,6 @@ fn isKnownTrue(f: Facts, v: ℕ): Bool
 
 // 番号が since より前の値か、そのような値だけから取り出した値。その時期より前からある。
 fn isOlder(f: Facts, v: ℕ, since: ℕ, depth: ℕ): Bool
-    failed ⇔ false
 {
     if hasEarlier(f, find(f, v), since, 0) then true
     else if depth = 0 then false
@@ -375,7 +338,6 @@ fn isOlder(f: Facts, v: ℕ, since: ℕ, depth: ℕ): Bool
 }
 
 fn hasEarlier(f: Facts, root: ℕ, since: ℕ, i: ℕ): Bool
-    failed ⇔ false
 {
     if i ≥ since ∨ i ∉ indices(f.roots) then false
     else if f.roots[i] = root then true
@@ -383,11 +345,9 @@ fn hasEarlier(f: Facts, root: ℕ, since: ℕ, i: ℕ): Bool
 }
 
 fn isTakenFrom(f: Facts, root: ℕ, since: ℕ, depth: ℕ): Bool
-    failed ⇔ false
 ≔ seqs.any(f.made, x ↦ isTakenBy(f, x, root, since, depth))
 
 fn isTakenBy(f: Facts, x: Made, root: ℕ, since: ℕ, depth: ℕ): Bool
-    failed ⇔ false
 {
     match x.how {
         CaseOf(_, _, _) ↦ if touches(f, x.args, root) then isOlder(f, x.value, since, depth) else false
@@ -400,12 +360,10 @@ fn isTakenBy(f: Facts, x: Made, root: ℕ, since: ℕ, depth: ℕ): Bool
 }
 
 fn areOlder(f: Facts, xs: Seq[ℕ], since: ℕ, depth: ℕ): Bool
-    failed ⇔ false
 ≔ seqs.all(xs, x ↦ isOlder(f, x, since, depth))
 
 // 部分から個体を増やさずに作る値
 fn takes(how: How): Bool
-    failed ⇔ false
 {
     match how {
         FieldOf(_) ↦ true
@@ -415,6 +373,7 @@ fn takes(how: How): Bool
         SetJoin(_) ↦ true
         JoinOf ↦ true
         Called(_) ↦ true
+        Outcome(_, _) ↦ true
         Applied ↦ true
         _ ↦ false
     }
@@ -427,7 +386,6 @@ impl fn born(f: Facts, v: ℕ, id: ℕ, since: ℕ): Constant {
 }
 
 fn isBorn(f: Facts, root: ℕ, id: ℕ, i: ℕ): Bool
-    failed ⇔ false
 {
     if i ∉ indices(f.made) then false
     else match f.made[i].how {
@@ -438,19 +396,50 @@ fn isBorn(f: Facts, root: ℕ, id: ℕ, i: ℕ): Bool
     }
 }
 
+// 同じ作り方の値で、違うと分かっている部品があるか
+fn haveOtherParts(f: Facts, a: ℕ, b: ℕ, depth: ℕ): Bool
+≔ depth > 0 ∧ seqs.any(f.made, x ↦ isBuilt(x.how) ∧ find(f, x.value) = a ∧ seqs.any(f.made, y ↦ y.how = x.how ∧ find(f, y.value) = b ∧ haveOther(f, x.args, y.args, 0, depth − 1)))
+
+fn isBuilt(how: How): Bool
+{
+    match how {
+        CaseOf(_, _, _) ↦ true
+        RecordOf(_, _) ↦ true
+        _ ↦ false
+    }
+}
+
+fn haveOther(f: Facts, xs: Seq[ℕ], ys: Seq[ℕ], i: ℕ, depth: ℕ): Bool
+{
+    if i ∉ indices(xs) ∨ i ∉ indices(ys) then false
+    else
+        let a: ℕ ≔ find(f, xs[i])
+        let b: ℕ ≔ find(f, ys[i])
+        let x: Class ≔ classOf(f, a)
+        let y: Class ≔ classOf(f, b)
+        (a ≠ b ∧ x.constant ≠ Unknown ∧ y.constant ≠ Unknown) ∨ areOtherCases(f, a, b) ∨ haveOtherParts(f, a, b, depth) ∨ haveOther(f, xs, ys, i + 1, depth)
+}
+
 // 直和の別のケースとして作った二つの値
 fn areOtherCases(f: Facts, a: ℕ, b: ℕ): Bool
-    failed ⇔ false
 {
     let x: Text ≔ caseOf(f, a, 0)
-    if x = "" then false
-    else
-        let y: Text ≔ caseOf(f, b, 0)
-        y ≠ "" ∧ y ≠ x
+    let y: Text ≔ caseOf(f, b, 0)
+    (x ≠ "" ∧ y ≠ "" ∧ y ≠ x) ∨ (x ≠ "" ∧ isOutside(f, b, x)) ∨ (y ≠ "" ∧ isOutside(f, a, y))
+}
+
+fn isOutside(f: Facts, root: ℕ, name: Text): Bool
+≔ seqs.any(f.made, x ↦ match x.how {
+    OutsideCase(one) ↦ one = name ∧ find(f, x.value) = root
+    _ ↦ false
+})
+
+impl fn outside(f: Facts, v: ℕ, name: Text): Facts {
+    let g: Facts ≔ remember(f, OutsideCase(name), [v], v)
+    if caseOf(f, find(f, v), 0) = name then contradicted(g) else g
 }
 
 fn caseOf(f: Facts, root: ℕ, i: ℕ): Text
-    failed ⇔ false
 {
     if i ∉ indices(f.made) then ""
     else match f.made[i].how {
@@ -464,29 +453,31 @@ impl fn leave(f: Facts, path: Facts): Facts {
 }
 
 fn leaveValues(f: Facts, path: Facts, i: ℕ): Facts
-    failed ⇔ false
 {
-    if i ∈ indices(path.origins) ∧ i ∈ indices(path.forms) then leaveValues(push(f, path.origins[i], path.forms[i]), path, i + 1) else f
+    if let x: Class ≔ table.at(path.origins, i) then leaveValues(push(f, x, table.at(path.forms, i) or noForm()), path, i + 1) else f
 }
 
 fn leaveMade(f: Facts, path: Facts, count: ℕ): Facts
-    failed ⇔ false
 {
     seqs.fold(path.made, f, (f, y) ↦
         let x: Made ≔ y
         // 枝の中で作った写像の定義域は、前からある値のことがある。
         if (x.value ≥ count ∨ (x.how = DomainOf ∧ seqs.any(x.args, y ↦ y ≥ count))) ∧ ¬isCall(x.how) then remember(f, x.how, x.args, x.value)
-        else f
+        else match x.how {
+            Called(target) ↦ if x.value ≥ count then remember(f, Echo(target), x.args, x.value) else f
+            _ ↦ f
+        }
     )
 }
 
 fn isCall(how: How): Bool
-    failed ⇔ false
 {
     match how {
         Called(_) ↦ true
         Applied ↦ true
         Ends(_) ↦ true
+        // 枝の中でだけ分かること
+        OutsideCase(_) ↦ true
         _ ↦ false
     }
 }
@@ -494,7 +485,6 @@ fn isCall(how: How): Bool
 // 一次式
 
 fn timesOf(xs: Seq[Part], v: ℕ, i: ℕ): ℚ
-    failed ⇔ false
 {
     if i ∉ indices(xs) then 0.0
     else if xs[i].value = v then xs[i].times
@@ -502,12 +492,10 @@ fn timesOf(xs: Seq[Part], v: ℕ, i: ℕ): ℚ
 }
 
 fn hasPart(xs: Seq[Part], v: ℕ): Bool
-    failed ⇔ false
 ≔ seqs.any(xs, x ↦ x.value = v)
 
 // a × m + b × n
 fn combined(a: Linear, m: ℚ, b: Linear, n: ℚ): Linear
-    failed ⇔ false
 {
     Linear {
         parts ≔ restFrom(b.parts, n, a.parts, addedFrom(a.parts, m, b.parts, n, 0, [])), plus ≔ a.plus × m + b.plus × n
@@ -516,19 +504,15 @@ fn combined(a: Linear, m: ℚ, b: Linear, n: ℚ): Linear
 }
 
 fn scaled(x: Linear, n: ℚ): Linear
-    failed ⇔ false
 ≔ combined(x, n, noForm(), 0.0)
 
 fn less(x: Linear, y: Linear): Linear
-    failed ⇔ false
 ≔ combined(x, 1.0, y, −1.0)
 
 fn areWhole(xs: Seq[Part]): Bool
-    failed ⇔ false
 ≔ seqs.all(xs, x ↦ x.whole)
 
 fn addedFrom(xs: Seq[Part], m: ℚ, ys: Seq[Part], n: ℚ, i: ℕ, out: Seq[Part]): Seq[Part]
-    failed ⇔ false
 {
     if i ∉ indices(xs) then out
     else
@@ -537,7 +521,6 @@ fn addedFrom(xs: Seq[Part], m: ℚ, ys: Seq[Part], n: ℚ, i: ℕ, out: Seq[Part
 }
 
 fn restFrom(ys: Seq[Part], n: ℚ, xs: Seq[Part], out: Seq[Part]): Seq[Part]
-    failed ⇔ false
 {
     seqs.fold(ys, out, (out, x) ↦
         if n = 0.0 ∨ hasPart(xs, x.value) then out
@@ -550,23 +533,19 @@ impl fn isFormed(f: Facts, v: ℕ): Bool {
 }
 
 fn hasForm(f: Facts, v: ℕ): Bool
-    failed ⇔ false
 {
-    if v ∈ indices(f.forms) then 0 ∈ indices(f.forms[v].parts) else false
+    0 ∈ indices((table.at(f.forms, v) or noForm()).parts)
 }
 
 // 等しい値をまとめ、定数を代入した形
 fn settled(f: Facts, x: Linear): Linear
-    failed ⇔ false
 ≔ settledFrom(f, x.parts, x with { parts ≔ [] })
 
 fn settledFrom(f: Facts, xs: Seq[Part], out: Linear): Linear
-    failed ⇔ false
 ≔ seqs.fold(xs, out, (out, x) ↦ combined(out, 1.0, known(f, x), x.times))
 
 // 一つの変数。前に有理数とした値は、整数と分かっていなければ有理数のままにする。
 fn known(f: Facts, x: Part): Linear
-    failed ⇔ false
 {
     let y: Linear ≔ single(f, x.value)
     let k: Class ≔ classOf(f, x.value)
@@ -574,7 +553,6 @@ fn known(f: Facts, x: Part): Linear
 }
 
 fn single(f: Facts, v: ℕ): Linear
-    failed ⇔ false
 {
     let x: Class ≔ classOf(f, v)
     match x.constant {
@@ -585,27 +563,18 @@ fn single(f: Facts, v: ℕ): Linear
 }
 
 fn formOf(f: Facts, v: ℕ): Linear
-    failed ⇔ false
 {
-    if v ∈ indices(f.forms) ∧ hasForm(f, v) then settled(f, f.forms[v]) else single(f, v)
+    let x: Linear ≔ table.at(f.forms, v) or noForm()
+    if 0 ∈ indices(x.parts) then settled(f, x) else single(f, v)
 }
 
 fn ofForm(f: Facts, x: Linear): Valued
-    failed ⇔ false
 {
     if 0 ∉ indices(x.parts) then constant(f, Number(x.plus))
     else if 1 ∉ indices(x.parts) ∧ x.plus = 0.0 ∧ x.parts[0].times = 1.0 then Valued { value ≔ x.parts[0].value, facts ≔ f }
     // 同じ形の値を共有すれば、それを部分に持つ値も同じになる。
-    else if let v: ℕ ≔ valueWithForm(f, x, 0) then Valued { value ≔ v, facts ≔ f }
+    else if let v: ℕ ≔ table.find(f.forms, y ↦ y = x) then Valued { value ≔ v, facts ≔ f }
     else derived(f, x)
-}
-
-fn valueWithForm(f: Facts, x: Linear, i: ℕ): ℕ or none
-    failed ⇔ false
-{
-    if i ∉ indices(f.forms) then none
-    else if f.forms[i] = x then i
-    else valueWithForm(f, x, i + 1)
 }
 
 impl fn integer(n: ℤ): Constant {
@@ -624,7 +593,6 @@ impl fn sum(f: Facts, a: ℕ, b: ℕ, times: ℤ): Valued {
 }
 
 fn product(f: Facts, args: Seq[ℕ]): Valued
-    failed ⇔ false
 {
     if let v: ℕ ≔ knownAs(f, ProductOf, args) then Valued { value ≔ v, facts ≔ f }
     else
@@ -633,7 +601,6 @@ fn product(f: Facts, args: Seq[ℕ]): Valued
 }
 
 fn inOrder(a: ℕ, b: ℕ): Seq[ℕ]
-    failed ⇔ false
 {
     if a ≤ b then [a, b] else [b, a]
 }
@@ -695,7 +662,7 @@ impl fn asMultiple(f: Facts, v: ℕ, step: names.Size): Facts {
         let x: Linear ≔ scaled(single(w, k.value), step)
         // まだどの条件にも出ていない値なら、条件を増やさずに k の式として持つ。
         if isUntold(f, v) then
-            let more: Facts ≔ w with { forms ≔ [if i = v then x else w.forms[i] | i ∈ indices(w.forms)] }
+            let more: Facts ≔ w with { forms ≔ table.set(w.forms, v, x) }
             let c: Class ≔ classOf(f, v)
             if c.natural then withRow(more, x) else more
         else
@@ -704,16 +671,14 @@ impl fn asMultiple(f: Facts, v: ℕ, step: names.Size): Facts {
 }
 
 fn isUntold(f: Facts, v: ℕ): Bool
-    failed ⇔ false
 {
     let k: Class ≔ classOf(f, v)
     k.constant = Unknown ∧ ¬hasForm(f, v) ∧ f.choices = NoChoice ∧ 0 ∉ indices(f.apart) ∧ ¬isShared(f, v)
-        ∧ ¬seqs.any(f.rows, x ↦ hasPart(x.parts, v)) ∧ ¬seqs.any(f.forms, x ↦ hasPart(x.parts, v))
+        ∧ ¬seqs.any(f.rows, x ↦ hasPart(x.parts, v)) ∧ ¬table.any(f.forms, x ↦ hasPart(x.parts, v))
 }
 
 // ほかの番号と同じ値とされているか
 fn isShared(f: Facts, v: ℕ): Bool
-    failed ⇔ false
 ≔ find(f, v) ≠ v ∨ (∑(i ∈ indices(f.roots) | f.roots[i] = v) 1) > 1
 
 impl fn isLoose(f: Facts, v: ℕ): Bool {
@@ -724,7 +689,6 @@ impl fn isLoose(f: Facts, v: ℕ): Bool {
 
 // 刻みのほかに条件のない型だけか
 fn areSteps(xs: Seq[names.Term]): Bool
-    failed ⇔ false
 {
     seqs.all(xs, x ↦
         match x {
@@ -735,7 +699,6 @@ fn areSteps(xs: Seq[names.Term]): Bool
 }
 
 fn isChosen(f: Facts, v: ℕ): Bool
-    failed ⇔ false
 {
     let k: Class ≔ classOf(f, v)
     ¬k.derived ∧ ¬k.computed ∧ areSteps(k.types)
@@ -743,7 +706,6 @@ fn isChosen(f: Facts, v: ℕ): Bool
 
 // 一つの値だけについての条件から分かる範囲
 fn spanOf(f: Facts, x: Linear): span.Span
-    failed ⇔ false
 {
     let parts: span.Span ≔ spanFrom(f, x.parts, span.between(ratio.floor(x.plus), −ratio.floor(−x.plus)))
     if 1 ∈ indices(x.parts) then alikeSpan(f, x, parts) else parts
@@ -751,7 +713,6 @@ fn spanOf(f: Facts, x: Linear): span.Span
 
 // いくつかの値の和についての条件。行との差か和が定数なら、x の下限か上限が分かる。
 fn alikeSpan(f: Facts, x: Linear, out: span.Span): span.Span
-    failed ⇔ false
 {
     seqs.fold(f.rows, out, (out, y) ↦
         let row: Linear ≔ settled(f, y)
@@ -764,11 +725,9 @@ fn alikeSpan(f: Facts, x: Linear, out: span.Span): span.Span
 }
 
 fn spanFrom(f: Facts, xs: Seq[Part], out: span.Span): span.Span
-    failed ⇔ false
 ≔ seqs.fold(xs, out, (out, x) ↦ if x.times ∈ ratio.Exact then span.sum(out, span.scaled(valueSpan(f, x.value), ratio.floor(x.times))) else span.all())
 
 fn valueSpan(f: Facts, v: ℕ): span.Span
-    failed ⇔ false
 {
     let k: Class ≔ classOf(f, v)
     let start: span.Span ≔ if k.natural then span.Span { low ≔ span.At(0), high ≔ span.Open } else span.all()
@@ -776,7 +735,6 @@ fn valueSpan(f: Facts, v: ℕ): span.Span
 }
 
 fn rowSpan(f: Facts, v: ℕ, i: ℕ, out: span.Span): span.Span
-    failed ⇔ false
 {
     if i ∉ indices(f.rows) then out
     else
@@ -789,7 +747,6 @@ fn rowSpan(f: Facts, v: ℕ, i: ℕ, out: span.Span): span.Span
 
 // 係数が 1 か −1 のものだけを使う。ほかも同じ形に直されていることが多い。
 fn bounded(times: ℚ, plus: ℚ): span.Span
-    failed ⇔ false
 {
     if times = 1.0 then span.Span { low ≔ span.At(ratio.floor(−plus)), high ≔ span.Open }
     else if times = −1.0 then span.Span { low ≔ span.Open, high ≔ span.At(−ratio.floor(−plus)) }
@@ -805,7 +762,6 @@ impl fn inSpan(f: Facts, v: ℕ, x: span.Span): Facts {
 }
 
 fn atLeastEnd(f: Facts, v: ℕ, x: span.End): Facts
-    failed ⇔ false
 {
     match x {
         span.Open ↦ f
@@ -815,14 +771,12 @@ fn atLeastEnd(f: Facts, v: ℕ, x: span.End): Facts
 }
 
 fn partOf(f: Facts, v: ℕ, times: ℚ): Part
-    failed ⇔ false
 {
     let k: Class ≔ classOf(f, v)
     Part { value ≔ find(f, v), times ≔ times, whole ≔ k.domain ≠ Rational }
 }
 
 fn atMost(f: Facts, v: ℕ, x: span.End): Facts
-    failed ⇔ false
 {
     match x {
         span.Open ↦ f
@@ -831,7 +785,6 @@ fn atMost(f: Facts, v: ℕ, x: span.End): Facts
 }
 
 fn withRow(f: Facts, x: Linear): Facts
-    failed ⇔ false
 {
     let some: Bool ≔ 0 ∈ indices(x.parts)
     if ¬some ∧ ¬isNever(x) then f
@@ -840,18 +793,15 @@ fn withRow(f: Facts, x: Linear): Facts
 
 // 変数のない条件が成り立たないこと
 fn isNever(x: Linear): Bool
-    failed ⇔ false
 ≔ x.plus < 0.0 ∨ (x.strict ∧ x.plus = 0.0)
 
 fn commonFrom(xs: Seq[Part], i: ℕ, out: ℚ): ℚ
-    failed ⇔ false
 {
     if i ∉ indices(xs) then out else commonFrom(xs, i + 1, ratio.common(out, ratio.size(xs[i].times)))
 }
 
 // 同じ条件を、係数を小さくして表す。整数だけの条件は、整数の間の隙間も詰める。
 fn tightened(x: Linear): Linear
-    failed ⇔ false
 {
     let g: ℚ ≔ commonFrom(x.parts, 0, 0.0)
     if g = 0.0 then x
@@ -866,7 +816,6 @@ fn tightened(x: Linear): Linear
 // 一次式の組
 
 fn addValues(xs: Seq[Part], out: Seq[ℕ]): Seq[ℕ]
-    failed ⇔ false
 {
     seqs.fold(xs, out, (out, x) ↦
         if hasValue(out, x.value) then out
@@ -875,26 +824,21 @@ fn addValues(xs: Seq[Part], out: Seq[ℕ]): Seq[ℕ]
 }
 
 fn hasValue(xs: Seq[ℕ], v: ℕ): Bool
-    failed ⇔ false
 ≔ seqs.any(xs, x ↦ x = v)
 
 fn valuesIn(rows: Seq[Linear], out: Seq[ℕ]): Seq[ℕ]
-    failed ⇔ false
 ≔ seqs.fold(rows, out, (out, x) ↦ addValues(x.parts, out))
 
 fn hasContradiction(rows: Seq[Linear]): Bool
-    failed ⇔ false
 ≔ seqs.any(rows, x ↦ 0 ∉ indices(x.parts) ∧ isNever(x))
 
 fn countRows(rows: Seq[Linear], i: ℕ): ℕ
-    failed ⇔ false
 {
     if i ∈ indices(rows) then countRows(rows, i + 1) else i
 }
 
 // v を除いたときにできる式の数
 fn growth(rows: Seq[Linear], v: ℕ, i: ℕ, low: ℕ, high: ℕ): ℤ
-    failed ⇔ false
 {
     if i ∉ indices(rows) then low × high
     else
@@ -910,7 +854,6 @@ record Best {
 }
 
 fn bestOf(rows: Seq[Linear], values: Seq[ℕ], i: ℕ, best: Best): Best
-    failed ⇔ false
 {
     if i ∉ indices(values) then best
     else
@@ -920,7 +863,6 @@ fn bestOf(rows: Seq[Linear], values: Seq[ℕ], i: ℕ, best: Best): Best
 
 // 整数とは限らない変数
 fn looseIn(rows: Seq[Linear]): Seq[ℕ]
-    failed ⇔ false
 {
     let start: Seq[ℕ] ≔ []
     seqs.fold(rows, start, (out, x) ↦ if areWhole(x.parts) then out else addValues(seqs.keep(x.parts, y ↦ ¬y.whole), out))
@@ -929,7 +871,6 @@ fn looseIn(rows: Seq[Linear]): Seq[ℕ]
 // すべてを満たす数がないこと。変数を一つずつ除き、下からの式と上からの式を組み合わせる。
 // 式が増えすぎたら分からないとして false。
 fn isInfeasible(rows: Seq[Linear]): Bool
-    failed ⇔ false
 {
     // 有理数の変数を先に除けば、残る条件は元の条件と同じになる。
     let loose: Seq[ℕ] ≔ looseIn(rows)
@@ -941,11 +882,9 @@ fn isInfeasible(rows: Seq[Linear]): Bool
 }
 
 fn without(rows: Seq[Linear], v: ℕ): Seq[Linear]
-    failed ⇔ false
 ≔ seqs.keep(rows, x ↦ timesOf(x.parts, v, 0) = 0.0)
 
 fn crossed(rows: Seq[Linear], v: ℕ, i: ℕ, out: Seq[Linear]): Seq[Linear]
-    failed ⇔ false
 {
     if i ∉ indices(rows) then out
     else
@@ -954,7 +893,6 @@ fn crossed(rows: Seq[Linear], v: ℕ, i: ℕ, out: Seq[Linear]): Seq[Linear]
 }
 
 fn crossedWith(rows: Seq[Linear], low: Linear, m: ℚ, v: ℕ, i: ℕ, out: Seq[Linear]): Seq[Linear]
-    failed ⇔ false
 {
     if i ∉ indices(rows) then out
     else
@@ -966,11 +904,9 @@ fn crossedWith(rows: Seq[Linear], low: Linear, m: ℚ, v: ℕ, i: ℕ, out: Seq[
 }
 
 fn hasRow(rows: Seq[Linear], x: Linear): Bool
-    failed ⇔ false
 ≔ seqs.any(rows, y ↦ sameRow(y, x))
 
 fn sameRow(a: Linear, b: Linear): Bool
-    failed ⇔ false
 {
     let d: Linear ≔ if a.plus = b.plus then less(a, b) else a
     a.plus = b.plus ∧ a.strict = b.strict ∧ 0 ∉ indices(d.parts)
@@ -994,14 +930,25 @@ impl fn negation(x: Formula): Formula {
 impl fn both(a: Formula, b: Formula): Formula {
     if a = Always(true) then b
     else if b = Always(true) ∨ a = Always(false) then a
-    else if b = Always(false) then b
+    else if b = Always(false) ∨ a = b then b
+    else if areOpposite(a, b) then Always(false)
     else Both(a, b)
+}
+
+// 同じ真偽値の、真と偽か
+fn areOpposite(a: Formula, b: Formula): Bool
+{
+    match (a, b) {
+        (Is(v, x), Is(w, y)) ↦ v = w ∧ x ≠ y
+        _ ↦ false
+    }
 }
 
 impl fn either(a: Formula, b: Formula): Formula {
     if a = Always(false) then b
     else if b = Always(false) ∨ a = Always(true) then a
-    else if b = Always(true) then b
+    else if b = Always(true) ∨ a = b then b
+    else if areOpposite(a, b) then Always(true)
     else Either(a, b)
 }
 
@@ -1020,25 +967,21 @@ impl fn above(f: Facts, a: ℕ, b: ℕ): Formula {
 
 // 0 以上
 fn notNegative(x: Linear): Formula
-    failed ⇔ false
 {
     if 0 ∈ indices(x.parts) then AtLeast(x) else Always(x.plus ≥ 0.0)
 }
 
 // 0 より大きい
 fn positive(x: Linear): Formula
-    failed ⇔ false
 {
     if 0 ∈ indices(x.parts) then AtLeast(over(x)) else Always(x.plus > 0.0)
 }
 
 // x > 0 という条件。整数だけなら、0 以上という条件に直す。
 fn over(x: Linear): Linear
-    failed ⇔ false
 ≔ tightened(x with { strict ≔ true })
 
 fn isComputed(f: Facts, v: ℕ): Bool
-    failed ⇔ false
 {
     let x: Class ≔ classOf(f, v)
     x.computed
@@ -1053,7 +996,6 @@ impl fn undecided(f: Facts, path: Facts): Formula {
 }
 
 fn newChoices(old: Choices, xs: Choices, out: Formula): Formula
-    failed ⇔ false
 {
     match xs {
         NoChoice ↦ out
@@ -1062,7 +1004,6 @@ fn newChoices(old: Choices, xs: Choices, out: Formula): Formula
 }
 
 fn isAmong(xs: Choices, a: Formula, b: Formula): Bool
-    failed ⇔ false
 {
     match xs {
         NoChoice ↦ false
@@ -1076,7 +1017,6 @@ impl fn assume(f: Facts, x: Formula): Facts {
 
 // 条件一つをそのまま加える。
 fn stated(f: Facts, x: Formula): Facts
-    failed ⇔ false
 {
     match x {
         Always(b) ↦ if b then f else contradicted(f)
@@ -1096,7 +1036,6 @@ fn stated(f: Facts, x: Formula): Facts
 
 // 選択のうち、片方があり得ないものは、もう片方に決める。
 fn deduced(f: Facts): Facts
-    failed ⇔ false
 {
     let g: Facts ≔ opened(f, 0)
     if g.impossible then g else narrowed(withChoices(g, NoChoice), g.choices, NoChoice)
@@ -1104,7 +1043,6 @@ fn deduced(f: Facts): Facts
 
 // f には選択がない。todo は調べていない選択、kept は決まらなかった選択。
 fn narrowed(f: Facts, todo: Choices, kept: Choices): Facts
-    failed ⇔ false
 {
     match todo {
         NoChoice ↦ withChoices(f, kept)
@@ -1118,7 +1056,6 @@ fn narrowed(f: Facts, todo: Choices, kept: Choices): Facts
 
 // 違うとされた二つの値が、部分ごとに同じか
 fn isAlikePair(f: Facts, x: Formula): Bool
-    failed ⇔ false
 {
     match x {
         Same(a, b, same, _) ↦ ¬same ∧ isAlike(f, a, b, 0)
@@ -1127,7 +1064,6 @@ fn isAlikePair(f: Facts, x: Formula): Bool
 }
 
 fn isAlike(f: Facts, a: ℕ, b: ℕ, depth: ℕ): Bool
-    failed ⇔ false
 {
     if find(f, a) = find(f, b) then true
     else if depth ≥ 5 then false
@@ -1137,13 +1073,11 @@ fn isAlike(f: Facts, a: ℕ, b: ℕ, depth: ℕ): Bool
 }
 
 fn areAlike(f: Facts, xs: Seq[ℕ], ys: Seq[ℕ], i: ℕ, depth: ℕ): Bool
-    failed ⇔ false
 {
     if i ∈ indices(xs) ∧ i ∈ indices(ys) then isAlike(f, xs[i], ys[i], depth) ∧ areAlike(f, xs, ys, i + 1, depth) else i ∉ indices(xs) ∧ i ∉ indices(ys)
 }
 
 fn together(xs: Choices, out: Choices): Choices
-    failed ⇔ false
 {
     match xs {
         NoChoice ↦ out
@@ -1152,7 +1086,6 @@ fn together(xs: Choices, out: Choices): Choices
 }
 
 fn refutes(f: Facts, x: Formula): Bool
-    failed ⇔ false
 {
     match x {
         Either(a, b) ↦ refutes(f, a) ∧ refutes(f, b)
@@ -1162,7 +1095,6 @@ fn refutes(f: Facts, x: Formula): Bool
 
 // 同じ値を、同じケースか同じレコードとして二通りに作ったなら、部分も等しい。
 fn opened(f: Facts, i: ℕ): Facts
-    failed ⇔ false
 {
     if i ∉ indices(f.made) ∨ f.impossible then f
     else if ¬isStructure(f.made[i].how) then opened(f, i + 1)
@@ -1172,7 +1104,6 @@ fn opened(f: Facts, i: ℕ): Facts
 }
 
 fn isStructure(how: How): Bool
-    failed ⇔ false
 {
     match how {
         RecordOf(_, _) ↦ true
@@ -1182,7 +1113,6 @@ fn isStructure(how: How): Bool
 }
 
 fn samePlace(f: Facts, x: Made, j: ℕ): ℕ or none
-    failed ⇔ false
 {
     if j ∉ indices(f.made) then none
     else if f.made[j].how = x.how ∧ find(f, f.made[j].value) = find(f, x.value) ∧ ¬sameArgs(f, x.args, f.made[j].args, 0) then j
@@ -1190,14 +1120,12 @@ fn samePlace(f: Facts, x: Made, j: ℕ): ℕ or none
 }
 
 fn unitedAll(f: Facts, xs: Seq[ℕ], ys: Seq[ℕ], i: ℕ): Facts
-    failed ⇔ false
 {
     if i ∉ indices(xs) ∨ i ∉ indices(ys) then f else unitedAll(unite(f, xs[i], ys[i]), xs, ys, i + 1)
 }
 
 // どの選び方も不可能なこと。選ぶたびに、決まるものを決める。
 fn isRefuted(f: Facts, depth: ℕ): Bool
-    failed ⇔ false
 {
     if isImpossible(f) ∨ seqs.any(f.apart, x ↦ isAlikePair(f, x)) then true
     else if depth ≥ 8 then false
@@ -1211,7 +1139,6 @@ fn isRefuted(f: Facts, depth: ℕ): Bool
 
 // 真になった v が刻みの整数倍という条件なら、その値も決める。
 fn steppedFrom(f: Facts, v: ℕ, i: ℕ): Facts
-    failed ⇔ false
 {
     if i ∉ indices(f.made) then f
     else match f.made[i].how {
@@ -1221,31 +1148,26 @@ fn steppedFrom(f: Facts, v: ℕ, i: ℕ): Facts
 }
 
 fn contradicted(f: Facts): Facts
-    failed ⇔ false
 {
     withRow(f, linear([], −1.0))
 }
 
 fn withChoices(f: Facts, x: Choices): Facts
-    failed ⇔ false
 {
     f with { choices ≔ x }
 }
 
 fn withChoice(f: Facts, a: Formula, b: Formula): Facts
-    failed ⇔ false
 {
     withChoices(f, Choice(a, b, f.choices))
 }
 
 fn withApart(f: Facts, x: Formula): Facts
-    failed ⇔ false
 {
     f with { apart ≔ f.apart ++ [x] }
 }
 
 fn isImpossible(f: Facts): Bool
-    failed ⇔ false
 {
     if f.impossible ∨ anyEqual(f) then true
     else if 0 ∉ indices(f.rows) then false
@@ -1255,11 +1177,9 @@ fn isImpossible(f: Facts): Bool
 }
 
 fn anyEqual(f: Facts): Bool
-    failed ⇔ false
 ≔ seqs.any(f.apart, x ↦ isEqualPair(f, x))
 
 fn isEqualPair(f: Facts, x: Formula): Bool
-    failed ⇔ false
 {
     match x {
         Same(a, b, _, _) ↦ compare(f, a, b) = Equal
@@ -1268,11 +1188,9 @@ fn isEqualPair(f: Facts, x: Formula): Bool
 }
 
 fn settledRows(f: Facts): Seq[Linear]
-    failed ⇔ false
 ≔ seqs.map(f.rows, x ↦ tightened(settled(f, x)))
 
 fn naturalRows(f: Facts, values: Seq[ℕ], i: ℕ, out: Seq[Linear]): Seq[Linear]
-    failed ⇔ false
 {
     if i ∉ indices(values) then out
     else
@@ -1282,7 +1200,6 @@ fn naturalRows(f: Facts, values: Seq[ℕ], i: ℕ, out: Seq[Linear]): Seq[Linear
 
 // どの選び方も不可能なこと。新しい選択から調べる。
 fn isAbsurd(f: Facts, depth: ℕ): Bool
-    failed ⇔ false
 {
     if isImpossible(f) then true
     else if depth ≥ 10 then false

@@ -4,40 +4,30 @@ use names
 // 命令列の中の値と変数をたどる。
 
 fn childrenOf(x: code.Value): Seq[code.Value]
-    failed ⇔ false
 
 // 部分を同じ順に置き換えた値
 fn rebuilt(x: code.Value, parts: Seq[code.Value]): code.Value
-    failed ⇔ false
 
 // 番号の変数か出口を使うか
 fn valueUses(x: code.Value, id: ℕ): Bool
-    failed ⇔ false
 
 fn stepUses(x: code.Step, id: ℕ): Bool
-    failed ⇔ false
 
 // from 番の命令から先と、終わり方で使うか
 fn laterUses(b: code.Block, from: ℕ, id: ℕ): Bool
-    failed ⇔ false
 
 // 命令が決める変数か出口。なければ 0。
 fn definedBy(x: code.Step): ℕ
-    failed ⇔ false
 
 // 値と等しい部分を、別の値に置き換える。
 fn swapBlock(b: code.Block, old: code.Value, new: code.Value): code.Block
-    failed ⇔ false
 
 fn swapSteps(xs: Seq[code.Step], old: code.Value, new: code.Value): Seq[code.Step]
-    failed ⇔ false
 
 // 使っている番号の最大
 fn topOf(xs: Seq[code.Step]): ℕ
-    failed ⇔ false
 
 fn topOfBlock(b: code.Block): ℕ
-    failed ⇔ false
 
 // 番号の付け替え。kept までは変えず、from は to に、ほかは shift だけ後ろにする。from が 0 なら、shift だけ使う。
 record Renaming {
@@ -48,12 +38,9 @@ record Renaming {
 }
 
 fn renamed(b: code.Block, r: Renaming): code.Block
-    failed ⇔ false
 
 // Replaced の置き換える対応に番号の変数を使う最初の値
 fn replacing(b: code.Block, from: ℕ, id: ℕ): code.Value or none
-    failed ⇔ false
 
 // 関数の値を呼ぶ Call に置く、宣言の位置
 fn applied(): names.Place
-    failed ⇔ false

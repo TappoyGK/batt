@@ -4,39 +4,25 @@
 type Full[A] ≔ { xs ∈ Seq[A] | 0 ∈ indices(xs) }
 
 fn any[A](xs: Seq[A], test: fn(x: A): Bool
-    failed ⇔ false
 ): Bool
-    failed ⇔ false
 
 fn all[A](xs: Seq[A], test: fn(x: A): Bool
-    failed ⇔ false
 ): Bool
-    failed ⇔ false
 
 // 条件に合う最初の要素
 fn first[A](xs: Seq[A], test: fn(x: A): Bool
-    failed ⇔ false
 ): A or none
-    failed ⇔ false
 
 // 条件に合う最初の要素の位置。なければ列の長さ。
 fn position[A](xs: Seq[A], test: fn(x: A): Bool
-    failed ⇔ false
 ): ℕ
-    failed ⇔ false
 
 fn map[A, B](xs: Seq[A], f: fn(x: A): B
-    failed ⇔ false
 ): Seq[B]
-    failed ⇔ false
 
 // 条件に合う要素だけを、元の順に並べる。
 fn keep[A](xs: Seq[A], test: fn(x: A): Bool
-    failed ⇔ false
 ): Seq[A]
-    failed ⇔ false
 
 fn fold[A, B](xs: Seq[A], start: B, f: fn(out: B, x: A): B
-    failed ⇔ false
 ): B
-    failed ⇔ false

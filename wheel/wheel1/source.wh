@@ -14,7 +14,6 @@ impl fn advance(at: Pos, c: Char): Pos {
 
 // UTF-8 で書いたときのバイト数。
 fn width(n: ℕ): ℕ
-    failed ⇔ false
 {
     if n < 128 then 1 else if n < 2048 then 2 else if n < 65536 then 3 else 4
 }
@@ -24,7 +23,6 @@ impl fn decode(bytes: Seq[Byte]): Decoded {
 }
 
 fn decodeFrom(bytes: Seq[Byte], i: ℕ, out: Text): Decoded
-    failed ⇔ false
 {
     if i ∉ indices(bytes) then Valid(out)
     else if let n: Scalar ≔ scalar(bytes, i, bytes[i])
@@ -34,7 +32,6 @@ fn decodeFrom(bytes: Seq[Byte], i: ℕ, out: Text): Decoded
 
 // i から始まる一文字。first はその先頭のバイト。
 fn scalar(bytes: Seq[Byte], i: ℕ, first: Byte): Scalar or none
-    failed ⇔ false
 {
     if first < 128 then first
     else if first < 192 then none
@@ -55,7 +52,6 @@ fn scalar(bytes: Seq[Byte], i: ℕ, first: Byte): Scalar or none
 
 // 続きのバイトの 6 ビットを上位の値につなぐ。
 fn join(high: ℕ, bytes: Seq[Byte], i: ℕ): ℕ or none
-    failed ⇔ false
 {
     if i ∉ indices(bytes) then none
     else
@@ -65,7 +61,6 @@ fn join(high: ℕ, bytes: Seq[Byte], i: ℕ): ℕ or none
 
 // 必要より長い書き方、サロゲート、Unicode の範囲外を除く。
 fn atLeast(least: ℕ, n: ℕ): Scalar or none
-    failed ⇔ false
 {
     if n < least ∨ (55296 ≤ n ∧ n < 57344) ∨ 1114112 ≤ n then none else n
 }

@@ -18,7 +18,6 @@ type Stage ≔ Scopes(Seq[scope.Scope]) | Bindings(Seq[scope.Binding]) | Choices
     | Routines(Seq[Routine]) | Pairs(Seq[Pair]) | Whole(Linked) | Done | Failed(names.Problem)
 
 fn failure(reason: names.Reason, what: Text, at: names.Place, other: Seq[names.Place]): Stage
-    failed ⇔ false
 {
     Failed(names.Problem { reason ≔ reason, what ≔ what, at ≔ at, other ≔ other, given ≔ [] })
 }
@@ -40,7 +39,6 @@ impl fn resolve(files: Seq[package.File], roots: Seq[Text]): Resolution {
 }
 
 fn resolved(x: Stage): Resolution
-    failed ⇔ false
 {
     match x {
         Whole(y) ↦ Resolved(y)
@@ -50,7 +48,6 @@ fn resolved(x: Stage): Resolution
 }
 
 fn linked(p: package.Package, all: Bool): Stage
-    failed ⇔ false
 {
     let Choices(choices) ≔ choicesFrom(p, 0, [])?
     let Scopes(scopes) ≔ scopesFrom(p, choices, 0, [])?
@@ -64,7 +61,6 @@ fn linked(p: package.Package, all: Bool): Stage
 }
 
 fn openedFrom(p: package.Package, definitions: Seq[scope.Definition], i: ℕ, out: Seq[Routine]): Stage
-    failed ⇔ false
 {
     if i ∉ indices(p.files) then Routines(out)
     else if p.files[i].role ≠ parser.Platform then openedFrom(p, definitions, i + 1, out)
@@ -76,7 +72,6 @@ fn openedFrom(p: package.Package, definitions: Seq[scope.Definition], i: ℕ, ou
 }
 
 fn sharedNames(p: package.Package, choices: Seq[Choice], i: ℕ, out: Seq[Shared]): Seq[Shared]
-    failed ⇔ false
 {
     if i ∉ indices(p.files) then out
     else if p.files[i].role ≠ parser.Platform then sharedNames(p, choices, i + 1, out)
@@ -86,7 +81,6 @@ fn sharedNames(p: package.Package, choices: Seq[Choice], i: ℕ, out: Seq[Shared
 }
 
 fn namesFrom(f: package.Loaded, given: Seq[names.Term], i: ℕ, out: Seq[Shared]): Seq[Shared]
-    failed ⇔ false
 {
     if i ∉ indices(f.unit.shared) then out
     else namesFrom(f, given, i + 1, out ++ [Shared {
@@ -95,15 +89,12 @@ fn namesFrom(f: package.Loaded, given: Seq[names.Term], i: ℕ, out: Seq[Shared]
 }
 
 fn paths(files: Seq[package.File]): Seq[Text]
-    failed ⇔ false
 ≔ seqs.map(files, x ↦ x.path)
 
 fn declarations(routines: Seq[Routine]): Seq[Declared]
-    failed ⇔ false
 ≔ seqs.map(routines, x ↦ x.about)
 
 fn first(path: Text): names.Place
-    failed ⇔ false
 {
     names.Place { file ≔ path, at ≔ source.start() }
 }
@@ -111,7 +102,6 @@ fn first(path: Text): names.Place
 // 入口全体で一つの選択
 
 fn choicesFrom(p: package.Package, i: ℕ, out: Seq[Choice]): Stage
-    failed ⇔ false
 {
     if i ∉ indices(p.files) then Choices(out)
     else
@@ -128,15 +118,12 @@ fn choicesFrom(p: package.Package, i: ℕ, out: Seq[Choice]): Stage
 }
 
 fn onlyPlatform(files: Seq[package.Loaded], module: Text): Bool
-    failed ⇔ false
 ≔ ¬seqs.any(files, x ↦ x.role = parser.Entry ∧ x.module ≠ module)
 
 fn hasEntry(files: Seq[package.Loaded], module: Text): Bool
-    failed ⇔ false
 ≔ seqs.any(files, x ↦ x.role = parser.Entry ∧ x.module = module)
 
 fn scopesFrom(p: package.Package, choices: Seq[Choice], i: ℕ, out: Seq[scope.Scope]): Stage
-    failed ⇔ false
 {
     if i ∉ indices(p.files) then Scopes(out)
     else
@@ -148,7 +135,6 @@ fn scopesFrom(p: package.Package, choices: Seq[Choice], i: ℕ, out: Seq[scope.S
 
 // entry[…] の名前に、選んだ実体か、選ぶ前なら位置を対応させる。
 fn sharedIn(p: package.Package, choices: Seq[Choice], f: package.Loaded): Stage
-    failed ⇔ false
 {
     let used: Bool ≔ hasEntry(p.files, f.module)
     let given: Seq[names.Term] ≔ if 0 ∈ indices(choices) then choices[0].terms else []
@@ -156,7 +142,6 @@ fn sharedIn(p: package.Package, choices: Seq[Choice], f: package.Loaded): Stage
 }
 
 fn sharedFrom(f: package.Loaded, xs: Seq[tree.Tree], used: Bool, given: Seq[names.Term], i: ℕ, out: Seq[scope.Binding]): Stage
-    failed ⇔ false
 {
     if i ∉ indices(xs) then
         if used ∧ i ∈ indices(given) then failure(names.EntryArguments, f.platform, first(f.path), []) else Bindings(out)
@@ -169,11 +154,9 @@ fn sharedFrom(f: package.Loaded, xs: Seq[tree.Tree], used: Bool, given: Seq[name
 }
 
 fn isShared(all: Seq[scope.Binding], name: Text): Bool
-    failed ⇔ false
 ≔ seqs.any(all, x ↦ x.name = name)
 
 fn nameOf(x: tree.Tree): Text
-    failed ⇔ false
 {
     match x {
         tree.Leaf(t) ↦ t.spelling
@@ -184,7 +167,6 @@ fn nameOf(x: tree.Tree): Text
 }
 
 fn posOf(x: tree.Tree): source.Pos
-    failed ⇔ false
 {
     match x {
         tree.Leaf(t) ↦ t.start
@@ -196,7 +178,6 @@ fn posOf(x: tree.Tree): source.Pos
 // データ宣言
 
 fn definitionsFrom(scopes: Seq[scope.Scope], i: ℕ, out: Seq[scope.Definition]): Stage
-    failed ⇔ false
 {
     if i ∉ indices(scopes) then Definitions(out)
     else
@@ -205,7 +186,6 @@ fn definitionsFrom(scopes: Seq[scope.Scope], i: ℕ, out: Seq[scope.Definition])
 }
 
 fn definitionsIn(s: scope.Scope, i: ℕ, out: Seq[scope.Definition]): Stage
-    failed ⇔ false
 {
     if i ∉ indices(s.file.unit.declarations) then Definitions(out)
     else
@@ -218,7 +198,6 @@ fn definitionsIn(s: scope.Scope, i: ℕ, out: Seq[scope.Definition]): Stage
 }
 
 fn methodPos(x: tree.Tree): source.Pos
-    failed ⇔ false
 {
     match x {
         tree.Operation(_, t) ↦ t.start
@@ -227,7 +206,6 @@ fn methodPos(x: tree.Tree): source.Pos
 }
 
 fn dataPos(d: tree.Tree): source.Pos
-    failed ⇔ false
 {
     match d {
         tree.DataType(name, _, _) ↦ name.start
@@ -239,7 +217,6 @@ fn dataPos(d: tree.Tree): source.Pos
 }
 
 fn at(s: scope.Scope, about: source.Pos): scope.Scope
-    failed ⇔ false
 {
     s with { about ≔ about }
 }
@@ -247,7 +224,6 @@ fn at(s: scope.Scope, about: source.Pos): scope.Scope
 // 関数、証明、操作
 
 fn routinesFrom(scopes: Seq[scope.Scope], definitions: Seq[scope.Definition], i: ℕ, out: Seq[Routine]): Stage
-    failed ⇔ false
 {
     if i ∉ indices(scopes) then Routines(out)
     else
@@ -256,7 +232,6 @@ fn routinesFrom(scopes: Seq[scope.Scope], definitions: Seq[scope.Definition], i:
 }
 
 fn routinesIn(s: scope.Scope, definitions: Seq[scope.Definition], i: ℕ, out: Seq[Routine]): Stage
-    failed ⇔ false
 {
     if i ∉ indices(s.file.unit.declarations) then Routines(out)
     else
@@ -265,18 +240,18 @@ fn routinesIn(s: scope.Scope, definitions: Seq[scope.Definition], i: ℕ, out: S
 }
 
 fn routine(s: scope.Scope, definitions: Seq[scope.Definition], d: tree.Tree, out: Seq[Routine]): Stage
-    failed ⇔ false
 {
     match d {
         tree.Routine(head, name, signature, clauses, body) ↦
             // 取引のメソッドは、取引の名前でなく、メソッドの名前の位置で区別する。
-            signed(at(s, if s.file.role = parser.TxFile then methodPos(name) else posOf(name)), definitions, head, nameOf(name), signature, clauses, body, out)
+            signed(at(s, if s.file.role = parser.TxFile then methodPos(name) else posOf(name)), definitions, head, nameOf(name), signature,
+                // 実装は、宣言の契約に従う。証明に出口はない。
+                if head ∈ {tree.ImplFn, tree.Proof, tree.ImplProof} then clauses else scope.effective(clauses, posOf(name)), body, out)
         _ ↦ Routines(out)
     }
 }
 
 fn wayOf(head: tree.Head, body: Seq[tree.Tree]): Way
-    failed ⇔ false
 {
     if head = tree.OperationFn then OperationWay
     else if head ∈ {tree.ImplFn, tree.ImplProof} then Supply
@@ -285,7 +260,6 @@ fn wayOf(head: tree.Head, body: Seq[tree.Tree]): Way
 }
 
 fn signed(s: scope.Scope, definitions: Seq[scope.Definition], head: tree.Head, name: Text, x: tree.Tree, clauses: Seq[tree.Tree], body: Seq[tree.Tree], out: Seq[Routine]): Stage
-    failed ⇔ false
 {
     match scope.sign(s, x, clauses) {
         scope.Signed(signature, env) ↦ shaped(definitions, Routine {
@@ -301,7 +275,6 @@ fn signed(s: scope.Scope, definitions: Seq[scope.Definition], head: tree.Head, n
 }
 
 fn shaped(definitions: Seq[scope.Definition], r: Routine, out: Seq[Routine]): Stage
-    failed ⇔ false
 {
     let d: Declared ≔ r.about
     match shape.inputs(definitions, d.signature) {
@@ -316,7 +289,6 @@ fn shaped(definitions: Seq[scope.Definition], r: Routine, out: Seq[Routine]): St
 }
 
 fn added(r: Routine, out: Seq[Routine]): Stage
-    failed ⇔ false
 {
     if r.about.name ∈ {"+", "−"} ∧ ¬isOperator(r) then failure(names.Operator, r.about.name, r.about.at, [])
     else if let y: Routine ≔ partner(out, r, r.way) then failure(names.Duplicate, r.about.name, r.about.at, [y.about.at])
@@ -326,21 +298,17 @@ fn added(r: Routine, out: Seq[Routine]): Stage
 
 // 入口は、引数の型が違っても同じ名前では宣言できない。C での名前は、モジュールと入口の名前だけで決まる。
 fn sameEntry(all: Seq[Routine], r: Routine): Routine or none
-    failed ⇔ false
 ≔ if isEntry(r) then seqs.first(all, x ↦ isEntry(x) ∧ x.about.module = r.about.module ∧ x.about.name = r.about.name) else none
 
 fn isEntry(r: Routine): Bool
-    failed ⇔ false
 ≔ ¬r.proves ∧ r.way = Declaration ∧ r.within.file.role = parser.Platform
 
 // 名前と二つの入力列が等しい宣言
 fn partner(all: Seq[Routine], r: Routine, way: Way): Routine or none
-    failed ⇔ false
 ≔ seqs.first(all, x ↦ x.way = way ∧ x.about.name = r.about.name ∧ x.proves = r.proves ∧ x.about.module = r.about.module ∧ names.same(x.about.inputs, r.about.inputs))
 
 // 演算子は左の型の宣言元に置く。作用も不在も失敗も持てない。
 fn isOperator(r: Routine): Bool
-    failed ⇔ false
 {
     let xs: Seq[names.Term] ≔ r.about.signature.values
     let ys: Seq[names.Term] ≔ r.about.signature.returned
@@ -350,7 +318,6 @@ fn isOperator(r: Routine): Bool
 }
 
 fn isOptional(x: names.Term): Bool
-    failed ⇔ false
 {
     match x {
         names.Node(tag, _) ↦ tag = "or"
@@ -360,7 +327,6 @@ fn isOptional(x: names.Term): Bool
 
 // 左の入力型の宣言元。組み込みの型なら空。
 fn ownerOf(x: names.Term): Text
-    failed ⇔ false
 {
     match x {
         names.Named(_, module, _) ↦ module
@@ -374,11 +340,9 @@ fn ownerOf(x: names.Term): Text
 
 // failed ⇔ false か post ¬failed を宣言したか。
 fn neverFails(clauses: Seq[tree.Tree]): Bool
-    failed ⇔ false
 ≔ seqs.any(clauses, x ↦ excludesFailure(x))
 
 fn excludesFailure(c: tree.Tree): Bool
-    failed ⇔ false
 {
     match c {
         tree.Clause(word, tree.Unary(op, y)) ↦ word.spelling = "post" ∧ op.spelling = "¬" ∧ nameOf(y) = "failed"
@@ -390,7 +354,6 @@ fn excludesFailure(c: tree.Tree): Bool
 // 公開宣言と実装
 
 fn paired(p: package.Package, all: Bool, routines: Seq[Routine]): Stage
-    failed ⇔ false
 {
     let Pairs(pairs) ≔ pairsFrom(p, all, routines, 0, [])?
     let Done ≔ suppliesFrom(routines, 0)?
@@ -400,7 +363,6 @@ fn paired(p: package.Package, all: Bool, routines: Seq[Routine]): Stage
 }
 
 fn pairsFrom(p: package.Package, all: Bool, routines: Seq[Routine], i: ℕ, out: Seq[Pair]): Stage
-    failed ⇔ false
 {
     if i ∉ indices(routines) then Pairs(out)
     else if routines[i].way ≠ Declaration then pairsFrom(p, all, routines, i + 1, out)
@@ -410,7 +372,6 @@ fn pairsFrom(p: package.Package, all: Bool, routines: Seq[Routine], i: ℕ, out:
 }
 
 fn pairOf(p: package.Package, all: Bool, routines: Seq[Routine], r: Routine, out: Seq[Pair]): Stage
-    failed ⇔ false
 {
     let d: Declared ≔ r.about
     if let h: Routine ≔ partner(routines, r, Helper) then failure(names.MissingMarker, d.name, h.about.at, [d.at])
@@ -423,18 +384,15 @@ fn pairOf(p: package.Package, all: Bool, routines: Seq[Routine], r: Routine, out
 
 // このモジュールの実装か、このプラットフォームの入口を調べる対象に含むか。
 fn provides(files: Seq[package.Loaded], module: Text, all: Bool): Bool
-    failed ⇔ false
 ≔ seqs.any(files, x ↦ x.module = module ∧ (x.role ∈ {parser.Implementation, parser.Entry} ∨ (all ∧ x.role = parser.Header)))
 
 fn sameSignature(a: scope.Signature, b: scope.Signature): Bool
-    failed ⇔ false
 {
     a.generics = b.generics ∧ names.allSame(a.effects, b.effects) ∧ names.allSame(a.values, b.values)
         ∧ names.allSame(a.returned, b.returned)
 }
 
 fn suppliesFrom(routines: Seq[Routine], i: ℕ): Stage
-    failed ⇔ false
 {
     if i ∉ indices(routines) then Done
     else if routines[i].way ≠ Supply then suppliesFrom(routines, i + 1)
@@ -443,7 +401,6 @@ fn suppliesFrom(routines: Seq[Routine], i: ℕ): Stage
 }
 
 fn bodiesFrom(routines: Seq[Routine], i: ℕ): Stage
-    failed ⇔ false
 {
     if i ∉ indices(routines) then Done
     else if 0 ∉ indices(routines[i].body) then bodiesFrom(routines, i + 1)

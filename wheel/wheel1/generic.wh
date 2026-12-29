@@ -14,17 +14,26 @@ impl fn argumentsOf(d: pairing.Declared, given: Seq[names.Term], returned: names
     let groups: Seq[names.Term] ≔ shape.partsOf(d.inputs)
     let inputs: names.Term ≔ if 1 ∈ indices(groups) then groups[1] else names.Node("", [])
     let some: solve.Solved ≔ solve.unify(solve.advance(start, n), names.Node("", given), solve.instantiate(inputs, vars))?
-    solved(some, d.signature, vars, 0, [])
+    if let all: Seq[names.Term] ≔ solved(some, d.signature, vars, 0, []) then all
+    else if 0 ∉ indices(d.signature.returned) ∨ returned = names.Word("") then none
+    else
+        // 実引数から決まらない型引数は、受け取る型から決める。
+        let t: names.Term ≔ d.signature.returned[0]
+        let xs: Seq[names.Term] ≔ shape.partsOf(t)
+        let held: names.Term ≔ match t {
+            names.Node(tag, _) ↦ if tag = "or" ∧ 0 ∈ indices(xs) then xs[0] else t
+            _ ↦ t
+        }
+        let more: solve.Solved ≔ solve.unify(some, returned, solve.instantiate(held, vars))?
+        solved(more, d.signature, vars, 0, [])
 }
 
 fn count(xs: Seq[Bool], i: ℕ): ℕ
-    failed ⇔ false
 {
     if i ∈ indices(xs) then count(xs, i + 1) else i
 }
 
 fn solved(s: solve.Solved, x: scope.Signature, vars: Seq[names.Term], i: ℕ, out: Seq[names.Term]): Seq[names.Term] or none
-    failed ⇔ false
 {
     if i ∉ indices(vars) then out
     else
@@ -46,7 +55,6 @@ impl fn routineWith(r: typing.Routine, args: Seq[names.Term]): typing.Routine {
 }
 
 fn typesWith(xs: Seq[names.Term], args: Seq[names.Term]): Seq[names.Term]
-    failed ⇔ false
 ≔ seqs.map(xs, x ↦ solve.instantiate(x, args))
 
 impl fn matched(ty: names.Term, t: names.Term): Seq[names.Term] or none {
@@ -59,7 +67,6 @@ impl fn matched(ty: names.Term, t: names.Term): Seq[names.Term] or none {
 
 // 使っていない型引数には、使われない型を置く。
 fn matchedFrom(s: solve.Solved, vars: Seq[names.Term], i: ℕ, out: Seq[names.Term]): Seq[names.Term]
-    failed ⇔ false
 {
     if i ∉ indices(vars) then out
     else
@@ -69,7 +76,6 @@ fn matchedFrom(s: solve.Solved, vars: Seq[names.Term], i: ℕ, out: Seq[names.Te
 
 // 型の中の型引数の番号の限り
 fn genericsIn(xs: Seq[names.Term], i: ℕ, most: ℕ): ℕ
-    failed ⇔ false
 {
     if i ∉ indices(xs) then most
     else match xs[i] {
@@ -85,21 +91,17 @@ impl fn promised(xs: Seq[typed.Clause], args: Seq[names.Term]): Seq[typed.Clause
 impl fn expressed(x: typed.Expr, args: Seq[names.Term]): typed.Expr ≔ exprWith(x, args)
 
 fn clausesWith(xs: Seq[typed.Clause], args: Seq[names.Term]): Seq[typed.Clause]
-    failed ⇔ false
 ≔ seqs.map(xs, x ↦ x with { condition ≔ exprWith(x.condition, args) })
 
 fn exprsWith(xs: Seq[typed.Expr], args: Seq[names.Term]): Seq[typed.Expr]
-    failed ⇔ false
 ≔ seqs.map(xs, x ↦ exprWith(x, args))
 
 fn exprWith(x: typed.Expr, args: Seq[names.Term]): typed.Expr
-    failed ⇔ false
 {
     x with { kind ≔ kindWith(x.kind, args), ty ≔ solve.instantiate(x.ty, args), parts ≔ exprsWith(x.parts, args), evidence ≔ exprsWith(x.evidence, args) }
 }
 
 fn kindWith(x: typed.Kind, args: Seq[names.Term]): typed.Kind
-    failed ⇔ false
 {
     match x {
         typed.Belongs(w, t) ↦ typed.Belongs(w, solve.instantiate(t, args))
@@ -107,6 +109,7 @@ fn kindWith(x: typed.Kind, args: Seq[names.Term]): typed.Kind
         typed.Backs(types) ↦ typed.Backs(typesWith(types, args))
         typed.Invokes(entities, limit) ↦ typed.Invokes(entities, typesWith(limit, args))
         typed.Written(t) ↦ typed.Written(solve.instantiate(t, args))
+        typed.Taken(t, promises) ↦ typed.Taken(solve.instantiate(t, args), promises)
         typed.Limited(limit) ↦ typed.Limited(typesWith(limit, args))
         typed.TypeRange(t) ↦ typed.TypeRange(solve.instantiate(t, args))
         typed.ChooseValue(p) ↦ typed.ChooseValue(patternWith(p, args))
@@ -117,7 +120,6 @@ fn kindWith(x: typed.Kind, args: Seq[names.Term]): typed.Kind
 }
 
 fn patternWith(x: typed.Pattern, args: Seq[names.Term]): typed.Pattern
-    failed ⇔ false
 {
     match x {
         typed.Declared(types, flags, promises) ↦ typed.Declared(typesWith(types, args), flags, promises)
@@ -126,5 +128,4 @@ fn patternWith(x: typed.Pattern, args: Seq[names.Term]): typed.Pattern
 }
 
 fn patternsWith(xs: Seq[typed.Pattern], args: Seq[names.Term]): Seq[typed.Pattern]
-    failed ⇔ false
 ≔ seqs.map(xs, x ↦ patternWith(x, args))

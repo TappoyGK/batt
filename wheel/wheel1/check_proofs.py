@@ -60,9 +60,9 @@ PROOFS = """
 (n: ℤ) | post n > 0 | assert true | contract | n value 0
 (n: ℤ) | pre n > 1; post n > 0 | assert n ≥ 2 | accept
 (n: ℤ) | pre n > 0; post n > 0 | assert n ≥ 2 | assert | n value 1
-(n: ℕ) | post n < 9 | assert true | unsupported
+(n: ℕ) | post n < 9 | assert true | unproven
 (n: ℤ) | post n × n ≥ 0 | assert true | accept
-(n: ℤ) | post n × n ≠ 2 | assert true | unsupported
+(n: ℤ) | post n × n ≠ 2 | assert true | unproven
 (n: ℤ) | post n ≥ 0 ∨ n < 0 | if n ≥ 0 then assert n + 1 > 0 else assert n < 0 | accept
 (n: ℤ) | post n ≥ 0 | if n ≥ 0 then assert true else assert n < 0 | contract | n value −1
 (n: ℤ) | post true | if n > 1 then assert n > 2 else assert true | assert | n value 2
@@ -83,7 +83,7 @@ PROOFS = """
 (n: ℕ) | post least(n) ≤ 5 | assert true | accept
 (n: ℤ) | post half(n)↓ | assert true | accept
 (n: ℕ) | post spin(n)↓ | assert true | contract
-(n: ℕ) | post spin(n) = 0 | assert true | unsupported
+(n: ℕ) | post spin(n) = 0 | assert true | unproven
 (n: ℕ) | post n > 0 | p(n) | proof
 (n: ℤ) | post n > 0 | above(n) | contract | n value 0
 (n: ℤ) | pre n > 3; post n > 1 | above(n) | accept
@@ -102,6 +102,7 @@ fn twice(n: ℕ): ℕ
 fn least(n: ℕ): ℕ
     failed ⇔ false
 fn half(n: ℤ): ℤ
+    may fail
 fn spin(n: ℕ): ℕ
     failed ⇔ false
     post result = 0"""
@@ -149,8 +150,8 @@ def written():
            "lib.wh": "impl fn f(n: ℤ): ℤ ≔ 0\nimpl proof g(n: ℤ) {\nassert true\n}\n"
                      "impl fn b(n: ℤ): Bool ≔ false\nimpl proof h(n: ℤ) {\nassert true\n}\n"}
     for name, step, want in (("a known part of a value", "assert lib.f(n) + 1 > 0", "accept"),
-                             ("an unknown value", "if lib.f(n) > 5 then assert n ≠ n else assert true", "unsupported"),
-                             ("an unknown truth", "if lib.b(n) then assert n ≠ n else assert true", "unsupported")):
+                             ("an unknown value", "if lib.f(n) > 5 then assert n ≠ n else assert true", "unproven"),
+                             ("an unknown truth", "if lib.b(n) then assert n ≠ n else assert true", "unproven")):
         user = proof("(n: ℤ)", "post true", f"lib.g(n); lib.h(n); {step}")
         yield name, {**lib, "m.spec.wh": "use lib\n" + user["m.spec.wh"], "m.wh": "use lib\n" + user["m.wh"]}, (), want, None
     loop = altered("proofs")
@@ -202,9 +203,9 @@ def effects():
     for line in EFFECTS.strip().split("\n"):
         signature, body, answer, *needs = [x.strip() for x in line.split(" |")]
         text = body.replace("; ", "\n") if body.startswith("let") else body
-        files = {"fs.effect.wh": FS, "v.platform.wh": "use fs\n", "m.spec.wh": f"on v\nfn run{signature}\n",
+        files = {"fs.effect.wh": FS, "v.platform.wh": "use fs\n", "m.spec.wh": f"on v\nfn run{signature}\n    may fail\n",
                  "m.wh": f"on v\nimpl fn run{signature} {{\n{text}\n}}\n"
-                         "fn helper(d: fs.Fs; n: ℕ): fs.Out !{d!read} {\nd!read(n)\n}\n"}
+                         "fn helper(d: fs.Fs; n: ℕ): fs.Out !{d!read}\n    may fail\n{\nd!read(n)\n}\n"}
         want = sorted(needs[0].split("; ")) if needs else []
         yield line, files, (), answer, want
 
@@ -345,7 +346,7 @@ def by_range(item):
     x = Proofs(seed)
     kind, detail, given = check(compiler, x.files)
     shown = f"seed {seed}: {kind} {detail} {given}\n{x.files['m.spec.wh']}\n{x.files['m.wh']}"
-    if kind == "unsupported":
+    if kind in ("unsupported", "unproven"):
         return "random unsupported", None
     if kind == "accept":
         return "random accept", shown if any(x.broken(p) for p in x.items) else None

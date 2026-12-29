@@ -102,7 +102,6 @@ record Candidate {
 // 操作の応答が宣言に合うかを答える関数に付ける型引数。引数は、操作の引数、異常か、値があるか、値の順。
 // 探索のプログラムだけが持ち、at は操作の宣言の位置。
 fn answering(): Seq[names.Term]
-    failed ⇔ false
 
 type Meaning ≔ Sound(Program) | Unsound(names.Problem)
 
@@ -111,13 +110,10 @@ type Verdict ≔ Accepted(Program) | Rejected(names.Problem) | Unsupported(names
 // 証明の手順と結論をすべて静的に示し、型の条件、契約、出口が守られるかを経路ごとに調べ、示せないものを実行時の検査として残す。
 // 呼び出し先は公開宣言だけを使い、反例になる入力が必ず届く違反は拒否する。
 fn program(files: Seq[package.File], roots: Seq[Text]): Meaning
-    failed ⇔ false
 
 fn check(files: Seq[package.File], roots: Seq[Text]): Verdict
-    failed ⇔ false
 
 // target は「モジュール.名前」の UTF-8。その関数と、そこから呼ぶ関数だけを調べる。非公開の関数も指定できる。
 // 型引数を m.f[ℤ]、同名の関数を選ぶ引数の型を m.f(Seq[ℤ], Bool)、実体の引数を m.f(port.Io; ℤ) と続ける。
 // 型は、その関数のあるファイルでの書き方。
 fn seek(files: Seq[package.File], target: Seq[source.Byte]): Sought
-    failed ⇔ false

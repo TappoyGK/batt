@@ -1,0 +1,59 @@
+use code
+use names
+use scope
+
+// 型引数が、再帰のたびに伸びる関数と型を扱う。使う型ごとに作ると終わらないので、伸びる型引数はどれも一つの型 any で表す。
+// any の値は、中身の型ごとの操作と、中身を持つ。具体的な型の値との境目では、表し方を変える。
+
+// key の宣言の、index 番の型引数
+record Spot {
+    key: Text
+    index: ℕ
+}
+
+// 宣言 from の型引数を使って、宣言 to の型引数を決めること。grows なら、その中に包んで大きくする。
+record Edge {
+    from: Spot
+    to: Spot
+    grows: Bool
+}
+
+fn anything(): names.Term
+
+// 一周するたびに大きくなる型引数
+fn growing(edges: Seq[Edge]): Seq[Spot]
+
+fn grownTypes(all: Seq[scope.Definition]): Seq[Spot]
+
+// key の宣言 from の中で、宣言 to に型引数 args を渡すときの関係
+fn edgesFrom(from: Text, to: Text, args: Seq[names.Term]): Seq[Edge]
+
+fn placeKey(at: names.Place): Text
+
+// 伸びる型引数を any に置き換えた、宣言 key の型引数
+fn unified(grown: Seq[Spot], key: Text, args: Seq[names.Term]): Seq[names.Term]
+
+// t の中の、型引数が伸びる型をそろえる。
+fn canonical(grown: Seq[Spot], t: names.Term): names.Term
+
+// 型引数をすべて any にした型。any に入れる中身は、いつもこの型で持つ。
+fn general(t: names.Term): names.Term
+
+// 伸びる関数の宣言。values と returned は、型引数を決める前の型
+record Callee {
+    at: names.Place
+    values: Seq[names.Term]
+    returned: names.Term
+}
+
+record Bridge {
+    definitions: Seq[scope.Definition]
+    types: Seq[Spot]
+    functions: Seq[Spot]
+    callees: Seq[Callee]
+}
+
+// 具体的な型の値と any との境目に、code.Recast を置く。
+fn bridged(b: Bridge, xs: Seq[code.Function]): Seq[code.Function]
+
+fn bridgedSide(b: Bridge, x: code.Side): code.Side

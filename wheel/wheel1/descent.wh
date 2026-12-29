@@ -8,7 +8,6 @@ impl fn reached(all: Seq[Call], xs: Set[names.Place]): Set[names.Place] {
 
 // 着いたものは nodes の中で増え続けるので、いつか増えなくなる。
 fn grown(all: Seq[Call], nodes: Set[names.Place], xs: Set[nodes]): Set[names.Place]
-    failed ⇔ false
 {
     let more: Set[nodes] ≔ xs ∪ { x ∈ nodes | ∃i ∈ indices(all). all[i].to = x ∧ all[i].from ∈ xs }
     if more = xs then xs else grown(all, nodes, more)
@@ -20,9 +19,17 @@ impl proof reaches(all: Seq[Call], xs: Set[names.Place]) {
 
 impl fn isDescending(all: Seq[Call]): Bool {
     let round: Seq[Call] ≔ seqs.keep(all, x ↦ x.from ∈ reached(all, {x.to}))
-    let nodes: Seq[names.Place] ≔ seqs.fold(round, [], (out, x) ↦ if seqs.any(out, y ↦ y = x.from) then out else out ++ [x.from])
-    isChosen(round, nodes, 0, ∅)
+    // 互いに到達できる関数の組ごとに、別々に選ぶ。
+    seqs.all(nodesOf(round), x ↦
+        let near: Set[names.Place] ≔ reached(round, {x})
+        let own: Seq[Call] ≔ seqs.keep(round, y ↦ y.from ∈ near)
+        let nodes: Seq[names.Place] ≔ nodesOf(own)
+        nodes[0] ≠ x ∨ isChosen(own, nodes, 0, ∅)
+    )
 }
+
+fn nodesOf(all: Seq[Call]): Seq[names.Place]
+≔ seqs.fold(all, [], (out, x) ↦ if seqs.any(out, y ↦ y = x.from) then out else out ++ [x.from])
 
 // 関数と、その中で選んだ引数の組
 record Choice {
@@ -32,9 +39,11 @@ record Choice {
 
 // i 番からの関数で引数の選び方を一つずつ試す。
 fn isChosen(all: Seq[Call], nodes: Seq[names.Place], i: ℕ, chosen: Set[Choice]): Bool
-    failed ⇔ false
 {
-    if i ∉ indices(nodes) then isFalling(all, chosen)
+    let done: Set[names.Place] ≔ { nodes[j] | j ∈ indices(nodes) ∧ j < i }
+    // 選び終えた関数どうしの呼び出しに対応が取れなければ、残りをどう選んでも使えない。
+    if seqs.any(all, x ↦ x.from ∈ done ∧ x.to ∈ done ∧ ¬isPaired(x, chosen, false)) then false
+    else if i ∉ indices(nodes) then isFalling(all, chosen)
     else
         let node: names.Place ≔ nodes[i]
         // 選べるのは、この関数から出るどの呼び出しでも、もとの引数になるもの
@@ -43,12 +52,10 @@ fn isChosen(all: Seq[Call], nodes: Seq[names.Place], i: ℕ, chosen: Set[Choice]
 }
 
 fn isUsed(all: Seq[Call], node: names.Place, param: ℕ): Bool
-    failed ⇔ false
 ≔ ∀k ∈ indices(all). all[k].from = node ⇒ (∃j ∈ indices(all[k].sizes). all[k].sizes[j].from = param)
 
 // some の中の n 番以降の引数を、選ぶ場合と選ばない場合
 fn isChosenFrom(all: Seq[Call], nodes: Seq[names.Place], i: ℕ, chosen: Set[Choice], some: Set[ℕ], n: ℕ): Bool
-    failed ⇔ false
 {
     if ∀x ∈ some. x < n then
         i ∈ indices(nodes) ∧ (∃x ∈ chosen. x.node = nodes[i]) ∧ isChosen(all, nodes, i + 1, chosen)
@@ -58,16 +65,12 @@ fn isChosenFrom(all: Seq[Call], nodes: Seq[names.Place], i: ℕ, chosen: Set[Cho
 
 // 選んだ引数が一対一に対応し、必ず減る呼び出しを除くと循環がない。
 fn isFalling(all: Seq[Call], chosen: Set[Choice]): Bool
-    failed ⇔ false
 {
-    if seqs.any(all, x ↦ ¬isPaired(x, chosen, false)) then false
-    else
-        let flat: Seq[Call] ≔ seqs.keep(all, x ↦ ¬isPaired(x, chosen, true))
-        seqs.all(flat, x ↦ x.from ∉ reached(flat, {x.to}))
+    let flat: Seq[Call] ≔ seqs.keep(all, x ↦ ¬isPaired(x, chosen, true))
+    seqs.all(flat, x ↦ x.from ∉ reached(flat, {x.to}))
 }
 
 fn isPaired(x: Call, chosen: Set[Choice], less: Bool): Bool
-    failed ⇔ false
 {
     let to: Set[ℕ] ≔ { y.param | y ∈ chosen ∧ y.node = x.to }
     let from: Set[ℕ] ≔ { y.param | y ∈ chosen ∧ y.node = x.from }
@@ -76,7 +79,6 @@ fn isPaired(x: Call, chosen: Set[Choice], less: Bool): Bool
 
 // 組にする対応を選ぶ。less なら、必ず減る対応を一つは入れる。
 fn isPairedFrom(sizes: Seq[Shrink], i: ℕ, to: Set[ℕ], from: Set[ℕ], less: Bool): Bool
-    failed ⇔ false
 {
     if to = ∅ then from = ∅ ∧ ¬less
     else if i ∉ indices(sizes) then false

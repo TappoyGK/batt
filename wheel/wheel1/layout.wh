@@ -5,11 +5,13 @@ use seqs
 use shape
 use solve
 use spelling
+use uniform
 
 impl fn arrange(definitions: Seq[scope.Definition], subsets: Seq[code.Subset], derived: Seq[code.Derived], functions: Seq[code.Function]): Arranged {
     let known: Seq[Kind] ≔ [builtin("ℤ", "int"), builtin("ℚ", "ratio"), builtin("Bool", "bool"), builtin("Char", "char")]
     let start: Layout ≔ Layout {
         definitions ≔ definitions, subsets ≔ subsets, derived ≔ derived, kinds ≔ known, count ≔ 0, literals ≔ [], tests ≔ [], closures ≔ []
+        grown ≔ uniform.grownTypes(definitions), recasts ≔ [], boxes ≔ []
     }
     let more: Layout ≔ functionsFrom(functions, subsetsFrom(subsets, start))
     let whole: Layout ≔ derivedFrom(derived, more)
@@ -18,7 +20,6 @@ impl fn arrange(definitions: Seq[scope.Definition], subsets: Seq[code.Subset], d
 
 // 使うレコードの項目だけを見る。
 fn derivedFrom(xs: Seq[code.Derived], l: Layout): Layout
-    failed ⇔ false
 {
     seqs.fold(xs, l, (l, x) ↦
         if positionOf(l.kinds, x.ty) ∉ indices(l.kinds) then l
@@ -27,17 +28,14 @@ fn derivedFrom(xs: Seq[code.Derived], l: Layout): Layout
 }
 
 fn builtin(name: Text, key: Text): Kind
-    failed ⇔ false
 {
     Kind { ty ≔ names.Word(name), key ≔ key, form ≔ Plain, own ≔ false }
 }
 
 fn subsetsFrom(xs: Seq[code.Subset], l: Layout): Layout
-    failed ⇔ false
 ≔ seqs.fold(xs, l, (l, x) ↦ side(tested(add(add(l, x.ty), x.base), x.base), x.condition))
 
 fn functionsFrom(xs: Seq[code.Function], l: Layout): Layout
-    failed ⇔ false
 {
     seqs.fold(xs, l, (l, x) ↦
         let more: Layout ≔ block(add(slotsFrom(x.params, l), x.returns), x.body)
@@ -47,13 +45,13 @@ fn functionsFrom(xs: Seq[code.Function], l: Layout): Layout
 
 // 表し方のない型があれば、それを使う最初の関数を示す。
 fn missingIn(xs: Seq[code.Function], i: ℕ, l: Layout): Arranged
-    failed ⇔ false
 {
     let k: ℕ ≔ missingFrom(l.kinds)
     if k ∉ indices(l.kinds) ∨ i ∉ indices(xs) then Ready(l)
     else
         let empty: Layout ≔ Layout {
             definitions ≔ l.definitions, subsets ≔ l.subsets, derived ≔ l.derived, kinds ≔ [], count ≔ 0, literals ≔ [], tests ≔ [], closures ≔ []
+            grown ≔ l.grown, recasts ≔ [], boxes ≔ []
         }
         let one: Layout ≔ functionsFrom([xs[i]], empty)
         if positionOf(one.kinds, l.kinds[k].ty) ∈ indices(one.kinds) ∨ i + 1 ∉ indices(xs) then Impossible(xs[i], l.kinds[k].ty)
@@ -61,21 +59,17 @@ fn missingIn(xs: Seq[code.Function], i: ℕ, l: Layout): Arranged
 }
 
 fn sidesFrom(l: Layout, xs: Seq[code.Side]): Layout
-    failed ⇔ false
 ≔ seqs.fold(xs, l, (l, x) ↦ side(l, x))
 
 fn missingFrom(xs: Seq[Kind]): ℕ
-    failed ⇔ false
 ≔ seqs.position(xs, x ↦ x.form = Missing)
 
 fn slotsFrom(xs: Seq[code.Slot], l: Layout): Layout
-    failed ⇔ false
 ≔ seqs.fold(xs, l, (l, x) ↦ add(l, x.ty))
 
 // 型
 
 fn positionOf(xs: Seq[Kind], ty: names.Term): ℕ
-    failed ⇔ false
 ≔ seqs.position(xs, x ↦ names.same(x.ty, ty))
 
 impl fn kindOf(l: Layout, ty: names.Term): Kind {
@@ -89,7 +83,6 @@ impl fn ownerOf(l: Layout, ty: names.Term): Kind {
 }
 
 fn ownerFrom(xs: Seq[Kind], x: Kind, i: ℕ): Kind
-    failed ⇔ false
 {
     if i ∉ indices(xs) then x
     else if xs[i].own ∧ xs[i].key = x.key then xs[i]
@@ -97,13 +90,11 @@ fn ownerFrom(xs: Seq[Kind], x: Kind, i: ℕ): Kind
 }
 
 fn withKind(l: Layout, x: Kind): Layout
-    failed ⇔ false
 {
     l with { kinds ≔ l.kinds ++ [x], count ≔ if x.own then l.count + 1 else l.count }
 }
 
 fn shapeOf(l: Layout, ty: names.Term): names.Term
-    failed ⇔ false
 {
     match shape.of(l.definitions, [], ty) {
         shape.One(x) ↦ x
@@ -112,10 +103,15 @@ fn shapeOf(l: Layout, ty: names.Term): names.Term
 }
 
 fn add(l: Layout, ty: names.Term): Layout
-    failed ⇔ false
 {
     if let inner: names.Term ≔ exitOf(ty) then add(l, inner)
     else if positionOf(l.kinds, ty) ∈ indices(l.kinds) then l
+    else if ty = uniform.anything() then withKind(l, builtin("any", "any"))
+    else if ¬names.same(uniform.canonical(l.grown, ty), ty) then
+        let whole: names.Term ≔ uniform.canonical(l.grown, ty)
+        let more: Layout ≔ add(l, whole)
+        let x: Kind ≔ kindOf(more, whole)
+        withKind(more, x with { ty ≔ ty, own ≔ false })
     else if shape.isVast(ty) then withKind(l, Kind { ty ≔ ty, key ≔ "missing", form ≔ Missing, own ≔ false })
     else
         let base: names.Term ≔ shapeOf(l, ty)
@@ -141,7 +137,6 @@ impl fn exitOf(ty: names.Term): names.Term or none {
 
 // 項目とケースの型。置いた後で加えるので、再帰する型でも終わる。
 fn parts(l: Layout, form: Form): Layout
-    failed ⇔ false
 {
     match form {
         Items(item) ↦ add(l, item)
@@ -154,19 +149,15 @@ fn parts(l: Layout, form: Form): Layout
 }
 
 fn membersFrom(l: Layout, xs: Seq[Member]): Layout
-    failed ⇔ false
 ≔ seqs.fold(xs, l, (l, x) ↦ add(l, x.ty))
 
 fn variantsFrom(l: Layout, xs: Seq[Variant]): Layout
-    failed ⇔ false
 ≔ seqs.fold(xs, l, (l, x) ↦ typesFrom(l, x.parts))
 
 fn typesFrom(l: Layout, xs: Seq[names.Term]): Layout
-    failed ⇔ false
 ≔ seqs.fold(xs, l, (l, x) ↦ add(l, x))
 
 fn formOf(l: Layout, ty: names.Term): Form
-    failed ⇔ false
 {
     if let item: names.Term ≔ itemOf(ty) then Items(item)
     else match shape.headOf(ty) {
@@ -184,11 +175,9 @@ fn formOf(l: Layout, ty: names.Term): Form
 }
 
 fn isDefined(all: Seq[scope.Definition], module: Text, name: Text): Bool
-    failed ⇔ false
 ≔ seqs.any(all, x ↦ x.name = name ∧ x.module = module)
 
 fn positioned(xs: Seq[names.Term], i: ℕ, out: Seq[Member]): Seq[Member]
-    failed ⇔ false
 {
     if i ∉ indices(xs) then out
     else positioned(xs, i + 1, out ++ [Member { label ≔ spelling.decimal(i), ty ≔ xs[i] }])
@@ -199,7 +188,6 @@ impl fn setOf(item: names.Term): names.Term {
 }
 
 fn fieldShape(all: Seq[scope.Definition], d: scope.Definition): names.Term
-    failed ⇔ false
 {
     match shape.ofField(all, d.module, d.name, d.field) {
         shape.One(t) ↦ t
@@ -216,7 +204,6 @@ impl fn itemOf(ty: names.Term): names.Term or none {
 
 // args は型に付けた型引数
 fn declared(all: Seq[scope.Definition], args: Seq[names.Term], module: Text, name: Text, i: ℕ, fields: Seq[Member], cases: Seq[Variant]): Form
-    failed ⇔ false
 {
     if i ∉ indices(all) then
         if 0 ∈ indices(fields) then Members(fields) else if 0 ∈ indices(cases) then Variants(cases) else Missing
@@ -233,7 +220,6 @@ fn declared(all: Seq[scope.Definition], args: Seq[names.Term], module: Text, nam
 // 所属の検査
 
 fn subsetFrom(xs: Seq[code.Subset], ty: names.Term): ℕ
-    failed ⇔ false
 ≔ seqs.position(xs, x ↦ names.same(x.ty, ty))
 
 impl fn subsetAt(l: Layout, ty: names.Term): ℕ {
@@ -241,7 +227,6 @@ impl fn subsetAt(l: Layout, ty: names.Term): ℕ {
 }
 
 fn derivedFor(xs: Seq[code.Derived], ty: names.Term, field: Text): ℕ
-    failed ⇔ false
 ≔ seqs.position(xs, x ↦ x.field = field ∧ names.same(x.ty, ty))
 
 impl fn derivedAt(l: Layout, ty: names.Term, field: Text): ℕ {
@@ -249,14 +234,12 @@ impl fn derivedAt(l: Layout, ty: names.Term, field: Text): ℕ {
 }
 
 fn isGrid(l: Layout, ty: names.Term): Bool
-    failed ⇔ false
 {
     if let _: shape.Grid ≔ shape.gridOf(l.definitions, ty) then true else false
 }
 
 // 形のほかに、実行時に調べる条件がある。
 fn isTested(l: Layout, ty: names.Term): Bool
-    failed ⇔ false
 {
     if ty = names.Word("ℕ") ∨ isGrid(l, ty) ∨ subsetAt(l, ty) ∈ indices(l.subsets) then true
     else if let item: names.Term ≔ itemOf(ty) then isTested(l, item)
@@ -264,7 +247,6 @@ fn isTested(l: Layout, ty: names.Term): Bool
 }
 
 fn testFrom(xs: Seq[names.Term], ty: names.Term): ℕ
-    failed ⇔ false
 ≔ seqs.position(xs, x ↦ names.same(x, ty))
 
 impl fn testAt(l: Layout, ty: names.Term): ℕ {
@@ -272,7 +254,6 @@ impl fn testAt(l: Layout, ty: names.Term): ℕ {
 }
 
 fn tested(l: Layout, ty: names.Term): Layout
-    failed ⇔ false
 {
     if let item: names.Term ≔ itemOf(ty) then
         if ¬isTested(l, item) ∨ testAt(l, ty) ∈ indices(l.tests) then l
@@ -285,7 +266,6 @@ fn tested(l: Layout, ty: names.Term): Layout
 // 文字列
 
 fn literalFrom(xs: Seq[Text], word: Text): ℕ
-    failed ⇔ false
 ≔ seqs.position(xs, x ↦ x = word)
 
 impl fn literalAt(l: Layout, word: Text): ℕ {
@@ -293,16 +273,52 @@ impl fn literalAt(l: Layout, word: Text): ℕ {
 }
 
 fn withLiteral(l: Layout, word: Text): Layout
-    failed ⇔ false
 {
     if word = "\"\"" ∨ literalAt(l, word) ∈ indices(l.literals) then l
     else l with { literals ≔ l.literals ++ [word] }
 }
 
+// 表し方の変換
+
+// 変換に使う、部分の型の変換も加える。
+fn withRecast(l: Layout, from: names.Term, to: names.Term): Layout
+{
+    let more: Layout ≔ add(add(l, from), to)
+    let a: Kind ≔ ownerOf(more, from)
+    let b: Kind ≔ ownerOf(more, to)
+    if a.key = b.key ∨ seqs.any(more.recasts, x ↦ names.same(x.from, a.ty) ∧ names.same(x.to, b.ty)) then more
+    else
+        let next: Layout ≔ more with { recasts ≔ more.recasts ++ [Recast { from ≔ a.ty, to ≔ b.ty }] }
+        if a.key = "any" then withRecast(boxed(next, b.ty), uniform.general(b.ty), b.ty)
+        else if b.key = "any" then withRecast(boxed(next, a.ty), a.ty, uniform.general(a.ty))
+        else match (a.form, b.form) {
+            (Items(x), Items(y)) ↦ withRecast(next, x, y)
+            (Elements(x), Elements(y)) ↦ withRecast(next, x, y)
+            (Pairs(k, x), Pairs(m, y)) ↦ withRecast(withRecast(next, k, m), x, y)
+            (Members(xs), Members(ys)) ↦ withRecasts(next, seqs.map(xs, x ↦ x.ty), seqs.map(ys, y ↦ y.ty))
+            (Variants(xs), Variants(ys)) ↦ seqs.fold([i | i ∈ indices(xs)], next, (l, i) ↦ if i ∈ indices(xs) ∧ i ∈ indices(ys) then withRecasts(l, xs[i].parts, ys[i].parts) else l)
+            (Function, Function) ↦
+                // 引数は逆の向きに変換する。
+                let x: Shape ≔ functionOf(a.ty)
+                let y: Shape ≔ functionOf(b.ty)
+                withRecast(withRecasts(next, y.values, x.values), x.returned, y.returned)
+            _ ↦ next
+        }
+}
+
+fn withRecasts(l: Layout, from: Seq[names.Term], to: Seq[names.Term]): Layout
+≔ seqs.fold([i | i ∈ indices(from)], l, (l, i) ↦ if i ∈ indices(from) ∧ i ∈ indices(to) then withRecast(l, from[i], to[i]) else l)
+
+fn boxed(l: Layout, ty: names.Term): Layout
+{
+    let whole: names.Term ≔ uniform.general(ty)
+    let more: Layout ≔ add(l, whole)
+    if seqs.any(more.boxes, x ↦ kindOf(more, x).key = kindOf(more, whole).key) then more else more with { boxes ≔ more.boxes ++ [whole] }
+}
+
 // 命令列をたどる
 
 fn visit(l: Layout, x: code.Value): Layout
-    failed ⇔ false
 {
     match x {
         code.Quoted(word) ↦ withLiteral(add(l, sequenceOf("Char")), word)
@@ -330,6 +346,7 @@ fn visit(l: Layout, x: code.Value): Layout
         code.NumberOf(a) ↦ visit(l, a)
         code.CharOf(a) ↦ visit(l, a)
         code.RationalOf(a) ↦ visit(l, a)
+        code.Recast(from, to, a) ↦ visit(withRecast(l, from, to), a)
         code.IsNew(a) ↦ visit(l, a)
         code.Closure(ty, target, types, xs) ↦ visitAll(withClosure(add(l, ty), code.Closure(ty, target, types, [])), xs)
         _ ↦ l
@@ -345,27 +362,22 @@ impl fn functionOf(ty: names.Term): Shape {
 }
 
 fn isClosed(xs: Seq[code.Value], x: code.Value): Bool
-    failed ⇔ false
 ≔ seqs.any(xs, y ↦ y = x)
 
 fn withClosure(l: Layout, x: code.Value): Layout
-    failed ⇔ false
 {
     if isClosed(l.closures, x) then l else l with { closures ≔ l.closures ++ [x] }
 }
 
 fn sequenceOf(item: Text): names.Term
-    failed ⇔ false
 {
     names.Node("apply", [names.Word("Seq"), names.Word(item)])
 }
 
 fn visitAll(l: Layout, xs: Seq[code.Value]): Layout
-    failed ⇔ false
 ≔ seqs.fold(xs, l, (l, x) ↦ visit(l, x))
 
 fn block(l: Layout, b: code.Block): Layout
-    failed ⇔ false
 {
     let more: Layout ≔ stepsFrom(l, b.steps)
     match b.end {
@@ -376,15 +388,12 @@ fn block(l: Layout, b: code.Block): Layout
 }
 
 fn blocksFrom(l: Layout, xs: Seq[code.Block]): Layout
-    failed ⇔ false
 ≔ seqs.fold(xs, l, (l, x) ↦ block(l, x))
 
 fn stepsFrom(l: Layout, xs: Seq[code.Step]): Layout
-    failed ⇔ false
 ≔ seqs.fold(xs, l, (l, x) ↦ step(l, x))
 
 fn step(l: Layout, x: code.Step): Layout
-    failed ⇔ false
 {
     match x {
         code.Call(slot, _, _, _, xs) ↦ visitAll(add(l, slot.ty), xs)
@@ -406,14 +415,12 @@ fn step(l: Layout, x: code.Step): Layout
 }
 
 fn rows(l: Layout, r: code.Rows): Layout
-    failed ⇔ false
 {
     let more: Layout ≔ stepsFrom(add(visit(add(l, r.ty), r.range), r.item.ty), r.steps)
     visitAll(stepsFrom(more, r.inner), [r.test, r.key, r.amount])
 }
 
 fn side(l: Layout, x: code.Side): Layout
-    failed ⇔ false
 {
     visit(stepsFrom(l, x.steps), x.value)
 }

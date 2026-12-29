@@ -1,5 +1,6 @@
 use names
 use span
+use table
 
 // 本体の一つの経路で、値について分かっていること。経路が進むと増えるだけで減らない。
 // 値は番号で表す。同じ値だと分かった番号は、分かっていることを共有する。
@@ -42,7 +43,10 @@ type How ≔
     | FieldOf(Text)
     | RecordOf(Text, Text)
     | CaseOf(Text, Text, Text)
+    | OutsideCase(Text)            // 引数が、この名前のケースではないこと。値は引数そのもの
     | Called(names.Place)
+    | Echo(names.Place)            // 別の経路で終わった呼び出しの値。この経路でも終わることの根拠にはならない
+    | Outcome(names.Place, Text)   // 純粋な呼び出しの出口の、値の有無、異常かどうか、値があるときの値
     | Applied                      // 関数の値と実引数。値を渡した純粋な呼び出し
     | FunctionOf(names.Place, Seq[names.Term])    // 名前で選んだ関数の値。型引数まで決めたもの
     | Ends(names.Place)            // 停止すると分かっている呼び出し
@@ -82,10 +86,10 @@ type Choices ≔ NoChoice | Choice(Formula, Formula, Choices)
 // origins と forms は作ったときのもの、roots と classes は等しさをまとめたもの。
 record Facts {
     count: ℕ
-    origins: Seq[Class]
-    forms: Seq[Linear]
+    origins: table.Table[Class]
+    forms: table.Table[Linear]
     roots: Seq[ℕ]
-    classes: Seq[Class]
+    classes: table.Table[Class]
     made: Seq[Made]
     rows: Seq[Linear]
     choices: Choices
@@ -105,75 +109,56 @@ record Valued {
 type Relation ≔ Equal | Different | Open
 
 fn nothing(): Facts
-    failed ⇔ false
 
 // 任意の値
 fn any(f: Facts): Valued
-    failed ⇔ false
 
 // 推論に使えない計算の結果
 fn opaque(f: Facts): Valued
-    failed ⇔ false
 
 fn constant(f: Facts, x: Constant): Valued
-    failed ⇔ false
 
 // a + b × times
 fn sum(f: Facts, a: ℕ, b: ℕ, times: ℤ): Valued
-    failed ⇔ false
 
 fn multiplied(f: Facts, a: ℕ, b: ℕ): Valued
-    failed ⇔ false
 
 // b は 0 でない。
 fn quotient(f: Facts, a: ℕ, b: ℕ): Valued
-    failed ⇔ false
 
 fn integer(n: ℤ): Constant
-    failed ⇔ false
 
 // 整数の定数なら、その値
 fn integerIn(x: Constant): ℤ or none
-    failed ⇔ false
 
 // 値の型から分かる、整数か有理数か
 fn inDomain(f: Facts, v: ℕ, x: Domain): Facts
-    failed ⇔ false
 
 // 値を step の整数倍と決める。
 fn asMultiple(f: Facts, v: ℕ, step: names.Size): Facts
-    failed ⇔ false
 
 // 値が step の整数倍か。決まらなければ Unknown。
 fn multiple(f: Facts, v: ℕ, step: names.Size): Constant
-    failed ⇔ false
 
 // 値が step の整数倍かどうかを表す真偽値
 fn multipleOf(f: Facts, v: ℕ, step: names.Size): Valued
-    failed ⇔ false
 
 // ほかの値の一次式として持つ値か
 fn isFormed(f: Facts, v: ℕ): Bool
-    failed ⇔ false
 
 // 任意に選べる値だけの一次式で、値についての条件がほかにないこと
 fn isLoose(f: Facts, v: ℕ): Bool
-    failed ⇔ false
 
 fn build(f: Facts, how: How, args: Seq[ℕ]): Valued
-    failed ⇔ false
 
 // この作り方をしたと分かっている値の部分
 fn partsOf(f: Facts, v: ℕ, how: How): Seq[ℕ] or none
-    failed ⇔ false
 
 // i 番の部分が v で、成り立つと分かっている二項の条件の、もう一方の部分
 fn relatedTo(f: Facts, how: How, i: ℕ, v: ℕ): Seq[ℕ]
-    failed ⇔ false
 
 // この値そのものの作り方。同じと分かったほかの値のものは含めない。
 fn ownPartsOf(f: Facts, v: ℕ, how: How): Seq[ℕ] or none
-    failed ⇔ false
 
 // 型への所属を問うた値と型
 record Asking {
@@ -183,80 +168,60 @@ record Asking {
 
 // 真偽値 v が、型への所属を問うた答えなら、その問い
 fn askingOf(f: Facts, v: ℕ): Asking or none
-    failed ⇔ false
 
 fn knownAs(f: Facts, how: How, args: Seq[ℕ]): ℕ or none
-    failed ⇔ false
 
 fn remember(f: Facts, how: How, args: Seq[ℕ], v: ℕ): Facts
-    failed ⇔ false
 
 fn classOf(f: Facts, v: ℕ): Class
-    failed ⇔ false
 
 fn asNatural(f: Facts, v: ℕ): Facts
-    failed ⇔ false
 
 fn asMember(f: Facts, v: ℕ, ty: names.Term): Facts
-    failed ⇔ false
 
 fn isMember(f: Facts, v: ℕ, ty: names.Term): Bool
-    failed ⇔ false
 
 fn unite(f: Facts, a: ℕ, b: ℕ): Facts
-    failed ⇔ false
 
 fn compare(f: Facts, a: ℕ, b: ℕ): Relation
-    failed ⇔ false
+
+// 直和型の値 v が、この名前のケースではない。
+fn outside(f: Facts, v: ℕ, name: Text): Facts
 
 // 個体が、時期 id に生まれたかどうか。since は時期が始まる前にあった値の番号の限り。
 // 時期 0 は調べている関数全体で、ほかの時期はその中の一つの生成か呼び出し。互いに重ならない。
 fn born(f: Facts, v: ℕ, id: ℕ, since: ℕ): Constant
-    failed ⇔ false
 
 
 
 fn negation(x: Formula): Formula
-    failed ⇔ false
 
 fn both(a: Formula, b: Formula): Formula
-    failed ⇔ false
 
 fn either(a: Formula, b: Formula): Formula
-    failed ⇔ false
 
 fn iff(a: Formula, b: Formula): Formula
-    failed ⇔ false
 
 // a ≥ b + plus
 fn atLeast(f: Facts, a: ℕ, b: ℕ, plus: ℤ): Formula
-    failed ⇔ false
 
 // a > b
 fn above(f: Facts, a: ℕ, b: ℕ): Formula
-    failed ⇔ false
 
 fn thoroughly(f: Facts): Facts
-    failed ⇔ false
 
 // f から始めた経路で加わり、まだ決まっていない選択
 fn undecided(f: Facts, path: Facts): Formula
-    failed ⇔ false
 
 fn assume(f: Facts, x: Formula): Facts
-    failed ⇔ false
 
 // 分かっていることから条件が従う。false なら従うかどうか分からない。
 fn proves(f: Facts, x: Formula): Bool
-    failed ⇔ false
 
 // 終わった経路の後を f から続ける。経路で作った番号は残し、そこで分かったことは残さない。
 fn leave(f: Facts, path: Facts): Facts
-    failed ⇔ false
 
 // 一つの値だけについての条件から分かる、整数の範囲
 fn rangeOf(f: Facts, v: ℕ): span.Span
-    failed ⇔ false
 
 fn inSpan(f: Facts, v: ℕ, x: span.Span): Facts
-    failed ⇔ false

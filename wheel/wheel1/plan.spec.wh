@@ -22,8 +22,6 @@ record Improved {
 }
 
 fn improve(p: meaning.Program): Improved
-    failed ⇔ false
 
 // 一行に一つの記録。生成する C には、同じ印の注釈が付く。
 fn report(x: Improved): Text
-    failed ⇔ false

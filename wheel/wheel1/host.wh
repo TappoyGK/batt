@@ -8,6 +8,7 @@ use plan
 use report
 use seqs
 use source
+use spelling
 use typing
 
 // パスが UTF-8 でないか、中身と数が合わなければ none。
@@ -17,7 +18,9 @@ impl fn report(paths: Seq[source.Byte], contents: Seq[Seq[source.Byte]], roots: 
     let files: Seq[package.File] ≔ filesOf(paths, contents)?
     match meaning.check(files, some) {
         meaning.Accepted(p) ↦ Answer { status ≔ 0, out ≔ report.accepted(p), err ≔ "" }
-        meaning.Rejected(problem) ↦ stopped(problem)
+        meaning.Rejected(problem) ↦
+            let y: Answer ≔ stopped(problem)
+            y with { err ≔ y.err ++ (if problem.reason = names.Contract then quoted(files, problem.other) else "") }
         meaning.Unsupported(problem) ↦ stopped(problem)
     }
 }
@@ -63,7 +66,6 @@ impl fn appDirect(paths: Seq[source.Byte], contents: Seq[Seq[source.Byte]], root
 }
 
 fn linked(p: meaning.Program): Answer
-    failed ⇔ false
 {
     if border.hasEntry(p) then written(emit.app(p))
     else Answer { status ≔ 2, out ≔ "", err ≔ "error: no entry for a platform\n" }
@@ -112,11 +114,9 @@ impl fn searchDirect(paths: Seq[source.Byte], contents: Seq[Seq[source.Byte]], t
 
 // target は一行に書いた関数。改行を除いて渡す。
 fn sought(files: Seq[package.File], target: Seq[source.Byte]): meaning.Sought
-    failed ⇔ false
 ≔ meaning.seek(files, seqs.keep(target, x ↦ x ≠ 10))
 
 fn unsought(x: meaning.Sought): Answer
-    failed ⇔ false
 {
     match x {
         meaning.Lost(problem) ↦ stopped(problem)
@@ -129,18 +129,15 @@ fn unsought(x: meaning.Sought): Answer
 }
 
 fn calledAs(x: meaning.Candidate): Text
-    failed ⇔ false
 {
     let generics: Text ≔ if 0 ∈ indices(x.generics) then "[" ++ listed(x.generics) ++ "]" else ""
     x.name ++ generics ++ "(" ++ (if 0 ∈ indices(x.effects) then listed(x.effects) ++ "; " else "") ++ listed(x.values) ++ ")"
 }
 
 fn listed(xs: Seq[names.Term]): Text
-    failed ⇔ false
 ≔ seqs.fold(xs, "", (out, x) ↦ out ++ (if out = "" then "" else ", ") ++ report.shown(x))
 
 fn written(x: emit.Emitted): Answer
-    failed ⇔ false
 {
     match x {
         emit.Written(out) ↦ Answer { status ≔ 0, out ≔ out, err ≔ "" }
@@ -149,7 +146,6 @@ fn written(x: emit.Emitted): Answer
 }
 
 fn stopped(x: names.Problem): Answer
-    failed ⇔ false
 {
     Answer { status ≔ if x.reason = names.Unsupported then 3 else 1, out ≔ report.problem(x), err ≔ report.explanation(x) }
 }
@@ -178,15 +174,29 @@ impl fn meaning(paths: Seq[source.Byte], contents: Seq[Seq[source.Byte]], roots:
     meaning.check(files, some)
 }
 
+// 必要だった式と証明の結論を、書いてある行で示す。
+fn quoted(files: Seq[package.File], places: Seq[names.Place]): Text
+≔ seqs.fold(places, "", (out, x) ↦ out ++ "  " ++ x.file ++ ":" ++ spelling.decimal(x.at.line) ++ ": " ++ lineAt(files, x) ++ "\n")
+
+fn lineAt(files: Seq[package.File], x: names.Place): Text
+{
+    let k: ℕ ≔ seqs.position(files, f ↦ f.path = x.file)
+    if k ∉ indices(files) then ""
+    else
+        let all: Seq[Text] ≔ lines(files[k].bytes) or []
+        if x.at.line ≥ 1 ∧ x.at.line − 1 ∈ indices(all) then trimmed(all[x.at.line − 1], 0) else ""
+}
+
+fn trimmed(line: Text, i: ℕ): Text
+≔ if i ∈ indices(line) ∧ line[i] = " "[0] then trimmed(line, i + 1) else [line[k] | k ∈ indices(line) ∧ k ≥ i]
+
 fn filesOf(paths: Seq[source.Byte], contents: Seq[Seq[source.Byte]]): Seq[package.File] or none
-    failed ⇔ false
 {
     let all: Seq[Text] ≔ lines(paths)?
     filesFrom(all, contents, 0, [])
 }
 
 fn lines(bytes: Seq[source.Byte]): Seq[Text] or none
-    failed ⇔ false
 {
     match source.decode(bytes) {
         source.Valid(src) ↦ linesFrom(src, 0, "", [])
@@ -195,7 +205,6 @@ fn lines(bytes: Seq[source.Byte]): Seq[Text] or none
 }
 
 fn linesFrom(src: Text, i: ℕ, line: Text, out: Seq[Text]): Seq[Text]
-    failed ⇔ false
 {
     if i ∉ indices(src) then (if line = "" then out else out ++ [line])
     else if src[i] = "\n"[0] then linesFrom(src, i + 1, "", out ++ [line])
@@ -203,7 +212,6 @@ fn linesFrom(src: Text, i: ℕ, line: Text, out: Seq[Text]): Seq[Text]
 }
 
 fn filesFrom(all: Seq[Text], contents: Seq[Seq[source.Byte]], i: ℕ, out: Seq[package.File]): Seq[package.File] or none
-    failed ⇔ false
 {
     if i ∈ indices(all) ∧ i ∈ indices(contents) then
         filesFrom(all, contents, i + 1, out ++ [package.File { path ≔ all[i], bytes ≔ contents[i] }])

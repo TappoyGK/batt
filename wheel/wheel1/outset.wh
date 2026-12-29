@@ -15,46 +15,38 @@ impl fn plain(f: code.Function): code.Block {
 }
 
 fn positions(xs: Seq[names.Term]): Seq[ℕ]
-    failed ⇔ false
 ≔ [i | i ∈ indices(xs)]
 
 fn givenOf(f: code.Function): Seq[ℕ]
-    failed ⇔ false
 {
     if 0 ∈ indices(f.owned) then f.owned[0].params else []
 }
 
 fn acceptOf(f: code.Function): code.Side
-    failed ⇔ false
 {
     if 0 ∈ indices(f.accepts) then f.accepts[0] else code.Side { steps ≔ [], value ≔ code.Truth(true) }
 }
 
 fn argumentsFrom(xs: Seq[code.Slot], given: Seq[ℕ], i: ℕ, out: Seq[code.Value]): Seq[code.Value]
-    failed ⇔ false
 {
     if i ∉ indices(xs) then out
     else argumentsFrom(xs, given, i + 1, out ++ [if isIn(given, i) then code.Given(code.Variable(xs[i].id)) else code.Variable(xs[i].id)])
 }
 
 fn isIn(xs: Seq[ℕ], n: ℕ): Bool
-    failed ⇔ false
 ≔ seqs.any(xs, x ↦ x = n)
 
 fn higher(a: ℕ, b: ℕ): ℕ
-    failed ⇔ false
 {
     if a ≥ b then a else b
 }
 
 fn topOfSlots(xs: Seq[code.Slot], out: ℕ): ℕ
-    failed ⇔ false
 ≔ seqs.fold(xs, out, (out, x) ↦ higher(out, x.id))
 
 // 条件
 
 fn conditionsOf(x: code.Value): Seq[code.Value]
-    failed ⇔ false
 {
     match x {
         code.Operation(w, _, a, b) ↦ if w = "∧" then conditionsOf(a) ++ conditionsOf(b) else [x]
@@ -64,19 +56,16 @@ fn conditionsOf(x: code.Value): Seq[code.Value]
 }
 
 fn stagesOf(s: code.Side): Seq[code.Step]
-    failed ⇔ false
 {
     if ¬allDefine(s.steps) then s.steps ++ [code.Refuse(s.value)] else stagesFrom(s.steps, conditionsOf(s.value), 0, [], [])
 }
 
 // どの命令も、一つの変数を決めるだけか
 fn allDefine(xs: Seq[code.Step]): Bool
-    failed ⇔ false
 ≔ ¬seqs.any(xs, x ↦ walk.definedBy(x) = 0)
 
 // 条件ごとに、まだ動かしていない必要な命令と、断る命令を並べる。done は動かした命令の番号。
 fn stagesFrom(steps: Seq[code.Step], all: Seq[code.Value], i: ℕ, done: Seq[ℕ], out: Seq[code.Step]): Seq[code.Step]
-    failed ⇔ false
 {
     if i ∉ indices(all) then out
     else
@@ -85,20 +74,17 @@ fn stagesFrom(steps: Seq[code.Step], all: Seq[code.Value], i: ℕ, done: Seq[ℕ
 }
 
 fn countOf(xs: Seq[code.Step], i: ℕ): ℕ
-    failed ⇔ false
 {
     if i ∈ indices(xs) then countOf(xs, i + 1) else i
 }
 
 // x が直接か間接に使う命令の番号。done にあるものは除く。
 fn neededFor(steps: Seq[code.Step], x: code.Step, done: Seq[ℕ]): Seq[ℕ]
-    failed ⇔ false
 {
     neededFrom(steps, countOf(steps, 0), [x], done, [])
 }
 
 fn neededFrom(steps: Seq[code.Step], left: ℕ, users: Seq[code.Step], done: Seq[ℕ], out: Seq[ℕ]): Seq[ℕ]
-    failed ⇔ false
 {
     if left = 0 then out
     else
@@ -109,7 +95,6 @@ fn neededFrom(steps: Seq[code.Step], left: ℕ, users: Seq[code.Step], done: Seq
 }
 
 fn isHere(x: code.Step): Bool
-    failed ⇔ false
 {
     match x {
         code.Here(_, _) ↦ true
@@ -118,11 +103,9 @@ fn isHere(x: code.Step): Bool
 }
 
 fn anyUses(xs: Seq[code.Step], id: ℕ): Bool
-    failed ⇔ false
 ≔ seqs.any(xs, x ↦ walk.stepUses(x, id))
 
 fn taken(steps: Seq[code.Step], at: Seq[ℕ], out: Seq[code.Step]): Seq[code.Step]
-    failed ⇔ false
 {
     seqs.fold(at, out, (out, x) ↦
         if x ∉ indices(steps) then out
@@ -133,7 +116,6 @@ fn taken(steps: Seq[code.Step], at: Seq[ℕ], out: Seq[code.Step]): Seq[code.Ste
 // 呼び出し先を開く
 
 fn isStraight(b: code.Block): Bool
-    failed ⇔ false
 {
     match b.end {
         code.Return(_) ↦ allStraight(b.steps, 0)
@@ -142,7 +124,6 @@ fn isStraight(b: code.Block): Bool
 }
 
 fn allStraight(xs: Seq[code.Step], i: ℕ): Bool
-    failed ⇔ false
 {
     if i ∉ indices(xs) then true
     else match xs[i] {
@@ -154,7 +135,6 @@ fn allStraight(xs: Seq[code.Step], i: ℕ): Bool
 
 // i 番から先の呼び出しを開く。depth は、開いた呼び出しの中でさらに開く回数。
 fn opened(functions: Seq[code.Function], b: code.Block, i: ℕ, depth: ℕ): code.Block
-    failed ⇔ false
 {
     if i ∉ indices(b.steps) ∨ depth = 0 then b
     else match b.steps[i] {
@@ -180,7 +160,6 @@ fn opened(functions: Seq[code.Function], b: code.Block, i: ℕ, depth: ℕ): cod
 }
 
 fn anyGiven(xs: Seq[code.Value], i: ℕ): Bool
-    failed ⇔ false
 {
     if i ∉ indices(xs) then false
     else match xs[i] {
@@ -190,7 +169,6 @@ fn anyGiven(xs: Seq[code.Value], i: ℕ): Bool
 }
 
 fn ungiven(x: code.Value): code.Value
-    failed ⇔ false
 {
     match x {
         code.Given(a) ↦ a
@@ -199,7 +177,6 @@ fn ungiven(x: code.Value): code.Value
 }
 
 fn topOfValues(xs: Seq[code.Value], out: ℕ): ℕ
-    failed ⇔ false
 {
     seqs.fold(xs, out, (out, x) ↦
         match ungiven(x) {
@@ -211,7 +188,6 @@ fn topOfValues(xs: Seq[code.Value], out: ℕ): ℕ
 
 // 仮引数を実引数で置き換える。変数でない実引数は、先に変数に入れる。
 fn bound(b: code.Block, params: Seq[code.Slot], xs: Seq[code.Value], shift: ℕ, i: ℕ): code.Block
-    failed ⇔ false
 {
     if i ∉ indices(params) ∨ i ∉ indices(xs) then b
     else
@@ -224,7 +200,6 @@ fn bound(b: code.Block, params: Seq[code.Slot], xs: Seq[code.Value], shift: ℕ,
 }
 
 fn part(xs: Seq[code.Step], from: ℕ, to: ℕ, out: Seq[code.Step]): Seq[code.Step]
-    failed ⇔ false
 {
     if from ≥ to ∨ from ∉ indices(xs) then out else part(xs, from + 1, to, out ++ [xs[from]])
 }
@@ -258,7 +233,6 @@ impl fn joined(definitions: Seq[scope.Definition], functions: Seq[code.Function]
 
 // 変数を決めるだけの命令の後の、最初の更新
 fn updateAt(xs: Seq[code.Step], i: ℕ): ℕ
-    failed ⇔ false
 {
     if i ∉ indices(xs) then i
     else match xs[i] {
@@ -270,7 +244,6 @@ fn updateAt(xs: Seq[code.Step], i: ℕ): ℕ
 }
 
 fn rootOf(x: code.Value): ℕ
-    failed ⇔ false
 {
     match x {
         code.Variable(n) ↦ n
@@ -280,19 +253,16 @@ fn rootOf(x: code.Value): ℕ
 }
 
 fn valueCount(xs: Seq[code.Value], i: ℕ): ℕ
-    failed ⇔ false
 {
     if i ∈ indices(xs) then valueCount(xs, i + 1) else i
 }
 
 fn values(xs: Seq[code.Value], from: ℕ, to: ℕ, out: Seq[code.Value]): Seq[code.Value]
-    failed ⇔ false
 {
     if from ≥ to ∨ from ∉ indices(xs) then out else values(xs, from + 1, to, out ++ [xs[from]])
 }
 
 fn stagedBy(steps: Seq[code.Step], all: Seq[code.Value], to: ℕ, i: ℕ, done: Seq[ℕ]): Seq[ℕ]
-    failed ⇔ false
 {
     if i ≥ to ∨ i ∉ indices(all) then done else stagedBy(steps, all, to, i + 1, done ++ neededFor(steps, code.Refuse(all[i]), done))
 }
@@ -301,7 +271,6 @@ fn stagedBy(steps: Seq[code.Step], all: Seq[code.Value], to: ℕ, i: ℕ, done: 
 type Shape ≔ Covers(code.Value, names.Term, names.Term) | Every(ℕ) | Other
 
 fn shapeOf(steps: Seq[code.Step], x: code.Value, range: code.Value): Shape
-    failed ⇔ false
 {
     match x {
         code.Operation(w, ty, a, b) ↦
@@ -321,7 +290,6 @@ fn shapeOf(steps: Seq[code.Step], x: code.Value, range: code.Value): Shape
 }
 
 fn coveredBy(x: code.Value, set: names.Term): Shape
-    failed ⇔ false
 {
     match x {
         code.KeysOf(map, m) ↦ Covers(m, map, set)
@@ -330,7 +298,6 @@ fn coveredBy(x: code.Value, set: names.Term): Shape
 }
 
 fn definingAt(steps: Seq[code.Step], id: ℕ): ℕ
-    failed ⇔ false
 ≔ seqs.position(steps, x ↦ walk.definedBy(x) = id ∧ ¬isHere(x))
 
 record Checks {
@@ -343,7 +310,6 @@ record Checks {
 
 // 終わりから続けて、ループに移せる条件の最初の番号。root は、更新が上書きする写像を持つ変数。
 fn movedFrom(x: Checks, left: ℕ): ℕ
-    failed ⇔ false
 {
     if left = 0 then left
     else
@@ -354,7 +320,6 @@ fn movedFrom(x: Checks, left: ℕ): ℕ
 }
 
 fn isMovable(x: Checks, shape: Shape): Bool
-    failed ⇔ false
 {
     match shape {
         Covers(m, _, _) ↦ x.root = 0 ∨ ¬walk.valueUses(m, x.root)
@@ -365,7 +330,6 @@ fn isMovable(x: Checks, shape: Shape): Bool
 
 // 更新の範囲の全部について調べる条件で、上書きする写像を読まないか
 fn isEverywhere(x: Checks, k: ℕ): Bool
-    failed ⇔ false
 {
     if k ∉ indices(x.steps) then false
     else match x.steps[k] {
@@ -378,7 +342,6 @@ fn isEverywhere(x: Checks, k: ℕ): Bool
 
 // 更新の範囲そのものか、それを定義域に持つ写像のキーか
 fn isWhole(x: Checks, a: code.Value): Bool
-    failed ⇔ false
 {
     match a {
         code.KeysOf(_, m) ↦ isCovered(x.steps, x.all, x.range, m, 0)
@@ -387,7 +350,6 @@ fn isWhole(x: Checks, a: code.Value): Bool
 }
 
 fn isCovered(steps: Seq[code.Step], all: Seq[code.Value], range: code.Value, m: code.Value, i: ℕ): Bool
-    failed ⇔ false
 {
     if i ∉ indices(all) then false
     else match shapeOf(steps, all[i], range) {
@@ -398,7 +360,6 @@ fn isCovered(steps: Seq[code.Step], all: Seq[code.Value], range: code.Value, m: 
 
 // 上書きする写像から先に計算する値が、その領域を持たないか。集合か、数と真偽に限る。
 fn areApart(x: Checks, at: Seq[ℕ], i: ℕ): Bool
-    failed ⇔ false
 {
     if i ∉ indices(at) then true
     else if at[i] ∉ indices(x.steps) then areApart(x, at, i + 1)
@@ -407,7 +368,6 @@ fn areApart(x: Checks, at: Seq[ℕ], i: ℕ): Bool
 }
 
 fn isApart(definitions: Seq[scope.Definition], x: code.Step): Bool
-    failed ⇔ false
 {
     match x {
         code.Loop(slot, _, _, _, _, _, _) ↦ holdsNoMap(definitions, slot.ty)
@@ -418,7 +378,6 @@ fn isApart(definitions: Seq[scope.Definition], x: code.Step): Bool
 }
 
 fn holdsNoMap(definitions: Seq[scope.Definition], ty: names.Term): Bool
-    failed ⇔ false
 {
     match ty {
         names.Word(_) ↦ true
@@ -429,7 +388,6 @@ fn holdsNoMap(definitions: Seq[scope.Definition], ty: names.Term): Bool
 }
 
 fn isPlain(definitions: Seq[scope.Definition], ty: names.Term): Bool
-    failed ⇔ false
 {
     match ty {
         names.Word(_) ↦ true
@@ -440,7 +398,6 @@ fn isPlain(definitions: Seq[scope.Definition], ty: names.Term): Bool
 
 // 個体の種類には、項目もケースもない。
 fn isDefined(all: Seq[scope.Definition], module: Text, name: Text): Bool
-    failed ⇔ false
 ≔ seqs.any(all, x ↦ x.module = module ∧ x.name = name ∧ x.meaning ≠ scope.Parameters)
 
 record Moved {
@@ -450,7 +407,6 @@ record Moved {
 }
 
 fn moving(steps: Seq[code.Step], all: Seq[code.Value], r: code.Rows, i: ℕ, out: Moved): Moved
-    failed ⇔ false
 {
     if i ∉ indices(all) then out
     else match shapeOf(steps, all[i], r.range) {

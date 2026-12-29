@@ -25,6 +25,7 @@ type Kind ≔
     | Lambda(Seq[names.Term])             // 匿名関数。本体が必要とする作用。parts は本体で、仮引数は外側に続く番号の束縛
     | Invokes(Seq[ℕ], Seq[names.Term])    // 関数の値の呼び出し。渡す実体と、作用の上限。parts は関数の値と実引数
     | Limited(Seq[names.Term])            // 作用変数を決める実引数と、その作用の上限
+    | Taken(names.Term, Seq[Promise])     // 関数の入った値を、この型で受け取った値。型の中の関数型の契約
     | Written(names.Term)                 // 型引数を決める実引数と、その値に書いてある型
     | Deferred                            // 型が決まってから調べ直す、関数の実引数
     | BuiltIn(Text)                       // indices、dom、Code
@@ -76,7 +77,7 @@ record Promise {
     shapes: Seq[names.Term]
     base ≔ ∑(i ∈ indices(shapes)) 1
     clauses: Seq[Clause]
-    traced: Bool                          // trace があるか。clauses には入れない
+    traces: Seq[Clause]                   // trace の節。clauses には入れない
 }
 
 type Way ≔ Whole | OneKey | EachKey

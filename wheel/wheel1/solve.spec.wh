@@ -13,22 +13,16 @@ record Solved {
 
 // 代入した変数を、わかっている型に置き換える。
 fn known(s: Solved, t: names.Term): names.Term
-    failed ⇔ false
 
 fn isOpen(t: names.Term): Bool
-    failed ⇔ false
 
 // 同じ構成子の同じ位置を合わせる。合わなければ none。
 fn unify(s: Solved, a: names.Term, b: names.Term): Solved or none
-    failed ⇔ false
 
 // Generic(i) を args[i] に置き換える。
 fn instantiate(t: names.Term, args: Seq[names.Term]): names.Term
-    failed ⇔ false
 
 // n 個の新しい変数
 fn variables(s: Solved, n: ℕ): Seq[names.Term]
-    failed ⇔ false
 
 fn advance(s: Solved, n: ℕ): Solved
-    failed ⇔ false

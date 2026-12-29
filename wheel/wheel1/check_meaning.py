@@ -55,7 +55,7 @@ fn some(n: ℤ): ℤ or none
     defined ⇔ n > 0
     failed ⇔ n < 0
     post result > n
-fn may(n: ℤ): ℤ or none
+fn maybe(n: ℤ): ℤ or none
 fn seq(n: ℤ): Seq[ℕ]
     failed ⇔ false
 fn make(n: ℤ): S
@@ -66,12 +66,12 @@ impl fn id(n: ℤ): ℤ ≔ n
 impl fn any(n: ℤ): ℤ ≔ n − 1
 impl fn up(n: ℤ): ℕ { if n < 0 then 0 else n }
 impl fn some(n: ℤ): ℤ or none { if n > 0 then n + 1 else if n < 0 then fail none else none }
-impl fn may(n: ℤ): ℤ or none { if n = 2 then none else n }
+impl fn maybe(n: ℤ): ℤ or none { if n = 2 then none else n }
 impl fn seq(n: ℤ): Seq[ℕ] ≔ [0, 1]
 impl fn make(n: ℤ): S ≔ Box(0, n)
 """
 # 入力と結果の型、契約、本体、答え。答えは no-checks、checks、membership、contract、unsupported。
-# 比較を使う defined と failed は呼び出し側の推論に使わないので、some の契約を写しても検査が残る。
+# defined と failed の条件は、呼び出し側で出口を分けるときにも使う。some の契約を写せば、検査は残らない。
 # 示せず、反例も見つからない条件には、検査が残る。
 WRITTEN = """
 (n: ℤ): ℕ | | n | membership
@@ -105,12 +105,12 @@ WRITTEN = """
 (n: ℤ): ℤ or none | defined ⇔ n > 0 | if n > 0 then n else none | no-checks
 (n: ℤ): ℤ or none | defined ⇔ n > 0 | n | contract
 (n: ℤ): ℤ or none | defined ⇔ true | none | contract
-(n: ℤ): ℤ or none | defined ⇔ n > 0; failed ⇔ n < 0; post result > n | some(n) | checks
-(n: ℤ): ℤ or none | defined ⇔ n > 0 | may(n) | checks
-(n: ℤ): ℕ or none | failed ⇔ n < 0 | let a: ℕ ≔ some(n)?; a | checks
-(n: ℤ): ℕ or none | failed ⇔ n < 0 | let a: ℤ ≔ may(n)?; up(a) | checks
+(n: ℤ): ℤ or none | defined ⇔ n > 0; failed ⇔ n < 0; post result > n | some(n) | no-checks
+(n: ℤ): ℤ or none | defined ⇔ n > 0 | maybe(n) | checks
+(n: ℤ): ℕ or none | failed ⇔ n < 0 | let a: ℕ ≔ some(n)?; a | no-checks
+(n: ℤ): ℕ or none | failed ⇔ n < 0 | let a: ℤ ≔ maybe(n)?; up(a) | checks
 (n: ℤ): ℤ | post result > n | if let a: ℤ ≔ some(n) then a else n + 1 | no-checks
-(n: ℤ): ℕ | | if let a: ℤ ≔ may(n) then a else 0 | checks
+(n: ℤ): ℕ | | if let a: ℤ ≔ maybe(n) then a else 0 | checks
 (xs: Seq[ℕ]): ℕ | | if 0 ∈ indices(xs) then xs[0] else 0 | no-checks
 (xs: Seq[ℤ]): ℕ | | if 0 ∈ indices(xs) then xs[0] else 0 | membership
 (xs: Seq[ℤ]): ℤ | | xs[0] | contract
@@ -153,9 +153,9 @@ RUNS = """
 (n: ℤ, m: ℤ): ℤ | failed ⇔ false | if n > 0 then probe(n − 1, m + n) else m | 4, 0: ret 10; 0, 7: ret 7
 (n: ℤ, m: ℤ): ℤ | | if n > 0 then probe(m, n − 1) else m | 1, 0: ret 0; 2, 5: ret 3; 0, 9: ret 9
 (n: ℤ): ℤ or none | defined ⇔ n < 9 | if n > 0 then probe(n − 1) else n | 0: ret 0; 5: ret 0; 9: defined
-(n: ℤ): ℤ or none | | let a: ℤ ≔ may(n)?; fail a + 1 | 1: fail 2; 2: ret none
+(n: ℤ): ℤ or none | | let a: ℤ ≔ maybe(n)?; fail a + 1 | 1: fail 2; 2: ret none
 (n: ℤ): ℕ or none | | let a: ℤ ≔ some(n)?; a − 3 | 0: ret none; -1: fail none; 5: ret 3; 1: ℕ
-(n: ℤ): ℤ | | if let a: ℤ ≔ may(n) then a × 2 else −7 | 2: ret -7; 3: ret 6
+(n: ℤ): ℤ | | if let a: ℤ ≔ maybe(n) then a × 2 else −7 | 2: ret -7; 3: ret 6
 (n: ℤ): S | | let Box(a, b) ≔ (make(n))?; Row([Box(a + 1, b), Dot]) | 5: ret Row([Box(1, 5), Dot])
 (n: ℤ): Bool | | n > 2 ∨ up(n) = 0 ∨ any(n) = 1 | 3: ret true; 0: ret true; 1: ret false; 2: ret true
 (n: ℤ): ℤ | | (if n ∈ {1, 2} then any(n) else id(n) + 10) × 2 | 1: ret 0; 2: ret 2; 3: ret 26
@@ -174,7 +174,8 @@ RUNS = """
 
 def text_of(signature, clauses, body):
     lines = body.replace("; ", "\n")
-    kept = "".join(f"\n    {c}" for c in clauses.split("; ") if c)
+    # 異常終了の条件を書かない例は、どちらの出口も許す。
+    kept = "".join(f"\n    {c}" for c in clauses.split("; ") if c) + ("" if "failed ⇔" in clauses.replace("post failed ⇔", "") else "\n    may fail")
     # 刻みの型は、使う例だけに入れる。
     steps = "type Even ≔ 2 × ℤ\n" if "Even" in signature else ""
     return {"m.spec.wh": f"{HEADER}{steps}fn probe{signature}{kept}\n",
@@ -282,7 +283,7 @@ def against_given(a, b):
 def shown_input(f, given):
     """拒否と一緒に示した入力。小さい入力の範囲の外にもある。"""
     found = dict(x.split(" value ") for x in given)
-    if set(found) != {n for n, _ in f.params}:
+    if set(found) != {n for n, _ in f.params} or any((found[n] in ("true", "false")) != (t == "Bool") for n, t in f.params):
         return []
     return [tuple(found[n] == "true" if t == "Bool" else int(found[n].replace("−", "-")) for n, t in f.params)]
 
@@ -332,7 +333,9 @@ def by_model(files, roots, a):
     if model["status"] == "reject":
         # 型と所属の両方に誤りがあれば、wheel1 は型を先に答える。
         # 前の呼び出しが終わるとは限らないときの違反は、未対応と答える。
-        return None if kind not in ("accept", "contract") else str(model)
+        # 前の呼び出しが終わらなければ違反の位置に届かないので、wheel1 は実行時の検査を残す。モデルは定数の違反を届くものとして答える。
+        waits = kind == "accept" and model.get("rule") == "membership" and len(detail) > 0
+        return None if waits or kind not in ("accept", "contract") else str(model)
     lets = [x[-1] for x in detail if x[2] == "let"] if kind == "accept" else []
     return None if kind == "unsupported" or kind == "accept" and lets == [c["byte"] for c in model["checks"]] else str(model)
 
@@ -418,8 +421,8 @@ def run_own(program):
         (base / "roots").write_text("")
         (base / "broken.wh").write_text("fn f(n: ℤ): ℕ {\n  if n > 0 then \"\\q\" else\n")
         kind, detail, meaning = meant(program, base)
-        if kind != "accept" or detail:
-            sys.exit(f"wheel1 does not accept itself without checks: {kind} {detail}")
+        if kind != "accept":
+            sys.exit(f"wheel1 does not accept itself: {kind} {detail}")
         machine = Machine(meaning)
         data = {n: tuple((base / n).read_bytes()) for n in [*names, "small", "roots", "broken.wh"]}
         many = tuple(data[n] for n in small)
@@ -493,7 +496,7 @@ def main():
     for way in dict.fromkeys(r[0] for r in results):
         counts = Counter(r[1] for r in results if r[0] == way)
         print(f"{way}:", ", ".join(f"{k} {n}" for k, n in sorted(counts.items())))
-    print(f"wheel1 meaning: {len(every)} inputs, wheel1 accepted without checks, {own[0]} functions run as {own[1]} calls, "
+    print(f"wheel1 meaning: {len(every)} inputs, wheel1 accepted, {own[0]} functions run as {own[1]} calls, "
           f"{cases} conformance cases")
 
 

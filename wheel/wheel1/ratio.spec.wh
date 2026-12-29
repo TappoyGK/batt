@@ -5,20 +5,15 @@ type Exact ≔ (1 ÷ 1) × ℤ
 
 // x 以下で最大の整数
 fn floor(x: ℚ): ℤ
-    failed ⇔ false
 
 // 絶対値
 fn size(x: ℚ): ℚ
-    failed ⇔ false
 
 // a も b もその整数倍になる、最も大きい数。負の数は受け取らない。
 fn common(a: ℚ, b: ℚ): ℚ
-    failed ⇔ false
 
 // 約分した分子。負の数では、符号を除いたもの。
 fn top(x: ℚ): ℕ
-    failed ⇔ false
 
 // 約分した分母
 fn bottom(x: ℚ): ℕ
-    failed ⇔ false

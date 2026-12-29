@@ -11,62 +11,45 @@ record Span {
 }
 
 fn all(): Span
-    failed ⇔ false
 
 fn between(low: ℤ, high: ℤ): Span
-    failed ⇔ false
 
 fn both(a: Span, b: Span): Span
-    failed ⇔ false
 
 // どちらかに入る数をすべて含む、最も狭い範囲
 fn either(a: Span, b: Span): Span
-    failed ⇔ false
 
 
 
 fn isWithin(a: Span, low: ℤ, high: ℤ): Bool
-    failed ⇔ false
 
 fn sum(a: Span, b: Span): Span
-    failed ⇔ false
 
 fn difference(a: Span, b: Span): Span
-    failed ⇔ false
 
 fn scaled(a: Span, times: ℤ): Span
-    failed ⇔ false
 
 // 四つの端がそろわなければ、何も分からない。
 fn product(a: Span, b: Span): Span
-    failed ⇔ false
 
 // 型に属する整数の範囲。整数でない型と、範囲の分からない型では all。
 fn ofType(all: Seq[scope.Definition], ty: names.Term): Span
-    failed ⇔ false
 
 // 範囲の数がどれも収まる、最も狭い C の型。int16 のように書く。64 ビットの整数一つで運べなければ空。
 fn widthOf(a: Span): Text
-    failed ⇔ false
 
 // 型が、整数の範囲をちょうど表すか。ほかの条件も付いていれば false。
 fn isExact(all: Seq[scope.Definition], ty: names.Term): Bool
-    failed ⇔ false
 
 // 部分型の条件が表す範囲。Local(0) が値を指す。
 fn ofCondition(x: names.Term): Span
-    failed ⇔ false
 
 // Local(level) が値を指すときの、条件が表す範囲
 fn conditionAt(x: names.Term, level: ℕ): Span
-    failed ⇔ false
 
 // 条件が、範囲のほかに何も求めないか
 fn isPlainAt(x: names.Term, level: ℕ): Bool
-    failed ⇔ false
 
 fn isPlain(x: names.Term): Bool
-    failed ⇔ false
 
 fn ofDigits(digits: Text): ℕ
-    failed ⇔ false

@@ -24,66 +24,48 @@ type Header ≔ Made(Text) | Unmade(names.Problem)
 
 // 引数と結果の、C から見た型。別名は開いてある。
 fn outerOf(p: meaning.Program, b: meaning.Boundary): Seq[names.Term]
-    failed ⇔ false
 
 fn givenBy(p: meaning.Program, b: meaning.Boundary): names.Term
-    failed ⇔ false
 
 // 所属条件を外した型。C での形はどちらも同じ。
 fn bare(ty: names.Term): names.Term
-    failed ⇔ false
 
 // 型 owner の値を作る part が、owner に戻る型か。C ではポインタになる。
 fn isPointed(p: meaning.Program, owner: names.Term, part: names.Term): Bool
-    failed ⇔ false
 
 // 自分の値を中に持てる型か。列、集合、写像を通るものも含む。
 fn isLooped(p: meaning.Program, ty: names.Term): Bool
-    failed ⇔ false
 
 // 写像の C の配列の、一つの対応
 fn pairOf(key: names.Term, item: names.Term): names.Term
-    failed ⇔ false
 
 fn carried(p: meaning.Program, ty: names.Term): Carried
-    failed ⇔ false
 
 fn typeName(ty: names.Term): Text
-    failed ⇔ false
 
 fn exitName(ty: names.Term): Text
-    failed ⇔ false
 
 // レコードの項目の、C での名前
 fn fieldName(label: Text): Text
-    failed ⇔ false
 
 // 開始前の取引の型を扱う、処理系の役割の名前。begin、commit、rollback のどれか
 fn endingName(ty: names.Term, role: Text): Text
-    failed ⇔ false
 
 fn functionName(b: meaning.Boundary): Text
-    failed ⇔ false
 
 // 引数の名前は e と v に、宣言での番号を続けたもの。操作の受け手は self。
 fn prototype(p: meaning.Program, b: meaning.Boundary): Text
-    failed ⇔ false
 
 fn hasEntry(p: meaning.Program): Bool
-    failed ⇔ false
 
 // 範囲と刻みのほかの条件を持つ型か。操作の結果なら、受け取ってから条件を調べる。
 fn isConditional(p: meaning.Program, ty: names.Term): Bool
-    failed ⇔ false
 
 // 境目の宣言のうち、C での形を決められないもの。file が空なら全部を調べる。
 fn obstacles(p: meaning.Program, file: Text): Seq[names.Problem]
-    failed ⇔ false
 
 // 境目の宣言を持つファイルの、C ヘッダーの #include の行
 fn includes(p: meaning.Program): Text
-    failed ⇔ false
 
 // .effect.wh、.tx.wh、.platform.wh、.spec.wh の公開宣言一枚に対する C ヘッダー
 fn header(p: meaning.Program, file: Text): Header
-    failed ⇔ false

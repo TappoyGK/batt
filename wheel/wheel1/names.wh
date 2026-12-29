@@ -14,7 +14,6 @@ impl fn allSame(a: Seq[Term], b: Seq[Term]): Bool {
 }
 
 fn sameFrom(a: Seq[Term], b: Seq[Term], i: ℕ): Bool
-    failed ⇔ false
 {
     if i ∉ indices(a) then i ∉ indices(b)
     else if i ∉ indices(b) then false
@@ -23,9 +22,7 @@ fn sameFrom(a: Seq[Term], b: Seq[Term], i: ℕ): Bool
 }
 
 fn within(a: Seq[Term], b: Seq[Term]): Bool
-    failed ⇔ false
 ≔ seqs.all(a, x ↦ holds(b, x))
 
 fn holds(xs: Seq[Term], x: Term): Bool
-    failed ⇔ false
 ≔ seqs.any(xs, y ↦ same(y, x))

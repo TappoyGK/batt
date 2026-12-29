@@ -61,19 +61,14 @@ record Need {
 
 // roots とその参照先だけを読む。
 fn open(files: Seq[File], roots: Seq[Text]): Opened
-    failed ⇔ false
 
 type Hit ≔ Visible | Elsewhere | Absent    // Elsewhere は別のプラットフォームの宣言
 
 // own なら自モジュールの宣言。実装ファイルからは非公開のものも見える。
 fn search(p: Package, f: Loaded, space: names.Space, module: Text, name: Text, own: Bool): Hit
-    failed ⇔ false
 
 fn declares(p: Package, space: names.Space, module: Text, name: Text): Bool
-    failed ⇔ false
 
 fn hasOperation(p: Package, module: Text, receiver: Text, name: Text): Bool
-    failed ⇔ false
 
 fn aliasOf(f: Loaded, name: Text): Text or none
-    failed ⇔ false

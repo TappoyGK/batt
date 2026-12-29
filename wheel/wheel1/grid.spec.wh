@@ -5,8 +5,6 @@ use tree
 type Step ≔ Exact(Text, names.Size) | ZeroDivisor | NotPositive
 
 fn read(size: tree.Tree): Step
-    failed ⇔ false
 
 // 小数の綴りの値
 fn decimal(word: Text): ℚ
-    failed ⇔ false

@@ -35,8 +35,8 @@ SAME = "fn g(n: ℤ): ℤ\n    failed ⇔ false\n≔ n\n"
 DOOR = "type Door ≔ Open | Closed | Locked(ℕ)\ntype Event ≔ Changed(Door)\nrecord Box { k: ℕ }\n"
 HEALTH = "type Health ≔ Hp(ℕ)\ntype Damage ≔ Power(ℕ)\n"
 OUT = "type Reply ≔ Ok | Err(ℤ)\ntype Out ≔ Paid | Declined(ℤ)\n"
-SETTLE = "fn g(n: ℤ): Reply\n    post failed ⇔ result ≠ Ok\n{\n    if n < 0 then fail Err(n) else Ok\n}\n"
-FOUR = "fn g(n: ℤ): ℤ or none\n{\n    if n = 0 then fail none else if n = 1 then none else if n = 2 then fail n else n\n}\n"
+SETTLE = "fn g(n: ℤ): Reply\n    may fail\n    post failed ⇔ result ≠ Ok\n{\n    if n < 0 then fail Err(n) else Ok\n}\n"
+FOUR = "fn g(n: ℤ): ℤ or none\n    may fail\n{\n    if n = 0 then fail none else if n = 1 then none else if n = 2 then fail n else n\n}\n"
 TREE = "type Tree ≔ Leaf | Fork(Tree, ℤ, Tree)\n"
 OUTSIDE = {"port_effect": "effect Io\n\nfn Io!get(n: ℤ): ℤ\n    failed ⇔ false\nfn Io!put(n: ℤ): ℤ\n    failed ⇔ false\n",
            "sys_platform": "use port\n\nentry fn main(io: port.Io; n: ℤ): ℤ !{io!get, io!put}\n"}
@@ -48,6 +48,71 @@ LEDGER = """tx Ledger {
         post after = before with { total ≔ before.total + n }
 }
 """
+
+# 第12章の foldSet。一つずつの更新が交換できるときだけ呼べる。
+FOLD = """fn max(a: ℤ, b: ℤ): ℤ
+    failed ⇔ false
+≔ if a ≥ b then a else b
+
+fn only[T](s: Set[T]): T
+    pre (∑(x ∈ s) 1) = 1
+    failed ⇔ false
+    post result ∈ s
+≔ { 0 ↦ x | x ∈ s }[0]
+
+fn outcomes[K, S](keys: Set[K], start: S, step: fn(S, keys): S
+        failed ⇔ false): Set[S]
+    pre ∀s ∈ S. ∀k ∈ keys. step(s, k)↓
+    failed ⇔ false
+≔
+    if keys = ∅ then {start}
+    else ⋃(k ∈ keys) outcomes(keys ∖ {k}, step(start, k), step)
+
+fn commuteAt[S: Eq, K](step: fn(S, K): S
+        failed ⇔ false, s: S, a: K, b: K): Bool
+    failed ⇔ false
+≔ step(step(s, a), b) = step(step(s, b), a)
+
+fn foldSet[K, S: Eq](keys: Set[K], start: S, step: fn(S, keys): S
+        failed ⇔ false): S
+    pre ∀s ∈ S. ∀k ∈ keys. step(s, k)↓
+    pre ∀s ∈ S. ∀a, b ∈ keys. commuteAt(step, s, a, b)
+    failed ⇔ false
+≔ only(outcomes(keys, start, step))
+
+fn effective(d: ℕ): ℕ
+    failed ⇔ false
+≔ max(0, d − 1)
+
+fn remaining(h: ℕ, hits: Set[ℕ], power: hits → ℕ): ℕ
+    failed ⇔ false
+≔ foldSet(hits, h, (s, b) ↦ STEP)
+"""
+
+
+# 型引数が伸び続ける型と、その値を作る関数
+GROWING = "type Tree[T] ≔ Branch(Tree[Seq[T]]) | Leaf(T)\n"
+NEST = "fn nest[T](n: ℕ, x: T): Tree[T]\n    failed ⇔ false\n≔ if n = 0 then Leaf(x) else Branch(nest(n − 1, [x, x]))\n"
+
+# 受け取った関数を列の要素ごとに一回ずつ呼ぶ関数
+EACH_HEAD = "impl fn each[A, B, E](xs: Seq[A], f: fn(A): B !E\n        failed ⇔ false): Seq[B] !E"
+EACH_SPEC = EACH_HEAD[5:] + "\n    failed ⇔ false\n    trace result = [ f!(xs[i]) | i ∈ indices(xs) ]\n"
+EACH_BODY = EACH_HEAD + " {\n    if 0 ∉ indices(xs) then []\n    else\n        let b: B ≔ f!(xs[0])\n        let rest: Seq[B] ≔ each!([ xs[i] | i ∈ indices(xs) ∧ i > 0 ], f)\n        [b] ++ rest\n}\n"
+EACH_K = {"k.spec.wh": EACH_SPEC, "k.wh": EACH_BODY}
+# trace を持つ関数を受け取る関数
+WALK_HEAD = ("fn walk(\n    xs: Seq[ℤ],\n    g: fn(ys: Seq[ℤ], f: fn(ℤ): ℤ\n            failed ⇔ false): Seq[ℤ]\n        failed ⇔ false\n"
+             "        trace result = [ f(ys[i]) | i ∈ indices(ys) ]\n): Seq[ℤ]")
+WALK_SPEC = WALK_HEAD + "\n    failed ⇔ false\n"
+
+
+def traced(body, want="accept", more={}):
+    """each を、body で実装する。"""
+    return {"m.spec.wh": EACH_SPEC, "m.wh": body, **more}, (), want
+
+
+def fold(step, want="accept", *calls):
+    return f("n: ℕ", "ℕ", "{\n    let empty: Set[ℕ] ≔ ∅\n    let some: Set[ℕ] ≔ {1, 2}\n    remaining(n, some, { k ↦ k + 2 | k ∈ some }) + remaining(n, empty, { k ↦ k | k ∈ empty })\n}", *calls, contract="", more=FOLD.replace("STEP", step), want=want)
+
 
 FEATURES = [
     # 01 ソースと字句
@@ -118,12 +183,12 @@ FEATURES = [
     ("02§4", "組に対する match", [
         f("h: Health, d: Damage", "ℤ", "match (h, d) { (Hp(n), Power(x)) ↦ n − x }", ("Hp(5), Power(2)", "ret 3"), types=HEALTH)]),
     ("02§3", "失敗の詰め替え fail { … }", [
-        f("n: ℤ", "ℕ", "{\n    let x: ℤ ≔ g(n) fail { _ ↦ 7 }\n    if x < 0 then 0 else x\n}", ("3", "ret 3"), ("-1", "fail 7"), more=FALL, contract=""),
-        f("n: ℤ", "Out", "{\n    let _: Reply ≔ g(n) fail { Err(e) ↦ Declined(e) }\n    ret Paid\n}", ("3", "ret Paid"), ("-1", "fail Declined(-1)"), types=OUT, more=SETTLE, contract="post failed ⇔ result ≠ Paid"),
-        f("n: ℤ", "Out", "{\n    let _: Reply ≔ g(n) fail { Err(e) ↦ Declined(e) }\n    ret Paid\n}", types=OUT, more=SETTLE.replace("    post failed ⇔ result ≠ Ok\n", ""), contract="", want="reject"),
-        f("n: ℤ", "ℤ", "g(n) fail { none ↦ 5 } or 6", ("0", "fail 5"), ("1", "ret 6"), ("2", "fail 2"), ("3", "ret 3"), more=FOUR, contract=""),
-        f("n: ℤ", "ℤ", "g(n) or 6", ("0", "ret 6"), ("1", "ret 6"), ("2", "fail 2"), more=FOUR, contract=""),
-        f("n: ℤ", "ℤ", "g(n) fail { _ ↦ 1 }", more=FOUR, contract="", want="reject")]),
+        f("n: ℤ", "ℕ", "{\n    let x: ℤ ≔ g(n) fail { _ ↦ 7 }\n    if x < 0 then 0 else x\n}", ("3", "ret 3"), ("-1", "fail 7"), more=FALL, contract="may fail"),
+        f("n: ℤ", "Out", "{\n    let _: Reply ≔ g(n) fail { Err(e) ↦ Declined(e) }\n    ret Paid\n}", ("3", "ret Paid"), ("-1", "fail Declined(-1)"), types=OUT, more=SETTLE, contract="may fail; post failed ⇔ result ≠ Paid"),
+        f("n: ℤ", "Out", "{\n    let _: Reply ≔ g(n) fail { Err(e) ↦ Declined(e) }\n    ret Paid\n}", types=OUT, more=SETTLE.replace("    post failed ⇔ result ≠ Ok\n", ""), contract="may fail", want="reject"),
+        f("n: ℤ", "ℤ", "g(n) fail { none ↦ 5 } or 6", ("0", "fail 5"), ("1", "ret 6"), ("2", "fail 2"), ("3", "ret 3"), more=FOUR, contract="may fail"),
+        f("n: ℤ", "ℤ", "g(n) or 6", ("0", "ret 6"), ("1", "ret 6"), ("2", "fail 2"), more=FOUR, contract="may fail"),
+        f("n: ℤ", "ℤ", "g(n) fail { _ ↦ 1 }", more=FOUR, contract="may fail", want="reject")]),
     ("02§3", "or", [
         f("n: ℤ", "ℤ", "g(n) or 0", ("3", "ret 3"), ("-1", "ret 0"), more=HALF),
         f("n: ℤ", "ℤ", "{\n    let v: ℤ ≔ g(n) or 0\n    v\n}", ("-1", "ret 0"), more=HALF),
@@ -238,7 +303,7 @@ FEATURES = [
         f("n: ℤ", "ℤ", "g(n) + 1", more=FALL, want="reject"),
         f("n: ℤ", "ℤ", "{\n    let x: ℤ ≔ (if n > 0 then ret 1 else 2) + 1\n    x\n}", want="reject"),
         f("n: ℤ", "ℤ", "(g(n) or 0) + 1", ("1", "ret 2"), ("0", "ret 1"), more=HALF.replace("failed ⇔ false", "post ¬failed")),
-        f("n: ℤ", "ℤ", "(g(n) or 0) + 1", more=HALF.replace("    failed ⇔ false\n", ""), want="reject")]),
+        f("n: ℤ", "ℤ", "(g(n) or 0) + 1", more=HALF.replace("failed ⇔ false", "may fail"), want="reject")]),
     ("05§2", "Eq を要求する型引数", [
         f("n: ℤ", "Bool", "same(n, 3)", ("3", "ret true"), more="fn same[T: Eq](a: T, b: T): Bool\n    failed ⇔ false\n≔ a = b\n")]),
     ("05§4", "ℕ の所属", [f("n: ℤ", "ℕ", "g(n)", ("3", "ret 3"), more="fn g(n: ℤ): ℤ\n    failed ⇔ false\n≔ n\n")]),
@@ -388,10 +453,10 @@ FEATURES = [
 
     # 07 評価と出口
     ("07§2", "ret、fail、none の四つの出口", [
-        f("n: ℤ", "ℤ or none", "{\n    if n = 0 then none\n    else if n = 1 then ret 1\n    else if n = 2 then fail 2\n    else fail none\n}", ("0", "ret none"), ("1", "ret 1"), ("2", "fail 2"), ("3", "fail none"), contract="")]),
+        f("n: ℤ", "ℤ or none", "{\n    if n = 0 then none\n    else if n = 1 then ret 1\n    else if n = 2 then fail 2\n    else fail none\n}", ("0", "ret none"), ("1", "ret 1"), ("2", "fail 2"), ("3", "fail none"), contract="may fail")]),
     ("07§2", "束縛の枝から関数を出る", [
         f("n: ℤ", "ℤ", "{\n    let x: ℤ ≔ if n > 0 then ret 9 else 0\n    x + 1\n}", ("1", "ret 9"), ("0", "ret 1")),
-        f("n: ℤ", "ℤ or none", "{\n    let x: ℤ ≔ (if n > 0 then fail 9 else g(n))?\n    x + 1\n}", ("1", "fail 9"), ("0", "ret none"), more=HALF, contract="")]),
+        f("n: ℤ", "ℤ or none", "{\n    let x: ℤ ≔ (if n > 0 then fail 9 else g(n))?\n    x + 1\n}", ("1", "fail 9"), ("0", "ret none"), more=HALF, contract="may fail")]),
     ("07§4", "? による返却", [
         f("n: ℤ", "ℤ or none", "{\n    let x: ℤ ≔ g(n)?\n    x + 1\n}", ("1", "ret 2"), ("0", "ret none"), more=HALF),
         f("t: Tree", "Tree", "{\n    let Fork(a, _, _) ≔ t?\n    a\n}", ("Leaf", "ret Leaf"), types=TREE)]),
@@ -424,6 +489,68 @@ FEATURES = [
     ("08§3", "証明の let、if、match", [
         f("n: ℤ", "ℤ", "n", types=HEALTH, public="proof p(n: ℤ)\n    post (if n > 0 then n else −n) ≥ 0\nproof q(h: Health)\n    post (match h { Hp(n) ↦ n + 1 }) > 0\n",
           more="impl proof p(n: ℤ) {\n    let m: ℤ ≔ −n\n    if n > 0 then assert m < 0 else assert m ≥ 0\n}\nimpl proof q(h: Health) {\n    match h {\n        Hp(n) ↦ assert n ≥ 0\n    }\n}\n")]),
+    ("08§3", "型のすべての値についての前提", [
+        fold("max(0, s − effective(power[b]))", "accept", ("10", "ret 15"), ("3", "ret 3")),
+        fold("s + power[b]", "accept", ("1", "ret 9")),
+        fold("power[b]", "reject"),
+        fold("s × 2 + power[b]", "reject")]),
+    # 見つけた不足。通るまで未完成と表示される。
+    ("05§4", "別の値の同じ計算項目を使う計算項目", [
+        f("n: ℤ", "ℤ", "R { t ≔ N(R { t ≔ N(R { t ≔ L }) }) }.size", ("1", "ret 2"), types="type T ≔ L | N(R)\nrecord R {\n    t: T\n    size ≔ count(t)\n}\n",
+          public="fn count(t: T): ℕ\n    failed ⇔ false\nproof p(t: T)\n    post count(t)↓\n",
+          more="impl fn count(t: T): ℕ ≔ match t {\n    L ↦ 0\n    N(r) ↦ r.size + 1\n}\nimpl proof p(t: T) {\n    assert true\n}\n"),
+        f("n: ℤ", "ℤ", "n", types="type T ≔ L | N(R)\nrecord R {\n    t: T\n    size ≔ match t {\n        L ↦ 0\n        N(r) ↦ r.size + 1\n    }\n}\n", want="reject"),
+        f("n: ℤ", "ℤ", "n", types="record R {\n    t: ℤ\n    a ≔ b\n    b ≔ a\n}\n", want="reject"),
+        f("n: ℤ", "ℤ", "n", types="record R {\n    n: ℤ\n    size ≔ g(n)\n}\n", public="fn g(n: ℤ): ℤ\n    failed ⇔ false\nproof p(n: ℤ)\n    post g(n)↓\n",
+          more="impl fn g(n: ℤ): ℤ ≔ R { n ≔ n }.size + 1\nimpl proof p(n: ℤ) {\n    assert true\n}\n", want="reject")]),
+    ("08§4", "項目、要素、組をたどる再帰の停止", [
+        f("n: ℤ", "ℤ", "count(N(R { t ≔ N(R { t ≔ L }) }))", ("1", "ret 2"), types="type T ≔ L | N(R)\nrecord R {\n    t: T\n}\n", public="fn count(t: T): ℕ\n    failed ⇔ false\nproof p(t: T)\n    post count(t)↓\n",
+          more="impl fn count(t: T): ℕ ≔ match t {\n    L ↦ 0\n    N(r) ↦ count(r.t) + 1\n}\nimpl proof p(t: T) {\n    assert true\n}\n"),
+        f("n: ℤ", "ℤ", "count(R { t ≔ [R { t ≔ [] }, R { t ≔ [] }] })", ("1", "ret 3"), types="record R {\n    t: Seq[R]\n}\n", public="fn count(t: R): ℕ\n    failed ⇔ false\nproof p(t: R)\n    post count(t)↓\n",
+          more="impl fn count(t: R): ℕ ≔ 1 + ∑(i ∈ indices(t.t)) count(t.t[i])\nimpl proof p(t: R) {\n    assert true\n}\n"),
+        f("n: ℤ", "ℤ", "count(N((L, N((L, L)))))", ("1", "ret 3"), types="type T ≔ L | N((T, T))\n", public="fn count(t: T): ℕ\n    failed ⇔ false\nproof p(t: T)\n    post count(t)↓\n",
+          more="impl fn count(t: T): ℕ ≔ match t {\n    L ↦ 1\n    N((a, b)) ↦ count(a) + count(b)\n}\nimpl proof p(t: T) {\n    assert true\n}\n"),
+        f("n: ℤ", "ℤ", "n", types="record R {\n    t: ℤ\n}\n", public="fn count(t: R): ℕ\n    failed ⇔ false\nproof p(t: R)\n    post count(t)↓\n",
+          more="impl fn count(t: R): ℕ ≔ count(R { t ≔ t.t })\nimpl proof p(t: R) {\n    assert true\n}\n", want="reject")]),
+    ("08§5", "再帰関数の値についての等式の証明", [
+        f("n: ℤ", "ℤ", "n", types="type T ≔ L | N(T, T)\n", public="fn s(t: T): ℕ\n    failed ⇔ false\nproof p(t: T)\n    post s(t)↓\n    post s(t) = (match t {\n        L ↦ 1\n        N(a, b) ↦ s(a) + s(b)\n    })\n",
+          more="impl fn s(t: T): ℕ ≔ match t {\n    L ↦ 1\n    N(a, b) ↦ s(a) + s(b)\n}\nimpl proof p(t: T) {\n    assert true\n}\n"),
+        f("n: ℤ", "ℤ", "n", types="type T ≔ L | N(T, T)\n", public="fn s(t: T): ℕ\n    failed ⇔ false\nproof p(t: T)\n    post s(t) = (match t {\n        L ↦ 1\n        N(a, b) ↦ s(a) + s(b) + 1\n    })\n",
+          more="impl fn s(t: T): ℕ ≔ match t {\n    L ↦ 1\n    N(a, b) ↦ s(a) + s(b)\n}\nimpl proof p(t: T) {\n    assert true\n}\n", want="reject")]),
+    ("08§5", "別の関数を通して呼び出す関数の trace", [
+        traced("use k\n\n" + EACH_HEAD + " ≔ k.each!(xs, f)\n", more=EACH_K),
+        traced("use k\n\n" + EACH_HEAD + " ≔ k.each!([ xs[i] | i ∈ indices(xs) ∧ i > 0 ], f)\n", want="reject", more=EACH_K),
+        traced("use k\n\n" + EACH_HEAD + " {\n    let a: Seq[B] ≔ k.each!(xs, f)\n    k.each!(xs, f)\n}\n", want="reject", more=EACH_K),
+        # 先頭の一件は自分で、残りは別の関数に任せる
+        traced("use k\n\n" + EACH_HEAD + " {\n    if 0 ∉ indices(xs) then []\n    else\n        let b: B ≔ f!(xs[0])\n        let rest: Seq[B] ≔ k.each!([ xs[i] | i ∈ indices(xs) ∧ i > 0 ], f)\n        [b] ++ rest\n}\n", more=EACH_K),
+        # 互いに任せ合うだけで、進まない
+        ({"m.spec.wh": EACH_SPEC, "m.wh": "use k\n\n" + EACH_HEAD + " ≔ k.each!(xs, f)\n", "k.spec.wh": EACH_SPEC, "k.wh": "use m\n\n" + EACH_HEAD + " ≔ m.each!(xs, f)\n"}, (), "reject"),
+        # 受け取った関数を使わない補助関数
+        traced(EACH_HEAD + " {\n    if empty(xs) then []\n    else\n        let b: B ≔ f!(xs[0])\n        let rest: Seq[B] ≔ each!(tail(xs), f)\n        [b] ++ rest\n}\n"
+               "fn empty[T](xs: Seq[T]): Bool\n    failed ⇔ false\n    post result ⇔ 0 ∉ indices(xs)\n≔ 0 ∉ indices(xs)\n"
+               "fn tail[T](xs: Seq[T]): Seq[T]\n    failed ⇔ false\n≔ [ xs[i] | i ∈ indices(xs) ∧ i > 0 ]\n"),
+        # 先頭でなく、二つ目から後ろを除いた列に進む
+        traced(EACH_HEAD + " {\n    if 0 ∉ indices(xs) then []\n    else\n        let b: B ≔ f!(xs[0])\n        let rest: Seq[B] ≔ each!(tail(xs), f)\n        [b] ++ rest\n}\n"
+               "fn tail[T](xs: Seq[T]): Seq[T]\n    failed ⇔ false\n≔ [ xs[i] | i ∈ indices(xs) ∧ i > 1 ]\n", want="reject")]),
+    ("08§5", "trace を持つ関数型への代入", [
+        ({"m.spec.wh": EACH_SPEC + WALK_SPEC, "m.wh": EACH_BODY + "impl " + WALK_HEAD + " ≔ g(xs, x ↦ x + 1)\nfn run(xs: Seq[ℤ]): Seq[ℤ]\n    failed ⇔ false\n≔ walk(xs, each)\n"}, (), "accept"),
+        ({"m.spec.wh": WALK_SPEC, "m.wh": "impl " + WALK_HEAD + " ≔ g(xs, x ↦ x + 1)\nfn run(xs: Seq[ℤ]): Seq[ℤ]\n    failed ⇔ false\n≔ walk(xs, none)\nfn none(xs: Seq[ℤ], f: fn(ℤ): ℤ\n        failed ⇔ false): Seq[ℤ]\n    failed ⇔ false\n≔ []\n".replace("none", "skip")}, (), "reject")]),
+    ("05§2", "型引数が伸び続ける関数と型の C 出力", [
+        f("n: ℕ", "ℕ", "deep(n, n)", ("3", "ret 0"), more="fn deep[T](n: ℕ, x: T): ℕ\n    failed ⇔ false\n≔ if n = 0 then 0 else deep(n − 1, [x])\n"),
+        f("n: ℕ", "Bool", "Branch(Leaf([n])) = t(n)", ("3", "ret true"), types="type Tree[T] ≔ Branch(Tree[Seq[T]]) | Leaf(T)\n", more="fn t(n: ℕ): Tree[ℕ]\n    failed ⇔ false\n≔ Branch(Leaf([n]))\n"),
+        f("n: ℕ", "Tree[ℕ]", "nest(n, n)", ("0", "ret Leaf(0)"), ("2", "ret Branch(Branch(Leaf([[2, 2], [2, 2]])))"), types=GROWING, more=NEST),
+        f("n: ℕ", "Set[Tree[ℤ]]", "{nest(n, 1), nest(n, 1), Branch(Leaf([1, 1]))}", ("1", "ret {Branch(Leaf([1, 1]))}"), types=GROWING, more=NEST),
+        f("n: ℕ", "Tree[ℤ ⇀ Bool]", "nest(n, {1 ↦ true})", ("1", "ret Branch(Leaf([{1 ↦ true}, {1 ↦ true}]))"), types=GROWING, more=NEST),
+        f("n: ℕ, k: ℤ", "ℤ", "twice(n, k, x ↦ x + k)", ("0, 5", "ret 10"), ("3, 5", "ret 80"),
+          more="fn twice[T](n: ℕ, x: T, g: fn(T): ℤ\n    failed ⇔ false): ℤ\n    failed ⇔ false\n≔ if n = 0 then g(x) else twice(n − 1, [x, x], xs ↦ ∑(i ∈ indices(xs)) g(xs[i]))\n"),
+        f("n: ℕ, k: ℤ", "ℤ", "deep(n, k, own)", ("0, 7", "ret 7"), ("3, 7", "ret 607"),
+          more="fn deep[T](n: ℕ, x: T, g: fn(ℕ, T): ℤ\n    failed ⇔ false): ℤ\n    failed ⇔ false\n≔ if n = 0 then g(0, x) else deep(n − 1, (x, n), (i, p) ↦ last(i, p, g))\n"
+               "fn last[T](i: ℕ, p: (T, ℕ), g: fn(ℕ, T): ℤ\n    failed ⇔ false): ℤ\n    failed ⇔ false\n{\n    let (a: T, b: ℕ) ≔ p\n    g(i + b, a)\n}\nfn own(i: ℕ, x: ℤ): ℤ\n    failed ⇔ false\n≔ 100 × i + x\n"),
+        f("n: ℕ, k: ℤ", "ℤ or none", "some(n, k, k > 0)", ("3, 7", "ret 7"), ("3, -7", "ret none"),
+          more="fn some[T](n: ℕ, x: T, good: Bool): T or none\n    failed ⇔ false\n≔ if n = 0 then (if good then x else none) else\n    let xs: Seq[T] ≔ some(n − 1, [x], good)?\n    if 0 ∈ indices(xs) then xs[0] else none\n"),
+        f("n: ℕ, k: ℤ", "Nest[ℤ]", "rec(n, k)", ("1, 5", "ret Nest { v ≔ 5, more ≔ [Nest { v ≔ (5, 5), more ≔ [], size ≔ 0 }], size ≔ 1 }"),
+          types="record Nest[T] {\n    v: T\n    more: Seq[Nest[(T, T)]]\n    size ≔ ∑(i ∈ indices(more)) 1\n}\n",
+          more="fn rec[T](n: ℕ, x: T): Nest[T]\n    failed ⇔ false\n≔ Nest { v ≔ x, more ≔ if n = 0 then [] else [rec(n − 1, (x, x))] }\n")]),
     ("08§3", "停止の命題 f(x)↓", [
         f("n: ℤ", "ℤ", "n + 1", public="proof p(n: ℤ)\n    post f(n)↓\n    post f(n) = n + 1\n", contract=FAILS + "; post result = n + 1", more="impl proof p(n: ℤ) {\n    assert n = n\n}\n"),
         f("n: ℕ", "ℕ", "if n = 0 then 0 else f(n − 1)", public="proof p(n: ℕ)\n    post f(n)↓\n", more="impl proof p(n: ℕ) {\n    if n = 0 then assert true else p(n − 1)\n}\n"),
@@ -510,6 +637,65 @@ FEATURES = [
               moves="on bank\n\nimpl fn twice(s: tx ledger.Ledger; n: ℕ): ℕ !{s!add} {\n    let _: ℕ ≔ s!add(n)\n    s!add(n)\n}\n"),
         files("reject", ledger_tx=LEDGER, bank_platform="use ledger\n\nentry fn main(db: ledger.Ledger; n: ℕ): ℕ !{tx(db!add)}\n",
               main_entry="on bank\n\nimpl fn main(db: ledger.Ledger; n: ℕ): ℕ !{tx(db!add)} {\n    db!add(n)\n}\n")]),
+    ("08§1", "契約の中の、値がないことのある呼び出し", [
+        ({'m.spec.wh': 'fn g(n: ℤ): ℤ or none\n    failed ⇔ false\nfn f(n: ℤ): ℤ\n    post result = (g(n) or 0)\n    failed ⇔ false\n', 'm.wh': 'impl fn g(n: ℤ): ℤ or none {\n    if n > 2 then n else none\n}\nimpl fn f(n: ℤ): ℤ ≔ g(n) or 0\n'}, (('3', 'ret 3'), ('-3', 'ret 0')), 'accept'),
+        ({'m.spec.wh': 'fn g(n: ℤ): ℤ or none\n    failed ⇔ false\nfn f(n: ℤ): ℤ\n    post result = (g(n) or 1)\n    failed ⇔ false\n', 'm.wh': 'impl fn g(n: ℤ): ℤ or none {\n    if n > 2 then n else none\n}\nimpl fn f(n: ℤ): ℤ ≔ n\n'}, (('3', 'ret 3'), ('-3', 'violation post')), 'accept'),
+        ({'m.spec.wh': 'fn g(n: ℤ): ℤ or none\n    failed ⇔ false\nfn f(n: ℤ): ℤ\n    post if let y: ℤ ≔ g(n) then result = y + 1 else result = 0\n    failed ⇔ false\n', 'm.wh': 'impl fn g(n: ℤ): ℤ or none {\n    if n > 2 then n else none\n}\nimpl fn f(n: ℤ): ℤ ≔ if let y: ℤ ≔ g(n) then y + 1 else 0\n'}, (('3', 'ret 4'), ('-3', 'ret 0')), 'accept'),
+        ({'m.spec.wh': 'fn g(n: ℤ): ℤ or none\n    failed ⇔ false\nfn f(n: ℤ): ℤ\n    pre (g(n) or 0) > 3\n    post result > 3\n    failed ⇔ false\n', 'm.wh': 'impl fn g(n: ℤ): ℤ or none {\n    if n > 2 then n else none\n}\nimpl fn f(n: ℤ): ℤ ≔ g(n) or 0\n'}, (('5', 'ret 5'),), 'accept'),
+        ({'m.spec.wh': 'fn g(n: ℤ): ℤ or none\n    failed ⇔ false\nfn f(n: ℤ): ℤ or none\n    post result = (g(n) or 0)\n    defined ⇔ (g(n) or 0) > 0\n    failed ⇔ false\n', 'm.wh': 'impl fn g(n: ℤ): ℤ or none {\n    if n > 2 then n else none\n}\nimpl fn f(n: ℤ): ℤ or none {\n    let y: ℤ ≔ g(n)?\n    y\n}\n'}, (('5', 'ret 5'), ('1', 'ret none')), 'accept'),
+        ({'m.spec.wh': 'fn g(n: ℤ): ℤ or none\n    failed ⇔ false\nproof p(n: ℕ)\n    pre n > 3\n    post (g(n) or 0) = n\n', 'm.wh': 'impl fn g(n: ℤ): ℤ or none {\n    if n > 2 then n else none\n}\nimpl proof p(n: ℕ) {\n    assert true\n}\n'}, (), 'accept'),
+        ({'m.spec.wh': 'fn g(n: ℤ): ℤ or none\n    failed ⇔ false\nproof p(n: ℤ)\n    pre n < 2\n    post (g(n) or 7) = 7\n', 'm.wh': 'impl fn g(n: ℤ): ℤ or none {\n    if n > 2 then n else none\n}\nimpl proof p(n: ℤ) {\n    assert true\n}\n'}, (), 'accept'),
+        ({'m.spec.wh': 'fn g(n: ℤ): ℤ or none\n    failed ⇔ false\nproof p(n: ℤ)\n    pre n < 2\n    post (g(n) or 7) = 8\n', 'm.wh': 'impl fn g(n: ℤ): ℤ or none {\n    if n > 2 then n else none\n}\nimpl proof p(n: ℤ) {\n    assert true\n}\n'}, (), 'reject'),
+        ({'m.spec.wh': 'fn f(n: ℤ): ℤ\n    failed ⇔ false\n', 'm.wh': 'impl fn f(n: ℤ): ℤ ≔ ap(x ↦ if x > 0 then x else none, n)\nfn ap(k: fn(x: ℤ): ℤ or none\n    failed ⇔ false, n: ℤ): ℤ\n    pre k(n)↓\n    post result = (k(n) or 9)\n    failed ⇔ false\n≔ k(n) or 9\n'}, (('5', 'ret 5'), ('-1', 'ret 9')), 'accept'),
+        ({'m.spec.wh': 'fn f(n: ℕ): ℤ\n    failed ⇔ false\n', 'm.wh': 'impl fn f(n: ℕ): ℤ ≔ nd(n)\nfn g(n: ℕ): ℕ or none\n    failed ⇔ false\n≔ if n > 1 then n else none\nfn nd(n: ℕ): ℤ\n    pre (g(n) or 2) > 1\n    failed ⇔ false\n≔ n\n'}, (('3', 'ret 3'), ('0', 'ret 0')), 'accept')]),
+    ("08§3", "契約の中の、異常終了しないと示せる呼び出し", [
+        ({'m.spec.wh': 'fn h(n: ℤ): ℤ\n    failed ⇔ n < 0\nfn f(n: ℕ): ℤ\n    post result = h(n)\n    failed ⇔ false\n', 'm.wh': 'impl fn h(n: ℤ): ℤ {\n    if n < 0 then fail n else n\n}\nimpl fn f(n: ℕ): ℤ ≔ n\n'}, (('3', 'ret 3'),), 'accept'),
+        ({'m.spec.wh': 'fn h(n: ℤ): ℤ\n    failed ⇔ n < 0\nfn f(n: ℤ): ℤ\n    post result = h(n)\n    failed ⇔ false\n', 'm.wh': 'impl fn h(n: ℤ): ℤ {\n    if n < 0 then fail n else n\n}\nimpl fn f(n: ℤ): ℤ ≔ n\n'}, (), 'reject')]),
+    ("03§2", "契約に書いた匿名関数の中の failed と defined", [
+        ({'m.spec.wh': 'fn f(n: ℤ): ℤ\n    may fail\n    post ap(x ↦ failed ∧ x = n, n) ⇔ n < 0\nfn ap(k: fn(x: ℤ): Bool\n    failed ⇔ false, n: ℤ): Bool\n    pre k(n)↓\n    failed ⇔ false\n    post result = k(n)\n', 'm.wh': 'impl fn f(n: ℤ): ℤ {\n    if n < 0 then fail n else n\n}\nimpl fn ap(k: fn(x: ℤ): Bool\n    failed ⇔ false, n: ℤ): Bool ≔ k(n)\n'}, (('-3', 'fail -3'), ('3', 'ret 3')), 'accept'),
+        ({'m.spec.wh': 'fn f(n: ℤ): ℤ or none\n    failed ⇔ false\n    post ap(x ↦ defined ∧ x = n, n) ⇔ n > 0\nfn ap(k: fn(x: ℤ): Bool\n    failed ⇔ false, n: ℤ): Bool\n    pre k(n)↓\n    failed ⇔ false\n    post result = k(n)\n', 'm.wh': 'impl fn f(n: ℤ): ℤ or none {\n    if n > 0 then n else none\n}\nimpl fn ap(k: fn(x: ℤ): Bool\n    failed ⇔ false, n: ℤ): Bool ≔ k(n)\n'}, (('-3', 'ret none'), ('3', 'ret 3')), 'accept'),
+        ({'m.spec.wh': 'fn f(n: ℤ): ℤ\n    may fail\n    post ∀x ∈ {n}. failed ⇔ x < 0\n', 'm.wh': 'impl fn f(n: ℤ): ℤ {\n    if n < 0 then fail n else n\n}\n'}, (('-3', 'fail -3'), ('3', 'ret 3')), 'accept')]),
+    ("02§3", "選んだ関数の呼び出し", [
+        ({'m.spec.wh': 'fn f(n: ℤ): ℤ\n    failed ⇔ false\n', 'm.wh': 'impl fn f(n: ℤ): ℤ ≔ (if n > 0 then up else down)(n)\nfn up(n: ℤ): ℤ\n    failed ⇔ false\n≔ n + 1\nfn down(n: ℤ): ℤ\n    failed ⇔ false\n≔ n − 1\n'}, (('3', 'ret 4'), ('-3', 'ret -4')), 'accept'),
+        ({'m.spec.wh': 'fn f(n: ℤ): ℤ\n    failed ⇔ false\n', 'm.wh': 'type K ≔ A | B(ℤ)\nimpl fn f(n: ℤ): ℤ {\n    let k: K ≔ if n > 2 then B(n + 1) else A\n    (match k {\n        A ↦ up\n        B(n) ↦ if n > 5 then up else down\n    })(n)\n}\nfn up(n: ℤ): ℤ\n    failed ⇔ false\n≔ n + 1\nfn down(n: ℤ): ℤ\n    failed ⇔ false\n≔ n − 1\n'}, (('3', 'ret 2'), ('1', 'ret 2'), ('7', 'ret 8')), 'accept')]),
+    ("05§3", "値の中に入れた関数", [
+        ({'m.spec.wh': 'fn f(n: ℤ): ℤ\n    failed ⇔ false\n', 'm.wh': 'impl fn f(n: ℤ): ℤ {\n    let ks: Seq[fn(x: ℤ): ℤ\n        failed ⇔ false] ≔ [x ↦ x + n, x ↦ x − n]\n    ks[0](1) + ks[1](5)\n}\n'}, (('3', 'ret 6'),), 'accept'),
+        ({'m.spec.wh': 'fn f(n: ℤ): ℤ\n    failed ⇔ false\n', 'm.wh': 'impl fn f(n: ℤ): ℤ {\n    let (a: ℤ, k: fn(x: ℤ): ℤ\n        failed ⇔ false) ≔ (n, x ↦ x − 1)\n    k(a)\n}\n'}, (('3', 'ret 2'),), 'accept'),
+        ({'m.spec.wh': 'fn f(n: ℤ): ℤ\n    failed ⇔ false\n', 'm.wh': 'impl fn f(n: ℤ): ℤ {\n    let ks: ℤ ⇀ (fn(x: ℤ): ℤ\n        failed ⇔ false) ≔ {1 ↦ (x ↦ x + n), 2 ↦ (x ↦ x − n)}\n    ks[1](1) + ks[2](5)\n}\n'}, (('3', 'ret 6'),), 'accept'),
+        ({'m.spec.wh': 'fn f(n: ℤ): ℤ\n    failed ⇔ false\n', 'm.wh': 'type K ≔ A | B(fn(x: ℤ): ℤ\n    failed ⇔ false)\nimpl fn f(n: ℤ): ℤ {\n    let k: K ≔ if n > 2 then B(x ↦ x + n) else A\n    match k {\n        A ↦ 0\n        B(g) ↦ g(n)\n    }\n}\n'}, (('3', 'ret 6'), ('1', 'ret 0')), 'accept'),
+        ({'m.spec.wh': 'fn f(n: ℤ): ℤ\n    failed ⇔ false\n', 'm.wh': 'type K[T] ≔ A | B(T)\nimpl fn f(n: ℤ): ℤ {\n    let k: K[fn(x: ℤ): ℤ\n    failed ⇔ false] ≔ if n > 2 then B(x ↦ x + n) else A\n    match k {\n        A ↦ 0\n        B(g) ↦ g(n)\n    }\n}\n'}, (('3', 'ret 6'), ('1', 'ret 0')), 'accept'),
+        ({'m.spec.wh': 'fn f(n: ℤ): ℤ\n    failed ⇔ false\n', 'm.wh': 'record R[T] {\n    v: T\n    n: ℤ\n}\nimpl fn f(n: ℤ): ℤ {\n    let r: R[fn(x: ℤ): ℤ\n        failed ⇔ false] ≔ R { v ≔ x ↦ x + n, n ≔ 2 }\n    r.v(r.n)\n}\n'}, (('3', 'ret 5'),), 'accept'),
+        ({'m.spec.wh': 'fn f(n: ℤ): ℤ\n    failed ⇔ false\n', 'm.wh': 'impl fn f(n: ℤ): ℤ ≔ all([x ↦ x + 1, up, x ↦ x × n], n)\nfn up(n: ℤ): ℤ\n    failed ⇔ false\n≔ n + 1\nfn all(gs: Seq[fn(x: ℤ): ℤ\n    failed ⇔ false], n: ℤ): ℤ\n    failed ⇔ false\n≔ fold(gs, n, (a, g) ↦ g(a))\nfn fold[A, B](xs: Seq[A], z: B, k: fn(x: B, y: A): B\n    failed ⇔ false): B\n    failed ⇔ false\n≔ fold2(xs, 0, z, k)\nfn fold2[A, B](xs: Seq[A], i: ℕ, z: B, k: fn(x: B, y: A): B\n    failed ⇔ false): B\n    failed ⇔ false\n≔ if i ∈ indices(xs) then fold2(xs, i + 1, k(z, xs[i]), k) else z\n'}, (('3', 'ret 15'),), 'accept'),
+        ({'m.spec.wh': 'fn f(n: ℤ): ℤ\n    failed ⇔ false\n', 'm.wh': 'impl fn f(n: ℤ): ℤ {\n    let (a: ℤ, g: fn(x: ℤ): ℤ\n    failed ⇔ false) ≔ if n > 0 then (1, x ↦ x + n) else (2, x ↦ x − n)\n    g(a)\n}\n'}, (('3', 'ret 4'), ('-3', 'ret 5')), 'accept'),
+        ({'m.spec.wh': 'fn f(n: ℤ): ℤ\n    failed ⇔ false\n', 'm.wh': 'impl fn f(n: ℤ): ℤ {\n    let (a: ℤ, g: fn(x: ℤ): ℤ\n    failed ⇔ false) ≔ mk(n)\n    g(a)\n}\nfn mk(n: ℤ): (ℤ, fn(x: ℤ): ℤ\n    failed ⇔ false)\n    failed ⇔ false\n≔ (n, x ↦ x + n)\n'}, (('3', 'ret 6'), ('-3', 'ret -6')), 'accept'),
+        ({'m.spec.wh': 'fn f(n: ℤ): ℤ\n    failed ⇔ false\n', 'm.wh': 'record P {\n    k: fn(x: ℤ): ℤ\n        failed ⇔ false\n    ks: Seq[fn(x: ℤ): ℤ\n        failed ⇔ false]\n    ms: ℤ ⇀ (fn(x: ℤ): ℤ\n        failed ⇔ false)\n}\nimpl fn f(n: ℤ): ℤ {\n    let p: P ≔ P { k ≔ x ↦ x + 1, ks ≔ [x ↦ x + 2, x ↦ x + 3], ms ≔ {1 ↦ (x ↦ x)} }\n    let q: P ≔ p with { k ≔ x ↦ x × n, ks[1] ≔ x ↦ x − n, ms[1] ≔ x ↦ x + 100 }\n    q.k(2) + q.ks[0](0) + q.ks[1](0) + q.ms[1](5)\n}\n'}, (('3', 'ret 110'),), 'accept'),
+        ({'m.spec.wh': 'fn f(n: ℤ): ℤ\n    failed ⇔ false\n', 'm.wh': 'impl fn f(n: ℤ): ℤ {\n    let ks: Seq[fn(x: ℤ): ℤ\n        failed ⇔ false] ≔ [x ↦ x + 1] ++ [x ↦ x + 2]\n    ks[0](1) + ks[1](n)\n}\n'}, (('3', 'ret 7'),), 'accept'),
+        ({'m.spec.wh': 'fn f(n: ℤ): ℤ\n    failed ⇔ false\n', 'm.wh': 'impl fn f(n: ℤ): ℤ {\n    let ks: Seq[fn(x: ℤ): ℤ\n        failed ⇔ false] ≔ [x ↦ x + i | i ∈ indices([1, 2, 3])]\n    ks[0](1) + ks[2](n)\n}\n'}, (('3', 'ret 6'),), 'accept'),
+        ({'m.spec.wh': 'fn f(n: ℕ): ℤ\n    failed ⇔ false\n', 'm.wh': 'impl fn f(n: ℕ): ℤ {\n    let ks: Seq[fn(x: ℤ): ℤ or none\n        failed ⇔ false] ≔ [x ↦ none, x ↦ x]\n    (ks[0](1) or 4) + (ks[1](1) or 5)\n}\n'}, (('3', 'ret 5'),), 'accept')]),
+    ("03§2", "別の契約の型で受け取る関数の値", [
+        ({'m.spec.wh': 'fn f(n: ℤ): ℤ\n    failed ⇔ false\n', 'm.wh': 'impl fn f(n: ℤ): ℤ {\n    let k: fn(x: ℤ): ℤ ≔ x ↦ x + n\n    ap(k, 1) + ap(k, 2)\n}\nfn ap(k: fn(x: ℤ): ℤ\n    failed ⇔ false, n: ℤ): ℤ\n    failed ⇔ false\n≔ k(n)\n'}, (('3', 'ret 9'),), 'accept'),
+        ({'m.spec.wh': 'fn f(n: ℤ): ℤ\n    failed ⇔ false\n', 'm.wh': 'impl fn f(n: ℤ): ℤ {\n    let k: fn(x: ℤ): ℤ\n        failed ⇔ false ≔ x ↦ x × x\n    ap(k, 1) + ap(k, 2)\n}\nfn ap(k: fn(x: ℤ): ℤ\n    failed ⇔ false\n    post result × result ≥ x, n: ℤ): ℤ\n    failed ⇔ false\n≔ k(n)\n'}, (('3', 'ret 5'),), 'accept'),
+        ({'m.spec.wh': 'fn f(n: ℤ): ℤ\n', 'm.wh': 'impl fn f(n: ℤ): ℤ {\n    let gs: Seq[fn(x: ℤ): ℤ\n    failed ⇔ false] ≔ [x ↦ x + n]\n    let hs: Seq[fn(x: ℤ): ℤ] ≔ gs\n    let y: ℤ ≔ hs[0](2)\n    y\n}\n'}, (('3', 'ret 5'),), 'accept'),
+        ({'m.spec.wh': 'fn f(n: ℤ): ℤ\n    failed ⇔ false\n', 'm.wh': 'impl fn f(n: ℤ): ℤ ≔ us(g ↦ g(n) + g(1))\nfn us(k: fn(g: fn(x: ℤ): ℤ\n    failed ⇔ false): ℤ\n    failed ⇔ false): ℤ\n    failed ⇔ false\n≔ k(x ↦ x × 2)\n'}, (('3', 'ret 8'),), 'accept'),
+        ({'m.spec.wh': 'fn f(n: ℤ): ℤ\n    failed ⇔ false\n', 'm.wh': 'impl fn f(n: ℤ): ℤ ≔ us(g ↦ g(n) or 7)\nfn us(k: fn(g: fn(x: ℤ): ℤ or none\n    failed ⇔ false): ℤ\n    failed ⇔ false): ℤ\n    failed ⇔ false\n≔ k(x ↦ if x > 0 then x else none)\n'}, (('3', 'ret 3'), ('-3', 'ret 7')), 'accept')]),
+    ("08§4", "関数の値の呼び出しに付ける by", [
+        ({'m.spec.wh': 'fn f(n: ℕ): ℤ\n    failed ⇔ false\n', 'm.wh': 'impl fn f(n: ℕ): ℤ ≔ ap(n, x ↦ x)\nproof sq(n: ℕ)\n    post n × 2 ≥ n\n{\n    assert true\n}\nfn ap(n: ℕ, k: fn(x: ℤ): ℤ\n    pre x × 2 ≥ x\n    failed ⇔ false): ℤ\n    failed ⇔ false\n≔ k(n) by sq(n)\n'}, (('3', 'ret 3'),), 'accept'),
+        ({'m.spec.wh': 'fn f(n: ℕ): ℤ\n    failed ⇔ false\n', 'm.wh': 'impl fn f(n: ℕ): ℤ ≔ ap(n, x ↦ x)\nproof sq(n: ℕ)\n    post n × 2 ≥ n\n{\n    assert true\n}\nfn ap(n: ℕ, k: fn(x: ℤ): ℤ\n    pre ∀a ∈ {1, 2}. a × 2 ≥ a\n    failed ⇔ false): ℤ\n    failed ⇔ false\n≔ k(n) by a ↦ sq(a)\n'}, (('3', 'ret 3'),), 'accept'),
+        ({'m.spec.wh': 'type T ≔ A | B(ℕ)\nfn f(n: ℕ): ℤ\n    failed ⇔ false\n', 'm.wh': 'impl fn f(n: ℕ): ℤ ≔ nd(B(n)) by sq(B(n))\nproof sq(t: T)\n    post match t {\n        A ↦ true\n        B(k) ↦ k ≥ 0\n    }\n{\n    match t {\n        A ↦ assert true\n        B(k) ↦ assert k ≥ 0\n    }\n}\nfn nd(u: T): ℤ\n    pre match u {\n        A ↦ true\n        B(j) ↦ j ≥ 0\n    }\n    failed ⇔ false\n≔ 1\n'}, (('3', 'ret 1'),), 'accept'),
+        ({'m.spec.wh': 'type T ≔ A | B(ℕ)\nfn f(n: ℕ): ℤ\n    failed ⇔ false\n', 'm.wh': 'impl fn f(n: ℕ): ℤ ≔ nd(B(n)) by sq(B(n))\nproof sq(t: T)\n    post match t {\n        A ↦ true\n        B(k) ↦ k ≥ 0\n    }\n{\n    match t {\n        A ↦ assert true\n        B(k) ↦ assert k ≥ 0\n    }\n}\nfn nd(u: T): ℤ\n    pre match u {\n        A ↦ true\n        B(j) ↦ j ≥ 1\n    }\n    failed ⇔ false\n≔ 1\n'}, (), 'reject'),
+        ({'m.spec.wh': 'fn f(n: ℕ): ℤ\n    failed ⇔ false\n', 'm.wh': 'impl fn f(n: ℕ): ℤ ≔ nd(n) by sq(n)\nproof sq(n: ℕ)\n    post n + 1 ≥ n\n{\n    assert true\n}\nfn nd(n: ℤ): ℤ\n    pre n × n ≥ n\n    failed ⇔ false\n≔ n\n'}, (), 'reject')]),
+    ("08§1", "異常終了の既定と may fail", [
+        ({"m.spec.wh": "fn f(n: ℤ): ℤ\n    post result = n + 1\n", "m.wh": "impl fn f(n: ℤ): ℤ ≔ n + 1\n"}, (("3", "ret 4"),), "accept"),
+        ({"m.spec.wh": "fn f(n: ℤ): ℤ\n", "m.wh": "impl fn f(n: ℤ): ℤ ≔ if n < 0 then fail n else n\n"}, (), "reject"),
+        ({"m.spec.wh": "fn f(n: ℤ): ℤ or none\n", "m.wh": "impl fn f(n: ℤ): ℤ or none ≔ if n < 0 then fail none else n\n"}, (), "reject"),
+        ({"m.spec.wh": "fn f(n: ℤ): ℤ or none\n    may fail\n", "m.wh": "impl fn f(n: ℤ): ℤ or none ≔ if n < 0 then fail n else if n = 0 then fail none else n\n"}, (("-3", "fail -3"), ("0", "fail none"), ("3", "ret 3")), "accept"),
+        ({"m.spec.wh": "fn f(n: ℤ): ℤ\n    post failed ⇔ n < 0\n    may fail\n", "m.wh": "impl fn f(n: ℤ): ℤ ≔ if n < 0 then fail n else n\n"}, (("-3", "fail -3"), ("3", "ret 3")), "accept"),
+        ({"m.spec.wh": "fn f(n: ℤ): ℤ\n    may fail\n    failed ⇔ n < 0\n"}, (), "reject"),
+        ({"m.spec.wh": "fn f(n: ℤ): ℤ\n    may fail\n    may fail\n"}, (), "reject"),
+        ({"m.spec.wh": "fn f(n: ℤ): ℤ\n", "m.wh": "impl fn f(n: ℤ): ℤ ≔ g(n)\nfn g(n: ℤ): ℤ\n    may fail\n≔ if n < 0 then fail n else n\n"}, (("-3", "violation failed"), ("3", "ret 3")), "accept"),
+        ({"m.spec.wh": "fn ap(k: fn(ℤ): ℤ, n: ℤ): ℤ\nfn f(n: ℤ): ℤ\n", "m.wh": "impl fn ap(k: fn(ℤ): ℤ failed ⇔ false, n: ℤ): ℤ ≔ k(n)\nimpl fn f(n: ℤ): ℤ ≔ ap(x ↦ x + 1, n)\n"}, (("3", "ret 4"),), "accept"),
+        ({"m.spec.wh": "fn ap(k: fn(ℤ): ℤ, n: ℤ): ℤ\n", "m.wh": "impl fn ap(k: fn(ℤ): ℤ may fail, n: ℤ): ℤ ≔ k(n)\n"}, (), "reject"),
+        ({"m.spec.wh": "fn f(n: Bool): ℤ\n    failed ⇔ ¬n\n    post n\n", "m.wh": "impl fn f(n: Bool): ℤ ≔ 1\n"}, (), "reject")]),
 ]
 
 # 10 全数検査と反例の探索。search に渡す関数は、書かなければ m.f で、探索のプログラムが作れるかを見る。

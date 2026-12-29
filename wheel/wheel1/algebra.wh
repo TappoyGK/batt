@@ -8,13 +8,11 @@ use spelling
 use walk
 
 fn leafOf(n: ℕ): Term
-    failed ⇔ false
 {
     Leaf(code.Variable(n))
 }
 
 fn truth(b: Bool): Term
-    failed ⇔ false
 {
     Leaf(code.Truth(b))
 }
@@ -24,11 +22,9 @@ impl fn baseOf(definitions: Seq[scope.Definition], functions: Seq[code.Function]
 }
 
 fn claimed(xs: Seq[code.Claim], b: Base): Base
-    failed ⇔ false
 ≔ seqs.fold(xs, b, (b, x) ↦ withClaim(b, x))
 
 fn withClaim(b: Base, x: code.Claim): Base
-    failed ⇔ false
 {
     let empty: Env ≔ Env { all ≔ [], next ≔ 0 }
     match x {
@@ -46,7 +42,6 @@ impl fn bound(env: Env, id: ℕ, t: Term): Env {
 }
 
 fn atNext(env: Env, next: ℕ): Env
-    failed ⇔ false
 {
     Env { all ≔ env.all, next ≔ next }
 }
@@ -56,7 +51,6 @@ impl fn known(env: Env, id: ℕ): Term or none {
 }
 
 fn knownFrom(xs: Seq[Bound], id: ℕ, i: ℕ): Term or none
-    failed ⇔ false
 {
     if i ∉ indices(xs) then none
     else if xs[i].id = id then xs[i].term
@@ -78,22 +72,18 @@ impl fn termOf(b: Base, env: Env, x: code.Value): Term {
 }
 
 fn holes(xs: Seq[code.Value]): Seq[code.Value]
-    failed ⇔ false
 ≔ seqs.map(xs, x ↦ code.Truth(false))
 
 fn termsOf(b: Base, env: Env, xs: Seq[code.Value]): Seq[Term]
-    failed ⇔ false
 ≔ seqs.map(xs, x ↦ termOf(b, env, x))
 
 fn at(xs: Seq[Term], i: ℕ): Term
-    failed ⇔ false
 {
     if i ∈ indices(xs) then xs[i] else truth(false)
 }
 
 // 部分から、簡単にした式を作る。
 fn made(b: Base, x: code.Value, xs: Seq[Term]): Term
-    failed ⇔ false
 {
     match x {
         code.FieldAt(_, _, label) ↦ fieldOf(b, x, xs, label)
@@ -108,7 +98,6 @@ fn made(b: Base, x: code.Value, xs: Seq[Term]): Term
 }
 
 fn conjunction(x: code.Value, a: Term, b: Term): Term
-    failed ⇔ false
 {
     if a = truth(true) then b
     else if b = truth(true) then a
@@ -116,7 +105,6 @@ fn conjunction(x: code.Value, a: Term, b: Term): Term
 }
 
 fn fieldOf(b: Base, x: code.Value, xs: Seq[Term], label: Text): Term
-    failed ⇔ false
 {
     match at(xs, 0) {
         // 組み立てたレコードや組から、その部分を取り出す。
@@ -129,7 +117,6 @@ fn fieldOf(b: Base, x: code.Value, xs: Seq[Term], label: Text): Term
 
 // レコードや組の中での位置。なければ、部分の数より大きい。
 fn labelAt(all: Seq[scope.Definition], ty: names.Term, label: Text, i: ℕ, n: ℕ): ℕ
-    failed ⇔ false
 {
     match shape.headOf(ty) {
         names.Named(_, module, name) ↦
@@ -142,7 +129,6 @@ fn labelAt(all: Seq[scope.Definition], ty: names.Term, label: Text, i: ℕ, n: �
 }
 
 fn keysOf(b: Base, x: code.Value, m: Term): Term
-    failed ⇔ false
 {
     domainOf(b.keyed, m, 0) or match m {
         Made(code.Replaced(_, _, _), ys) ↦ made(b, x, [at(ys, 0)])
@@ -151,7 +137,6 @@ fn keysOf(b: Base, x: code.Value, m: Term): Term
 }
 
 fn domainOf(xs: Seq[Domain], m: Term, i: ℕ): Term or none
-    failed ⇔ false
 {
     if i ∉ indices(xs) then none
     else if xs[i].map = m then xs[i].keys
@@ -165,7 +150,6 @@ impl fn following(b: Base, env: Env, x: code.Step): Env {
 }
 
 fn steppedFrom(b: Base, env: Env, xs: Seq[code.Step], i: ℕ, depth: ℕ): Env or none
-    failed ⇔ false
 {
     if i ∉ indices(xs) then env
     else
@@ -175,7 +159,6 @@ fn steppedFrom(b: Base, env: Env, xs: Seq[code.Step], i: ℕ, depth: ℕ): Env o
 
 // 検査や途中の出口のように、値の計算だけではない命令は none。
 fn stepped(b: Base, env: Env, x: code.Step, depth: ℕ): Env or none
-    failed ⇔ false
 {
     match x {
         code.Set(slot, a) ↦ bound(env, slot.id, termOf(b, env, a))
@@ -203,14 +186,12 @@ fn stepped(b: Base, env: Env, x: code.Step, depth: ℕ): Env or none
 }
 
 fn called(b: Base, env: Env, id: ℕ, f: code.Function, xs: Seq[Term], depth: ℕ): Env or none
-    failed ⇔ false
 {
     let inner: Ended ≔ ended(b, given(f.params, xs, 0, Env { all ≔ [], next ≔ env.next }), f.body, f.returns, depth)?
     bound(atNext(env, inner.next), id, inner.term)
 }
 
 fn given(params: Seq[code.Slot], xs: Seq[Term], i: ℕ, env: Env): Env
-    failed ⇔ false
 {
     if i ∉ indices(params) ∨ i ∉ indices(xs) then env else given(params, xs, i + 1, bound(env, params[i].id, xs[i]))
 }
@@ -221,7 +202,6 @@ record Ended {
 }
 
 fn ended(b: Base, env: Env, x: code.Block, ty: names.Term, depth: ℕ): Ended or none
-    failed ⇔ false
 {
     let y: Env ≔ steppedFrom(b, env, x.steps, 0, depth)?
     match x.end {
@@ -243,7 +223,6 @@ impl fn functionAt(xs: Seq[code.Function], target: names.Place, types: Seq[names
 }
 
 fn isPublicAt(xs: Seq[names.Place], target: names.Place): Bool
-    failed ⇔ false
 ≔ seqs.any(xs, x ↦ x = target)
 
 impl fn isPlain(b: Base, target: names.Place, types: Seq[names.Term]): Bool {
@@ -255,7 +234,6 @@ impl fn isPlain(b: Base, target: names.Place, types: Seq[names.Term]): Bool {
 
 // 絞り込みは、それを範囲にする集計の条件に移す。
 fn gathered(b: Base, kind: Text, ty: names.Term, out: names.Term, item: code.Slot, range: Term, xs: Seq[Term]): Term
-    failed ⇔ false
 {
     let filters: Bool ≔ kind = "filter"
     let test: Term ≔ if filters then at(xs, 0) else truth(true)
@@ -283,7 +261,6 @@ record Comparison {
 
 // more ≥ less か more > less のとき yes を選ぶ形に直した比較
 fn comparisonOf(c: Term): Comparison or none
-    failed ⇔ false
 {
     match c {
         Made(x, xs) ↦
@@ -296,7 +273,6 @@ fn comparisonOf(c: Term): Comparison or none
 }
 
 fn operatorOf(x: code.Value): Text
-    failed ⇔ false
 {
     match x {
         code.Operation(w, ty, _, _) ↦ if ty = names.Word("ℤ") then w else ""
@@ -305,14 +281,12 @@ fn operatorOf(x: code.Value): Text
 }
 
 fn zero(): Term
-    failed ⇔ false
 {
     Leaf(code.Integer(false, "0"))
 }
 
 // 出口を選ぶなら、その値の型
 fn givenBy(ty: names.Term): names.Term
-    failed ⇔ false
 {
     match ty {
         names.Node(tag, xs) ↦ if tag = "exit" ∧ 0 ∈ indices(xs) then xs[0] else ty
@@ -321,7 +295,6 @@ fn givenBy(ty: names.Term): names.Term
 }
 
 fn chosen(ty: names.Term, c: Term, yes: Term, no: Term): Term
-    failed ⇔ false
 {
     if alike(yes, no) then yes
     else if let x: Comparison ≔ comparisonOf(c) then
@@ -336,7 +309,6 @@ fn chosen(ty: names.Term, c: Term, yes: Term, no: Term): Term
 }
 
 fn isDifference(t: Term, a: Term, b: Term): Bool
-    failed ⇔ false
 {
     match t {
         Made(x, xs) ↦ operatorOf(x) = "−" ∧ alike(at(xs, 0), a) ∧ alike(at(xs, 1), b)
@@ -345,7 +317,6 @@ fn isDifference(t: Term, a: Term, b: Term): Bool
 }
 
 fn monus(ty: names.Term, c: Term, yes: Term, no: Term): Term
-    failed ⇔ false
 {
     match if yes = zero() then no else yes {
         Made(x, xs) ↦
@@ -358,7 +329,6 @@ fn monus(ty: names.Term, c: Term, yes: Term, no: Term): Term
 // 非負
 
 fn isAmong(xs: Seq[Term], t: Term): Bool
-    failed ⇔ false
 ≔ seqs.any(xs, x ↦ x = t)
 
 impl fn isNatural(b: Base, t: Term): Bool {
@@ -377,20 +347,17 @@ impl fn isNatural(b: Base, t: Term): Bool {
 
 // 選んだ側では、0 以上と分かっている。
 fn isTested(c: Term, t: Term): Bool
-    failed ⇔ false
 {
     if let x: Comparison ≔ comparisonOf(c) then x.more = t ∧ x.less = zero() else false
 }
 
 fn isTestedNot(c: Term, t: Term): Bool
-    failed ⇔ false
 {
     if let x: Comparison ≔ comparisonOf(c) then x.less = t ∧ x.more = zero() else false
 }
 
 // 写像の値がすべて非負
 fn areNatural(b: Base, m: Term): Bool
-    failed ⇔ false
 {
     if isAmong(b.counted, m) then true
     else match m {
@@ -416,7 +383,6 @@ impl fn alike(a: Term, b: Term): Bool {
 }
 
 fn allAlike(xs: Seq[Term], ys: Seq[Term], i: ℕ): Bool
-    failed ⇔ false
 {
     if i ∉ indices(xs) then i ∉ indices(ys)
     else if i ∉ indices(ys) then false
@@ -435,7 +401,6 @@ impl fn swapped(t: Term, old: Term, new: Term): Term {
 }
 
 fn swappedAll(xs: Seq[Term], old: Term, new: Term): Seq[Term]
-    failed ⇔ false
 ≔ seqs.map(xs, x ↦ swapped(x, old, new))
 
 impl fn mentions(t: Term, id: ℕ): Bool {
@@ -448,7 +413,6 @@ impl fn mentions(t: Term, id: ℕ): Bool {
 }
 
 fn anyMentions(xs: Seq[Term], id: ℕ): Bool
-    failed ⇔ false
 ≔ seqs.any(xs, x ↦ mentions(x, id))
 
 // キー別の集計
@@ -465,14 +429,12 @@ impl fn grouped(b: Base, g: Gathering): Grouped {
 
 // 対象ごとに変わる最初の総和
 fn sumIn(xs: Seq[Term], i: ℕ, id: ℕ): Term or none
-    failed ⇔ false
 {
     if i ∉ indices(xs) then none
     else sumAt(xs[i], id) or sumIn(xs, i + 1, id)
 }
 
 fn sumAt(t: Term, id: ℕ): Term or none
-    failed ⇔ false
 {
     match t {
         Each(g) ↦ if g.kind = "∑" ∧ mentions(t, id) then t else none
@@ -483,7 +445,6 @@ fn sumAt(t: Term, id: ℕ): Term or none
 }
 
 fn agreed(g: Gathering, image: Gathering, s: Term): Grouped
-    failed ⇔ false
 {
     match s {
         Each(x) ↦
@@ -510,7 +471,6 @@ record Rest {
 
 // 条件から、キーが対象と等しいという部分を除く。
 fn without(t: Term, key: Term, p: Term): Rest
-    failed ⇔ false
 {
     match t {
         Made(x, xs) ↦
@@ -549,7 +509,6 @@ impl fn acting(b: Base, g: Gathering, x: Grouping, map: Term): Acting {
 }
 
 fn isEntry(t: Term, map: Term, id: ℕ): Bool
-    failed ⇔ false
 {
     match t {
         Made(code.ValueAt(_, _, _), xs) ↦ alike(at(xs, 0), map) ∧ at(xs, 1) = leafOf(id)
@@ -574,7 +533,6 @@ impl fn shown(t: Term): Text {
 }
 
 fn shownLeaf(x: code.Value): Text
-    failed ⇔ false
 {
     match x {
         // 集めるときの要素の番号は、algebra が付けた大きな番号
@@ -587,7 +545,6 @@ fn shownLeaf(x: code.Value): Text
 }
 
 fn shownMade(x: code.Value, xs: Seq[Term]): Text
-    failed ⇔ false
 {
     let a: Text ≔ shown(at(xs, 0))
     let b: Text ≔ if 1 ∈ indices(xs) then shown(xs[1]) else ""
@@ -610,7 +567,6 @@ fn shownMade(x: code.Value, xs: Seq[Term]): Text
 }
 
 fn shownFrom(xs: Seq[Term], i: ℕ, out: Text): Text
-    failed ⇔ false
 {
     if i ∉ indices(xs) then out else shownFrom(xs, i + 1, out ++ (if i = 0 then "" else ", ") ++ shown(xs[i]))
 }

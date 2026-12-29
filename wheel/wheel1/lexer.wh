@@ -13,7 +13,6 @@ impl fn lex(bytes: Seq[source.Byte]): Lexed {
 
 // 添字 i、位置 at から先を読む。filled はこの行に字句があるかどうか。
 fn scan(src: Text, i: ℕ, at: source.Pos, filled: Bool, out: Seq[Token]): Lexed
-    failed ⇔ false
 {
     if i ∉ indices(src) then
         let end: Token ≔ Token { kind ≔ End, spelling ≔ "", start ≔ at, end ≔ at.byte }
@@ -43,46 +42,39 @@ fn scan(src: Text, i: ℕ, at: source.Pos, filled: Bool, out: Seq[Token]): Lexed
 
 // 字句がある行だけ、改行の字句で終える。
 fn endLine(filled: Bool, at: source.Pos, last: source.Pos, out: Seq[Token]): Seq[Token]
-    failed ⇔ false
 {
     if filled then out ++ [newline(at, last)] else out
 }
 
 // CR LF でもファイル末尾でも、綴りは LF にそろえる。
 fn newline(at: source.Pos, last: source.Pos): Token
-    failed ⇔ false
 {
     Token { kind ≔ Newline, spelling ≔ "\n", start ≔ at, end ≔ last.byte }
 }
 
 // s の添字 i から最後まで読んだ位置。
 fn move(s: Text, at: source.Pos): source.Pos
-    failed ⇔ false
 ≔ seqs.fold(s, at, (at, x) ↦ source.advance(at, x))
 
 // 添字 i から j の直前までを out に続ける。
 fn slice(src: Text, i: ℕ, j: ℕ, out: Text): Text
-    failed ⇔ false
 {
     if i ≥ j ∨ i ∉ indices(src) then out else slice(src, i + 1, j, out ++ [src[i]])
 }
 
 fn has(src: Text, i: ℕ, s: Text): Bool
-    failed ⇔ false
     post result ⇒ i ∈ indices(src)
 {
     i ∈ indices(src) ∧ [src[i]] = s
 }
 
 fn lineEnd(src: Text, i: ℕ): ℕ
-    failed ⇔ false
 {
     if i ∉ indices(src) ∨ has(src, i, "\n") ∨ has(src, i, "\r") then i else lineEnd(src, i + 1)
 }
 
 // 添字 i の文字 c で始まる最長の字句。予約語はまだ名前として扱う。
 fn piece(src: Text, i: ℕ, c: Char): Piece
-    failed ⇔ false
 {
     if letter(c) then Found(Name, wordEnd(src, i + 1))
     else if digit(c) then number(src, digitsEnd(src, i + 1))
@@ -97,7 +89,6 @@ fn piece(src: Text, i: ℕ, c: Char): Piece
 }
 
 fn letter(c: Char): Bool
-    failed ⇔ false
 {
     let Code(n) ≔ c
     (65 ≤ n ∧ n ≤ 90) ∨ (97 ≤ n ∧ n ≤ 122)
@@ -108,14 +99,12 @@ impl fn isCaseName(s: Text): Bool {
 }
 
 fn isUpper(c: Char): Bool
-    failed ⇔ false
 {
     let Code(n) ≔ c
     65 ≤ n ∧ n ≤ 90
 }
 
 fn digit(c: Char): Bool
-    failed ⇔ false
 {
     let Code(n) ≔ c
     48 ≤ n ∧ n ≤ 57
@@ -123,25 +112,21 @@ fn digit(c: Char): Bool
 
 // 添字 i に、隣の _ を名前の一部に見せる文字があるか。
 fn joins(src: Text, i: ℤ): Bool
-    failed ⇔ false
 {
     i ∈ indices(src) ∧ (letter(src[i]) ∨ digit(src[i]) ∨ [src[i]] = "_")
 }
 
 fn wordEnd(src: Text, i: ℕ): ℕ
-    failed ⇔ false
 {
     if i ∈ indices(src) ∧ (letter(src[i]) ∨ digit(src[i])) then wordEnd(src, i + 1) else i
 }
 
 fn digitsEnd(src: Text, i: ℕ): ℕ
-    failed ⇔ false
 {
     if i ∈ indices(src) ∧ digit(src[i]) then digitsEnd(src, i + 1) else i
 }
 
 fn upperEnd(src: Text, i: ℕ): ℕ
-    failed ⇔ false
 {
     if i ∈ indices(src) ∧ [src[i]] ∈ {"⁰", "¹", "²", "³", "⁴", "⁵", "⁶", "⁷", "⁸", "⁹"}
         then upperEnd(src, i + 1)
@@ -150,7 +135,6 @@ fn upperEnd(src: Text, i: ℕ): ℕ
 
 // 整数部分は添字 i の直前で終わる。
 fn number(src: Text, i: ℕ): Piece
-    failed ⇔ false
 {
     let upper: ℕ ≔ upperEnd(src, i + 1)
     if has(src, i, "⁻") ∧ upper > i + 1 then Found(Step, upper)
@@ -161,7 +145,6 @@ fn number(src: Text, i: ℕ): Piece
 
 // start は開始の引用符、i は次に読む文字の添字。
 fn string(src: Text, start: ℕ, i: ℕ): Piece
-    failed ⇔ false
 {
     if i ∉ indices(src) ∨ has(src, i, "\n") ∨ has(src, i, "\r") then Bad(Unterminated, start)
     else if has(src, i, "\"") then Found(String, i + 1)
@@ -172,7 +155,6 @@ fn string(src: Text, start: ℕ, i: ℕ): Piece
 }
 
 fn symbol(s: Text): Bool
-    failed ⇔ false
 {
     s ∈ {
         "(", ")", "[", "]", "{", "}", ",", ";", ":", "!", "?", "|",
@@ -183,12 +165,11 @@ fn symbol(s: Text): Bool
 }
 
 fn wordKind(kind: Kind, s: Text): Kind
-    failed ⇔ false
 {
     if kind = Name ∧ s ∈ {
         "as", "effect", "entity", "entry", "fn", "impl", "on", "record", "type", "use",
         "else", "fail", "false", "fresh", "if", "let", "match", "none", "or", "ret", "then", "true",
-        "tx", "with", "after", "before", "by", "created", "defined", "failed", "post", "pre", "proof",
+        "tx", "with", "after", "before", "by", "created", "defined", "failed", "may", "post", "pre", "proof",
         "result", "trace", "assert"
     } then Keyword else kind
 }

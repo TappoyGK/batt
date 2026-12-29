@@ -50,38 +50,32 @@ type Found ≔ One(names.Term) | Many(Seq[names.Term]) | Scoped(names.Term, Env)
     | Signed(Signature, Env) | Defined(Seq[Definition]) | Wrong(names.Problem)
 
 fn empty(): Env
-    failed ⇔ false
 
 // ty は宣言した型。ないときは空。
 fn bind(e: Env, name: Text, value: names.Term, ty: Seq[names.Term]): Env
-    failed ⇔ false
 
 fn term(s: Scope, x: tree.Tree, e: Env, space: names.Space): Found
-    failed ⇔ false
 
 // ∈ の右と量化の範囲。isRangeType なら型、そうでなければ値の集合。
 fn domain(s: Scope, x: tree.Tree, e: Env): Found
-    failed ⇔ false
 
 fn isRangeType(s: Scope, x: tree.Tree, e: Env): Bool
-    failed ⇔ false
 
 // 型の並び、または impl[…] に書いた型と作用の上限
 fn types(s: Scope, xs: Seq[tree.Tree]): Found
-    failed ⇔ false
 
 // データ宣言一つ。ほかの宣言なら空。
 fn define(s: Scope, d: tree.Tree): Found
-    failed ⇔ false
 
 // シグネチャと契約。返す Env には仮引数が入っている。
 fn sign(s: Scope, x: tree.Tree, clauses: Seq[tree.Tree]): Found
-    failed ⇔ false
+
+// 書いた契約に、異常終了の既定を補う。may fail は、条件がないのと同じ。ほかに異常終了の節がなければ、at に failed ⇔ false があるものとする。
+// 一つだけの failed ⇔ false は、書いた位置によらず先頭に置く。
+fn effective(clauses: Seq[tree.Tree], at: source.Pos): Seq[tree.Tree]
 
 // 関数の本体か証明の手順
 fn inside(s: Scope, body: tree.Tree, e: Env): Found
-    failed ⇔ false
 
 // 関数型のシグネチャ。返す Env には、e の後にその仮引数が続く。
 fn inner(s: Scope, x: tree.Tree, e: Env): Found
-    failed ⇔ false

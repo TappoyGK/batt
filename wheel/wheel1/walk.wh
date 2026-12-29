@@ -29,6 +29,7 @@ impl fn childrenOf(x: code.Value): Seq[code.Value] {
         code.NumberOf(a) ↦ [a]
         code.CharOf(a) ↦ [a]
         code.RationalOf(a) ↦ [a]
+        code.Recast(_, _, a) ↦ [a]
         code.IsNew(a) ↦ [a]
         code.Closure(_, _, _, xs) ↦ xs
         _ ↦ []
@@ -36,7 +37,6 @@ impl fn childrenOf(x: code.Value): Seq[code.Value] {
 }
 
 fn at(xs: Seq[code.Value], i: ℕ): code.Value
-    failed ⇔ false
 {
     if i ∈ indices(xs) then xs[i] else code.Truth(false)
 }
@@ -69,6 +69,7 @@ impl fn rebuilt(x: code.Value, parts: Seq[code.Value]): code.Value {
         code.NumberOf(_) ↦ code.NumberOf(a)
         code.CharOf(_) ↦ code.CharOf(a)
         code.RationalOf(_) ↦ code.RationalOf(a)
+        code.Recast(from, to, _) ↦ code.Recast(from, to, a)
         code.IsNew(_) ↦ code.IsNew(a)
         code.Closure(ty, target, types, _) ↦ code.Closure(ty, target, types, parts)
         _ ↦ x
@@ -82,7 +83,6 @@ impl fn applied(): names.Place {
 // 使用
 
 fn isOwn(x: code.Value, id: ℕ): Bool
-    failed ⇔ false
 {
     match x {
         code.Variable(n) ↦ n = id
@@ -99,7 +99,6 @@ impl fn valueUses(x: code.Value, id: ℕ): Bool {
 }
 
 fn anyValue(xs: Seq[code.Value], id: ℕ): Bool
-    failed ⇔ false
 ≔ seqs.any(xs, x ↦ valueUses(x, id))
 
 impl fn stepUses(x: code.Step, id: ℕ): Bool {
@@ -122,19 +121,16 @@ impl fn stepUses(x: code.Step, id: ℕ): Bool {
 }
 
 fn rowsUse(r: code.Rows, id: ℕ): Bool
-    failed ⇔ false
 {
     valueUses(r.range, id) ∨ anyStep(r.steps, 0, id) ∨ anyStep(r.inner, 0, id) ∨ anyValue([r.test, r.key, r.amount], id)
 }
 
 fn sideUses(x: code.Side, id: ℕ): Bool
-    failed ⇔ false
 {
     anyStep(x.steps, 0, id) ∨ valueUses(x.value, id)
 }
 
 fn anyStep(xs: Seq[code.Step], i: ℕ, id: ℕ): Bool
-    failed ⇔ false
 {
     if i ∉ indices(xs) then false
     else if stepUses(xs[i], id) then true
@@ -142,11 +138,9 @@ fn anyStep(xs: Seq[code.Step], i: ℕ, id: ℕ): Bool
 }
 
 fn anyBlock(xs: Seq[code.Block], id: ℕ): Bool
-    failed ⇔ false
 ≔ seqs.any(xs, x ↦ laterUses(x, 0, id))
 
 fn anyNumber(xs: Seq[ℕ], id: ℕ): Bool
-    failed ⇔ false
 ≔ seqs.any(xs, x ↦ x = id)
 
 impl fn laterUses(b: code.Block, from: ℕ, id: ℕ): Bool {
@@ -177,7 +171,6 @@ impl fn definedBy(x: code.Step): ℕ {
 // 置き換え
 
 fn swap(x: code.Value, old: code.Value, new: code.Value): code.Value
-    failed ⇔ false
 {
     if x = old then new
     else
@@ -186,7 +179,6 @@ fn swap(x: code.Value, old: code.Value, new: code.Value): code.Value
 }
 
 fn swapValues(xs: Seq[code.Value], old: code.Value, new: code.Value): Seq[code.Value]
-    failed ⇔ false
 ≔ seqs.map(xs, x ↦ swap(x, old, new))
 
 impl fn swapSteps(xs: Seq[code.Step], old: code.Value, new: code.Value): Seq[code.Step] {
@@ -194,11 +186,9 @@ impl fn swapSteps(xs: Seq[code.Step], old: code.Value, new: code.Value): Seq[cod
 }
 
 fn swapFrom(xs: Seq[code.Step], old: code.Value, new: code.Value): Seq[code.Step]
-    failed ⇔ false
 ≔ seqs.map(xs, x ↦ swapStep(x, old, new))
 
 fn swapStep(x: code.Step, old: code.Value, new: code.Value): code.Step
-    failed ⇔ false
 {
     match x {
         code.Call(slot, target, types, entities, xs) ↦ code.Call(slot, target, types, entities, swapValues(xs, old, new))
@@ -220,7 +210,6 @@ fn swapStep(x: code.Step, old: code.Value, new: code.Value): code.Step
 }
 
 fn swapRows(r: code.Rows, old: code.Value, new: code.Value): code.Rows
-    failed ⇔ false
 {
     code.Rows {
         ty ≔ r.ty, range ≔ swap(r.range, old, new), item ≔ r.item, steps ≔ swapSteps(r.steps, old, new)
@@ -229,13 +218,11 @@ fn swapRows(r: code.Rows, old: code.Value, new: code.Value): code.Rows
 }
 
 fn swapSide(x: code.Side, old: code.Value, new: code.Value): code.Side
-    failed ⇔ false
 {
     code.Side { steps ≔ swapSteps(x.steps, old, new), value ≔ swap(x.value, old, new) }
 }
 
 fn swapBlocks(xs: Seq[code.Block], old: code.Value, new: code.Value): Seq[code.Block]
-    failed ⇔ false
 ≔ seqs.map(xs, x ↦ swapBlock(x, old, new))
 
 impl fn swapBlock(b: code.Block, old: code.Value, new: code.Value): code.Block {
@@ -243,7 +230,6 @@ impl fn swapBlock(b: code.Block, old: code.Value, new: code.Value): code.Block {
 }
 
 fn swapEnd(x: code.End, old: code.Value, new: code.Value): code.End
-    failed ⇔ false
 {
     match x {
         code.Return(n) ↦ code.Return(n)
@@ -255,7 +241,6 @@ fn swapEnd(x: code.End, old: code.Value, new: code.Value): code.End
 // 番号
 
 fn higher(a: ℕ, b: ℕ): ℕ
-    failed ⇔ false
 {
     if a ≥ b then a else b
 }
@@ -265,11 +250,9 @@ impl fn topOf(xs: Seq[code.Step]): ℕ {
 }
 
 fn topFrom(xs: Seq[code.Step], out: ℕ): ℕ
-    failed ⇔ false
 ≔ seqs.fold(xs, out, (out, x) ↦ higher(out, higher(definedBy(x), topInside(x))))
 
 fn topInside(x: code.Step): ℕ
-    failed ⇔ false
 {
     match x {
         code.Pick(_, _, yes, no) ↦ higher(topOf(yes.steps), topOf(no.steps))
@@ -283,7 +266,6 @@ fn topInside(x: code.Step): ℕ
 }
 
 fn topBlocks(xs: Seq[code.Block], out: ℕ): ℕ
-    failed ⇔ false
 ≔ seqs.fold(xs, out, (out, x) ↦ higher(out, topOfBlock(x)))
 
 impl fn topOfBlock(b: code.Block): ℕ {
@@ -307,7 +289,6 @@ impl fn replacing(b: code.Block, from: ℕ, id: ℕ): code.Value or none {
 
 // 命令がその場で計算する値
 fn valuesOf(x: code.Step): Seq[code.Value]
-    failed ⇔ false
 {
     match x {
         code.Call(_, _, _, _, xs) ↦ xs
@@ -318,14 +299,12 @@ fn valuesOf(x: code.Step): Seq[code.Value]
 }
 
 fn replacingIn(xs: Seq[code.Value], i: ℕ, id: ℕ): code.Value or none
-    failed ⇔ false
 {
     if i ∉ indices(xs) then none
     else replacingAt(xs[i], id) or replacingIn(xs, i + 1, id)
 }
 
 fn replacingAt(x: code.Value, id: ℕ): code.Value or none
-    failed ⇔ false
 {
     match x {
         code.Replaced(_, _, code.Variable(n)) ↦ if n = id then x else replacingIn(childrenOf(x), 0, id)
@@ -336,7 +315,6 @@ fn replacingAt(x: code.Value, id: ℕ): code.Value or none
 // 番号の付け替え
 
 fn moved(r: Renaming, n: ℕ): ℕ
-    failed ⇔ false
 {
     if n ≤ r.kept then n
     else if n = r.from then r.to
@@ -344,13 +322,11 @@ fn moved(r: Renaming, n: ℕ): ℕ
 }
 
 fn slotOf(r: Renaming, x: code.Slot): code.Slot
-    failed ⇔ false
 {
     code.Slot { id ≔ moved(r, x.id), ty ≔ x.ty }
 }
 
 fn valueOf(r: Renaming, x: code.Value): code.Value
-    failed ⇔ false
 {
     match x {
         code.Variable(n) ↦ code.Variable(moved(r, n))
@@ -365,22 +341,18 @@ fn valueOf(r: Renaming, x: code.Value): code.Value
 }
 
 fn valuesFrom(r: Renaming, xs: Seq[code.Value]): Seq[code.Value]
-    failed ⇔ false
 ≔ seqs.map(xs, x ↦ valueOf(r, x))
 
 fn numbersFrom(r: Renaming, xs: Seq[ℕ]): Seq[ℕ]
-    failed ⇔ false
 {
     let start: Seq[ℕ] ≔ []
     seqs.fold(xs, start, (out, x) ↦ out ++ [moved(r, x)])
 }
 
 fn stepsOf(r: Renaming, xs: Seq[code.Step]): Seq[code.Step]
-    failed ⇔ false
 ≔ seqs.map(xs, x ↦ stepOf(r, x))
 
 fn stepOf(r: Renaming, x: code.Step): code.Step
-    failed ⇔ false
 {
     match x {
         code.Call(slot, target, types, entities, xs) ↦ code.Call(slotOf(r, slot), target, types, entities, valuesFrom(r, xs))
@@ -402,7 +374,6 @@ fn stepOf(r: Renaming, x: code.Step): code.Step
 }
 
 fn rowsOf(r: Renaming, x: code.Rows): code.Rows
-    failed ⇔ false
 {
     code.Rows {
         ty ≔ x.ty, range ≔ valueOf(r, x.range), item ≔ slotOf(r, x.item), steps ≔ stepsOf(r, x.steps), test ≔ valueOf(r, x.test)
@@ -411,13 +382,11 @@ fn rowsOf(r: Renaming, x: code.Rows): code.Rows
 }
 
 fn sideOf(r: Renaming, x: code.Side): code.Side
-    failed ⇔ false
 {
     code.Side { steps ≔ stepsOf(r, x.steps), value ≔ valueOf(r, x.value) }
 }
 
 fn blocksFrom(r: Renaming, xs: Seq[code.Block]): Seq[code.Block]
-    failed ⇔ false
 ≔ seqs.map(xs, x ↦ renamed(x, r))
 
 impl fn renamed(b: code.Block, r: Renaming): code.Block {
@@ -425,7 +394,6 @@ impl fn renamed(b: code.Block, r: Renaming): code.Block {
 }
 
 fn endOf(r: Renaming, x: code.End): code.End
-    failed ⇔ false
 {
     match x {
         code.Return(n) ↦ code.Return(moved(r, n))

@@ -20,7 +20,6 @@ impl fn improve(p: meaning.Program): Improved {
 
 // 外から始める本体。引数の検査を、更新のループに合わせる。
 fn entered(p: meaning.Program, x: Rewriting, i: ℕ): Rewriting
-    failed ⇔ false
 {
     if i ∉ indices(x.functions) then x
     else
@@ -39,7 +38,6 @@ fn entered(p: meaning.Program, x: Rewriting, i: ℕ): Rewriting
 }
 
 fn replacedFunction(xs: Seq[code.Function], n: ℕ, f: code.Function): Seq[code.Function]
-    failed ⇔ false
 ≔ [if i = n then f else xs[i] | i ∈ indices(xs)]
 
 record Rewriting {
@@ -48,13 +46,11 @@ record Rewriting {
 }
 
 fn withFunctions(p: meaning.Program, xs: Seq[code.Function]): meaning.Program
-    failed ⇔ false
 {
     p with { functions ≔ xs }
 }
 
 fn functionsFrom(p: meaning.Program, i: ℕ, out: Rewriting): Rewriting
-    failed ⇔ false
 {
     if i ∉ indices(p.functions) then out
     else
@@ -77,7 +73,6 @@ fn functionsFrom(p: meaning.Program, i: ℕ, out: Rewriting): Rewriting
 
 // 外から受け取った引数の所属を、呼び出しの前に一度だけ調べる条件
 fn acceptNotes(p: meaning.Program, f: code.Function, i: ℕ): Seq[Note]
-    failed ⇔ false
 {
     if 0 ∉ indices(f.accepts) then []
     else if ¬anyLoop(f.accepts[0].steps) then []
@@ -91,19 +86,16 @@ fn acceptNotes(p: meaning.Program, f: code.Function, i: ℕ): Seq[Note]
 }
 
 fn withBody(f: code.Function, accepts: Seq[code.Side], b: code.Block, owned: Seq[code.Owned]): code.Function
-    failed ⇔ false
 {
     f with { accepts ≔ accepts, body ≔ b, owned ≔ owned, outset ≔ [] }
 }
 
 fn slotCount(xs: Seq[code.Slot], i: ℕ): ℕ
-    failed ⇔ false
 {
     if i ∈ indices(xs) then slotCount(xs, i + 1) else i
 }
 
 fn gathers(b: code.Block): Bool
-    failed ⇔ false
 {
     if anyLoop(b.steps) then true
     else match b.end {
@@ -113,7 +105,6 @@ fn gathers(b: code.Block): Bool
 }
 
 fn isLoop(x: code.Step): Bool
-    failed ⇔ false
 {
     match x {
         code.Loop(_, _, _, _, _, _, _) ↦ true
@@ -122,7 +113,6 @@ fn isLoop(x: code.Step): Bool
 }
 
 fn anyLoop(xs: Seq[code.Step]): Bool
-    failed ⇔ false
 ≔ seqs.any(xs, x ↦ isLoop(x))
 
 // 置き換え
@@ -140,19 +130,16 @@ record Worked {
 }
 
 fn noted(w: Work, layer: Layer, at: names.Place, what: Text): Work
-    failed ⇔ false
 {
     w with { notes ≔ w.notes ++ [Note { layer ≔ layer, function ≔ w.function, own ≔ false, at ≔ at, what ≔ what }] }
 }
 
 fn numbered(w: Work, next: ℕ): Work
-    failed ⇔ false
 {
     w with { next ≔ next }
 }
 
 fn block(w: Work, start: algebra.Env, b: code.Block): Worked
-    failed ⇔ false
 {
     let env: algebra.Env ≔ envFrom(w.base, start, b.steps)
     let x: Worked ≔ stepsFrom(w, start, env, b, 0)
@@ -161,7 +148,6 @@ fn block(w: Work, start: algebra.Env, b: code.Block): Worked
 }
 
 fn ended(x: Worked, env: algebra.Env): Worked
-    failed ⇔ false
 {
     match x.block.end {
         code.Branch(a, yes, no) ↦
@@ -173,18 +159,15 @@ fn ended(x: Worked, env: algebra.Env): Worked
 }
 
 fn envFrom(b: algebra.Base, env: algebra.Env, xs: Seq[code.Step]): algebra.Env
-    failed ⇔ false
 ≔ seqs.fold(xs, env, (env, x) ↦ algebra.following(b, env, x))
 
 fn stepCount(xs: Seq[code.Step], i: ℕ): ℕ
-    failed ⇔ false
 {
     if i ∈ indices(xs) then stepCount(xs, i + 1) else i
 }
 
 // start は i 番の命令の前、env はブロックの全部の命令の後の式
 fn stepsFrom(w: Work, start: algebra.Env, env: algebra.Env, b: code.Block, i: ℕ): Worked
-    failed ⇔ false
 {
     if i ∉ indices(b.steps) then Worked { work ≔ w, block ≔ b }
     else
@@ -210,7 +193,6 @@ fn stepsFrom(w: Work, start: algebra.Env, env: algebra.Env, b: code.Block, i: �
 }
 
 fn gatheringOf(env: algebra.Env, id: ℕ): algebra.Gathering or none
-    failed ⇔ false
 {
     let t: algebra.Term ≔ algebra.known(env, id)?
     match t {
@@ -220,7 +202,6 @@ fn gatheringOf(env: algebra.Env, id: ℕ): algebra.Gathering or none
 }
 
 fn isImage(t: algebra.Term): Bool
-    failed ⇔ false
 {
     match t {
         algebra.Each(g) ↦ g.kind = "Set"
@@ -230,19 +211,16 @@ fn isImage(t: algebra.Term): Bool
 
 // i 番の命令を xs に置き換えたブロック
 fn replacedAt(b: code.Block, i: ℕ, xs: Seq[code.Step]): code.Block
-    failed ⇔ false
 {
     code.Block { steps ≔ part(b.steps, 0, i, []) ++ xs ++ part(b.steps, i + 1, stepCount(b.steps, 0), []), end ≔ b.end }
 }
 
 fn part(xs: Seq[code.Step], from: ℕ, to: ℕ, out: Seq[code.Step]): Seq[code.Step]
-    failed ⇔ false
 {
     if from ≥ to ∨ from ∉ indices(xs) then out else part(xs, from + 1, to, out ++ [xs[from]])
 }
 
 fn placeOf(xs: Seq[code.Step], i: ℕ, id: ℕ): names.Place
-    failed ⇔ false
 {
     if i ∉ indices(xs) then names.Place { file ≔ "", at ≔ source.Pos { byte ≔ 0, line ≔ 0, column ≔ 0 } }
     else match xs[i] {
@@ -264,7 +242,6 @@ record Candidate {
 }
 
 fn costOf(x: Candidate): Text
-    failed ⇔ false
 {
     x.name ++ ": pairs of target and row " ++ (if x.products = 0 then "none" else "all") ++ ", scans of the rows " ++ spelling.decimal(x.scans)
         ++ ", sets and tables " ++ spelling.decimal(x.tables) ++ ", copies of the old map at most " ++ spelling.decimal(x.copies)
@@ -272,7 +249,6 @@ fn costOf(x: Candidate): Text
 }
 
 fn isCheaper(a: Candidate, b: Candidate): Bool
-    failed ⇔ false
 {
     if a.products ≠ b.products then a.products < b.products
     else if a.scans ≠ b.scans then a.scans < b.scans
@@ -281,11 +257,9 @@ fn isCheaper(a: Candidate, b: Candidate): Bool
 }
 
 fn cheapest(xs: seqs.Full[Candidate]): Candidate
-    failed ⇔ false
 ≔ seqs.fold(xs, xs[0], (best, x) ↦ if x.refused = "" ∧ isCheaper(x, best) then x else best)
 
 fn candidatesNoted(w: Work, at: names.Place, xs: Seq[Candidate], i: ℕ, best: Text): Work
-    failed ⇔ false
 {
     if i ∉ indices(xs) then w
     else
@@ -295,7 +269,6 @@ fn candidatesNoted(w: Work, at: names.Place, xs: Seq[Candidate], i: ℕ, best: T
 
 // Replaced の中で使う命令の番号。終わり方なら命令の数。使わなければ、それより大きい。
 fn updateAt(b: code.Block, j: ℕ, id: ℕ): ℕ
-    failed ⇔ false
 {
     if j ∉ indices(b.steps) then
         if let _: code.Value ≔ walk.replacing(b, j, id) then j else j + 1
@@ -322,7 +295,6 @@ record Chosen {
 type Attempt ≔ Works(Chosen) | Fails(Text)
 
 fn chosen(w: Work, start: algebra.Env, env: algebra.Env, b: code.Block, i: ℕ, e: Entries): Chosen
-    failed ⇔ false
 {
     let at: names.Place ≔ placeOf(b.steps, 0, e.slot.id)
     let w0: Work ≔ noted(w, Meaning, at, "the types of the parameters say: " ++ keyedFrom(w.base.keyed, countedFrom(w.base.counted, "")))
@@ -352,15 +324,12 @@ fn chosen(w: Work, start: algebra.Env, env: algebra.Env, b: code.Block, i: ℕ, 
 }
 
 fn countedFrom(xs: Seq[algebra.Term], out: Text): Text
-    failed ⇔ false
 ≔ seqs.fold(xs, out, (out, x) ↦ out ++ (if out = "" then "" else "; ") ++ "every value of " ++ algebra.shown(x) ++ " is at least 0")
 
 fn keyedFrom(xs: Seq[algebra.Domain], out: Text): Text
-    failed ⇔ false
 ≔ seqs.fold(xs, out, (out, x) ↦ out ++ (if out = "" then "" else "; ") ++ "dom(" ++ algebra.shown(x.map) ++ ") = " ++ algebra.shown(x.keys))
 
 fn whyNot(x: Attempt): Text
-    failed ⇔ false
 {
     match x {
         Works(_) ↦ ""
@@ -370,7 +339,6 @@ fn whyNot(x: Attempt): Text
 
 // 元の写像を行ごとに直す。j は、集計の結果で写像を置き換える命令の番号。
 fn spreading(w: Work, env: algebra.Env, b: code.Block, i: ℕ, j: ℕ, e: Entries, x: algebra.Grouping, at: names.Place): Attempt
-    failed ⇔ false
 {
     let tail: code.Block ≔ code.Block { steps ≔ part(b.steps, j, stepCount(b.steps, 0), []), end ≔ b.end }
     let r: code.Value ≔ walk.replacing(tail, 0, e.slot.id) or code.Truth(false)
@@ -398,7 +366,6 @@ fn spreading(w: Work, env: algebra.Env, b: code.Block, i: ℕ, j: ℕ, e: Entrie
 
 // 総和をキー別の表から読む。
 fn tallying(w: Work, start: algebra.Env, b: code.Block, i: ℕ, e: Entries, x: algebra.Grouping, at: names.Place): Attempt
-    failed ⇔ false
 {
     let inside: algebra.Env ≔ algebra.bound(algebra.Env { all ≔ start.all, next ≔ start.next + 1 }, e.item.id, algebra.Leaf(code.Variable(e.whole.item.id)))
     let k: ℕ ≔ sumAt(w.base, inside, e.inner, 0, x.sum)
@@ -415,7 +382,6 @@ fn tallying(w: Work, start: algebra.Env, b: code.Block, i: ℕ, e: Entries, x: a
 }
 
 fn sumAt(b: algebra.Base, env: algebra.Env, xs: Seq[code.Step], i: ℕ, sum: algebra.Term): ℕ
-    failed ⇔ false
 {
     if i ∉ indices(xs) then i
     else
@@ -425,7 +391,6 @@ fn sumAt(b: algebra.Base, env: algebra.Env, xs: Seq[code.Step], i: ℕ, sum: alg
 
 // 同じ総和を求める命令を、どれも new に置き換える。
 fn readFrom(b: algebra.Base, env: algebra.Env, xs: Seq[code.Step], i: ℕ, sum: algebra.Term, new: code.Value, out: Seq[code.Step]): Seq[code.Step]
-    failed ⇔ false
 {
     if i ∉ indices(xs) then out
     else
@@ -436,7 +401,6 @@ fn readFrom(b: algebra.Base, env: algebra.Env, xs: Seq[code.Step], i: ℕ, sum: 
 }
 
 fn isKnownAs(env: algebra.Env, id: ℕ, t: algebra.Term): Bool
-    failed ⇔ false
 {
     if let x: algebra.Term ≔ algebra.known(env, id) then algebra.alike(x, t) else false
 }
@@ -462,7 +426,6 @@ record Built {
 }
 
 fn rowsOf(x: algebra.Grouping, next: ℕ): Built
-    failed ⇔ false
 {
     let old: algebra.Term ≔ algebra.Leaf(code.Variable(x.item.id))
     let new: algebra.Term ≔ algebra.Leaf(code.Variable(next))
@@ -481,7 +444,6 @@ fn rowsOf(x: algebra.Grouping, next: ℕ): Built
 }
 
 fn lowered(t: algebra.Term, next: ℕ): Lowered
-    failed ⇔ false
 {
     match t {
         algebra.Leaf(x) ↦ Lowered { steps ≔ [], value ≔ x, next ≔ next }
@@ -512,7 +474,6 @@ fn lowered(t: algebra.Term, next: ℕ): Lowered
 }
 
 fn picked(ty: names.Term, a: Lowered, yes: Lowered, no: Lowered): Lowered
-    failed ⇔ false
 {
     let step: code.Step ≔ code.Pick(code.Slot { id ≔ no.next, ty ≔ ty }, a.value, code.Side { steps ≔ yes.steps, value ≔ yes.value },
         code.Side { steps ≔ no.steps, value ≔ no.value })
@@ -520,7 +481,6 @@ fn picked(ty: names.Term, a: Lowered, yes: Lowered, no: Lowered): Lowered
 }
 
 fn loop(g: algebra.Gathering, range: Lowered, values: Seq[algebra.Term]): Lowered
-    failed ⇔ false
 {
     let item: code.Slot ≔ code.Slot { id ≔ range.next, ty ≔ g.item.ty }
     let slot: code.Slot ≔ code.Slot { id ≔ range.next + 1, ty ≔ g.out }
@@ -533,11 +493,9 @@ fn loop(g: algebra.Gathering, range: Lowered, values: Seq[algebra.Term]): Lowere
 }
 
 fn swappedAll(xs: Seq[algebra.Term], old: algebra.Term, new: algebra.Term): Seq[algebra.Term]
-    failed ⇔ false
 ≔ seqs.map(xs, x ↦ algebra.swapped(x, old, new))
 
 fn loweredFrom(xs: Seq[algebra.Term], out: Many): Many
-    failed ⇔ false
 {
     seqs.fold(xs, out, (out, y) ↦
         let x: Lowered ≔ lowered(y, out.next)
@@ -549,7 +507,6 @@ fn loweredFrom(xs: Seq[algebra.Term], out: Many): Many
 
 // i 番より前から、後で使わず、除いても結果の変わらない命令を除く。
 fn pruned(b: algebra.Base, x: code.Block, i: ℕ): code.Block
-    failed ⇔ false
 {
     if i = 0 then x
     else
@@ -560,7 +517,6 @@ fn pruned(b: algebra.Base, x: code.Block, i: ℕ): code.Block
 }
 
 fn prunedInside(b: algebra.Base, x: code.Step): code.Step
-    failed ⇔ false
 {
     match x {
         code.Loop(slot, kind, ty, a, item, inner, xs) ↦
@@ -571,7 +527,6 @@ fn prunedInside(b: algebra.Base, x: code.Step): code.Step
 }
 
 fn isRemovable(b: algebra.Base, x: code.Step): Bool
-    failed ⇔ false
 {
     match x {
         code.Call(_, target, types, _, _) ↦ algebra.isPlain(b, target, types)
@@ -586,26 +541,22 @@ fn isRemovable(b: algebra.Base, x: code.Step): Bool
 }
 
 fn areRemovable(b: algebra.Base, xs: Seq[code.Step]): Bool
-    failed ⇔ false
 ≔ seqs.all(xs, x ↦ isRemovable(b, x))
 
 // 繰り返しの中で変わらない計算項目は、外で一度だけ計算する。
 
 fn hoistedSide(p: meaning.Program, params: Seq[code.Slot], x: code.Side): code.Side
-    failed ⇔ false
 {
     let next: ℕ ≔ walk.topOf(x.steps) + slotCount(params, 0) + 1
     code.Side { steps ≔ hoisted(p, params, x.steps, 0, next, []), value ≔ x.value }
 }
 
 fn hoistedBlock(p: meaning.Program, params: Seq[code.Slot], b: code.Block, next: ℕ): code.Block
-    failed ⇔ false
 {
     code.Block { steps ≔ hoisted(p, params, b.steps, 0, next, []), end ≔ b.end }
 }
 
 fn hoisted(p: meaning.Program, params: Seq[code.Slot], xs: Seq[code.Step], i: ℕ, next: ℕ, out: Seq[code.Step]): Seq[code.Step]
-    failed ⇔ false
 {
     if i ∉ indices(xs) then out
     else match xs[i] {
@@ -623,14 +574,12 @@ fn hoisted(p: meaning.Program, params: Seq[code.Slot], xs: Seq[code.Step], i: �
 }
 
 fn later(next: ℕ, top: ℕ): ℕ
-    failed ⇔ false
 {
     if top ≥ next then top + 1 else next
 }
 
 // 引数 i の計算項目 k を、集計の前で決める。
 fn hoistedFrom(p: meaning.Program, params: Seq[code.Slot], i: ℕ, k: ℕ, x: Many): Many
-    failed ⇔ false
 {
     if i ∉ indices(params) then x
     else if k ∉ indices(p.derived) then hoistedFrom(p, params, i + 1, 0, x)
@@ -645,7 +594,6 @@ fn hoistedFrom(p: meaning.Program, params: Seq[code.Slot], i: ℕ, k: ℕ, x: Ma
 }
 
 fn isSearch(x: code.Step): Bool
-    failed ⇔ false
 {
     match x {
         code.Set(_, _) ↦ true
@@ -657,7 +605,6 @@ fn isSearch(x: code.Step): Bool
 }
 
 fn areSearches(xs: Seq[code.Step], i: ℕ): Bool
-    failed ⇔ false
 {
     if i ∉ indices(xs) then true
     else
@@ -668,11 +615,9 @@ fn areSearches(xs: Seq[code.Step], i: ℕ): Bool
 // 配置。写像の領域は、ほかの値から届かず、これが最後の使用と分かるときだけ上書きする。
 
 fn anySpread(xs: Seq[code.Function]): Bool
-    failed ⇔ false
 ≔ seqs.any(xs, x ↦ spreads(x.body))
 
 fn spreads(b: code.Block): Bool
-    failed ⇔ false
 {
     if spreadsIn(b.steps, 0) then true
     else match b.end {
@@ -682,7 +627,6 @@ fn spreads(b: code.Block): Bool
 }
 
 fn spreadsIn(xs: Seq[code.Step], i: ℕ): Bool
-    failed ⇔ false
 {
     if i ∉ indices(xs) then false
     else match xs[i] {
@@ -703,7 +647,6 @@ record Placing {
 }
 
 fn placed(p: meaning.Program, x: Rewriting): Rewriting
-    failed ⇔ false
 {
     let all: Seq[code.Function] ≔ benefits(p, x.functions, 0)
     finalFrom(p, all, 0, Rewriting { functions ≔ [], notes ≔ x.notes })
@@ -711,14 +654,12 @@ fn placed(p: meaning.Program, x: Rewriting): Rewriting
 
 // 引き継いで得をする引数を、呼び出し先から呼び出し元へ変わらなくなるまで広げる。
 fn benefits(p: meaning.Program, xs: Seq[code.Function], round: ℕ): Seq[code.Function]
-    failed ⇔ false
 {
     let more: Seq[code.Function] ≔ roundFrom(p, xs, 0, [])
     if more = xs ∨ round > 20 then xs else benefits(p, more, round + 1)
 }
 
 fn roundFrom(p: meaning.Program, xs: Seq[code.Function], i: ℕ, out: Seq[code.Function]): Seq[code.Function]
-    failed ⇔ false
 {
     if i ∉ indices(xs) then out
     else
@@ -730,13 +671,11 @@ fn roundFrom(p: meaning.Program, xs: Seq[code.Function], i: ℕ, out: Seq[code.F
 
 // 自分を繰り返す本体の引数は、二周目から誰が持つか分からない。
 fn ownable(f: code.Function): Seq[ℕ]
-    failed ⇔ false
 {
     if repeats(f.body) then [] else idsOf(f.params)
 }
 
 fn place(p: meaning.Program, xs: Seq[code.Function], i: ℕ, owned: Seq[ℕ]): Placing
-    failed ⇔ false
 {
     let empty: code.Block ≔ code.Block { steps ≔ [], end ≔ code.Return(0) }
     placedBlock(Placing {
@@ -746,7 +685,6 @@ fn place(p: meaning.Program, xs: Seq[code.Function], i: ℕ, owned: Seq[ℕ]): P
 }
 
 fn finalFrom(p: meaning.Program, xs: Seq[code.Function], i: ℕ, out: Rewriting): Rewriting
-    failed ⇔ false
 {
     if i ∉ indices(xs) then out
     else
@@ -764,7 +702,6 @@ fn finalFrom(p: meaning.Program, xs: Seq[code.Function], i: ℕ, out: Rewriting)
 }
 
 fn repeats(b: code.Block): Bool
-    failed ⇔ false
 {
     match b.end {
         code.Return(_) ↦ false
@@ -774,14 +711,12 @@ fn repeats(b: code.Block): Bool
 }
 
 fn idsOf(xs: Seq[code.Slot]): Seq[ℕ]
-    failed ⇔ false
 {
     let start: Seq[ℕ] ≔ []
     seqs.fold(xs, start, (out, x) ↦ out ++ [x.id])
 }
 
 fn idsAt(xs: Seq[code.Slot], at: Seq[ℕ], out: Seq[ℕ]): Seq[ℕ]
-    failed ⇔ false
 {
     seqs.fold(at, out, (out, x) ↦
         if x ∉ indices(xs) then out
@@ -790,7 +725,6 @@ fn idsAt(xs: Seq[code.Slot], at: Seq[ℕ], out: Seq[ℕ]): Seq[ℕ]
 }
 
 fn positions(xs: Seq[code.Slot], ids: Seq[ℕ], i: ℕ, out: Seq[ℕ]): Seq[ℕ]
-    failed ⇔ false
 {
     if i ∉ indices(xs) then out
     else if isIn(ids, xs[i].id) then positions(xs, ids, i + 1, out ++ [i])
@@ -798,12 +732,10 @@ fn positions(xs: Seq[code.Slot], ids: Seq[ℕ], i: ℕ, out: Seq[ℕ]): Seq[ℕ]
 }
 
 fn isIn(xs: Seq[ℕ], n: ℕ): Bool
-    failed ⇔ false
 ≔ seqs.any(xs, x ↦ x = n)
 
 // past は、囲むブロックで先に動いた命令
 fn placedBlock(x: Placing, past: Seq[code.Step], i: ℕ): Placing
-    failed ⇔ false
 {
     if i ∈ indices(x.block.steps) then placedBlock(placedStep(x, past, i), past, i + 1)
     else match x.block.end {
@@ -817,25 +749,21 @@ fn placedBlock(x: Placing, past: Seq[code.Step], i: ℕ): Placing
 }
 
 fn withBlock(x: Placing, b: code.Block): Placing
-    failed ⇔ false
 {
     x with { block ≔ b }
 }
 
 fn withNote(x: Placing, layer: Layer, at: names.Place, what: Text): Placing
-    failed ⇔ false
 {
     x with { notes ≔ x.notes ++ [Note { layer ≔ layer, function ≔ x.function, own ≔ 0 ∈ indices(x.owned), at ≔ at, what ≔ what }] }
 }
 
 fn withUsed(x: Placing, id: ℕ): Placing
-    failed ⇔ false
 {
     x with { used ≔ x.used ++ [id] }
 }
 
 fn placedStep(x: Placing, past: Seq[code.Step], i: ℕ): Placing
-    failed ⇔ false
 {
     let b: code.Block ≔ x.block
     if i ∉ indices(b.steps) then x
@@ -866,7 +794,6 @@ fn placedStep(x: Placing, past: Seq[code.Step], i: ℕ): Placing
 }
 
 fn spreadNoted(x: Placing, at: names.Place, id: ℕ, a: code.Value, op: Text, why: Text): Placing
-    failed ⇔ false
 {
     let map: Text ≔ algebra.shown(algebra.termOf(algebra.baseOf(x.definitions, [], []), algebra.Env { all ≔ [], next ≔ 0 }, a))
     let y: Placing ≔ withNote(x, Layout, at, (if why = "" then "writes into the storage of " ++ map ++ ": this is its last use, and no other value holds it"
@@ -877,11 +804,9 @@ fn spreadNoted(x: Placing, at: names.Place, id: ℕ, a: code.Value, op: Text, wh
 }
 
 fn handed(xs: Seq[code.Value], wanted: Seq[ℕ]): Seq[code.Value]
-    failed ⇔ false
 ≔ [if isIn(wanted, i) then code.Given(xs[i]) else xs[i] | i ∈ indices(xs)]
 
 fn usedFrom(x: Placing, xs: Seq[code.Value], wanted: Seq[ℕ]): Placing
-    failed ⇔ false
 {
     seqs.fold(wanted, x, (x, y) ↦
         if y ∉ indices(xs) then x
@@ -890,7 +815,6 @@ fn usedFrom(x: Placing, xs: Seq[code.Value], wanted: Seq[ℕ]): Placing
 }
 
 fn obstacles(x: Placing, xs: Seq[code.Value], wanted: Seq[ℕ], past: Seq[code.Step], i: ℕ, k: ℕ): Text
-    failed ⇔ false
 {
     if k ∉ indices(wanted) then ""
     else if wanted[k] ∉ indices(xs) then "an argument is missing"
@@ -901,14 +825,12 @@ fn obstacles(x: Placing, xs: Seq[code.Value], wanted: Seq[ℕ], past: Seq[code.S
 }
 
 fn without(xs: Seq[code.Value], n: ℕ, i: ℕ, out: Seq[code.Value]): Seq[code.Value]
-    failed ⇔ false
 {
     if i ∉ indices(xs) then out else without(xs, n, i + 1, if i = n then out else out ++ [xs[i]])
 }
 
 // 値 a の写像を上書きできない理由。できれば空。same は同じ命令の中の、ほかの読み取り。
 fn obstacle(x: Placing, a: code.Value, same: Seq[code.Step], past: Seq[code.Step], i: ℕ): Text
-    failed ⇔ false
 {
     let root: ℕ ≔ rootOf(x, a)
     let name: Text ≔ "$" ++ spelling.decimal(root)
@@ -924,16 +846,13 @@ fn obstacle(x: Placing, a: code.Value, same: Seq[code.Step], past: Seq[code.Step
 }
 
 fn usesAny(b: code.Block, hidden: Seq[code.Value], ids: Seq[ℕ]): Bool
-    failed ⇔ false
 ≔ seqs.any(ids, x ↦ walk.laterUses(withoutAll(b, hidden), 0, x))
 
 fn withoutAll(b: code.Block, hidden: Seq[code.Value]): code.Block
-    failed ⇔ false
 ≔ seqs.fold(hidden, b, (b, x) ↦ walk.swapBlock(b, x, code.Truth(false)))
 
 // 格納した項目だけをたどった元の変数。それ以外の値なら 0。
 fn rootOf(x: Placing, a: code.Value): ℕ
-    failed ⇔ false
 {
     match a {
         code.Variable(n) ↦ n
@@ -943,7 +862,6 @@ fn rootOf(x: Placing, a: code.Value): ℕ
 }
 
 fn isStored(all: Seq[scope.Definition], ty: names.Term, label: Text, i: ℕ): Bool
-    failed ⇔ false
 {
     match shape.headOf(ty) {
         names.Named(_, module, name) ↦
@@ -956,7 +874,6 @@ fn isStored(all: Seq[scope.Definition], ty: names.Term, label: Text, i: ℕ): Bo
 
 // この命令の中で新しく作った値
 fn makes(x: code.Step, id: ℕ): Bool
-    failed ⇔ false
 {
     match x {
         code.Loop(slot, _, _, _, _, _, _) ↦ slot.id = id
@@ -967,7 +884,6 @@ fn makes(x: code.Step, id: ℕ): Bool
 }
 
 fn isFresh(xs: Seq[code.Step], id: ℕ, i: ℕ): Bool
-    failed ⇔ false
 {
     if i ∉ indices(xs) then false
     else
@@ -978,7 +894,6 @@ fn isFresh(xs: Seq[code.Step], id: ℕ, i: ℕ): Bool
 // 同じ変数の、別の格納した項目。引き継げる値は、入口で読んだ引数か、その部分か、新しく作った写像なので、
 // 中の写像どうしが領域を分け合うことはない。
 fn separate(x: Placing, a: code.Value, i: ℕ, out: Seq[code.Value]): Seq[code.Value]
-    failed ⇔ false
 {
     match a {
         code.FieldAt(ty, code.Variable(n), label) ↦ separateFrom(x.definitions, ty, code.Variable(n), label, 0, [])
@@ -988,7 +903,6 @@ fn separate(x: Placing, a: code.Value, i: ℕ, out: Seq[code.Value]): Seq[code.V
 }
 
 fn separateFrom(all: Seq[scope.Definition], ty: names.Term, root: code.Value, label: Text, i: ℕ, out: Seq[code.Value]): Seq[code.Value]
-    failed ⇔ false
 {
     match shape.headOf(ty) {
         names.Named(_, module, name) ↦
@@ -1002,7 +916,6 @@ fn separateFrom(all: Seq[scope.Definition], ty: names.Term, root: code.Value, la
 
 // 先に決めた変数のうち、領域を分け合うかもしれないもの
 fn aliases(xs: Seq[code.Step], hidden: Seq[code.Value], out: Seq[ℕ]): Seq[ℕ]
-    failed ⇔ false
 {
     seqs.fold(xs, out, (out, x) ↦
         let id: ℕ ≔ walk.definedBy(x)
@@ -1014,7 +927,6 @@ fn aliases(xs: Seq[code.Step], hidden: Seq[code.Value], out: Seq[ℕ]): Seq[ℕ]
 
 // 数か真偽の変数を決めるだけの命令
 fn isNumber(x: code.Step): Bool
-    failed ⇔ false
 {
     match x {
         code.Set(slot, _) ↦ isScalar(slot.ty)
@@ -1027,7 +939,6 @@ fn isNumber(x: code.Step): Bool
 }
 
 fn isScalar(ty: names.Term): Bool
-    failed ⇔ false
 {
     match ty {
         names.Word(_) ↦ true
@@ -1039,14 +950,12 @@ fn isScalar(ty: names.Term): Bool
 
 // 生成する C の関数の名前
 fn labelOf(function: ℕ, own: Bool): Text
-    failed ⇔ false
 {
     "f" ++ spelling.decimal(function) ++ (if own then "own" else "")
 }
 
 // C の注釈と同じ、命令が決める変数の印
 fn mark(x: Placing, id: ℕ): Text
-    failed ⇔ false
 {
     labelOf(x.function, 0 ∈ indices(x.owned)) ++ ".v" ++ spelling.decimal(id)
 }
@@ -1057,7 +966,6 @@ impl fn report(x: Improved): Text {
 }
 
 fn layerName(x: Layer): Text
-    failed ⇔ false
 {
     match x {
         Meaning ↦ "meaning"
@@ -1069,7 +977,6 @@ fn layerName(x: Layer): Text
 }
 
 fn reportFrom(x: Improved, layer: Layer, i: ℕ, out: Text): Text
-    failed ⇔ false
 {
     if i ∉ indices(x.notes) then out
     else if x.notes[i].layer ≠ layer then reportFrom(x, layer, i + 1, out)
@@ -1077,7 +984,6 @@ fn reportFrom(x: Improved, layer: Layer, i: ℕ, out: Text): Text
 }
 
 fn lineOf(xs: Seq[code.Function], n: Note): Text
-    failed ⇔ false
 {
     let name: Text ≔ if n.function ∈ indices(xs) then spelling.moduleOf(xs[n.function].module) ++ "." ++ xs[n.function].name else "?"
     layerName(n.layer) ++ " " ++ n.at.file ++ ":" ++ spelling.decimal(n.at.at.line) ++ ":" ++ spelling.decimal(n.at.at.column) ++ " "

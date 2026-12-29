@@ -6,7 +6,6 @@ use scope
 type Shaped ≔ One(names.Term) | Many(Seq[names.Term]) | Unclear(Text) | Undecided(Text)
 
 fn inputs(all: Seq[scope.Definition], signature: scope.Signature): Shaped
-    failed ⇔ false
 
 // 型一つの形。assigned は束縛の位置ごとの形。
 // size の整数倍
@@ -16,33 +15,24 @@ record Grid {
 }
 
 fn of(all: Seq[scope.Definition], assigned: Seq[names.Term], t: names.Term): Shaped
-    failed ⇔ false
 
 fn ofField(all: Seq[scope.Definition], module: Text, name: Text, field: Text): Shaped
-    failed ⇔ false
 
 fn definitionOf(all: Seq[scope.Definition], module: Text, name: Text, field: Text, meaning: scope.Meaning, i: ℕ): names.Term or none
-    failed ⇔ false
 
 // 型引数を付けた型なら、付ける前の型。ほかの型はそのまま。
 fn headOf(t: names.Term): names.Term
-    failed ⇔ false
 
 // 利用者が宣言した型に付けた型引数
 fn argumentsOf(t: names.Term): Seq[names.Term]
-    failed ⇔ false
 
 fn partsOf(x: names.Term): Seq[names.Term]
-    failed ⇔ false
 
 // 書いた型とは思えないほど大きいか。型引数が再帰のたびに伸びる型を、作り続けないために使う。
 fn isVast(t: names.Term): Bool
-    failed ⇔ false
 
 // i 番の型引数が、作用の上限を表す変数か
 fn isLimit(x: scope.Signature, i: ℕ): Bool
-    failed ⇔ false
 
 // 刻みの型か、刻みに付けた名前なら、その刻み
 fn gridOf(all: Seq[scope.Definition], t: names.Term): Grid or none
-    failed ⇔ false

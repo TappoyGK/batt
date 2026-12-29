@@ -30,10 +30,15 @@ PACKAGES, ENTRIES, SCRIPTS = max(2, many(6)), 40, 12
 IO = """effect Io
 type Reply ≔ Done | Bad(Text) | Many(Seq[Text])
 fn Io!get(p: Text): Text or none
+    may fail
 fn Io!put(p: Text, q: Text): Reply
+    may fail
 fn Io!copy(to: Io; p: Text): Text
+    may fail
 fn Io!list(ps: Seq[Text]): Seq[Text]
+    may fail
 fn Io!find(ps: Seq[Text]): Reply or none
+    may fail
 """
 OPS = ("get", "put", "copy", "list", "find")
 ALL = ", ".join(f"{x}!{op}" for x in "ab" for op in OPS)
@@ -454,8 +459,8 @@ def package(helpers, functions):
         return discarding(f"impl {signature(f)} {{\n" + "\n".join(lines(f["body"])) + "\n}\n")
     return {
         "io.effect.wh": IO,
-        "host.platform.wh": "use io\n" + "".join(f"\nentry {signature(f)}\n" for f in functions),
-        "help.spec.wh": "on host\n" + "".join(f"\n{signature(f)}\n" for f in helpers),
+        "host.platform.wh": "use io\n" + "".join(f"\nentry {signature(f)}\n    may fail\n" for f in functions),
+        "help.spec.wh": "on host\n" + "".join(f"\n{signature(f)}\n    may fail\n" for f in helpers),
         "help.wh": "on host\nuse help\n\n" + "\n".join(map(impl, helpers)),
         "main.entry.wh": "on host\nuse help\n\n" + "\n".join(map(impl, functions)),
     }
@@ -550,7 +555,7 @@ PLACES = [
 
 def placed(body, returns, limit=ALL):
     f = f"fn go(a: io.Io, b: io.Io; x: Text, y: Text): {returns} !{{{limit}}}"
-    return {"io.effect.wh": IO, "host.platform.wh": f"use io\n\nentry {f}\n", "main.entry.wh": f"on host\n\nimpl {f} {{\n{body}\n}}\n"}
+    return {"io.effect.wh": IO, "host.platform.wh": f"use io\n\nentry {f}\n    may fail\n", "main.entry.wh": f"on host\n\nimpl {f} {{\n{body}\n}}\n"}
 
 
 def places(wheel, base):
@@ -598,7 +603,7 @@ def headers(wheel, base):
 
 
 SWAP = {
-    "io.effect.wh": "effect Io\nfn Io!get(p: Text): Text\n    failed ⇔ false\n    post result ≠ \"\"\nfn Io!find(p: Text): Text or none\n",
+    "io.effect.wh": "effect Io\nfn Io!get(p: Text): Text\n    failed ⇔ false\n    post result ≠ \"\"\nfn Io!find(p: Text): Text or none\n    may fail\n",
     "host.platform.wh": """use io
 
 entry fn turns(a: io.Io, b: io.Io; xs: Seq[Text]): Seq[Text] !{a!get, b!get}

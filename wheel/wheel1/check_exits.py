@@ -21,6 +21,7 @@ from amount import CORES, discarding, many, run as start  # noqa: E402
 INPUTS = (-2, -1, 0, 1, 2, 3)
 CALLEES = """
 fn look(n: ℤ): ℤ or none
+    may fail
 {
     if n > 2 then n
     else if n > 0 then fail n
@@ -35,12 +36,14 @@ fn calm(n: ℤ): ℤ or none
 }
 
 fn quiet(n: ℤ): ℤ or none
+    may fail
     post ¬failed
 {
     if n > 1 then n × 3 else if n > −1 then none else fail none
 }
 
 fn read(n: ℤ): ℤ
+    may fail
 {
     if n > 1 then fail n + 10 else n
 }
@@ -50,6 +53,7 @@ fn sure(n: ℤ): ℤ
 ≔ n − 1
 
 fn send(n: ℤ): R
+    may fail
 {
     if n > 2 then Ok(n)
     else if n > 1 then fail Err(n)
@@ -59,6 +63,7 @@ fn send(n: ℤ): R
 }
 
 fn seek(n: ℤ): R or none
+    may fail
 {
     if n > 1 then fail Ok(n) else if n = 1 then fail none else if n = 0 then none else Err(n)
 }
@@ -407,7 +412,7 @@ def program(seeds):
         m = Maker(s)
         b = m.body(m.type, [("n", "ℤ")], 0, m.optional, False)
         sign = f"fn f{s}(n: ℤ): {m.type}{' or none' if m.optional else ''}\n"
-        head += "\n" + sign
+        head += "\n" + sign + "    may fail\n"
         source += f"\nimpl {sign}{{{discarding(body_text(b, 1))}}}\n"
         wanted += [(f"m.f{s}", n, answer(b, n)) for n in INPUTS]
     return {"m.spec.wh": head, "m.wh": source}, wanted

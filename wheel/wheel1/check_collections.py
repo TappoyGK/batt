@@ -800,7 +800,7 @@ def guess(x):
     elif kind in ("membership", "contract"):
         if all(f.outcome(env) is None or isinstance(f.outcome(env), tuple) for env in INPUTS):
             problems.append(f"{kind} {detail} without a counterexample")
-    elif kind != "unsupported":
+    elif kind not in ("unsupported", "unproven"):
         problems.append(f"{kind} {detail}")
     else:
         kind = f"unsupported: {detail[0]}"

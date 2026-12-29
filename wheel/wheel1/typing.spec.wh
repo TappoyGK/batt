@@ -1,3 +1,4 @@
+use descent
 use names
 use package
 use pairing
@@ -49,6 +50,23 @@ record Program {
     sought: Seq[names.Place]
     given: Seq[names.Term]
     asked: Seq[names.Place]
+    ended: Seq[Ended]
+}
+
+// 関数の停止について一度調べた答え。at は本体の位置、safe は契約違反が起きないこと、circles は減らない循環が残ること。
+record Ended {
+    at: names.Place
+    ends: Bool
+    circles: Bool
+    safe: Bool
+    wanted: Seq[Basis]
+}
+
+// 停止の根拠に使った、ほかのモジュールの公開証明
+record Basis {
+    target: names.Place
+    args: Seq[names.Term]
+    sizes: Seq[descent.Shrink]
 }
 
 record Selection {
@@ -64,15 +82,11 @@ type Typed ≔ Whole(Program) | Unfit(names.Problem)
 // 仕様 05 の型の形、候補の選択、値の有無を調べる。所属、契約、出口が守られるかは調べない。
 // Accepted は選んだ宣言を、式を読む順に並べる。
 fn check(files: Seq[package.File], roots: Seq[Text]): Verdict
-    failed ⇔ false
 
 fn program(files: Seq[package.File], roots: Seq[Text]): Typed
-    failed ⇔ false
 
 // 型引数に Eq を要求する関数に渡せる型か
 fn isComparable(p: Program, ty: names.Term): Bool
-    failed ⇔ false
 
 // 未対応の関数があっても続け、理由を gaps に残す。誤りのある関数があれば Unfit。
 fn partial(files: Seq[package.File]): Typed
-    failed ⇔ false

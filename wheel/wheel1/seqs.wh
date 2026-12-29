@@ -1,32 +1,26 @@
 impl fn any[A](xs: Seq[A], test: fn(x: A): Bool
-    failed ⇔ false
 ): Bool {
     position(xs, test) ∈ indices(xs)
 }
 
 impl fn all[A](xs: Seq[A], test: fn(x: A): Bool
-    failed ⇔ false
 ): Bool {
     position(xs, x ↦ ¬test(x)) ∉ indices(xs)
 }
 
 impl fn first[A](xs: Seq[A], test: fn(x: A): Bool
-    failed ⇔ false
 ): A or none {
     let i: ℕ ≔ position(xs, test)
     if i ∈ indices(xs) then xs[i] else none
 }
 
 impl fn position[A](xs: Seq[A], test: fn(x: A): Bool
-    failed ⇔ false
 ): ℕ {
     positionFrom(xs, test, 0)
 }
 
 fn positionFrom[A](xs: Seq[A], test: fn(x: A): Bool
-    failed ⇔ false
 , i: ℕ): ℕ
-    failed ⇔ false
 {
     if i ∉ indices(xs) then i
     else if test(xs[i]) then i
@@ -34,27 +28,22 @@ fn positionFrom[A](xs: Seq[A], test: fn(x: A): Bool
 }
 
 impl fn map[A, B](xs: Seq[A], f: fn(x: A): B
-    failed ⇔ false
 ): Seq[B] {
     [f(xs[i]) | i ∈ indices(xs)]
 }
 
 impl fn keep[A](xs: Seq[A], test: fn(x: A): Bool
-    failed ⇔ false
 ): Seq[A] {
     fold(xs, [], (out, x) ↦ if test(x) then out ++ [x] else out)
 }
 
 impl fn fold[A, B](xs: Seq[A], start: B, f: fn(out: B, x: A): B
-    failed ⇔ false
 ): B {
     foldFrom(xs, start, f, 0)
 }
 
 fn foldFrom[A, B](xs: Seq[A], out: B, f: fn(out: B, x: A): B
-    failed ⇔ false
 , i: ℕ): B
-    failed ⇔ false
 {
     if i ∉ indices(xs) then out else foldFrom(xs, f(out, xs[i]), f, i + 1)
 }
@@ -62,7 +51,6 @@ fn foldFrom[A, B](xs: Seq[A], out: B, f: fn(out: B, x: A): B
 // 満たすはずの性質。check_search.py が search で入力を順に入れて確かめる。
 
 fn findsRight[A: Eq](xs: Seq[A], x: A): Bool
-    failed ⇔ false
     post result
 {
     let i: ℕ ≔ position(xs, y ↦ y = x)
@@ -72,7 +60,6 @@ fn findsRight[A: Eq](xs: Seq[A], x: A): Bool
 }
 
 fn dividesRight[A: Eq](xs: Seq[A], x: A): Bool
-    failed ⇔ false
     post result
 {
     let same: Seq[A] ≔ keep(xs, y ↦ y = x)

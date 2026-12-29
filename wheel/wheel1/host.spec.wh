@@ -13,47 +13,34 @@ record Answer {
 }
 
 fn report(paths: Seq[source.Byte], contents: Seq[Seq[source.Byte]], roots: Seq[source.Byte]): Answer or none
-    failed ⇔ false
 
 // out は、runtime.c の後に続ける C
 fn emit(paths: Seq[source.Byte], contents: Seq[Seq[source.Byte]], roots: Seq[source.Byte]): Answer or none
-    failed ⇔ false
 
 // 最適化しない C。意味の比較に使う。
 fn direct(paths: Seq[source.Byte], contents: Seq[Seq[source.Byte]], roots: Seq[source.Byte]): Answer or none
-    failed ⇔ false
 
 // プラットフォームから入口を呼ぶ C。runtime.c と app.c の後に続ける。
 fn app(paths: Seq[source.Byte], contents: Seq[Seq[source.Byte]], roots: Seq[source.Byte]): Answer or none
-    failed ⇔ false
 
 fn appDirect(paths: Seq[source.Byte], contents: Seq[Seq[source.Byte]], roots: Seq[source.Byte]): Answer or none
-    failed ⇔ false
 
 // roots に書いた公開宣言一枚の C ヘッダー。それが参照するファイルのほかは調べない。
 fn header(paths: Seq[source.Byte], contents: Seq[Seq[source.Byte]], roots: Seq[source.Byte]): Answer or none
-    failed ⇔ false
 
 // emit が選んだ手順と、その根拠
 fn explain(paths: Seq[source.Byte], contents: Seq[Seq[source.Byte]], roots: Seq[source.Byte]): Answer or none
-    failed ⇔ false
 
 // roots の代わりに「モジュール.名前」を渡す。その関数の入力を順に調べる C
 fn search(paths: Seq[source.Byte], contents: Seq[Seq[source.Byte]], target: Seq[source.Byte]): Answer or none
-    failed ⇔ false
 
 fn searchDirect(paths: Seq[source.Byte], contents: Seq[Seq[source.Byte]], target: Seq[source.Byte]): Answer or none
-    failed ⇔ false
 
 // 次の四つは、途中の段階の結果を調べるためにある。
 fn check(paths: Seq[source.Byte], contents: Seq[Seq[source.Byte]], roots: Seq[source.Byte]): pairing.Checked or none
-    failed ⇔ false
 
 fn typing(paths: Seq[source.Byte], contents: Seq[Seq[source.Byte]], roots: Seq[source.Byte]): typing.Verdict or none
-    failed ⇔ false
 
 fn program(paths: Seq[source.Byte], contents: Seq[Seq[source.Byte]], roots: Seq[source.Byte]): meaning.Meaning or none
-    failed ⇔ false
 
 fn meaning(paths: Seq[source.Byte], contents: Seq[Seq[source.Byte]], roots: Seq[source.Byte]): meaning.Verdict or none
-    failed ⇔ false

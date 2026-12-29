@@ -34,6 +34,7 @@ type Value ≔
     | NumberOf(Value)
     | CharOf(Value)
     | RationalOf(Value)                           // 整数を有理数の型の値にする
+    | Recast(names.Term, names.Term, Value)      // 型引数が伸びる関数と型の、共通の表し方との変換。中身は同じ
     | IsNew(Value)                                // この関数が始まった後に生まれた個体か
     | Closure(names.Term, names.Place, Seq[names.Term], Seq[Value])    // 関数の値。型の形、関数の位置と型引数、先頭の仮引数に渡しておく値
     | ExitValue(ℕ)

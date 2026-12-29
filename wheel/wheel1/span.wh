@@ -12,13 +12,11 @@ impl fn between(low: ℤ, high: ℤ): Span {
 }
 
 fn lower(a: ℤ, b: ℤ): ℤ
-    failed ⇔ false
 {
     if a ≤ b then a else b
 }
 
 fn higher(a: ℤ, b: ℤ): ℤ
-    failed ⇔ false
 {
     if a ≥ b then a else b
 }
@@ -32,7 +30,6 @@ impl fn either(a: Span, b: Span): Span {
 }
 
 fn looser(a: End, b: End, down: Bool): End
-    failed ⇔ false
 {
     match (a, b) {
         (At(m), At(n)) ↦ At(if down then lower(m, n) else higher(m, n))
@@ -41,7 +38,6 @@ fn looser(a: End, b: End, down: Bool): End
 }
 
 fn tighter(a: End, b: End, up: Bool): End
-    failed ⇔ false
 {
     match (a, b) {
         (At(m), At(n)) ↦ At(if up then higher(m, n) else lower(m, n))
@@ -58,7 +54,6 @@ impl fn isWithin(a: Span, low: ℤ, high: ℤ): Bool {
 }
 
 fn added(a: End, b: End, times: ℤ): End
-    failed ⇔ false
 {
     match (a, b) {
         (At(m), At(n)) ↦ At(m + times × n)
@@ -81,7 +76,6 @@ impl fn scaled(a: Span, times: ℤ): Span {
 }
 
 fn endTimes(a: End, times: ℤ): End
-    failed ⇔ false
 {
     match a {
         Open ↦ Open
@@ -114,7 +108,6 @@ impl fn ofType(all: Seq[scope.Definition], ty: names.Term): Span {
 
 // 別名の中では、部分型の値が最初の束縛になる。ほかの場所に直接書いた部分型は、条件を使わない。
 fn spanOf(definitions: Seq[scope.Definition], ty: names.Term, inside: Bool, depth: ℕ): Span
-    failed ⇔ false
 {
     if depth > 100 then all()
     else match ty {
@@ -134,7 +127,6 @@ impl fn isExact(all: Seq[scope.Definition], ty: names.Term): Bool {
 }
 
 fn isRange(definitions: Seq[scope.Definition], ty: names.Term, inside: Bool, depth: ℕ): Bool
-    failed ⇔ false
 {
     if depth > 100 then false
     else match ty {
@@ -181,14 +173,12 @@ impl fn isPlainAt(x: names.Term, level: ℕ): Bool {
 }
 
 fn turned(op: Text): Text
-    failed ⇔ false
 {
     if op = "<" then ">" else if op = ">" then "<" else if op = "≤" then "≥" else if op = "≥" then "≤" else op
 }
 
 // 値と n の比較
 fn compared(op: Text, n: End): Span
-    failed ⇔ false
 {
     match n {
         Open ↦ all()
@@ -203,7 +193,6 @@ fn compared(op: Text, n: End): Span
 }
 
 fn literal(x: names.Term): End
-    failed ⇔ false
 {
     match x {
         names.Word(w) ↦ if areDigits(w, 0) then At(ofDigits(w)) else Open
@@ -213,14 +202,12 @@ fn literal(x: names.Term): End
 }
 
 fn isDigit(c: Char): Bool
-    failed ⇔ false
 {
     let n: ℕ ≔ spelling.codeOf(c)
     48 ≤ n ∧ n ≤ 57
 }
 
 fn areDigits(s: Text, i: ℕ): Bool
-    failed ⇔ false
 {
     if i ∉ indices(s) then i > 0
     else if isDigit(s[i]) then areDigits(s, i + 1)
@@ -232,13 +219,11 @@ impl fn ofDigits(digits: Text): ℕ {
 }
 
 fn digitsFrom(s: Text, i: ℕ, out: ℕ): ℕ
-    failed ⇔ false
 {
     if i ∉ indices(s) then out else digitsFrom(s, i + 1, if isDigit(s[i]) then 10 × out + digit(s[i]) else out)
 }
 
 fn digit(c: Char): ℕ
-    failed ⇔ false
 {
     let n: ℕ ≔ spelling.codeOf(c)
     if n < 48 then 0 else n − 48
@@ -247,7 +232,6 @@ fn digit(c: Char): ℕ
 // 満たすはずの性質。check_search.py が search で入力を順に入れて確かめる。
 
 fn holds(a: Span, n: ℤ): Bool
-    failed ⇔ false
 {
     let above: Bool ≔ match a.low {
         Open ↦ true
@@ -260,7 +244,6 @@ fn holds(a: Span, n: ℤ): Bool
 }
 
 fn joinsRight(a: Span, b: Span, n: ℤ): Bool
-    failed ⇔ false
     post result
 {
     let one: Bool ≔ holds(a, n)
@@ -269,7 +252,6 @@ fn joinsRight(a: Span, b: Span, n: ℤ): Bool
 }
 
 fn computesRight(a: Span, b: Span, m: ℤ, n: ℤ): Bool
-    failed ⇔ false
     post result
 {
     holds(a, m) ∧ holds(b, n) ⇒ holds(sum(a, b), m + n) ∧ holds(difference(a, b), m − n) ∧ holds(product(a, b), m × n) ∧ holds(scaled(a, n), m × n)

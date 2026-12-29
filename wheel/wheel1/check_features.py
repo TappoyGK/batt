@@ -109,7 +109,7 @@ def main():
     for i, ((place, title, examples), _) in enumerate(items):
         mine = [r for (n, *_), r in zip(jobs, found) if n == i]
         good = sum(r[0] == "ok" for r in mine)
-        state = "済み" if good == len(mine) else "一部" if good else "未実装"
+        state = "例は通る" if good == len(mine) else "未完成"
         missing = list(dict.fromkeys(f"`{r[2]}`" + ("（C の出力）" if r[1] == "C" else "") if r[0] == "unsupported" else "仕様と違う答え" for r in mine if r[0] != "ok"))
         rows.append((place, title, state, f"{good}/{len(mine)}", "、".join(missing)))
         reasons += [r[2] for r in mine if r[0] == "unsupported"]
@@ -117,8 +117,8 @@ def main():
             if r[0] == "wrong" or "--all" in sys.argv:
                 wrong.append(f"{place} {title} [{k}] {r[0]} {r[1]}: {r[2]}")
     print("\n".join(wrong))
-    count = {s: sum(r[2] == s for r in rows) for s in ("済み", "一部", "未実装")}
-    lines = [f"規則 {len(rows)} 件のうち、済み {count['済み']}、一部 {count['一部']}、未実装 {count['未実装']}。例は {len(jobs)} 個のうち {sum(r[0] == 'ok' for r in found)} 個が通る。", "",
+    count = {s: sum(r[2] == s for r in rows) for s in ("例は通る", "未完成")}
+    lines = [f"規則 {len(rows)} 件のうち、通らない例がある未完成の規則は {count['未完成']} 件。残る {count['例は通る']} 件は置いた例が通るだけで、完成とは限らない。例は {len(jobs)} 個のうち {sum(r[0] == 'ok' for r in found)} 個が通る。", "",
              "| 仕様 | 規則 | 状態 | 通る例 | 足りないもの |", "| --- | --- | --- | --- | --- |"]
     lines += [f"| [{p}](../design/spec/{CHAPTERS[p[:2]]}) | {t.replace('|', chr(92) + '|')} | {s} | {n} | {m.replace('|', chr(92) + '|')} |" for p, t, s, n, m in rows]
     table = "\n".join(lines) + "\n"

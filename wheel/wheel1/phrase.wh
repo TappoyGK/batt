@@ -8,7 +8,6 @@ impl fn input(tokens: Seq[lexer.Token], end: lexer.Token): Input {
 }
 
 fn inside(p: Input, converting: Bool): Input
-    failed ⇔ false
 {
     p with { converting ≔ converting }
 }
@@ -30,13 +29,11 @@ impl fn missing(p: Input, i: ℕ, expected: Text): Parse {
 }
 
 fn leaf(p: Input, i: ℕ): tree.Tree
-    failed ⇔ false
 {
     tree.Leaf(at(p, i))
 }
 
 fn name(p: Input, i: ℕ): Parse
-    failed ⇔ false
 {
     if isName(p, i) then One(leaf(p, i), i + 1) else missing(p, i, "name")
 }
@@ -48,7 +45,6 @@ impl fn series(p: Input, item: Item, i: ℕ): Parse {
 }
 
 fn seriesFrom(p: Input, item: Item, i: ℕ, out: Seq[tree.Tree]): Parse
-    failed ⇔ false
 {
     let One(x, j) ≔ one(p, item, i)?
     if is(p, j, ",") then seriesFrom(p, item, j + 1, out ++ [x]) else Many(out ++ [x], j)
@@ -60,14 +56,12 @@ impl fn listed(p: Input, item: Item, i: ℕ, close: Text): Parse {
 
 // 一つ以上の並びと閉じ括弧
 fn enclosed(p: Input, item: Item, i: ℕ, close: Text): Parse
-    failed ⇔ false
 {
     let Many(xs, j) ≔ series(p, item, i)?
     if is(p, j, close) then Many(xs, j + 1) else missing(p, j, close)
 }
 
 fn one(p: Input, item: Item, i: ℕ): Parse
-    failed ⇔ false
 {
     match item {
         Expression ↦ expr(p, i)
@@ -93,7 +87,6 @@ impl fn expr(p: Input, i: ℕ): Parse {
 
 // 匿名関数を除いた式。集合と写像の要素では、一番外の ↦ が対応を作る。
 fn element(p: Input, i: ℕ): Parse
-    failed ⇔ false
 {
     if is(p, i, "if") then conditional(p, i)
     else if is(p, i, "∀") ∨ is(p, i, "∃") then quantified(p, i)
@@ -101,7 +94,6 @@ fn element(p: Input, i: ℕ): Parse
 }
 
 fn conditional(p: Input, i: ℕ): Parse
-    failed ⇔ false
 {
     if is(p, i + 1, "let") then
         let One(b, j) ≔ binding(p, i + 1, false)?
@@ -112,7 +104,6 @@ fn conditional(p: Input, i: ℕ): Parse
 }
 
 fn branches(p: Input, start: source.Pos, condition: tree.Tree, i: ℕ): Parse
-    failed ⇔ false
 {
     if ¬is(p, i, "then") then missing(p, i, "then")
     else
@@ -124,7 +115,6 @@ fn branches(p: Input, start: source.Pos, condition: tree.Tree, i: ℕ): Parse
 }
 
 fn quantified(p: Input, i: ℕ): Parse
-    failed ⇔ false
 {
     let Many(names, j) ≔ series(p, NameOnly, i + 1)?
     if ¬is(p, j, "∈") ∧ ¬is(p, j, "⊆") then missing(p, j, "∈")
@@ -137,14 +127,12 @@ fn quantified(p: Input, i: ℕ): Parse
 }
 
 fn lambdaHead(p: Input, i: ℕ): Bool
-    failed ⇔ false
 {
     if is(p, i, "(") then namesThenArrow(p, i + 1, false) else isName(p, i) ∧ is(p, i + 1, "↦")
 }
 
 // 二つ以上の名前と ) ↦ が続くか。
 fn namesThenArrow(p: Input, i: ℕ, several: Bool): Bool
-    failed ⇔ false
 {
     if ¬isName(p, i) then false
     else if is(p, i + 1, ",") then namesThenArrow(p, i + 2, true)
@@ -152,7 +140,6 @@ fn namesThenArrow(p: Input, i: ℕ, several: Bool): Bool
 }
 
 fn lambda(p: Input, i: ℕ): Parse
-    failed ⇔ false
 {
     if is(p, i, "(") then
         let Many(names, j) ≔ enclosed(p, NameOnly, i + 1, ")")?
@@ -165,7 +152,6 @@ fn lambda(p: Input, i: ℕ): Parse
 
 // 二項演算子の強さ。ほかの字句は 0。
 fn strength(word: Text): ℕ
-    failed ⇔ false
 {
     if word ∈ {"×", "÷"} then 100
     else if word ∈ {"+", "−", "++"} then 90
@@ -181,7 +167,6 @@ fn strength(word: Text): ℕ
 }
 
 fn operation(p: Input, i: ℕ, minimum: ℕ): Parse
-    failed ⇔ false
 {
     if is(p, i, "¬") ∨ is(p, i, "−") then
         let level: ℕ ≔ if is(p, i, "¬") then 55 else 110
@@ -195,7 +180,6 @@ fn operation(p: Input, i: ℕ, minimum: ℕ): Parse
 }
 
 fn operand(p: Input, i: ℕ): Parse
-    failed ⇔ false
 {
     if at(p, i).spelling ∈ {"∑", "∏", "⋃", "⋂"} then aggregate(p, i)
     else
@@ -205,7 +189,6 @@ fn operand(p: Input, i: ℕ): Parse
 
 // left の後に続く演算。last は直前に読んだ演算の強さ。
 fn chain(p: Input, left: tree.Tree, i: ℕ, minimum: ℕ, last: ℕ): Parse
-    failed ⇔ false
 {
     let level: ℕ ≔ strength(at(p, i).spelling)
     if level = 0 ∨ level < minimum then One(left, i)
@@ -216,7 +199,6 @@ fn chain(p: Input, left: tree.Tree, i: ℕ, minimum: ℕ, last: ℕ): Parse
 }
 
 fn aggregate(p: Input, i: ℕ): Parse
-    failed ⇔ false
 {
     if ¬is(p, i + 1, "(") then missing(p, i + 1, "(")
     else if ¬isName(p, i + 2) then missing(p, i + 2, "name")
@@ -230,7 +212,6 @@ fn aggregate(p: Input, i: ℕ): Parse
 }
 
 fn summed(p: Input, i: ℕ, domain: tree.Tree, condition: Seq[tree.Tree], j: ℕ): Parse
-    failed ⇔ false
 {
     if ¬is(p, j, ")") then missing(p, j, ")")
     else
@@ -239,13 +220,11 @@ fn summed(p: Input, i: ℕ, domain: tree.Tree, condition: Seq[tree.Tree], j: ℕ
 }
 
 fn skip(p: Input, i: ℕ, word: Text): ℕ
-    failed ⇔ false
 {
     if is(p, i, word) then i + 1 else i
 }
 
 fn suffix(p: Input, x: tree.Tree, i: ℕ): Parse
-    failed ⇔ false
 {
     if at(p, i).kind = lexer.Select then
         if isName(p, i + 1) then suffix(p, tree.Select(x, at(p, i + 1)), i + 2) else missing(p, i + 1, "name")
@@ -268,7 +247,6 @@ fn suffix(p: Input, x: tree.Tree, i: ℕ): Parse
 
 // i は ! の次。
 fn effectCall(p: Input, x: tree.Tree, i: ℕ): Parse
-    failed ⇔ false
 {
     if is(p, i, "(") then effectArgs(p, x, i + 1)
     else if ¬isName(p, i) then missing(p, i, "name")
@@ -277,7 +255,6 @@ fn effectCall(p: Input, x: tree.Tree, i: ℕ): Parse
 }
 
 fn effectArgs(p: Input, x: tree.Tree, i: ℕ): Parse
-    failed ⇔ false
 {
     if is(p, i, ")") then callEnd(p, tree.EffectCall(x, [], []), i + 1)
     else
@@ -291,7 +268,6 @@ fn effectArgs(p: Input, x: tree.Tree, i: ℕ): Parse
 
 // 呼び出しに付ける失敗の詰め替えと証明
 fn callEnd(p: Input, c: tree.Tree, i: ℕ): Parse
-    failed ⇔ false
 {
     if ¬is(p, i, "fail") then proved(p, c, i)
     else if p.converting then missing(p, i, "an expression without another conversion")
@@ -301,7 +277,6 @@ fn callEnd(p: Input, c: tree.Tree, i: ℕ): Parse
 }
 
 fn proved(p: Input, c: tree.Tree, i: ℕ): Parse
-    failed ⇔ false
 {
     if is(p, i, "by") then
         let One(x, j) ≔ expr(p, i + 1)?
@@ -310,7 +285,6 @@ fn proved(p: Input, c: tree.Tree, i: ℕ): Parse
 }
 
 fn atom(p: Input, i: ℕ): Parse
-    failed ⇔ false
 {
     let t: lexer.Token ≔ at(p, i)
     if t.kind = lexer.Name then
@@ -342,13 +316,11 @@ fn atom(p: Input, i: ℕ): Parse
 
 // 一つなら囲んだものそのもの、二つ以上なら組
 fn grouped(xs: Seq[tree.Tree]): tree.Tree
-    failed ⇔ false
 {
     if 0 ∈ indices(xs) ∧ 1 ∉ indices(xs) then xs[0] else tree.Tuple(xs)
 }
 
 fn block(p: Input, i: ℕ, start: source.Pos): Parse
-    failed ⇔ false
 {
     if ¬isName(p, i) then missing(p, i, "name")
     else if ¬is(p, i + 1, "as") then missing(p, i + 1, "as")
@@ -360,7 +332,6 @@ fn block(p: Input, i: ℕ, start: source.Pos): Parse
 }
 
 fn createdTerm(p: Input, i: ℕ): Parse
-    failed ⇔ false
 {
     if ¬is(p, i, "(") then missing(p, i, "(")
     else
@@ -374,7 +345,6 @@ impl fn path(p: Input, i: ℕ): Parse {
 }
 
 fn pathFrom(p: Input, x: tree.Tree, i: ℕ): Parse
-    failed ⇔ false
 {
     if at(p, i).kind ≠ lexer.Select then One(x, i)
     else if isName(p, i + 1) then pathFrom(p, tree.Select(x, at(p, i + 1)), i + 2)
@@ -384,7 +354,6 @@ fn pathFrom(p: Input, x: tree.Tree, i: ℕ): Parse
 // 列、集合、写像
 
 fn entryItem(p: Input, i: ℕ): Parse
-    failed ⇔ false
 {
     let One(x, j) ≔ element(p, i)?
     if is(p, j, "↦") then
@@ -394,7 +363,6 @@ fn entryItem(p: Input, i: ℕ): Parse
 }
 
 fn isPair(x: tree.Tree): Bool
-    failed ⇔ false
 {
     match x {
         tree.Pair(_, _) ↦ true
@@ -404,11 +372,9 @@ fn isPair(x: tree.Tree): Bool
 
 // 添字 i 以降の要素が、対応かどうかでそろっているか。
 fn uniform(xs: Seq[tree.Tree], pairs: Bool): Bool
-    failed ⇔ false
 ≔ ¬seqs.any(xs, x ↦ isPair(x) ≠ pairs)
 
 fn collection(p: Input, i: ℕ, item: Item, close: Text): Parse
-    failed ⇔ false
 {
     if item = Expression ∧ is(p, i + 1, close) then One(tree.List(at(p, i).start, []), i + 2)
     else
@@ -425,13 +391,11 @@ fn collection(p: Input, i: ℕ, item: Item, close: Text): Parse
 
 // { から } まで。, か改行で区切る。indexed なら更新する位置を添字で書ける。
 fn fieldList(p: Input, i: ℕ, indexed: Bool): Parse
-    failed ⇔ false
 {
     if is(p, i, "{") then fieldsFrom(p, i + 1, indexed, []) else missing(p, i, "{")
 }
 
 fn fieldsFrom(p: Input, i: ℕ, indexed: Bool, out: Seq[tree.Tree]): Parse
-    failed ⇔ false
 {
     let One(x, j) ≔ field(p, i, indexed)?
     if is(p, j, ",") ∨ is(p, j, "\n") then fieldsFrom(p, j + 1, indexed, out ++ [x])
@@ -440,7 +404,6 @@ fn fieldsFrom(p: Input, i: ℕ, indexed: Bool, out: Seq[tree.Tree]): Parse
 }
 
 fn field(p: Input, i: ℕ, indexed: Bool): Parse
-    failed ⇔ false
 {
     let One(x, j) ≔ name(p, i)?
     if indexed ∧ is(p, j, "[") then
@@ -450,7 +413,6 @@ fn field(p: Input, i: ℕ, indexed: Bool): Parse
 }
 
 fn fieldValue(p: Input, target: tree.Tree, i: ℕ): Parse
-    failed ⇔ false
 {
     if ¬is(p, i, "≔") then missing(p, i, "≔")
     else
@@ -462,13 +424,11 @@ fn fieldValue(p: Input, target: tree.Tree, i: ℕ): Parse
 
 // conversion なら失敗の詰め替えで、枝の左右に none を書ける。右辺は式に限る。
 fn armList(p: Input, i: ℕ, conversion: Bool): Parse
-    failed ⇔ false
 {
     if is(p, i, "{") then armsFrom(p, i + 1, conversion, []) else missing(p, i, "{")
 }
 
 fn armsFrom(p: Input, i: ℕ, conversion: Bool, out: Seq[tree.Tree]): Parse
-    failed ⇔ false
 {
     let One(x, j) ≔ arm(p, i, conversion)?
     if is(p, j, "\n") then armsFrom(p, j + 1, conversion, out ++ [x])
@@ -477,7 +437,6 @@ fn armsFrom(p: Input, i: ℕ, conversion: Bool, out: Seq[tree.Tree]): Parse
 }
 
 fn arm(p: Input, i: ℕ, conversion: Bool): Parse
-    failed ⇔ false
 {
     let One(x, j) ≔ armPattern(p, i, conversion)?
     if ¬is(p, j, "↦") then missing(p, j, "↦")
@@ -487,13 +446,11 @@ fn arm(p: Input, i: ℕ, conversion: Bool): Parse
 }
 
 fn armPattern(p: Input, i: ℕ, conversion: Bool): Parse
-    failed ⇔ false
 {
     if conversion ∧ is(p, i, "none") then One(leaf(p, i), i + 1) else pattern(p, i)
 }
 
 fn armValue(p: Input, i: ℕ, conversion: Bool): Parse
-    failed ⇔ false
 {
     if ¬conversion then body(p, i)
     else if is(p, i, "none") then One(leaf(p, i), i + 1)
@@ -508,7 +465,6 @@ impl fn pattern(p: Input, i: ℕ): Parse {
 
 // 二つ以上の並びと )
 fn pairUp(p: Input, item: Item, i: ℕ): Parse
-    failed ⇔ false
 {
     let One(x, j) ≔ one(p, item, i)?
     if ¬is(p, j, ",") then missing(p, j, ",")
@@ -519,7 +475,6 @@ fn pairUp(p: Input, item: Item, i: ℕ): Parse
 
 // 小文字で始まる単独の名前は変数。ほかはケースで、名前の末尾が大文字で始まる。
 fn casePattern(p: Input, i: ℕ): Parse
-    failed ⇔ false
 {
     if isVariable(p, i) then One(leaf(p, i), i + 1)
     else
@@ -529,11 +484,9 @@ fn casePattern(p: Input, i: ℕ): Parse
 }
 
 fn isVariable(p: Input, i: ℕ): Bool
-    failed ⇔ false
 ≔ isName(p, i) ∧ ¬lexer.isCaseName(at(p, i).spelling) ∧ ¬is(p, i + 1, ".")
 
 fn partsOf(p: Input, x: tree.Tree, j: ℕ): Parse
-    failed ⇔ false
 {
     if is(p, j, "(") then
         let Many(xs, k) ≔ enclosed(p, PatternItem, j + 1, ")")?
@@ -545,7 +498,6 @@ fn partsOf(p: Input, x: tree.Tree, j: ℕ): Parse
 
 // 独自の出口を持つ本体。fail { … } の制限は及ばない。
 fn ownBody(p: Input, i: ℕ): Parse
-    failed ⇔ false
 {
     body(inside(p, false), i)
 }
@@ -555,7 +507,6 @@ impl fn body(p: Input, i: ℕ): Parse {
 }
 
 fn bodyFrom(p: Input, i: ℕ, lets: Seq[tree.Tree]): Parse
-    failed ⇔ false
 {
     if is(p, i, "let") then
         let One(x, j) ≔ binding(p, i, ¬p.converting)?
@@ -570,7 +521,6 @@ fn bodyFrom(p: Input, i: ℕ, lets: Seq[tree.Tree]): Parse
 }
 
 fn exitValue(p: Input, i: ℕ): Parse
-    failed ⇔ false
 {
     if is(p, i, "none") then One(leaf(p, i), i + 1) else expr(p, i)
 }
@@ -585,7 +535,6 @@ impl fn binding(p: Input, i: ℕ, propagates: Bool): Parse {
 }
 
 fn bound(p: Input, i: ℕ): Parse
-    failed ⇔ false
 {
     if is(p, i, "(") then pairUp(p, TypedItem, i + 1)
     else if is(p, i + 1, ":") ∨ isVariable(p, i) then one(p, TypedItem, i)
@@ -594,7 +543,6 @@ fn bound(p: Input, i: ℕ): Parse
 
 // 名前か _ と型
 fn typed(p: Input, i: ℕ): Parse
-    failed ⇔ false
 {
     if ¬is(p, i + 1, ":") then missing(p, i + 1, ":")
     else
@@ -603,7 +551,6 @@ fn typed(p: Input, i: ℕ): Parse
 }
 
 fn named(p: Input, i: ℕ): Parse
-    failed ⇔ false
 {
     if isName(p, i) then typed(p, i) else missing(p, i, "name")
 }
@@ -619,7 +566,6 @@ impl fn annotation(p: Input, i: ℕ): Parse {
 }
 
 fn resultType(p: Input, i: ℕ): Parse
-    failed ⇔ false
 {
     let One(x, j) ≔ typeAtom(p, i)?
     if is(p, j, "→") ∨ is(p, j, "⇀") then
@@ -647,7 +593,6 @@ impl fn typeAtom(p: Input, i: ℕ): Parse {
 }
 
 fn subset(p: Input, i: ℕ): Parse
-    failed ⇔ false
 {
     if ¬isName(p, i) then missing(p, i, "name")
     else if ¬is(p, i + 1, "∈") then missing(p, i + 1, "∈")
@@ -660,7 +605,6 @@ fn subset(p: Input, i: ℕ): Parse
 }
 
 fn gridHead(p: Input, i: ℕ): Bool
-    failed ⇔ false
 {
     let kind: lexer.Kind ≔ at(p, i).kind
     if kind = lexer.Integer ∨ kind = lexer.Decimal ∨ kind = lexer.Step ∨ is(p, i, "−") then true
@@ -675,7 +619,6 @@ impl fn grid(p: Input, i: ℕ): Parse {
 }
 
 fn gridSize(p: Input, i: ℕ): Parse
-    failed ⇔ false
 {
     if at(p, i).kind = lexer.Step then One(leaf(p, i), i + 1)
     else if ¬is(p, i, "(") then number(p, i, true)
@@ -688,7 +631,6 @@ fn gridSize(p: Input, i: ℕ): Parse
 }
 
 fn number(p: Input, i: ℕ, decimal: Bool): Parse
-    failed ⇔ false
 {
     let j: ℕ ≔ skip(p, i, "−")
     let kind: lexer.Kind ≔ at(p, j).kind
@@ -698,7 +640,6 @@ fn number(p: Input, i: ℕ, decimal: Bool): Parse
 }
 
 fn generic(p: Input, i: ℕ): Parse
-    failed ⇔ false
 {
     let One(x, j) ≔ name(p, i)?
     if ¬is(p, j, ":") then One(x, j)
@@ -710,7 +651,6 @@ fn generic(p: Input, i: ℕ): Parse
 
 // 仮引数。; より左では、取引を借りる型 tx T も書ける。
 fn parameter(p: Input, i: ℕ): Parse
-    failed ⇔ false
 {
     if ¬isName(p, i) then missing(p, i, "name")
     else if ¬is(p, i + 1, ":") then missing(p, i + 1, ":")
@@ -720,7 +660,6 @@ fn parameter(p: Input, i: ℕ): Parse
 }
 
 fn inputType(p: Input, i: ℕ): Parse
-    failed ⇔ false
 {
     if ¬is(p, i, "tx") then annotation(p, i)
     else
@@ -729,7 +668,6 @@ fn inputType(p: Input, i: ℕ): Parse
 }
 
 fn isActive(x: tree.Tree): Bool
-    failed ⇔ false
 {
     match x {
         tree.Active(_) ↦ true
@@ -754,7 +692,6 @@ impl fn signature(p: Input, i: ℕ, form: Form, generics: Seq[tree.Tree]): Parse
 }
 
 fn returns(p: Input, i: ℕ, form: Form, generics: Seq[tree.Tree], effects: Seq[tree.Tree], values: Seq[tree.Tree]): Parse
-    failed ⇔ false
 {
     if form = Conclusion then One(tree.Signature(generics, effects, values, []), i)
     else if ¬is(p, i, ":") then missing(p, i, ":")
@@ -770,7 +707,6 @@ fn returns(p: Input, i: ℕ, form: Form, generics: Seq[tree.Tree], effects: Seq[
 
 // 上限は同じ行にも次の行にも書ける。
 fn limit(p: Input, i: ℕ): Parse
-    failed ⇔ false
 {
     let j: ℕ ≔ if is(p, i, "\n") ∧ is(p, i + 1, "!") then i + 1 else i
     if ¬is(p, j, "!") then One(tree.Limit([]), i)
@@ -779,7 +715,6 @@ fn limit(p: Input, i: ℕ): Parse
 }
 
 fn limitSet(p: Input, i: ℕ): Parse
-    failed ⇔ false
 {
     if ¬is(p, i, "{") then missing(p, i, "{")
     else
@@ -788,7 +723,6 @@ fn limitSet(p: Input, i: ℕ): Parse
 }
 
 fn permission(p: Input, i: ℕ): Parse
-    failed ⇔ false
 {
     if is(p, i, "fresh") then
         let One(x, j) ≔ path(p, i + 1)?
@@ -802,7 +736,6 @@ fn permission(p: Input, i: ℕ): Parse
 }
 
 fn access(p: Input, i: ℕ): Parse
-    failed ⇔ false
 {
     if ¬isName(p, i) then missing(p, i, "name")
     else if ¬is(p, i + 1, "!") then missing(p, i + 1, "!")
@@ -815,12 +748,11 @@ impl fn clauses(p: Input, i: ℕ, form: Form): Parse {
 }
 
 fn clausesFrom(p: Input, i: ℕ, form: Form, traced: Bool, out: Seq[tree.Tree]): Parse
-    failed ⇔ false
 {
     let j: ℕ ≔ skip(p, i, "\n")
     let word: Text ≔ at(p, j).spelling
     let first: Bool ≔ form = InType ∧ 0 ∉ indices(out)
-    if word ∉ {"pre", "post"} ∧ (form = Conclusion ∨ word ∉ {"defined", "failed", "trace"}) then Many(out, i)
+    if word ∉ {"pre", "post"} ∧ (form = Conclusion ∨ word ∉ {"defined", "failed", "may", "trace"}) then Many(out, i)
     else if j = i ∧ ¬first then missing(p, i, "the end of the line")
     else if word = "trace" then
         if traced then missing(p, j, "one trace")
@@ -830,15 +762,26 @@ fn clausesFrom(p: Input, i: ℕ, form: Form, traced: Bool, out: Seq[tree.Tree]):
             let One(x, k) ≔ expr(p, j + 3)?
             if isTrace(x) then clausesFrom(p, k, form, true, out ++ [tree.Clause(at(p, j), x)])
             else missing(p, j + 3, "a sequence of calls")
+    // 異常終了を許す節は一つだけで、条件と一緒には書けない。
+    else if word ∈ {"may", "failed"} ∧ seqs.any(out, x ↦ isClause(x, "may") ∨ (word = "may" ∧ isClause(x, "failed"))) then missing(p, j, "one may fail or failed clauses")
+    else if word = "may" then
+        if is(p, j + 1, "fail") then clausesFrom(p, j + 2, form, traced, out ++ [tree.Clause(at(p, j), leaf(p, j + 1))]) else missing(p, j + 1, "fail")
     else if word ∈ {"defined", "failed"} ∧ ¬is(p, j + 1, "⇔") then missing(p, j + 1, "⇔")
     else
         let One(x, k) ≔ expr(p, if word ∈ {"defined", "failed"} then j + 2 else j + 1)?
         clausesFrom(p, k, form, traced, out ++ [tree.Clause(at(p, j), x)])
 }
 
+fn isClause(x: tree.Tree, word: Text): Bool
+{
+    match x {
+        tree.Clause(t, _) ↦ t.spelling = word
+        _ ↦ false
+    }
+}
+
 // [] か、一件の呼び出しの列か、添字を取るその内包表記か、これらの連結
 fn isTrace(x: tree.Tree): Bool
-    failed ⇔ false
 {
     match x {
         tree.Binary(op, a, b) ↦ op.spelling = "++" ∧ isTrace(a) ∧ isTrace(b)
@@ -849,7 +792,6 @@ fn isTrace(x: tree.Tree): Bool
 }
 
 fn isPlainCall(x: tree.Tree): Bool
-    failed ⇔ false
 {
     match x {
         tree.Call(tree.Leaf(_), _) ↦ true
@@ -860,7 +802,6 @@ fn isPlainCall(x: tree.Tree): Bool
 
 // 名前 ∈ indices(…)
 fn isIndexing(x: tree.Tree): Bool
-    failed ⇔ false
 {
     match x {
         tree.Binary(op, tree.Leaf(_), tree.Call(tree.Leaf(f), args)) ↦

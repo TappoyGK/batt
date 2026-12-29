@@ -1,8 +1,11 @@
 """meaning.program が返す命令列を Python の関数に直して動かす。"""
+from fractions import Fraction
+from functools import partial
+from itertools import combinations
 import re
 
-
-from itertools import combinations
+# 関数の値を呼ぶ Call の呼び出し先（walk.applied）
+APPLIED = ("", 0)
 
 
 class Stopped(Exception):
@@ -70,7 +73,7 @@ class Machine:
         self.types, self.lines = [], []
         self.names = {}
         self.env = {"Case": Case, "Record": Record, "Stopped": Stopped, "T": self.types, "member": self.member,
-                    "chars": characters, "Group": Group, "group": group, "domain": lambda m: Group.fromkeys(m),
+                    "chars": characters, "Group": Group, "Fraction": Fraction, "partial": partial, "group": group, "domain": lambda m: Group.fromkeys(m),
                     "subsets": lambda s: [Group.fromkeys(x) for n in range(len(s) + 1) for x in combinations(s, n)]}
         self.subsets = {}
         self.derived = {(str(d["ty"]), d["field"]): f"d{i}" for i, d in enumerate(program["derived"])}
@@ -120,6 +123,16 @@ class Machine:
                 return f"v{n}"
             case ("Integer", negative, digits):
                 return f"(-{int(digits)})" if negative else str(int(digits))
+            case ("Fraction", q):
+                return f"Fraction({q.numerator}, {q.denominator})"
+            case ("RationalOf" | "Given" , a):
+                return v(a)
+            case ("Recast", _, _, a):
+                return v(a)
+            case ("Closure", _, target, types, held):
+                return f"partial({self.names[key(target), str(types)]}, {''.join(v(a) + ', ' for a in held)})"
+            case ("ExitWhole", n):
+                return f"e{n}"
             case ("Truth", b):
                 return str(b)
             case ("Quoted", w):
@@ -130,6 +143,8 @@ class Machine:
                 return f"(not {v(a)})"
             case ("Operation", "⇒", _, a, b):
                 return f"(not {v(a)} or {v(b)})"
+            case ("Operation", "÷", _, a, b):
+                return f"(Fraction({v(a)}) / {v(b)})"
             case ("Operation", w, _, a, b):
                 return f"({v(a)} {OPERATIONS[w]} {v(b)})"
             case ("Items", _, xs):
@@ -212,15 +227,18 @@ class Machine:
         v = self.value
         for s in steps:
             match s:
+                case ("Call", slot, target, types, _, args) if key(target) == APPLIED:
+                    self.put(depth, f"e{slot['id']} = {v(args[0])}({', '.join(map(v, args[1:]))})")
                 case ("Call", slot, target, types, _, args):
                     self.put(depth, f"e{slot['id']} = {self.names[key(target), str(types)]}({', '.join(map(v, args))})")
                 case ("Set", slot, a):
                     self.put(depth, f"v{slot['id']} = {v(a)}")
                 case ("Pick", slot, c, yes, no):
+                    to = "e" if slot["ty"][:2] == ("Node", "exit") else "v"
                     for head, side in ((f"if {v(c)}:", yes), ("else:", no)):
                         self.put(depth, head)
                         self.steps(side["steps"], depth + 1)
-                        self.put(depth + 1, f"v{slot['id']} = {v(side['value'])}")
+                        self.put(depth + 1, f"{to}{slot['id']} = {v(side['value'])}")
                 case ("Leave", c, other):
                     self.put(depth, f"if not {v(c)}:")
                     self.block(other, depth + 1)

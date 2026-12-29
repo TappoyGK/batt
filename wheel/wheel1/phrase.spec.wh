@@ -13,62 +13,45 @@ record Input {
 type Parse ≔ One(tree.Tree, ℕ) | Many(Seq[tree.Tree], ℕ) | Failed(Text, lexer.Token)
 
 fn input(tokens: Seq[lexer.Token], end: lexer.Token): Input
-    failed ⇔ false
 
 // 添字が末尾を越えたら end を返す。
 fn at(p: Input, i: ℕ): lexer.Token
-    failed ⇔ false
 
 fn is(p: Input, i: ℕ, word: Text): Bool
-    failed ⇔ false
 
 fn isName(p: Input, i: ℕ): Bool
-    failed ⇔ false
 
 fn missing(p: Input, i: ℕ, expected: Text): Parse
-    failed ⇔ false
 
 // , で区切った一つ以上の並びに置けるもの
 type Item ≔ Expression | Entry | NameOnly | PatternItem | TypedItem | Annotation
     | Parameter | InputItem | GenericItem | Permission | Access | ActualItem
 
 fn series(p: Input, item: Item, i: ℕ): Parse
-    failed ⇔ false
 
 // 開き括弧の次から close まで。空でもよい。
 fn listed(p: Input, item: Item, i: ℕ, close: Text): Parse
-    failed ⇔ false
 
 fn expr(p: Input, i: ℕ): Parse
-    failed ⇔ false
 
 fn body(p: Input, i: ℕ): Parse
-    failed ⇔ false
 
 // i は let の位置。
 fn binding(p: Input, i: ℕ, propagates: Bool): Parse
-    failed ⇔ false
 
 fn path(p: Input, i: ℕ): Parse
-    failed ⇔ false
 
 fn pattern(p: Input, i: ℕ): Parse
-    failed ⇔ false
 
 fn annotation(p: Input, i: ℕ): Parse
-    failed ⇔ false
 
 fn typeAtom(p: Input, i: ℕ): Parse
-    failed ⇔ false
 
 fn grid(p: Input, i: ℕ): Parse
-    failed ⇔ false
 
 // 仮引数から戻り型まで。generics は読み終えた型引数。
 type Form ≔ Declared | InType | Conclusion | Method
 
 fn signature(p: Input, i: ℕ, form: Form, generics: Seq[tree.Tree]): Parse
-    failed ⇔ false
 
 fn clauses(p: Input, i: ℕ, form: Form): Parse
-    failed ⇔ false

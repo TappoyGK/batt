@@ -99,7 +99,7 @@ GIVEN = [
     ("individuals", BORN, "m.f", (0, 2000, 2000), ["sampled 2000 2000 0"]),
     ("an answer that breaks it", outside(f"fn Io!a(n: ℤ): ℤ\n{FAILS}{NO_B}", ("n: Bool): ℤ", FAILS + "    post result ≠ 2\n"), "    io!a(7)\n"), "m.f", (0, 100, 100),
      ["violation post m.spec.wh", "counterexample", "argument 0 false", "call port.Io!a", "on 0", "given 7", "gives 2"]),
-    ("a failure that is passed on", outside(f"fn Io!a(n: ℤ): Bool or none\n{NO_B}", ("n: Bool): Bool or none", FAILS), "    let x: Bool ≔ io!a(7)?\n    x\n"), "m.f", (0, 100, 100),
+    ("a failure that is passed on", outside(f"fn Io!a(n: ℤ): Bool or none\n    may fail\n{NO_B}", ("n: Bool): Bool or none", FAILS), "    let x: Bool ≔ io!a(7)?\n    x\n"), "m.f", (0, 100, 100),
      ["violation failed m.spec.wh", "counterexample", "argument 0 false", "call port.Io!a", "on 0", "given 7", "gives failed none"]),
     ("no answer at all", outside(f"fn Io!a(n: ℤ): Bool\n{FAILS}    post result ∧ ¬result\n{NO_B}", ("n: Bool): Bool", FAILS), "    io!a(7)\n"), "m.f", (0, 100, 100),
      ["unanswered 0 0 0", "argument 0 false", "call port.Io!a", "on 0", "given 7"]),

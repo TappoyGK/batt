@@ -5,7 +5,6 @@ record Quotient {
 }
 
 fn divided(a: ℚ, b: ℚ): Quotient
-    failed ⇔ false
 {
     if a < b ∨ b ≤ 0.0 then Quotient { times ≔ 0, rest ≔ a }
     else
@@ -33,7 +32,6 @@ impl fn common(a: ℚ, b: ℚ): ℚ {
 
 // x と 1 に共通の単位は、1 を分母で割ったもの。
 fn count(x: ℚ, unit: ℚ): ℕ
-    failed ⇔ false
 {
     if unit = 0.0 then 0
     else
@@ -52,7 +50,6 @@ impl fn bottom(x: ℚ): ℕ {
 // 満たすはずの性質。check_search.py が search で入力を順に入れて確かめる。
 
 fn floorsRight(x: ℚ): Bool
-    failed ⇔ false
     post result
 {
     let n: ℚ ≔ floor(x) ÷ 1
@@ -60,7 +57,6 @@ fn floorsRight(x: ℚ): Bool
 }
 
 fn reducesRight(x: ℚ): Bool
-    failed ⇔ false
     post result
 {
     let d: ℚ ≔ bottom(x) ÷ 1

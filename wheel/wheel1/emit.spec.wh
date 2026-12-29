@@ -6,12 +6,10 @@ type Emitted ≔ Written(Text) | Unwritten(names.Problem)
 // 検査したプログラムから、公開関数を一つ呼び出す C23 のプログラムを作る。
 // どのプログラムにも共通の runtime.c の後に続ける部分を返す。
 fn program(p: meaning.Program): Emitted
-    failed ⇔ false
 
 // 検査したプログラムの入口を、C で書いたプラットフォームから呼べるようにする。main は作らない。
 // runtime.c と app.c の後に続ける部分を返す。
 fn app(p: meaning.Program): Emitted
-    failed ⇔ false
 
 // at にある関数の入力を番号順に作り、一つずつ実行するプログラム。引数は最初の番号、完了させる件数、試す候補の数。
 //
@@ -26,4 +24,3 @@ fn app(p: meaning.Program): Emitted
 // 反例では、行った操作を call、実体を on、引数を given、応答を gives の行で順に示す。
 // 宣言に合う応答が一つもない操作があれば、結果は unanswered で、同じ形で示す。
 fn search(p: meaning.Program, at: names.Place, args: Seq[names.Term]): Emitted
-    failed ⇔ false

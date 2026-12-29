@@ -174,7 +174,7 @@ class Program:
         self.files = {"m.spec.wh": self.spec, "m.wh": self.source}
 
     def write(self, f):
-        self.spec += f.signature() + "\n"
+        self.spec += f.signature() + ("\n" if any(k == "failed" for k, _ in f.clauses) else "\n    may fail\n")
         for kind, e in f.clauses:
             f.places.append(len(self.spec.encode()) + 4)
             self.spec += f"    {kind} {'' if kind == 'post' else '⇔ '}{text(e)}\n"
@@ -280,4 +280,4 @@ def bindings(seed):
     lines.append("    " + r.choice(["", "", "ret ", "fail "]) + (call() if r.random() < .4 else (atom(), False))[0])
     signature = f"fn f(n: ℤ, m: ℕ, p: Bool): {r.choice('ℕℤ')}{r.choice([' or none', ' or none', ''])}"
     source = f"use reading as r\n\nimpl {signature} {{\n" + "\n".join(lines) + "\n}\n"
-    return {"reading.spec.wh": READING, "client.spec.wh": signature + "\n", "client.wh": source}
+    return {"reading.spec.wh": READING, "client.spec.wh": signature + "\n    may fail\n", "client.wh": source}

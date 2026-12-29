@@ -6,19 +6,16 @@ use source
 use tree
 
 fn wrong(reason: names.Reason, what: Text, at: names.Place): Opened
-    failed ⇔ false
 {
     Wrong(names.Problem { reason ≔ reason, what ≔ what, at ≔ at, other ≔ [], given ≔ [] })
 }
 
 fn clash(what: Text, at: names.Place, other: names.Place): Opened
-    failed ⇔ false
 {
     Wrong(names.Problem { reason ≔ names.Duplicate, what ≔ what, at ≔ at, other ≔ [other], given ≔ [] })
 }
 
 fn place(path: Text, at: source.Pos): names.Place
-    failed ⇔ false
 {
     names.Place { file ≔ path, at ≔ at }
 }
@@ -35,7 +32,6 @@ impl fn open(files: Seq[File], roots: Seq[Text]): Opened {
 
 // path の i 以降が word とちょうど一致するか。
 fn restIs(path: Text, i: ℕ, word: Text, k: ℕ): Bool
-    failed ⇔ false
 {
     if k ∉ indices(word) then i + k ∉ indices(path)
     else if i + k ∉ indices(path) then false
@@ -44,7 +40,6 @@ fn restIs(path: Text, i: ℕ, word: Text, k: ℕ): Bool
 }
 
 fn ends(path: Text, word: Text, i: ℕ): Bool
-    failed ⇔ false
 {
     if restIs(path, i, word, 0) then true
     else if i ∈ indices(path) then ends(path, word, i + 1)
@@ -52,7 +47,6 @@ fn ends(path: Text, word: Text, i: ℕ): Bool
 }
 
 fn roleOf(path: Text): parser.Role
-    failed ⇔ false
 {
     if ends(path, ".spec.wh", 0) then parser.Header
     else if ends(path, ".entry.wh", 0) then parser.Entry
@@ -64,7 +58,6 @@ fn roleOf(path: Text): parser.Role
 
 // m.wh と m.wh/part.wh の m
 fn stem(path: Text, i: ℕ, out: Text): Text
-    failed ⇔ false
 {
     if i ∉ indices(path) then out
     else if path[i] = "/"[0] then out
@@ -75,7 +68,6 @@ fn stem(path: Text, i: ℕ, out: Text): Text
 }
 
 fn moduleOf(path: Text, role: parser.Role, platform: Text): Text
-    failed ⇔ false
 {
     if role = parser.Implementation then stem(path, 0, "") ++ ".spec.wh"
     else if role = parser.Entry then platform ++ ".platform.wh"
@@ -85,25 +77,20 @@ fn moduleOf(path: Text, role: parser.Role, platform: Text): Text
 // ファイルを読む
 
 fn needs(roots: Seq[Text]): Seq[Need]
-    failed ⇔ false
 ≔ seqs.map(roots, x ↦ Need { path ≔ x, source ≔ place(x, source.start()) })
 
 fn fileAt(files: Seq[File], path: Text): File or none
-    failed ⇔ false
 ≔ seqs.first(files, x ↦ x.path = path)
 
 fn loadedAt(files: Seq[Loaded], path: Text): Loaded or none
-    failed ⇔ false
 ≔ seqs.first(files, x ↦ x.path = path)
 
 fn hasFile(files: Seq[File], path: Text): Bool
-    failed ⇔ false
 {
     if let _: File ≔ fileAt(files, path) then true else false
 }
 
 fn load(files: Seq[File], queue: Seq[Need], i: ℕ, out: Seq[Loaded]): Opened
-    failed ⇔ false
 {
     if i ∉ indices(queue) then Files(out)
     else if let _: Loaded ≔ loadedAt(out, queue[i].path) then load(files, queue, i + 1, out)
@@ -114,7 +101,6 @@ fn load(files: Seq[File], queue: Seq[Need], i: ℕ, out: Seq[Loaded]): Opened
 }
 
 fn unreadable(reason: lexer.Reason): Text
-    failed ⇔ false
 {
     match reason {
         lexer.Encoding ↦ "encoding"
@@ -126,7 +112,6 @@ fn unreadable(reason: lexer.Reason): Text
 }
 
 fn read(files: Seq[File], f: File): Opened
-    failed ⇔ false
 {
     match parser.parse(roleOf(f.path), f.bytes) {
         parser.File(unit) ↦ arranged(files, f.path, unit)
@@ -136,7 +121,6 @@ fn read(files: Seq[File], f: File): Opened
 }
 
 fn arranged(files: Seq[File], path: Text, unit: parser.Unit): Opened
-    failed ⇔ false
 {
     let role: parser.Role ≔ roleOf(path)
     let start: names.Place ≔ place(path, source.start())
@@ -151,7 +135,6 @@ fn arranged(files: Seq[File], path: Text, unit: parser.Unit): Opened
 }
 
 fn imports(files: Seq[File], path: Text, role: parser.Role, uses: Seq[parser.Import], i: ℕ, out: Seq[Alias], more: Seq[Need]): Opened
-    failed ⇔ false
 {
     if i ∉ indices(uses) then Aliases(out, more)
     else
@@ -169,7 +152,6 @@ fn imports(files: Seq[File], path: Text, role: parser.Role, uses: Seq[parser.Imp
 }
 
 fn targetIn(aliases: Seq[Alias], name: Text, i: ℕ): Text or none
-    failed ⇔ false
 {
     if i ∉ indices(aliases) then none
     else if aliases[i].name = name then aliases[i].target
@@ -183,7 +165,6 @@ impl fn aliasOf(f: Loaded, name: Text): Text or none {
 // on と use の対応を調べ、プラットフォームが選んだエフェクトの修飾名を加える。
 
 fn link(files: Seq[Loaded], i: ℕ, out: Seq[Loaded]): Opened
-    failed ⇔ false
 {
     if i ∉ indices(files) then Files(out)
     else
@@ -198,24 +179,20 @@ fn link(files: Seq[Loaded], i: ℕ, out: Seq[Loaded]): Opened
 }
 
 fn platformOf(files: Seq[Loaded], path: Text): Text
-    failed ⇔ false
 {
     if let f: Loaded ≔ loadedAt(files, path) then f.platform else ""
 }
 
 fn aliasesOf(files: Seq[Loaded], platform: Text): Seq[Alias]
-    failed ⇔ false
 {
     if let f: Loaded ≔ loadedAt(files, platform ++ ".platform.wh") then f.aliases else []
 }
 
 // use した先は、on がないか同じ on を持つか。
 fn reaches(files: Seq[Loaded], f: Loaded): Bool
-    failed ⇔ false
 ≔ ¬seqs.any(f.aliases, x ↦ platformOf(files, x.target) ∉ {"", f.platform})
 
 fn effects(path: Text, given: Seq[Alias], i: ℕ, out: Seq[Alias]): Opened
-    failed ⇔ false
 {
     if i ∉ indices(given) then Aliases(out, [])
     else if ¬(ends(given[i].target, ".effect.wh", 0) ∨ ends(given[i].target, ".tx.wh", 0)) then effects(path, given, i + 1, out)
@@ -227,7 +204,6 @@ fn effects(path: Text, given: Seq[Alias], i: ℕ, out: Seq[Alias]): Opened
 // 宣言した名前
 
 fn symbolsFrom(files: Seq[Loaded], i: ℕ, out: Seq[Symbol]): Opened
-    failed ⇔ false
 {
     if i ∉ indices(files) then Symbols(out)
     else
@@ -236,7 +212,6 @@ fn symbolsFrom(files: Seq[Loaded], i: ℕ, out: Seq[Symbol]): Opened
 }
 
 fn declared(f: Loaded, i: ℕ, out: Seq[Symbol]): Opened
-    failed ⇔ false
 {
     if i ∉ indices(f.unit.declarations) then Symbols(out)
     else
@@ -245,7 +220,6 @@ fn declared(f: Loaded, i: ℕ, out: Seq[Symbol]): Opened
 }
 
 fn introduced(f: Loaded, d: tree.Tree, out: Seq[Symbol]): Opened
-    failed ⇔ false
 {
     match d {
         tree.Entity(name) ↦ joined(out, symbol(f, names.TypeName, name, Data))
@@ -266,7 +240,6 @@ fn introduced(f: Loaded, d: tree.Tree, out: Seq[Symbol]): Opened
 }
 
 fn symbol(f: Loaded, space: names.Space, name: lexer.Token, category: Category): Symbol
-    failed ⇔ false
 {
     Symbol {
         space ≔ space, module ≔ f.module, name ≔ name.spelling, category ≔ category
@@ -276,17 +249,14 @@ fn symbol(f: Loaded, space: names.Space, name: lexer.Token, category: Category):
 
 // 同じ範囲で重ねられるのは、関数どうしと証明どうしだけ。
 fn joined(out: Seq[Symbol], x: Symbol): Opened
-    failed ⇔ false
 {
     if let y: Symbol ≔ rival(out, x) then clash(x.name, x.at, y.at) else Symbols(out ++ [x])
 }
 
 fn rival(all: Seq[Symbol], x: Symbol): Symbol or none
-    failed ⇔ false
 ≔ seqs.first(all, y ↦ y.name = x.name ∧ y.space = x.space ∧ y.module = x.module ∧ ¬(y.category = x.category ∧ x.category ∈ {Function, Proof}))
 
 fn casesFrom(f: Loaded, cases: Seq[tree.Tree], i: ℕ, out: Seq[Symbol]): Opened
-    failed ⇔ false
 {
     if i ∉ indices(cases) then Symbols(out)
     else
@@ -295,7 +265,6 @@ fn casesFrom(f: Loaded, cases: Seq[tree.Tree], i: ℕ, out: Seq[Symbol]): Opened
 }
 
 fn caseOf(f: Loaded, x: tree.Tree, out: Seq[Symbol]): Opened
-    failed ⇔ false
 {
     match x {
         tree.Case(name, _) ↦ caseOf(f, name, out)
@@ -307,7 +276,6 @@ fn caseOf(f: Loaded, x: tree.Tree, out: Seq[Symbol]): Opened
 // エフェクトの操作
 
 fn operationsFrom(files: Seq[Loaded], symbols: Seq[Symbol], i: ℕ, out: Seq[Operation]): Opened
-    failed ⇔ false
 {
     if i ∉ indices(files) then Operations(out)
     else
@@ -316,7 +284,6 @@ fn operationsFrom(files: Seq[Loaded], symbols: Seq[Symbol], i: ℕ, out: Seq[Ope
 }
 
 fn operationsIn(f: Loaded, symbols: Seq[Symbol], i: ℕ, out: Seq[Operation]): Opened
-    failed ⇔ false
 {
     if i ∉ indices(f.unit.declarations) then Operations(out)
     else
@@ -325,7 +292,6 @@ fn operationsIn(f: Loaded, symbols: Seq[Symbol], i: ℕ, out: Seq[Operation]): O
 }
 
 fn operation(f: Loaded, symbols: Seq[Symbol], d: tree.Tree, out: Seq[Operation]): Opened
-    failed ⇔ false
 {
     match d {
         tree.Routine(_, tree.Operation(tree.Leaf(receiver), name), _, _, _) ↦
@@ -341,11 +307,9 @@ fn operation(f: Loaded, symbols: Seq[Symbol], d: tree.Tree, out: Seq[Operation])
 }
 
 fn isEffect(symbols: Seq[Symbol], module: Text, name: Text): Bool
-    failed ⇔ false
 ≔ seqs.any(symbols, x ↦ x.name = name ∧ x.module = module ∧ x.category ∈ {EffectType, LastingType})
 
 fn operationAt(all: Seq[Operation], module: Text, receiver: Text, name: Text): Operation or none
-    failed ⇔ false
 ≔ seqs.first(all, x ↦ x.name = name ∧ x.receiver = receiver ∧ x.module = module)
 
 impl fn hasOperation(p: Package, module: Text, receiver: Text, name: Text): Bool {
@@ -359,7 +323,6 @@ impl fn search(p: Package, f: Loaded, space: names.Space, module: Text, name: Te
 }
 
 fn searchFrom(all: Seq[Symbol], f: Loaded, space: names.Space, module: Text, name: Text, hidden: Bool, i: ℕ, last: Hit): Hit
-    failed ⇔ false
 {
     if i ∉ indices(all) then last
     else
@@ -375,5 +338,4 @@ impl fn declares(p: Package, space: names.Space, module: Text, name: Text): Bool
 }
 
 fn declaresFrom(all: Seq[Symbol], space: names.Space, module: Text, name: Text): Bool
-    failed ⇔ false
 ≔ seqs.any(all, x ↦ x.name = name ∧ x.space = space ∧ x.module = module)

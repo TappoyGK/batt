@@ -1,0 +1,22 @@
+// 後ろに加えていく表。枝ごとに別の要素を加えても、古い部分は写さずに分け合う。
+
+// 前の部分は old、後ろの短い部分は late。base は old の長さ。
+record Table[A] {
+    old: Seq[A]
+    base: ℕ
+    late: Seq[A]
+    recent: ℕ
+}
+
+fn at[A](t: Table[A], i: ℕ): A or none
+
+fn push[A](t: Table[A], x: A): Table[A]
+
+fn set[A](t: Table[A], i: ℕ, x: A): Table[A]
+
+// 条件に合う最初の要素の番号
+fn find[A](t: Table[A], test: fn(x: A): Bool
+): ℕ or none
+
+fn any[A](t: Table[A], test: fn(x: A): Bool
+): Bool

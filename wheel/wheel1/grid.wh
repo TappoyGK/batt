@@ -16,7 +16,6 @@ impl fn decimal(word: Text): ℚ {
 }
 
 fn literal(t: lexer.Token, sign: ℤ): Step
-    failed ⇔ false
 {
     if t.kind = lexer.Integer then positive("ℤ", sign × digits(t.spelling, 0, 0) ÷ 1)
     else if t.kind = lexer.Decimal then positive("ℚ", sign × decimal(t.spelling))
@@ -24,20 +23,17 @@ fn literal(t: lexer.Token, sign: ℤ): Step
 }
 
 fn positive(base: Text, size: ℚ): Step
-    failed ⇔ false
 {
     if size > 0.0 then Exact(base, size) else NotPositive
 }
 
 fn ratio(n: ℤ, d: ℤ): Step
-    failed ⇔ false
 {
     if d = 0 then ZeroDivisor else positive("ℚ", n ÷ d)
 }
 
 // b⁻ⁿ
 fn inverse(b: ℤ, n: ℤ): Step
-    failed ⇔ false
 {
     if b = 0 then ZeroDivisor
     else if n = 0 then NotPositive
@@ -45,13 +41,11 @@ fn inverse(b: ℤ, n: ℤ): Step
 }
 
 fn power(b: ℚ, n: ℤ, out: ℚ): ℚ
-    failed ⇔ false
 {
     if n ≤ 0 then out else power(b, n − 1, out × b)
 }
 
 fn whole(x: tree.Tree, sign: ℤ): ℤ
-    failed ⇔ false
 {
     match x {
         tree.Leaf(t) ↦ sign × digits(t.spelling, 0, 0)
@@ -62,7 +56,6 @@ fn whole(x: tree.Tree, sign: ℤ): ℤ
 
 // 小数点とほかの字を除いた数字の並びの値
 fn digits(word: Text, i: ℕ, out: ℤ): ℤ
-    failed ⇔ false
 {
     if i ∉ indices(word) then out
     else
@@ -72,7 +65,6 @@ fn digits(word: Text, i: ℕ, out: ℤ): ℤ
 
 // 小数点より後の字数
 fn places(word: Text, i: ℕ, seen: Bool, out: ℤ): ℤ
-    failed ⇔ false
 {
     if i ∉ indices(word) then out
     else places(word, i + 1, seen ∨ word[i] = "."[0], if seen then out + 1 else out)
@@ -80,11 +72,9 @@ fn places(word: Text, i: ℕ, seen: Bool, out: ℤ): ℤ
 
 // 上付き数字の並びの値
 fn exponent(word: Text, out: ℤ): ℤ
-    failed ⇔ false
 ≔ seqs.fold(word, out, (out, x) ↦ raised(x, out))
 
 fn raised(c: Char, out: ℤ): ℤ
-    failed ⇔ false
 {
     let Code(n) ≔ c
     if n = 185 then out × 10 + 1

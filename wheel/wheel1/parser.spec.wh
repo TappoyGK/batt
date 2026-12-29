@@ -21,4 +21,3 @@ type Parsed ≔ File(Unit) | Unreadable(lexer.Reason, source.Pos) | Unexpected(T
 
 // 仕様 03 のファイル一つ。誤りは最初に見つけた一件を返す。
 fn parse(role: Role, bytes: Seq[source.Byte]): Parsed
-    failed ⇔ false

@@ -21,10 +21,8 @@ type Term ≔
     | Unordered(Text, Seq[Term])   // 作用の上限と tx(…)。並びを問わない
 
 fn same(a: Term, b: Term): Bool
-    failed ⇔ false
 
 fn allSame(a: Seq[Term], b: Seq[Term]): Bool
-    failed ⇔ false
 
 record Place {
     file: Text
@@ -36,7 +34,7 @@ type Reason ≔
     | Duplicate | Unknown | NotPublic | Arity | WrongKind | Binder | ZeroDivisor | BadStep
     | Domain | EntryArguments | Operator
     | NoMatch | Ambiguous | TypeMismatch | NeedType | NeedEq | NeedValue | NoAbsence | MayFail | MayLeave
-    | Arguments | BadPattern | LeavesOut | Unused | Unsupported
+    | Arguments | BadPattern | LeavesOut | Unused | Unproven | Unsupported
     | Membership | Contract | Assertion | Circular | NeedsItself
     | Permission | Effects
     | MissingImpl | MissingMarker | UndeclaredImpl | Mismatch

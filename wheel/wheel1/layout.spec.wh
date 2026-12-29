@@ -1,6 +1,7 @@
 use code
 use names
 use scope
+use uniform
 
 // 生成する C で使う型と文字列。使うものだけを先に集め、番号を振る。
 
@@ -28,6 +29,7 @@ record Kind {
     own: Bool
 }
 
+// grown は、型引数が伸びる型。recasts は、表し方を変える組。boxes は、any の中身になる型。
 // closures は、値にした関数。渡しておく値は除く。
 // tests は、全要素の所属を調べる関数が要る列の型。要素の型が先に来る。
 record Layout {
@@ -39,6 +41,14 @@ record Layout {
     literals: Seq[Text]
     tests: Seq[names.Term]
     closures: Seq[code.Value]
+    grown: Seq[uniform.Spot]
+    recasts: Seq[Recast]
+    boxes: Seq[names.Term]
+}
+
+record Recast {
+    from: names.Term
+    to: names.Term
 }
 
 // 関数の型の形の部分
@@ -49,39 +59,28 @@ record Shape {
 }
 
 fn functionOf(ty: names.Term): Shape
-    failed ⇔ false
 
 type Arranged ≔ Ready(Layout) | Impossible(code.Function, names.Term)
 
 fn arrange(definitions: Seq[scope.Definition], subsets: Seq[code.Subset], derived: Seq[code.Derived], functions: Seq[code.Function]): Arranged
-    failed ⇔ false
 
 // 集めた型の中から探す。
 fn kindOf(l: Layout, ty: names.Term): Kind
-    failed ⇔ false
 
 // 同じ C の型を使う種類のうち、その型を宣言するもの
 fn ownerOf(l: Layout, ty: names.Term): Kind
-    failed ⇔ false
 
 fn literalAt(l: Layout, word: Text): ℕ
-    failed ⇔ false
 
 fn testAt(l: Layout, ty: names.Term): ℕ
-    failed ⇔ false
 
 fn subsetAt(l: Layout, ty: names.Term): ℕ
-    failed ⇔ false
 
 fn derivedAt(l: Layout, ty: names.Term, field: Text): ℕ
-    failed ⇔ false
 
 fn setOf(item: names.Term): names.Term
-    failed ⇔ false
 
 fn itemOf(ty: names.Term): names.Term or none
-    failed ⇔ false
 
 // 出口を選ぶ変数の型 Node("exit", [T]) なら、T
 fn exitOf(ty: names.Term): names.Term or none
-    failed ⇔ false

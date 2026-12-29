@@ -1,0 +1,31 @@
+use seqs
+
+impl fn at[A](t: Table[A], i: ℕ): A or none
+≔ if i < t.base then (if i ∈ indices(t.old) then t.old[i] else none)
+    else if i − t.base ∈ indices(t.late) then t.late[i − t.base] else none
+
+// 枝で写すのは late だけなので、長くなったら old へ移す。
+impl fn push[A](t: Table[A], x: A): Table[A]
+≔ if t.recent < 64 then t with { late ≔ t.late ++ [x], recent ≔ t.recent + 1 }
+    else Table { old ≔ t.old ++ t.late, base ≔ t.base + t.recent, late ≔ [x], recent ≔ 1 }
+
+impl fn set[A](t: Table[A], i: ℕ, x: A): Table[A]
+≔ if i < t.base then t with { old ≔ replaced(t.old, i, x) }
+    else t with { late ≔ replaced(t.late, i − t.base, x) }
+
+fn replaced[A](xs: Seq[A], k: ℕ, x: A): Seq[A]
+≔ [if i = k then x else xs[i] | i ∈ indices(xs)]
+
+impl fn find[A](t: Table[A], test: fn(x: A): Bool
+): ℕ or none
+{
+    let i: ℕ ≔ seqs.position(t.old, test)
+    if i ∈ indices(t.old) then i
+    else
+        let j: ℕ ≔ seqs.position(t.late, test)
+        if j ∈ indices(t.late) then t.base + j else none
+}
+
+impl fn any[A](t: Table[A], test: fn(x: A): Bool
+): Bool
+≔ seqs.any(t.old, test) ∨ seqs.any(t.late, test)

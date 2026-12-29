@@ -8,14 +8,12 @@ impl fn decimal(n: ℕ): Text {
 
 // n 以下で最大の 10 の冪
 fn unitOf(n: ℕ, unit: ℕ): ℕ
-    failed ⇔ false
 {
     if unit × 10 > n then unit else unitOf(n, unit × 10)
 }
 
 // unit の桁から順に書く。next は次の桁の単位を、小さい冪から数え直して求める。
 fn digitsFrom(n: ℕ, unit: ℕ, out: Text): Text
-    failed ⇔ false
 {
     let d: Digit ≔ timesIn(n, unit, 0)
     let next: ℕ ≔ below(unit, 1)
@@ -25,19 +23,16 @@ fn digitsFrom(n: ℕ, unit: ℕ, out: Text): Text
 }
 
 fn timesIn(n: ℕ, unit: ℕ, d: Digit): Digit
-    failed ⇔ false
 {
     if d ≥ 9 ∨ unit × (d + 1) > n then d else timesIn(n, unit, d + 1)
 }
 
 fn below(unit: ℕ, x: ℕ): ℕ
-    failed ⇔ false
 {
     if x × 10 ≥ unit then x else below(unit, x × 10)
 }
 
 fn digit(d: Digit): Text
-    failed ⇔ false
 {
     let all: Text ≔ "0123456789"
     [all[d]]
@@ -52,7 +47,6 @@ impl fn quoted(s: Text): Text {
 }
 
 fn quotedFrom(s: Text, i: ℕ, out: Text): Text
-    failed ⇔ false
 {
     if i ∉ indices(s) then out ++ "\""
     else if s[i] = "\""[0] ∨ s[i] = "\\"[0] then quotedFrom(s, i + 1, out ++ "\\" ++ [s[i]])
@@ -64,7 +58,6 @@ impl fn moduleOf(path: Text): Text {
 }
 
 fn stemFrom(path: Text, i: ℕ, out: Text): Text
-    failed ⇔ false
 {
     if i ∉ indices(path) then out
     else if path[i] = "."[0] then out
@@ -76,11 +69,9 @@ impl fn isPlain(s: Text): Bool {
 }
 
 fn plainFrom(s: Text): Bool
-    failed ⇔ false
 ≔ seqs.all(s, x ↦ isPlainCode(codeOf(x)))
 
 fn isPlainCode(n: ℕ): Bool
-    failed ⇔ false
 {
     (n ≥ 48 ∧ n ≤ 57) ∨ (n ≥ 65 ∧ n ≤ 90) ∨ n = 95 ∨ (n ≥ 97 ∧ n ≤ 122)
 }
@@ -95,7 +86,6 @@ impl fn bodyOf(module: Text, file: Text): Text {
 }
 
 fn isEntry(path: Text, i: ℕ): Bool
-    failed ⇔ false
 {
     if i ∉ indices(path) then false
     else if path[i] = "."[0] then sameFrom(path, ".entry.wh", i, 0)
@@ -103,7 +93,6 @@ fn isEntry(path: Text, i: ℕ): Bool
 }
 
 fn sameFrom(path: Text, end: Text, i: ℕ, k: ℕ): Bool
-    failed ⇔ false
 {
     if i ∉ indices(path) then k ∉ indices(end)
     else if k ∉ indices(end) then false
