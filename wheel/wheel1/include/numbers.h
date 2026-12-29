@@ -9,7 +9,12 @@
 typedef struct { bool negative; size_t len; const uint32_t *digits; } Wheel_Digits;
 typedef struct { int64_t small; const Wheel_Digits *large; } Wheel_Int;
 
+// A rational number. From C it can have a common divisor or a negative denominator, but no denominator of zero.
+// To C it has no common divisor, and the denominator is positive.
+typedef struct { Wheel_Int numerator; Wheel_Int denominator; } Wheel_Rational;
+
 typedef struct { bool failed, defined; Wheel_Int value; } Wheel_Int__Exit;
+typedef struct { bool failed, defined; Wheel_Rational value; } Wheel_Rational__Exit;
 typedef struct { bool failed, defined; bool value; } Wheel_Bool__Exit;
 
 // An integer whose declared bounds fit is the narrowest of these types, unsigned if it is never negative.

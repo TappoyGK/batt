@@ -5,7 +5,7 @@
 - 設計側の四例: 生成したヘッダーとプログラムを、設計側の check.py に渡して照合する。
 - 無作為な入口: 二つの実体と五つの操作を使う本体を作り、操作の列と出口を、このファイルの Run で計算した答えと比べる。
   操作の答えは乱数から決め、C の提供者と Run が同じ規則で作る。
-- 手で決めた例: 位置による受理と拒否、ヘッダー、実体の入れ替わる繰り返し、契約違反と提供者の違反での停止、
+- 手で決めた例: 位置による受理と拒否、有理数と刻みの受け渡し、ヘッダー、実体の入れ替わる繰り返し、契約違反と提供者の違反での停止、
   入れ子の呼び出し、複数のスレッド、メモリ。
 
 どれも最適化の有無と、Clang の設定を変えて試す。環境変数 SEED で無作為な入口を変える。
@@ -711,6 +711,139 @@ int main(int argc, char **argv) {
 """
 
 
+FRACTIONS = {
+    "io.effect.wh": """effect Io
+type Part ≔ 2⁻³ × ℤ
+type Even ≔ 2 × ℤ
+type Low ≔ { x ∈ Part | x < 1.0 }
+type Pair ≔ Two(ℚ, Seq[ℚ]) | Zero
+fn Io!get(p: ℚ): ℚ or none
+    failed ⇔ false
+fn Io!part(p: Part): Part
+    failed ⇔ false
+fn Io!pair(p: Pair): Pair
+    failed ⇔ false
+fn Io!even(p: Seq[Even]): Seq[Even]
+    failed ⇔ false
+""",
+    "host.platform.wh": """use io
+
+entry fn get(a: io.Io; x: ℚ): ℚ or none !{a!get}
+    failed ⇔ false
+entry fn part(a: io.Io; x: io.Part): io.Part !{a!part}
+    failed ⇔ false
+entry fn pair(a: io.Io; p: io.Pair): io.Pair !{a!pair}
+    failed ⇔ false
+entry fn even(a: io.Io; xs: Seq[io.Even]): Seq[io.Even] !{a!even}
+    failed ⇔ false
+entry fn low(x: io.Low): io.Low
+    failed ⇔ false
+entry fn square(x: ℚ): ℚ
+    failed ⇔ false
+entry fn whole(n: ℤ): ℚ
+    failed ⇔ false
+""",
+    "main.entry.wh": """on host
+
+impl fn get(a: io.Io; x: ℚ): ℚ or none !{a!get} {
+    if let y: ℚ ≔ a!get(x) then y + 1 else none
+}
+impl fn part(a: io.Io; x: io.Part): io.Part !{a!part} { a!part(x) }
+impl fn pair(a: io.Io; p: io.Pair): io.Pair !{a!pair} { a!pair(p) }
+impl fn even(a: io.Io; xs: Seq[io.Even]): Seq[io.Even] !{a!even} { a!even(xs) }
+impl fn low(x: io.Low): io.Low ≔ x
+impl fn square(x: ℚ): ℚ ≔ x × x
+impl fn whole(n: ℤ): ℚ ≔ n ÷ 1
+""",
+}
+RATIONALS = r"""
+#include "host.platform.h"
+#include "platform.h"
+#include <assert.h>
+#include <stdlib.h>
+#include <string.h>
+struct Wheel_io_Io { Wheel_Rational next; bool absent; Wheel_Int even; };
+static Wheel_Rational q(int64_t a, int64_t b) { return (Wheel_Rational){ { .small = a }, { .small = b } }; }
+static bool same(Wheel_Rational a, int64_t top, int64_t bottom) {
+    return a.numerator.large == nullptr && a.denominator.large == nullptr && a.numerator.small == top && a.denominator.small == bottom;
+}
+Wheel_Rational__Exit Wheel_io_Io_get(Wheel_Allocator *allocator, Wheel_io_Io *self, Wheel_Rational v0) {
+    (void)allocator, (void)v0;
+    // 値のないときの value は分母が 0 のまま
+    return self->absent ? (Wheel_Rational__Exit){} : (Wheel_Rational__Exit){ false, true, self->next };
+}
+Wheel_Rational__Exit Wheel_io_Io_part(Wheel_Allocator *allocator, Wheel_io_Io *self, Wheel_Rational v0) {
+    (void)allocator, (void)v0;
+    return (Wheel_Rational__Exit){ false, true, self->next };
+}
+Wheel_io_Pair__Exit Wheel_io_Io_pair(Wheel_Allocator *allocator, Wheel_io_Io *self, Wheel_io_Pair v0) {
+    (void)self;
+    if (v0.tag == Wheel_io_Pair__Case_Zero) return (Wheel_io_Pair__Exit){ false, true, v0 };
+    assert(same(v0.as_Two.p0, -1, 3) && v0.as_Two.p1.len == 2 && same(v0.as_Two.p1.items[0], 0, 1) && same(v0.as_Two.p1.items[1], 7, 1));
+    Wheel_Rational *items = Wheel_Allocator__alloc(allocator, 1, sizeof *items);
+    items[0] = q(-4, -6);
+    return (Wheel_io_Pair__Exit){ false, true, { Wheel_io_Pair__Case_Two, { { q(5, -10), { 1, items } } } } };
+}
+Wheel__Seq__Int__Exit Wheel_io_Io_even(Wheel_Allocator *allocator, Wheel_io_Io *self, Wheel__Seq__Int v0) {
+    Wheel_Int *items = Wheel_Allocator__alloc(allocator, v0.len, sizeof *items);
+    for (size_t i = 0; i < v0.len; i++) items[i] = self->even;
+    return (Wheel__Seq__Int__Exit){ false, true, { v0.len, items } };
+}
+int main(int argc, char **argv) {
+    Wheel_Allocator *m = Wheel_Allocator__create();
+    Wheel_io_Io a = { .next = q(6, 16) };
+    if (argc == 2) {
+        switch (atoi(argv[1])) {
+            case 0: Wheel_host__Entry_square(m, q(1, 0)); break;
+            case 1: a.next = q(0, 0), Wheel_host__Entry_get(m, &a, q(1, 1)); break;
+            case 2: Wheel_host__Entry_part(m, &a, q(1, 3)); break;
+            case 3: a.next = q(1, 3), Wheel_host__Entry_part(m, &a, q(1, 8)); break;
+            case 4: Wheel_host__Entry_low(m, q(9, 8)); break;
+            case 5: a.even.small = 3, Wheel_host__Entry_even(m, &a, (Wheel__Seq__Int){ 1, &(Wheel_Int){ .small = 2 } }); break;
+            case 6: Wheel_host__Entry_even(m, &a, (Wheel__Seq__Int){ 1, &(Wheel_Int){ .small = 1 } }); break;
+        }
+        return 0;
+    }
+    assert(same(Wheel_host__Entry_get(m, &a, q(1, 2)).value, 11, 8));
+    a.absent = true;
+    Wheel_Rational__Exit none = Wheel_host__Entry_get(m, &a, q(1, 2));
+    assert(!none.failed && !none.defined);
+    assert(same(Wheel_host__Entry_part(m, &a, q(-6, -16)).value, 3, 8));
+    assert(same(Wheel_host__Entry_low(m, q(6, -16)).value, -3, 8));
+    assert(same(Wheel_host__Entry_whole(m, (Wheel_Int){ .small = -9 }).value, -9, 1));
+    assert(same(Wheel_host__Entry_square(m, q(0, -5)).value, 0, 1) && same(Wheel_host__Entry_square(m, q(6, -18)).value, 1, 9));
+    assert(same(Wheel_host__Entry_square(m, q(INT64_MIN, INT64_MIN)).value, 1, 1));
+    Wheel_io_Pair__Exit two = Wheel_host__Entry_pair(m, &a, (Wheel_io_Pair){ Wheel_io_Pair__Case_Two, { { q(6, -18), { 2, (Wheel_Rational[]){ q(0, 9), q(14, 2) } } } } });
+    assert(same(two.value.as_Two.p0, -1, 2) && two.value.as_Two.p1.len == 1 && same(two.value.as_Two.p1.items[0], 2, 3));
+    assert(Wheel_host__Entry_pair(m, &a, (Wheel_io_Pair){ .tag = Wheel_io_Pair__Case_Zero }).value.tag == Wheel_io_Pair__Case_Zero);
+    a.even.small = 8;
+    assert(Wheel_host__Entry_even(m, &a, (Wheel__Seq__Int){ 1, &(Wheel_Int){ .small = 2 } }).value.items[0].small == 8);
+    // 10^18/7 の二乗。引数を壊し、ほかの呼び出しをした後も使える。
+    uint32_t digits[] = { 0, 0, 1 };
+    Wheel_Digits large = { false, 3, digits };
+    Wheel_Rational big = Wheel_host__Entry_square(m, (Wheel_Rational){ { .large = &large }, { .small = 7 } }).value;
+    memset(digits, 0, sizeof digits);
+    for (int i = 0; i < 1000; i++) Wheel_host__Entry_square(m, q(i, 7));
+    const Wheel_Digits *d = big.numerator.large;
+    assert(d != nullptr && !d->negative && d->len == 5 && d->digits[4] == 1 && big.denominator.small == 49);
+    for (int i = 0; i < 4; i++) assert(d->digits[i] == 0);
+    Wheel_Allocator__destroy(m);
+}
+"""
+
+
+def rationals(wheel, base, k):
+    """有理数と刻み: 約分と符号、分母 0 と刻みの外での停止、値のない出口、多倍長の結果の寿命。"""
+    options, flags = WAYS[k]
+    program = compiled(wheel, write(base / f"rationals{k}", FRACTIONS), RATIONALS, base / f"rationals{k}.out", options, flags)
+    done = asked(program)
+    need(done[0] == 0, "rationals", *done)
+    for i, why in enumerate(["denominator of zero"] * 2 + ["", "multiple of the step", "", "multiple of the step", ""]):
+        code, _, error = asked(program, i)
+        need(code not in (0, 1) and why in error and "runtime error" not in error, f"rationals {i}", code, error)
+    return Counter(rationals=8)
+
+
 def life(wheel, base, k):
     options, flags = WAYS[k]
     folder = write(base / f"life{k}", SWAP)
@@ -746,6 +879,7 @@ def main():
         need(done[0] == 0, done[2])
         jobs = [pool.submit(places, wheel, base), pool.submit(headers, wheel, base), pool.submit(refused, wheel, base),
                 *[pool.submit(design, wheel, base, k) for k in range(len(WAYS))], *[pool.submit(life, wheel, base, k) for k in range(len(WAYS))],
+                *[pool.submit(rationals, wheel, base, k) for k in range(len(WAYS))],
                 *[pool.submit(at_random, wheel, base, k, seed) for k in range(PACKAGES)]]
         total = Counter()
         for job in jobs:

@@ -309,8 +309,18 @@ fn added(r: Routine, out: Seq[Routine]): Stage
 {
     if r.about.name ∈ {"+", "−"} ∧ ¬isOperator(r) then failure(names.Operator, r.about.name, r.about.at, [])
     else if let y: Routine ≔ partner(out, r, r.way) then failure(names.Duplicate, r.about.name, r.about.at, [y.about.at])
+    else if let y: Routine ≔ sameEntry(out, r) then failure(names.Duplicate, r.about.name, r.about.at, [y.about.at])
     else Routines(out ++ [r])
 }
+
+// 入口は、引数の型が違っても同じ名前では宣言できない。C での名前は、モジュールと入口の名前だけで決まる。
+fn sameEntry(all: Seq[Routine], r: Routine): Routine or none
+    failed ⇔ false
+≔ if isEntry(r) then seqs.first(all, x ↦ isEntry(x) ∧ x.about.module = r.about.module ∧ x.about.name = r.about.name) else none
+
+fn isEntry(r: Routine): Bool
+    failed ⇔ false
+≔ ¬r.proves ∧ r.way = Declaration ∧ r.within.file.role = parser.Platform
 
 // 名前と二つの入力列が等しい宣言
 fn partner(all: Seq[Routine], r: Routine, way: Way): Routine or none

@@ -66,6 +66,13 @@
 }
 [[maybe_unused]] static inline Wheel_Int wh_out_int(wh_int a) { return wh_is_big(a) ? wh_out_big(a) : (Wheel_Int){ .small = a.small }; }
 
+[[maybe_unused]] static wh_ratio wh_in_ratio(Wheel_Rational a) {
+    const wh_int top = wh_in_int(a.numerator), bottom = wh_in_int(a.denominator);
+    if (wh_equal_int(bottom, wh_small(0))) wh_stop("a rational number from C has a denominator of zero");
+    return wh_ratio_from(top, bottom);
+}
+[[maybe_unused]] static Wheel_Rational wh_out_ratio(wh_ratio a) { return (Wheel_Rational){ wh_out_int(a.top), wh_out_int(a.bottom) }; }
+
 // The numbers of a sequence. A block of them is carried at once, and again one by one if some do not fit in a word.
 enum { WH_BLOCK = 64 };
 [[maybe_unused]] static void wh_in_ints(wh_int *items, const Wheel_Int *a, size_t len, bool natural) {
@@ -149,6 +156,7 @@ enum { WH_BLOCK = 64 };
     memcpy(b->limb, from->limb, b->len * sizeof *b->limb);
     return wh_normal(b);
 }
+[[maybe_unused]] static wh_ratio wh_clone_ratio(wh_ratio a) { return (wh_ratio){ wh_clone_int(a.top), wh_clone_int(a.bottom) }; }
 
 // Of a sequence or a set.
 #define WH_CLONE(N, T, K) \

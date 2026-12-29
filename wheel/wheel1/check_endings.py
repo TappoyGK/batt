@@ -56,6 +56,11 @@ add("pre の停止", P, "impl fn g(n: ℤ): ℤ ≔ n\nimpl fn f(n: ℤ): ℤ �
 add("pre の停止を呼ぶ側で示せない", P+"fn h(n: ℤ): ℤ"+F, "impl fn g(n: ℤ): ℤ ≔ g(n + 1)\nimpl fn f(n: ℤ): ℤ ≔ n\nimpl fn h(n: ℤ): ℤ ≔ f(n)\n", "unsupported")
 add("pre の停止を引き継ぐ", P+"fn h(n: ℤ): ℤ"+F+"    pre g(n)↓\n", "impl fn g(n: ℤ): ℤ ≔ g(n + 1)\nimpl fn f(n: ℤ): ℤ ≔ n\nimpl fn h(n: ℤ): ℤ ≔ f(n)\n", "accept")
 add("別の引数の停止", P+"fn h(n: ℤ): ℤ"+F+"    pre g(n)↓\n", "impl fn g(n: ℤ): ℤ ≔ g(n + 1)\nimpl fn f(n: ℤ): ℤ ≔ n\nimpl fn h(n: ℤ): ℤ ≔ f(n + 1)\n", "unsupported")
+K = "impl fn f(n: ℤ): ℤ ≔ g(h, n)\nfn h(n: ℤ): ℤ"+F+"≔ {}\nfn g(k: fn(n: ℤ): ℤ failed ⇔ false, n: ℤ): ℤ"+F+"    pre k(n)↓\n≔ {}\n"
+add("受け取った関数の停止", "fn f(n: ℤ): ℤ"+F, K.format("n + 1", "k(n)"), "accept")
+add("受け取った関数が止まらない", "fn f(n: ℤ): ℤ"+F, K.format("h(n + 1)", "k(n)"), "unsupported")
+add("受け取った関数の停止を引き継ぐ", "fn f(n: ℤ): ℤ"+F, K.format("n", "j(k, n)")+"fn j(k: fn(n: ℤ): ℤ failed ⇔ false, n: ℤ): ℤ"+F+"    pre k(n)↓\n≔ k(n)\n", "accept")
+add("受け取った関数の別の引数の停止", "fn f(n: ℤ): ℤ"+F, K.format("n", "j(k, n + 1)")+"fn j(k: fn(n: ℤ): ℤ failed ⇔ false, n: ℤ): ℤ"+F+"    pre k(n)↓\n≔ k(n)\n", "unsupported")
 L = "fn len[T](xs: Seq[T]): ℕ"+F+"    post result = ∑(i ∈ indices(xs)) 1\n"+"fn tail[T](xs: Seq[T]): Seq[T]\n    pre len(xs) > 0"+F+"    post len(result) = len(xs) − 1\nfn merge(a: Seq[ℕ], b: Seq[ℕ]): Seq[ℕ]"+F+"proof p(a: Seq[ℕ], b: Seq[ℕ])\n    post merge(a, b)↓\n"
 M = '''impl fn len[T](xs: Seq[T]): ℕ ≔ ∑(i ∈ indices(xs)) 1
 impl fn tail[T](xs: Seq[T]): Seq[T] ≔ from(xs, 1, [])

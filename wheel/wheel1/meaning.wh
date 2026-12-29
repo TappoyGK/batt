@@ -6818,6 +6818,10 @@ fn endsPlainly(c: Context, x: typed.Expr, p: Path): Step
                         let v: facts.Valued ≔ facts.build(q.known, facts.Ends(target), valuesOf(xs))
                         condition(knowing(q, v.facts), facts.Is(v.value, true), code.Truth(false))
                     else Wrong(problem)
+                typed.Invokes(_, _) ↦
+                    let Many(xs, q) ≔ appliedTo(c, x, p)?
+                    let v: facts.Valued ≔ facts.build(q.known, facts.Ends(walk.applied()), valuesOf(xs))
+                    condition(knowing(q, v.facts), facts.Is(v.value, true), code.Truth(false))
                 _ ↦ Wrong(problem)
             }
         _ ↦ unsupported(c, "↓", x.at)
@@ -6855,8 +6859,37 @@ fn endsIn(c: Context, x: typed.Expr, p: Path): Step
                     if hasEnded(s, target, valuesOf(xs)) then truth(s, true, code.Truth(true))
                     else unsupported(c, "a call in a proof that no public proof of its module shows to end", x.at)
             else unsupported(c, "this call", x.at)
+        typed.Invokes(_, _) ↦
+            let Many(xs, q) ≔ appliedTo(c, x, p)?
+            let args: Seq[ℕ] ≔ valuesOf(xs)
+            if hasEnded(q, walk.applied(), args) then truth(q, true, code.Truth(true))
+            else if c.mode = Assuming then truth(ending(q, walk.applied(), args), true, code.Truth(true))
+            else if 0 ∉ indices(xs) then unsupported(c, "this call", x.at)
+            else match xs[0].term {
+                // 名前で選んだ関数なら、その関数の停止を調べる。
+                code.Closure(_, target, _, held) ↦
+                    if 0 ∈ indices(held) then unsupported(c, "a proof that a call of this function value ends", x.at)
+                    else
+                        let named: typed.Expr ≔ x with { kind ≔ typed.CallOf(target), parts ≔ [x.parts[i] | i ∈ indices(x.parts) ∧ i > 0] }
+                        let One(_, s) ≔ endsIn(c, named, q)?
+                        truth(ending(s, walk.applied(), args), true, code.Truth(true))
+                _ ↦ unsupported(c, "a proof that a call of this function value ends", x.at)
+            }
         _ ↦ unsupported(c, "↓ of anything but a call", x.at)
     }
+}
+
+// 関数の値と、それに渡す実引数
+fn appliedTo(c: Context, x: typed.Expr, p: Path): Step
+    failed ⇔ false
+{
+    let One(f, q) ≔ eval(c, part(x, 0), p)?
+    let k: facts.Class ≔ facts.classOf(q.known, f.value)
+    if let s: Promised ≔ promisedFrom(c, k.types, 0, q) then
+        let skipped: ℕ ≔ countGots(s.ahead, 0) + countTerms(s.effects)
+        let Many(xs, r) ≔ received(c, [x.parts[i] | i ∈ indices(x.parts) ∧ i > 0], s.values, "argument", 0, q, s.ahead ++ receivers(s.effects))?
+        Many([f] ++ [xs[i] | i ∈ indices(xs) ∧ i ≥ skipped], r)
+    else unsupported(c, "calling this function", x.at)
 }
 
 fn hasEnded(p: Path, target: names.Place, args: Seq[ℕ]): Bool

@@ -208,8 +208,8 @@ FEATURES = [
           more="impl proof p(n: ℕ) {\n    assert n ≥ 0\n}\nimpl proof p(b: Bool) {\n    assert b ∨ ¬b\n}\n")]),
     ("04§4", "同名の関数を値として選ぶ", [
         f("n: ℤ", "ℤ", "{\n    let h: fn(x: ℤ): ℤ failed ⇔ false ≔ g\n    h(n)\n}", ("5", "ret 5"), more="fn g(n: ℤ): ℤ\n    failed ⇔ false\n≔ n\nfn g(b: Bool): ℤ\n    failed ⇔ false\n≔ 0\n")]),
-    ("04§4", "同名の入口", [
-        files(sys_platform="entry fn go(n: ℤ): ℤ\nentry fn go(b: Bool): ℤ\n", main_entry="on sys\n\nimpl fn go(n: ℤ): ℤ ≔ n\nimpl fn go(b: Bool): ℤ ≔ 0\n")]),
+    ("04§4", "同名の入口の拒否", [
+        files(sys_platform="entry fn go(n: ℤ): ℤ\nentry fn go(b: Bool): ℤ\n", main_entry="on sys\n\nimpl fn go(n: ℤ): ℤ ≔ n\nimpl fn go(b: Bool): ℤ ≔ 0\n", want="reject")]),
 
     # 05 型と所属
     ("05§2", "期待型から決まる型引数", [
@@ -418,7 +418,9 @@ FEATURES = [
         f("n: ℕ", "ℕ", "if n = 0 then 0 else f(n − 1)", public="proof p(n: ℕ)\n    post f(n)↓\n", more="impl proof p(n: ℕ) {\n    if n = 0 then assert true else p(n − 1)\n}\n"),
         f("n: ℤ", "ℤ", "g(E(L, n))", types="type T ≔ L | E(T, ℤ)\n", public="fn g(t: T): ℤ\n    failed ⇔ false\nproof p(t: T)\n    post g(t)↓\n",
           more="impl fn g(t: T): ℤ {\n    match t {\n        L ↦ 0\n        E(a, n) ↦ g(a) + n\n    }\n}\nimpl proof p(t: T) {\n    assert true\n}\n"),
-        f("n: ℤ", "ℤ", "g(h, n)", more="fn h(n: ℤ): ℤ\n    failed ⇔ false\n≔ n\nfn g(k: fn(n: ℤ): ℤ failed ⇔ false, n: ℤ): ℤ\n    failed ⇔ false\n    pre k(n)↓\n≔ k(n)\n")]),
+        f("n: ℤ", "ℤ", "g(h, n)", more="fn h(n: ℤ): ℤ\n    failed ⇔ false\n≔ n\nfn g(k: fn(n: ℤ): ℤ failed ⇔ false, n: ℤ): ℤ\n    failed ⇔ false\n    pre k(n)↓\n≔ k(n)\n"),
+        f("n: ℤ", "ℤ", "g(h, n)", ("3", "ret 3"), more="fn h(n: ℤ): ℤ\n    failed ⇔ false\n≔ n\nfn g(k: fn(n: ℤ): ℤ failed ⇔ false, n: ℤ): ℤ\n    failed ⇔ false\n    pre k(n)↓\n≔ j(k, n)\n"
+          "fn j(k: fn(n: ℤ): ℤ failed ⇔ false, n: ℤ): ℤ\n    failed ⇔ false\n    pre k(n)↓\n≔ k(n)\n")]),
     ("08§3", "帰納法による証明", [
         f("n: ℕ", "ℕ", "if n = 0 then 0 else f(n − 1) + 2", public="proof p(n: ℕ)\n    post f(n) = n × 2\n",
           more="impl proof p(n: ℕ) {\n    if n = 0 then assert f(n) = 0 else p(n − 1)\n}\n")]),

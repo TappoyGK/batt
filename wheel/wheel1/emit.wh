@@ -2831,6 +2831,7 @@ fn crossingIn(p: meaning.Program, xs: Seq[names.Term], i: ℕ, out: Seq[names.Te
         border.Cases(ys) ↦ crossingIn(p, xs, i + 1, crossingIn(p, partTypes(ys, []), 0, out ++ [xs[i]]))
         border.Hidden ↦ crossingIn(p, xs, i + 1, out ++ [xs[i]])
         border.Ranged(_, _, _) ↦ crossingIn(p, xs, i + 1, out ++ [xs[i]])
+        border.Stepped(_) ↦ crossingIn(p, xs, i + 1, out ++ [xs[i]])
         _ ↦ crossingIn(p, xs, i + 1, out)
     }
 }
@@ -2948,6 +2949,8 @@ fn carrier(c: Context, p: meaning.Program, xs: Seq[names.Term], ty: names.Term, 
         border.PlainText ↦ way ++ keyOf(c, textType())
         border.Truth ↦ ""
         border.Whole(natural) ↦ if natural ∧ way = "wh_in_" then "wh_in_natural" else way ++ "int"
+        border.Rational ↦ way ++ "ratio"
+        border.Stepped(base) ↦ if way = "wh_in_" then way ++ "b" ++ spelling.decimal(numberOf(xs, ty)) else carrier(c, p, xs, names.Word(base), way)
         _ ↦ way ++ "b" ++ spelling.decimal(numberOf(xs, ty))
     }
 }
@@ -2974,6 +2977,7 @@ fn carrierHeads(c: Context, p: meaning.Program, xs: Seq[names.Term], i: ℕ, out
     if i ∉ indices(xs) then out
     else match border.carried(p, xs[i]) {
         border.Placed(_) ↦ carrierHeads(c, p, xs, i + 1, line(out, 0, outHead(c, p, xs[i], i) ++ ";"))
+        border.Stepped(_) ↦ carrierHeads(c, p, xs, i + 1, line(out, 0, inHead(c, p, xs[i], i) ++ ";"))
         border.Hidden ↦
             let name: Text ≔ border.typeName(xs[i])
             let held: Text ≔ line(out, 0, "struct " ++ name ++ "__Value { " ++ typeNamed(insideKind(c, p, xs[i]).key) ++ " value; };")
@@ -3050,6 +3054,10 @@ fn carriersOf(c: Context, p: meaning.Program, xs: Seq[names.Term], ty: names.Ter
                         "if (!wh_is_index(a.items[i].key, a.len)) wh_stop(\"a result for C has a key that is no position\");"), 2,
                         "items[a.items[i].key.small] = " ++ one ++ "(a.items[i].value);"), 1, "}")
             line(line(given, 1, "return (" ++ name ++ "){ a.len, items };"), 0, "}")
+        border.Stepped(base) ↦
+            let made: Text ≔ line(taking, 1, typeNamed(key) ++ " n = " ++ carrier(c, p, xs, names.Word(base), "wh_in_") ++ "(a);")
+            let test: Text ≔ line(made, 1, "if (!" ++ member(c, ty, "n") ++ ") wh_stop(\"a number from C is not a multiple of the step it is declared with\");")
+            line(line(test, 1, "return n;"), 0, "}")
         border.Ranged(width, low, high) ↦
             let test: Text ≔ line(taking, 1, "if (WH_OUTSIDE((int64_t)a, " ++ low ++ ", " ++ high ++ ")) wh_outside();")
             let start: Text ≔ line(line(line(test, 1, "return wh_small((int64_t)a);"), 0, "}"), 0, giving)

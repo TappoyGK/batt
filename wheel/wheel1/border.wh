@@ -132,7 +132,7 @@ fn formOf(p: meaning.Program, ty: names.Term): Carried
     if isText(ty) then PlainText
     else if let item: names.Term ≔ layout.itemOf(ty) then Listed(item)
     else match shape.headOf(ty) {
-        names.Word(w) ↦ if w = "ℕ" then Whole(true) else if w = "ℤ" then Whole(false) else if w = "Bool" then Truth else Foreign
+        names.Word(w) ↦ if w = "ℕ" then Whole(true) else if w = "ℤ" then Whole(false) else if w = "ℚ" then Rational else if w = "Bool" then Truth else Foreign
         names.Named(_, module, name) ↦
             if isHidden(p.hidden, module, name) then Hidden
             else if isInterface(module) then declaredFrom(p, shape.argumentsOf(ty), module, name, 0, [], [])
@@ -143,6 +143,7 @@ fn formOf(p: meaning.Program, ty: names.Term): Carried
             else if tag = "subset" ∧ 0 ∈ indices(xs) then formOf(p, xs[0])
             else if tag = "ranged" then Ranged(wordAt(xs, 0), wordAt(xs, 1), wordAt(xs, 2))
             else Foreign
+        names.Grid(base, _) ↦ Stepped(base)
         _ ↦ Foreign
     }
 }
@@ -204,9 +205,10 @@ impl fn typeName(ty: names.Term): Text {
     if isText(ty) then "Wheel_Text"
     else if let item: names.Term ≔ sequenceItem(ty) then if isText(item) then "Wheel_Texts" else "Wheel__Seq" ++ within(item)
     else match shape.headOf(ty) {
-        names.Word(w) ↦ if w = "Bool" then "bool" else "Wheel_Int"
+        names.Word(w) ↦ if w = "Bool" then "bool" else if w = "ℚ" then "Wheel_Rational" else "Wheel_Int"
         names.Named(_, module, name) ↦ stem(module) ++ "_" ++ name ++ argumentNames(shape.argumentsOf(ty))
         names.Node(tag, xs) ↦ if tag = "subset" ∧ 0 ∈ indices(xs) then typeName(xs[0]) else if tag = "ranged" then wordAt(xs, 0) ++ "_t" else "missing"
+        names.Grid(base, _) ↦ typeName(names.Word(base))
         _ ↦ "missing"
     }
 }
@@ -237,8 +239,9 @@ fn within(ty: names.Term): Text
     if isText(ty) then "__Text"
     else if let item: names.Term ≔ sequenceItem(ty) then "__Seq" ++ within(item)
     else match shape.headOf(ty) {
-        names.Word(w) ↦ if w = "Bool" then "__Bool" else "__Int"
+        names.Word(w) ↦ if w = "Bool" then "__Bool" else if w = "ℚ" then "__Rational" else "__Int"
         names.Node(tag, xs) ↦ if tag = "subset" ∧ 0 ∈ indices(xs) then within(xs[0]) else if tag = "ranged" then "__" ++ capital(wordAt(xs, 0)) else "missing"
+        names.Grid(base, _) ↦ within(names.Word(base))
         names.Named(_, module, name) ↦ "_" ++ spelling.moduleOf(module) ++ "_" ++ name ++ argumentNames(shape.argumentsOf(ty))
         _ ↦ "missing"
     }
@@ -326,7 +329,6 @@ fn obstaclesFrom(p: meaning.Program, file: Text, i: ℕ): Seq[names.Problem]
         let foreign: Seq[names.Term] ≔ foreignIn(p, outerOf(p, b), 0) ++ foreignResult(p, b)
         if file ≠ "" ∧ b.module ≠ file then obstaclesFrom(p, file, i + 1)
         else if 0 ∈ indices(foreign) then [unsupported(report.shown(foreign[0]) ++ " in a function shared with C", b.at)]
-        else if isRepeated(p.boundary, b, 0, 0) then [unsupported("two functions with one name shared with C", b.at)]
         else obstaclesFrom(p, file, i + 1)
 }
 
@@ -386,13 +388,6 @@ fn anyCase(p: meaning.Program, xs: Seq[Case]): Bool
 fn anyPart(p: meaning.Program, xs: Seq[names.Term]): Bool
     failed ⇔ false
 ≔ seqs.any(xs, x ↦ isConditional(p, x))
-
-fn isRepeated(xs: Seq[meaning.Boundary], b: meaning.Boundary, i: ℕ, count: ℕ): Bool
-    failed ⇔ false
-{
-    if i ∉ indices(xs) then count ≥ 2
-    else isRepeated(xs, b, i + 1, if xs[i].module = b.module ∧ xs[i].name = b.name then count + 1 else count)
-}
 
 // ヘッダー
 
@@ -535,6 +530,8 @@ fn provided(p: meaning.Program, ty: names.Term, w: Writing): Writing
         Listed(item) ↦ if name = "Wheel_Texts" then w else listed(name, item, provided(p, item, w))
         Placed(item) ↦ if name = "Wheel_Texts" then w else listed(name, item, provided(p, item, w))
         Whole(_) ↦ numbered(w)
+        Rational ↦ numbered(w)
+        Stepped(_) ↦ numbered(w)
         Ranged(_, _, _) ↦ numbered(w)
         Truth ↦ numbered(w)
         Fields(xs) ↦

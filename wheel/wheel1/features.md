@@ -13,7 +13,7 @@ python3 -B wheel/wheel1/check_features.py tmp/wheel/wheel --write    # 表を書
 - 表の後には、処理系が未対応と答える理由のうち、例が触れていないものを並べる。推論で示せないだけのものと、通常は出ないものを含む。
 
 <!-- ここから check_features.py が書く -->
-規則 101 件のうち、済み 98、一部 1、未実装 2。例は 292 個のうち 289 個が通る。
+規則 101 件のうち、済み 100、一部 0、未実装 1。例は 293 個のうち 292 個が通る。
 
 | 仕様 | 規則 | 状態 | 通る例 | 足りないもの |
 | --- | --- | --- | --- | --- |
@@ -51,7 +51,7 @@ python3 -B wheel/wheel1/check_features.py tmp/wheel/wheel --write    # 表を書
 | [04§4](../design/spec/04-names.md) | 引数の型で選ぶ同名の関数 | 済み | 1/1 |  |
 | [04§4](../design/spec/04-names.md) | 同名の証明 | 済み | 1/1 |  |
 | [04§4](../design/spec/04-names.md) | 同名の関数を値として選ぶ | 済み | 1/1 |  |
-| [04§4](../design/spec/04-names.md) | 同名の入口 | 未実装 | 0/1 | `two functions with one name shared with C`（C の出力） |
+| [04§4](../design/spec/04-names.md) | 同名の入口の拒否 | 済み | 1/1 |  |
 | [05§2](../design/spec/05-types.md) | 期待型から決まる型引数 | 済み | 2/2 |  |
 | [05§2](../design/spec/05-types.md) | 型引数に残す条件 | 済み | 2/2 |  |
 | [05§2](../design/spec/05-types.md) | 決まらない型引数を拒否する | 済み | 1/1 |  |
@@ -98,7 +98,7 @@ python3 -B wheel/wheel1/check_features.py tmp/wheel/wheel --write    # 表を書
 | [08§5](../design/spec/08-contracts.md) | pre に書く停止の命題 | 済み | 1/1 |  |
 | [08§3](../design/spec/08-contracts.md) | 証明 proof と assert | 済み | 1/1 |  |
 | [08§3](../design/spec/08-contracts.md) | 証明の let、if、match | 済み | 1/1 |  |
-| [08§3](../design/spec/08-contracts.md) | 停止の命題 f(x)↓ | 一部 | 3/4 | `↓ of anything but a call` |
+| [08§3](../design/spec/08-contracts.md) | 停止の命題 f(x)↓ | 済み | 5/5 |  |
 | [08§3](../design/spec/08-contracts.md) | 帰納法による証明 | 済み | 1/1 |  |
 | [08§4](../design/spec/08-contracts.md) | ほかのモジュールの証明を使う | 済み | 1/1 |  |
 | [08§4](../design/spec/08-contracts.md) | by で証明を渡す | 済み | 2/2 |  |
@@ -119,7 +119,7 @@ python3 -B wheel/wheel1/check_features.py tmp/wheel/wheel --write    # 表を書
 | [10§3](../design/spec/10-tests.md) | 作用を持つ関数の探索 | 済み | 1/1 |  |
 | [10§3](../design/spec/10-tests.md) | 個体を受け取る関数の探索 | 済み | 2/2 |  |
 
-例が触れていない未対応の理由は 78 種類ある。
+例が触れていない未対応の理由は 81 種類ある。
 
 - ` in a function shared with C`
 - `? in a call in a proof`
@@ -147,6 +147,7 @@ python3 -B wheel/wheel1/check_features.py tmp/wheel/wheel --write    # 表を書
 - `a proof about every value of a type`
 - `a proof about the state of an effect`
 - `a proof given with by that uses the function it is given in`
+- `a proof that a call of this function value ends`
 - `a proof that needs more than this to show the next condition`
 - `a proof that the call in this pre ends`
 - `a proof that the calls of this trace end`
@@ -199,3 +200,5 @@ python3 -B wheel/wheel1/check_features.py tmp/wheel/wheel --write    # 表を書
 - `this trace`
 - `this type`
 - `this update`
+- `↓`
+- `↓ of anything but a call`
