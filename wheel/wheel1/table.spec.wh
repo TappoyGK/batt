@@ -1,12 +1,23 @@
-// 後ろに加えていく表。枝ごとに別の要素を加えても、古い部分は写さずに分け合う。
+// 後ろに加えていく表。枝ごとに別の要素を加えても、一つを置き換えても、ほかの部分は写さずに分け合う。
 
-// 前の部分は old、後ろの短い部分は late。base は old の長さ。
+// 続いた番号の要素。from は最初の番号
+record Chunk[A] {
+    from: ℕ
+    items: Seq[A]
+}
+
+// 前の部分は chunks、後ろの短い部分は late。base は chunks の要素の数、number は塊の数。
+// places は、番号ごとの塊の位置。
 record Table[A] {
-    old: Seq[A]
+    chunks: Seq[Chunk[A]]
+    number: ℕ
+    places: Seq[ℕ]
     base: ℕ
     late: Seq[A]
     recent: ℕ
 }
+
+fn empty[A](): Table[A]
 
 fn at[A](t: Table[A], i: ℕ): A or none
 

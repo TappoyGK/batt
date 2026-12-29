@@ -47,6 +47,7 @@ type How ≔
     | Called(names.Place)
     | Echo(names.Place)            // 別の経路で終わった呼び出しの値。この経路でも終わることの根拠にはならない
     | Outcome(names.Place, Text)   // 純粋な呼び出しの出口の、値の有無、異常かどうか、値があるときの値
+    | Promised(names.Place, Seq[names.Term], Bool)    // 契約から分かることを、もう加えた呼び出し。型引数と、呼び出しを含む節も使ったか
     | Applied                      // 関数の値と実引数。値を渡した純粋な呼び出し
     | FunctionOf(names.Place, Seq[names.Term])    // 名前で選んだ関数の値。型引数まで決めたもの
     | Ends(names.Place)            // 停止すると分かっている呼び出し
@@ -84,6 +85,12 @@ type Formula ≔
 type Choices ≔ NoChoice | Choice(Formula, Formula, Choices)
 
 // origins と forms は作ったときのもの、roots と classes は等しさをまとめたもの。
+// 値の組ごとの、made の番号。どちらも小さい順
+record Links {
+    made: Seq[ℕ]                   // この組の値を作ったもの
+    used: Seq[ℕ]                   // この組の値を部分に使ったもの
+}
+
 record Facts {
     count: ℕ
     origins: table.Table[Class]
@@ -91,6 +98,9 @@ record Facts {
     roots: Seq[ℕ]
     classes: table.Table[Class]
     made: Seq[Made]
+    written: ℕ                     // made の長さ
+    bare: Seq[ℕ]                   // made のうち、部分のないものの番号
+    links: table.Table[Links]
     rows: Seq[Linear]
     choices: Choices
     apart: Seq[Formula]

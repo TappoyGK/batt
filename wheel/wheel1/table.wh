@@ -1,17 +1,40 @@
 use seqs
 
-impl fn at[A](t: Table[A], i: ℕ): A or none
-≔ if i < t.base then (if i ∈ indices(t.old) then t.old[i] else none)
-    else if i − t.base ∈ indices(t.late) then t.late[i − t.base] else none
+impl fn empty[A](): Table[A]
+≔ Table { chunks ≔ [], number ≔ 0, places ≔ [], base ≔ 0, late ≔ [], recent ≔ 0 }
 
-// 枝で写すのは late だけなので、長くなったら old へ移す。
+impl fn at[A](t: Table[A], i: ℕ): A or none
+{
+    if i ≥ t.base then (if i − t.base ∈ indices(t.late) then t.late[i − t.base] else none)
+    else if i ∉ indices(t.places) then none
+    else
+        let k: ℕ ≔ t.places[i]
+        if k ∉ indices(t.chunks) then none
+        else if i < t.chunks[k].from then none
+        else if i − t.chunks[k].from ∈ indices(t.chunks[k].items) then t.chunks[k].items[i − t.chunks[k].from]
+        else none
+}
+
+// 枝で写すのは late だけなので、長くなったら塊にする。
 impl fn push[A](t: Table[A], x: A): Table[A]
-≔ if t.recent < 64 then t with { late ≔ t.late ++ [x], recent ≔ t.recent + 1 }
-    else Table { old ≔ t.old ++ t.late, base ≔ t.base + t.recent, late ≔ [x], recent ≔ 1 }
+≔ if t.recent < 64 then t with { late ≔ t.late ++ [x], recent ≔ t.recent + 1, places ≔ t.places ++ [t.number] }
+    else Table {
+        chunks ≔ t.chunks ++ [Chunk { from ≔ t.base, items ≔ t.late }], number ≔ t.number + 1, places ≔ t.places ++ [t.number + 1]
+        base ≔ t.base + t.recent, late ≔ [x], recent ≔ 1
+    }
 
 impl fn set[A](t: Table[A], i: ℕ, x: A): Table[A]
-≔ if i < t.base then t with { old ≔ replaced(t.old, i, x) }
-    else t with { late ≔ replaced(t.late, i − t.base, x) }
+{
+    if i ≥ t.base then t with { late ≔ replaced(t.late, i − t.base, x) }
+    else if i ∉ indices(t.places) then t
+    else
+        let k: ℕ ≔ t.places[i]
+        if k ∉ indices(t.chunks) then t
+        else
+            let old: Chunk[A] ≔ t.chunks[k]
+            if i < old.from then t
+            else t with { chunks ≔ replaced(t.chunks, k, old with { items ≔ replaced(old.items, i − old.from, x) }) }
+}
 
 fn replaced[A](xs: Seq[A], k: ℕ, x: A): Seq[A]
 ≔ [if i = k then x else xs[i] | i ∈ indices(xs)]
@@ -19,8 +42,8 @@ fn replaced[A](xs: Seq[A], k: ℕ, x: A): Seq[A]
 impl fn find[A](t: Table[A], test: fn(x: A): Bool
 ): ℕ or none
 {
-    let i: ℕ ≔ seqs.position(t.old, test)
-    if i ∈ indices(t.old) then i
+    let k: ℕ ≔ seqs.position(t.chunks, x ↦ seqs.any(x.items, test))
+    if k ∈ indices(t.chunks) then t.chunks[k].from + seqs.position(t.chunks[k].items, test)
     else
         let j: ℕ ≔ seqs.position(t.late, test)
         if j ∈ indices(t.late) then t.base + j else none
@@ -28,4 +51,4 @@ impl fn find[A](t: Table[A], test: fn(x: A): Bool
 
 impl fn any[A](t: Table[A], test: fn(x: A): Bool
 ): Bool
-≔ seqs.any(t.old, test) ∨ seqs.any(t.late, test)
+≔ seqs.any(t.chunks, x ↦ seqs.any(x.items, test)) ∨ seqs.any(t.late, test)

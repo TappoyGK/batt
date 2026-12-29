@@ -1292,120 +1292,182 @@ fn evaluated(c: Context, x: typed.Expr, p: Path): Step
     match x.kind {
         typed.Literal(w) ↦ literal(c, x, w, p)
         typed.LocalValue(i) ↦ if i ∈ indices(c.locals) then One(c.locals[i], p) else unsupported(c, "this name", x.at)
-        typed.StateOf(late) ↦
-            if 0 ∉ indices(c.ended) then unsupported(c, "the state of an effect here", x.at)
-            else
-                let e: Exit ≔ c.ended[0]
-                let i: ℕ ≔ if late then 1 else 0
-                if i ∉ indices(e.states) then unsupported(c, "the state of an effect here", x.at)
-                else if late ∧ ¬shows(p, facts.Is(e.fails, false)) then
-                    // 自分の契約なら、示せないだけで、誤りとは限らない。
-                    if e.period = ownPeriod(c) ∧ ¬shows(p, facts.Is(e.fails, true)) then unsupported(c, "a proof that this is not a failure", x.at) else wrong(c, names.Contract, "after", x.at)
-                else One(plainGot(x.ty, e.states[i], code.Truth(false)), p)
+        typed.StateOf(late) ↦ stateRead(c, x, late, p)
         typed.ResultValue ↦ if 0 ∈ indices(c.ended) then One(c.ended[0].given, p) else unsupported(c, "result", x.at)
         typed.Performs(_, _) ↦ wrong(c, names.Effects, "!", x.at)
         typed.Transacts(_, _) ↦ wrong(c, names.Effects, "tx", x.at)
         typed.Bears ↦ wrong(c, names.Effects, "fresh", x.at)
         typed.IsNew ↦ newness(c, x, p)
-        typed.CallOf(target) ↦
-            if c.static then callIn(c, x, target, p)
-            else if c.plain then calledPlainly(c, x, target, p)
-            else
-                let Called(y, q) ≔ call(c, x, target, p)?
-                if ¬y.never then wrong(c, names.MayFail, "", x.at) else take(c, y, q)
+        typed.CallOf(target) ↦ calledValue(c, x, target, p)
         typed.Lambda(_) ↦ lambda(c, x, p)
         typed.FunctionOf(target) ↦ functionNamed(c, x, target, p)
         typed.Limited(_) ↦ eval(c, part(x, 0), p)
         typed.Written(_) ↦ eval(c, part(x, 0), p)
-        typed.Taken(t, _) ↦
-            if isChoosing(part(x, 0)) then receivedAs(c, part(x, 0), t, c.locals, "let", Pure, p)
-            else
-                let One(y, q) ≔ eval(c, part(x, 0), p)?
-                let Typed(ty, r) ≔ settle(c, t, c.locals, [], q)?
-                let Next(s) ≔ receive(c, y, ty, "let", x.at, [], r)?
-                One(y, s)
-        typed.Invokes(entities, limit) ↦
-            if 0 ∈ indices(entities) ∨ 0 ∈ indices(limit) then wrong(c, names.Effects, "!", x.at)
-            else if c.static ∨ c.plain then valueApplied(c, x, p)
-            else
-                let Called(y, q) ≔ callValue(c, x, [], p)?
-                if ¬y.never then wrong(c, names.MayFail, "", x.at) else take(c, y, q)
-        typed.BuiltIn(name) ↦
-            if name = "Code" then charOf(c, x, p)
-            else
-                let One(y, q) ≔ eval(c, part(x, 0), p)?
-                One(if name = "dom" then domainOf(y, q) else indicesOf(y, q), collected(y, name, q))
-        typed.Construct(module, ty, name) ↦
-            let types: Seq[names.Term] ≔ payload(c, x.ty, module, ty, name)
-            // 型引数に渡した関数型の契約は、受け取る場所の型にしかない。そこで受け取るまで残しておく。
-            let Many(xs, q) ≔ (if seqs.any(shape.argumentsOf(x.ty), t ↦ hasArrow(t)) then keptFrom(c, x.parts, types, 0, p, []) else received(c, x.parts, types, "argument", 0, p, []))?
-            made(q, facts.build(q.known, facts.CaseOf(module, ty, name), valuesOf(xs)), x.ty, code.CaseValue(x.ty, name, codesOf(xs)))
+        typed.Taken(t, _) ↦ takenValue(c, x, t, p)
+        typed.Invokes(entities, limit) ↦ invokedValue(c, x, entities, limit, p)
+        typed.BuiltIn(name) ↦ builtInValue(c, x, name, p)
+        typed.Construct(module, ty, name) ↦ constructed(c, x, module, ty, name, p)
         typed.RecordOf(written) ↦ recordOf(c, x, written, p)
-        typed.FieldOf(name) ↦
-            let One(y, q) ≔ eval(c, part(x, 0), p)?
-            field(c, x.ty, y, name, q)
+        typed.FieldOf(name) ↦ fieldRead(c, x, name, p)
         typed.IndexOf ↦ index(c, x, p)
         typed.Operator(w) ↦
             if w ∈ {"∧", "∨", "⇒"} then shortOf(c, x, w, p)
             else if w ∈ {"∈", "∉"} then within(c, x, w = "∈", p)
             else if 1 ∈ indices(x.parts) then binary(c, x, w, p)
             else unary(c, x, w, p)
-        typed.Belongs(w, t) ↦
-            let One(y, q0) ≔ eval(c, part(x, 0), p)?
-            if ¬depends(t) then
-                let Holds(z, q) ≔ membership(c, y, t, q0)?
-                let Holds(a, r) ≔ asked(y.value, t, z, q)?
-                belongs(r, w = "∈", a, code.IsMember(t, y.term))
-            else
-                let One(one, q1) ≔ stored(c, y, q0)?
-                let Typed(u, q2) ≔ settle(c, t, c.locals, [], q1)?
-                let Holds(z, q3) ≔ membership(c, one, u, q2)?
-                let One(test, q) ≔ testOf(c, one, u, [], q3)?
-                let Holds(a, r) ≔ asked(one.value, u, z, q)?
-                belongs(r, w = "∈", a, test.term)
-        typed.SequenceOf ↦
-            let Many(xs, q) ≔ evals(c, x.parts, 0, p, [])?
-            let v: facts.Valued ≔ facts.build(q.known, facts.ListOf, valuesOf(xs))
-            let n: facts.Valued ≔ facts.constant(v.facts, facts.integer(count(x.parts, 0)))
-            One(plainGot(x.ty, v.value, code.Items(x.ty, codesOf(xs))), knowing(q, withLength(n.facts, v.value, n.value)))
+        typed.Belongs(w, t) ↦ belongsTo(c, x, w, t, p)
+        typed.SequenceOf ↦ sequenceWritten(c, x, p)
         typed.Choose ↦ pick(c, x, false, Pure, p)
         typed.Returns ↦ if c.static then endsIn(c, part(x, 0), p) else endsPlainly(c, part(x, 0), p)
         typed.OrElse ↦ orElse(c, x, false, Pure, p)
         typed.ChooseValue(pattern) ↦ pickValue(c, x, pattern, false, Pure, p)
         typed.Converts(_, _) ↦ leaves(c, "fail", x.at)
-        typed.MatchOf(patterns) ↦
-            let One(y, q) ≔ eval(calm(c), part(x, 0), p)?
-            let One(z, r) ≔ stored(c, y, q)?
-            restOf(c, x, Cases(z, patterns, 0), false, Pure, r)
-        typed.TupleOf ↦
-            let Many(xs, q) ≔ evals(c, x.parts, 0, p, [])?
-            made(q, facts.build(q.known, facts.RecordOf("", "tuple"), valuesOf(xs)), x.ty, code.Fields(x.ty, codesOf(xs)))
-        typed.SetOf ↦
-            let Many(xs, q) ≔ evals(c, x.parts, 0, p, [])?
-            made(q, facts.build(q.known, facts.SetOf, valuesOf(xs)), x.ty, code.Group(x.ty, codesOf(xs)))
-        typed.MapOf ↦
-            let Many(xs, q) ≔ evals(c, x.parts, 0, p, [])?
-            pairsOf(c, x, xs, q)
+        typed.MatchOf(patterns) ↦ matchedValue(c, x, patterns, p)
+        typed.TupleOf ↦ tupleWritten(c, x, p)
+        typed.SetOf ↦ setWritten(c, x, p)
+        typed.MapOf ↦ mapWritten(c, x, p)
         typed.Filter(kind, more) ↦ if more then unsupported(c, "this comprehension", x.at) else filtered(c, x, kind, p)
-        typed.Build(kind, more) ↦
-            let One(s, q) ≔ rangeOf(calm(c), x, more, p)?
-            let n: ℕ ≔ if more then 2 else 1
-            if kind ≠ "→" then gather(c, kind, s, [part(x, n)], x.ty, q)
-            else
-                let k: typed.Expr ≔ part(x, n)
-                if k.kind = typed.LocalValue(countGots(c.locals, 0)) then gather(c, kind, s, [part(x, n + 1)], x.ty, q)
-                else keyed(c, x, s, [k, part(x, n + 1)], q)
-        typed.Combine(op, more) ↦
-            let One(s, q) ≔ rangeOf(c, x, more, p)?
-            let term: Seq[typed.Expr] ≔ [part(x, if more then 2 else 1)]
-            if op ≠ "⋂" then gather(c, op, s, term, x.ty, q)
-            else
-                let One(t, r) ≔ occupied(c, s, x.at, q)?
-                gather(c, op, t, term, x.ty, r)
+        typed.Build(kind, more) ↦ builtFrom(c, x, kind, more, p)
+        typed.Combine(op, more) ↦ combinedFrom(c, x, op, more, p)
         typed.Quantify(op, among, n) ↦ quantify(c, x, op, among, n, p)
         typed.Updated ↦ updated(c, x, p)
         _ ↦ unsupported(c, "this expression", x.at)
     }
+}
+
+// 式の種類ごとの計算。evaluated は深く重なるので、途中の値はこちらの関数だけに置く。
+
+fn stateRead(c: Context, x: typed.Expr, late: Bool, p: Path): Step
+{
+    if 0 ∉ indices(c.ended) then unsupported(c, "the state of an effect here", x.at)
+    else
+        let e: Exit ≔ c.ended[0]
+        let i: ℕ ≔ if late then 1 else 0
+        if i ∉ indices(e.states) then unsupported(c, "the state of an effect here", x.at)
+        else if late ∧ ¬shows(p, facts.Is(e.fails, false)) then
+            // 自分の契約なら、示せないだけで、誤りとは限らない。
+            if e.period = ownPeriod(c) ∧ ¬shows(p, facts.Is(e.fails, true)) then unsupported(c, "a proof that this is not a failure", x.at) else wrong(c, names.Contract, "after", x.at)
+        else One(plainGot(x.ty, e.states[i], code.Truth(false)), p)
+}
+
+fn calledValue(c: Context, x: typed.Expr, target: names.Place, p: Path): Step
+{
+    if c.static then callIn(c, x, target, p)
+    else if c.plain then calledPlainly(c, x, target, p)
+    else
+        let Called(y, q) ≔ call(c, x, target, p)?
+        if ¬y.never then wrong(c, names.MayFail, "", x.at) else take(c, y, q)
+}
+
+fn takenValue(c: Context, x: typed.Expr, t: names.Term, p: Path): Step
+{
+    if isChoosing(part(x, 0)) then receivedAs(c, part(x, 0), t, c.locals, "let", Pure, p)
+    else
+        let One(y, q) ≔ eval(c, part(x, 0), p)?
+        let Typed(ty, r) ≔ settle(c, t, c.locals, [], q)?
+        let Next(s) ≔ receive(c, y, ty, "let", x.at, [], r)?
+        One(y, s)
+}
+
+fn invokedValue(c: Context, x: typed.Expr, entities: Seq[ℕ], limit: Seq[names.Term], p: Path): Step
+{
+    if 0 ∈ indices(entities) ∨ 0 ∈ indices(limit) then wrong(c, names.Effects, "!", x.at)
+    else if c.static ∨ c.plain then valueApplied(c, x, p)
+    else
+        let Called(y, q) ≔ callValue(c, x, [], p)?
+        if ¬y.never then wrong(c, names.MayFail, "", x.at) else take(c, y, q)
+}
+
+fn builtInValue(c: Context, x: typed.Expr, name: Text, p: Path): Step
+{
+    if name = "Code" then charOf(c, x, p)
+    else
+        let One(y, q) ≔ eval(c, part(x, 0), p)?
+        One(if name = "dom" then domainOf(y, q) else indicesOf(y, q), collected(y, name, q))
+}
+
+fn constructed(c: Context, x: typed.Expr, module: Text, ty: Text, name: Text, p: Path): Step
+{
+    let types: Seq[names.Term] ≔ payload(c, x.ty, module, ty, name)
+    // 型引数に渡した関数型の契約は、受け取る場所の型にしかない。そこで受け取るまで残しておく。
+    let Many(xs, q) ≔ (if seqs.any(shape.argumentsOf(x.ty), t ↦ hasArrow(t)) then keptFrom(c, x.parts, types, 0, p, []) else received(c, x.parts, types, "argument", 0, p, []))?
+    made(q, facts.build(q.known, facts.CaseOf(module, ty, name), valuesOf(xs)), x.ty, code.CaseValue(x.ty, name, codesOf(xs)))
+}
+
+fn fieldRead(c: Context, x: typed.Expr, name: Text, p: Path): Step
+{
+    let One(y, q) ≔ eval(c, part(x, 0), p)?
+    field(c, x.ty, y, name, q)
+}
+
+fn belongsTo(c: Context, x: typed.Expr, w: Text, t: names.Term, p: Path): Step
+{
+    let One(y, q0) ≔ eval(c, part(x, 0), p)?
+    if ¬depends(t) then
+        let Holds(z, q) ≔ membership(c, y, t, q0)?
+        let Holds(a, r) ≔ asked(y.value, t, z, q)?
+        belongs(r, w = "∈", a, code.IsMember(t, y.term))
+    else
+        let One(one, q1) ≔ stored(c, y, q0)?
+        let Typed(u, q2) ≔ settle(c, t, c.locals, [], q1)?
+        let Holds(z, q3) ≔ membership(c, one, u, q2)?
+        let One(test, q) ≔ testOf(c, one, u, [], q3)?
+        let Holds(a, r) ≔ asked(one.value, u, z, q)?
+        belongs(r, w = "∈", a, test.term)
+}
+
+fn sequenceWritten(c: Context, x: typed.Expr, p: Path): Step
+{
+    let Many(xs, q) ≔ evals(c, x.parts, 0, p, [])?
+    let v: facts.Valued ≔ facts.build(q.known, facts.ListOf, valuesOf(xs))
+    let n: facts.Valued ≔ facts.constant(v.facts, facts.integer(count(x.parts, 0)))
+    One(plainGot(x.ty, v.value, code.Items(x.ty, codesOf(xs))), knowing(q, withLength(n.facts, v.value, n.value)))
+}
+
+fn matchedValue(c: Context, x: typed.Expr, patterns: Seq[typed.Pattern], p: Path): Step
+{
+    let One(y, q) ≔ eval(calm(c), part(x, 0), p)?
+    let One(z, r) ≔ stored(c, y, q)?
+    restOf(c, x, Cases(z, patterns, 0), false, Pure, r)
+}
+
+fn tupleWritten(c: Context, x: typed.Expr, p: Path): Step
+{
+    let Many(xs, q) ≔ evals(c, x.parts, 0, p, [])?
+    made(q, facts.build(q.known, facts.RecordOf("", "tuple"), valuesOf(xs)), x.ty, code.Fields(x.ty, codesOf(xs)))
+}
+
+fn setWritten(c: Context, x: typed.Expr, p: Path): Step
+{
+    let Many(xs, q) ≔ evals(c, x.parts, 0, p, [])?
+    made(q, facts.build(q.known, facts.SetOf, valuesOf(xs)), x.ty, code.Group(x.ty, codesOf(xs)))
+}
+
+fn mapWritten(c: Context, x: typed.Expr, p: Path): Step
+{
+    let Many(xs, q) ≔ evals(c, x.parts, 0, p, [])?
+    pairsOf(c, x, xs, q)
+}
+
+fn builtFrom(c: Context, x: typed.Expr, kind: Text, more: Bool, p: Path): Step
+{
+    let One(s, q) ≔ rangeOf(calm(c), x, more, p)?
+    let n: ℕ ≔ if more then 2 else 1
+    if kind ≠ "→" then gather(c, kind, s, [part(x, n)], x.ty, q)
+    else
+        let k: typed.Expr ≔ part(x, n)
+        if k.kind = typed.LocalValue(countGots(c.locals, 0)) then gather(c, kind, s, [part(x, n + 1)], x.ty, q)
+        else keyed(c, x, s, [k, part(x, n + 1)], q)
+}
+
+fn combinedFrom(c: Context, x: typed.Expr, op: Text, more: Bool, p: Path): Step
+{
+    let One(s, q) ≔ rangeOf(c, x, more, p)?
+    let term: Seq[typed.Expr] ≔ [part(x, if more then 2 else 1)]
+    if op ≠ "⋂" then gather(c, op, s, term, x.ty, q)
+    else
+        let One(t, r) ≔ occupied(c, s, x.at, q)?
+        gather(c, op, t, term, x.ty, r)
 }
 
 // 個体の生成
@@ -3534,7 +3596,9 @@ fn enters(c: Context, x: ℕ, s: ℕ, p: Path): Step
     let v: facts.Valued ≔ facts.build(p.known, facts.MemberOf, [x, s])
     let q: Path ≔ knowing(p, v.facts)
     if isTrue(q, v.value) then Next(q)
-    else if isTired(c, q, 5) then Next(holding(q, v.value))
+    else if isTired(c, q, 5) then
+        // 添字の範囲は、計算を広げずに分かる。
+        if let _: Seq[ℕ] ≔ facts.partsOf(q.known, s, facts.IndicesOf) then entersMade(c, x, s, holding(q, v.value)) else Next(holding(q, v.value))
     else
         let Next(r) ≔ entersFrom(c, x, s, q.sets, 0, holding(q, v.value))?
         let Next(t) ≔ entersMade(c, x, s, r)?
@@ -5227,6 +5291,11 @@ fn calling(c: Context, ty: names.Term, at: source.Pos, f: Callee, xs: Seq[Got], 
     else calledWith(c, ty, at, f, xs, p)
 }
 
+fn isPromised(c: Context, f: Callee, args: Seq[ℕ], p: Path): Bool
+≔ if let _: ℕ ≔ facts.knownAs(p.known, facts.Promised(f.at, f.types, true), args) then true
+    else if c.depth < 2 then false
+    else if let _: ℕ ≔ facts.knownAs(p.known, facts.Promised(f.at, f.types, false), args) then true else false
+
 fn calledWith(c: Context, ty: names.Term, at: source.Pos, f: Callee, xs: Seq[Got], p: Path): Step
 {
     let Covered(done, backed) ≔ covered(c, f.contract, xs, 0, ∅, p)?
@@ -5250,7 +5319,9 @@ fn calledWith(c: Context, ty: names.Term, at: source.Pos, f: Callee, xs: Seq[Got
         calls ≔ q.calls ++ [Event { caller ≔ caller, args ≔ args, entities ≔ f.entities, answer ≔ v.value }]
     }
     let r: Path ≔ does(knowing(noted, fails.facts), code.Call(code.Slot { id ≔ q.numbers, ty ≔ ty }, f.at, f.types, f.entities, given))
-    let Next(absent) ≔ useContract(c, f.contract, xs, e, false, 0, r)?
+    // 同じ引数の呼び出しが前にもあれば、契約から分かることはもう加えてある。
+    let used: Bool ≔ pure ∧ isPromised(c, f, args, r)
+    let Next(absent) ≔ (if used then Next(r) else useContract(c, f.contract, xs, e, false, 0, r))?
     let yes: facts.Valued ≔ facts.constant(absent.known, facts.Truth(true))
     let there: facts.Facts ≔ facts.unite(yes.facts, e.has, yes.value)
     let no: facts.Valued ≔ facts.constant(there, facts.Truth(false))
@@ -5258,7 +5329,8 @@ fn calledWith(c: Context, ty: names.Term, at: source.Pos, f: Callee, xs: Seq[Got
     let Typed(returns, s0) ≔ settle(c, f.returns, xs, [],
         knowing(absent, if f.acts then present else facts.remember(present, f.how, args, v.value)))?
     let Next(s) ≔ learn(c, v.value, returns, s0)?
-    let Next(t) ≔ useContract(c, f.contract, xs, e, true, 0, s)?
+    let Next(t0) ≔ (if used then Next(s) else useContract(c, f.contract, xs, e, true, 0, s))?
+    let t: Path ≔ if used ∨ ¬pure then t0 else knowing(t0, facts.remember(t0.known, facts.Promised(f.at, f.types, c.depth < 2), args, v.value))
     Called(Asked {
         exit ≔ e, optional ≔ f.optional, never ≔ neverFails(f.contract.clauses, 0), target ≔ f.at, types ≔ f.types, entities ≔ f.entities, args ≔ given, absent ≔ absent
     }, t)

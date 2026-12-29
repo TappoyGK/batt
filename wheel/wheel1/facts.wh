@@ -6,7 +6,7 @@ use table
 
 impl fn nothing(): Facts {
     Facts {
-        count ≔ 0, origins ≔ table.Table { old ≔ [], base ≔ 0, late ≔ [], recent ≔ 0 }, forms ≔ table.Table { old ≔ [], base ≔ 0, late ≔ [], recent ≔ 0 }, roots ≔ [], classes ≔ table.Table { old ≔ [], base ≔ 0, late ≔ [], recent ≔ 0 }, made ≔ [], rows ≔ [], choices ≔ NoChoice
+        count ≔ 0, origins ≔ table.empty(), forms ≔ table.empty(), roots ≔ [], classes ≔ table.empty(), made ≔ [], written ≔ 0, bare ≔ [], links ≔ table.empty(), rows ≔ [], choices ≔ NoChoice
         apart ≔ [], impossible ≔ false, thorough ≔ false
     }
 }
@@ -28,7 +28,7 @@ fn linear(parts: Seq[Part], plus: ℚ): Linear
 
 fn push(f: Facts, x: Class, form: Linear): Facts
 {
-    f with { count ≔ f.count + 1, origins ≔ table.push(f.origins, x), forms ≔ table.push(f.forms, form), roots ≔ f.roots ++ [f.count], classes ≔ table.push(f.classes, x) }
+    f with { count ≔ f.count + 1, origins ≔ table.push(f.origins, x), forms ≔ table.push(f.forms, form), roots ≔ f.roots ++ [f.count], classes ≔ table.push(f.classes, x), links ≔ table.push(f.links, unlinked()) }
 }
 
 fn pushed(f: Facts, x: Class, form: Linear): Valued
@@ -69,6 +69,53 @@ fn find(f: Facts, v: ℕ): ℕ
 impl fn classOf(f: Facts, v: ℕ): Class {
     let i: ℕ ≔ find(f, v)
     table.at(f.classes, i) or blank()
+}
+
+fn unlinked(): Links
+≔ Links { made ≔ [], used ≔ [] }
+
+fn linksOf(f: Facts, root: ℕ): Links
+≔ table.at(f.links, root) or unlinked()
+
+// 組の値を作ったもののうち、条件に合う最初のものの番号
+fn madeOf(f: Facts, root: ℕ, test: fn(x: Made): Bool
+): ℕ or none
+≔ chosen(f, linksOf(f, root).made, test)
+
+fn chosen(f: Facts, xs: Seq[ℕ], test: fn(x: Made): Bool
+): ℕ or none
+≔ seqs.first(xs, i ↦ if i ∈ indices(f.made) then test(f.made[i]) else false)
+
+fn anyMade(f: Facts, root: ℕ, test: fn(x: Made): Bool
+): Bool
+≔ if let _: ℕ ≔ madeOf(f, root, test) then true else false
+
+// 同じ部分から作ったものは、必ずこの中にある。
+fn alikeTo(f: Facts, args: Seq[ℕ]): Seq[ℕ]
+≔ if 0 ∈ indices(args) then linksOf(f, find(f, args[0])).used else f.bare
+
+// 小さい順の二つの列を、小さい順に合わせる。
+fn merged(xs: Seq[ℕ], ys: Seq[ℕ]): Seq[ℕ]
+≔ if 0 ∉ indices(ys) then xs else if 0 ∉ indices(xs) then ys else mergedFrom(xs, ys, 0, 0, [])
+
+fn mergedFrom(xs: Seq[ℕ], ys: Seq[ℕ], i: ℕ, j: ℕ, out: Seq[ℕ]): Seq[ℕ]
+{
+    if i ∉ indices(xs) then (if j ∉ indices(ys) then out else mergedFrom(xs, ys, i, j + 1, out ++ [ys[j]]))
+    else if j ∉ indices(ys) then mergedFrom(xs, ys, i + 1, j, out ++ [xs[i]])
+    else if xs[i] < ys[j] then mergedFrom(xs, ys, i + 1, j, out ++ [xs[i]])
+    else if xs[i] = ys[j] then mergedFrom(xs, ys, i + 1, j + 1, out ++ [xs[i]])
+    else mergedFrom(xs, ys, i, j + 1, out ++ [ys[j]])
+}
+
+// n 番の部分 args を、それぞれの組に書く。
+fn usedBy(f: Facts, t: table.Table[Links], args: Seq[ℕ], i: ℕ, n: ℕ): table.Table[Links]
+{
+    if i ∉ indices(args) then t
+    else
+        let root: ℕ ≔ find(f, args[i])
+        let x: Links ≔ table.at(t, root) or unlinked()
+        let more: table.Table[Links] ≔ if ∃j ∈ indices(args). j < i ∧ find(f, args[j]) = root then t else table.set(t, root, x with { used ≔ x.used ++ [n] })
+        usedBy(f, more, args, i + 1, n)
 }
 
 fn withClass(f: Facts, v: ℕ, x: Class, impossible: Bool): Facts
@@ -135,15 +182,18 @@ fn join(given: Facts, a: ℕ, b: ℕ): Facts
     let formed: Bool ≔ hasForm(f, a) ∨ hasForm(f, b)
     let same: Facts ≔ if formed then equalForms(f, formOf(f, a), formOf(f, b)) else f
     let more: Facts ≔ if f.thorough ∧ formed ∧ (x.natural ∨ y.natural) then withRow(withRow(same, formOf(f, a)), formOf(f, b)) else same
-    let merged: Class ≔ Class {
+    let both: Class ≔ Class {
         natural ≔ x.natural ∨ y.natural, negative ≔ x.negative ∨ y.negative
         // 定数と等しければ、それ以上調べることはない。
         computed ≔ (x.computed ∨ y.computed) ∧ c = Unknown, derived ≔ (x.derived ∨ y.derived) ∧ c = Unknown
         constant ≔ c, domain ≔ x.domain, types ≔ x.types ++ y.types
     }
+    let own: Links ≔ linksOf(f, i)
+    let other: Links ≔ linksOf(f, find(f, b))
+    let links: Links ≔ Links { made ≔ merged(own.made, other.made), used ≔ merged(own.used, other.used) }
     let clash: Bool ≔ (x.constant ≠ Unknown ∧ y.constant ≠ Unknown) ∨ (x.domain = Whole ∧ isBroken(c)) ∨ areOtherCases(f, i, find(f, b)) ∨ areBornApart(f, i, find(f, b))
     f with {
-        roots ≔ redirected(f.roots, find(f, b), i), classes ≔ table.set(f.classes, i, merged), rows ≔ more.rows, impossible ≔ more.impossible ∨ clash ∨ (merged.natural ∧ merged.negative)
+        roots ≔ redirected(f.roots, find(f, b), i), classes ≔ table.set(f.classes, i, both), links ≔ table.set(f.links, i, links), rows ≔ more.rows, impossible ≔ more.impossible ∨ clash ∨ (both.natural ∧ both.negative)
     }
 }
 
@@ -168,29 +218,29 @@ impl fn unite(f: Facts, a: ℕ, b: ℕ): Facts {
 fn closed(f: Facts, a: ℕ): Facts
 ≔ closedFrom(f, a, 0)
 
-// i 番より前に加える等しさは残っていない。途中で広がった別の組については、内側の closed が調べ終える。
-fn closedFrom(f: Facts, a: ℕ, i: ℕ): Facts
+// k は、a の組を部分に使うものの中での位置。前にあるものについて加える等しさは残っていない。途中で広がった別の組については、内側の closed が調べ終える。
+fn closedFrom(f: Facts, a: ℕ, k: ℕ): Facts
 {
-    if i ∉ indices(f.made) then f
-    else if ¬touches(f, f.made[i].args, find(f, a)) then closedFrom(f, a, i + 1)
+    let used: Seq[ℕ] ≔ linksOf(f, find(f, a)).used
+    if k ∉ indices(used) then f
     else
-        let j: ℕ ≔ twinOf(f, i, 0)
-        if j ∉ indices(f.made) then closedFrom(f, a, i + 1)
-        else
-            let v: ℕ ≔ f.made[i].value
-            closedFrom(closed(join(f, v, f.made[j].value), v), a, i)
+        let i: ℕ ≔ used[k]
+        if i ∉ indices(f.made) then f
+        else if let j: ℕ ≔ twinOf(f, f.made[i]) then
+            if j ∉ indices(f.made) then f
+            else
+                let v: ℕ ≔ f.made[i].value
+                let g: Facts ≔ closed(join(f, v, f.made[j].value), v)
+                closedFrom(g, a, seqs.position(linksOf(g, find(g, a)).used, x ↦ x ≥ i))
+        else closedFrom(f, a, k + 1)
 }
 
 fn touches(f: Facts, args: Seq[ℕ], root: ℕ): Bool
 ≔ seqs.any(args, x ↦ find(f, x) = root)
 
-// i 番と同じ作り方で、まだ別の値とされているもの。なければ列の長さ以上。
-fn twinOf(f: Facts, i: ℕ, j: ℕ): ℕ
-{
-    if j ∉ indices(f.made) ∨ i ∉ indices(f.made) then j
-    else if isMade(f, f.made[j], f.made[i].how, f.made[i].args) ∧ find(f, f.made[i].value) ≠ find(f, f.made[j].value) then j
-    else twinOf(f, i, j + 1)
-}
+// 同じ作り方で、まだ別の値とされているもの
+fn twinOf(f: Facts, x: Made): ℕ or none
+≔ chosen(f, alikeTo(f, x.args), y ↦ find(f, x.value) ≠ find(f, y.value) ∧ isMade(f, y, x.how, x.args))
 
 fn isMade(f: Facts, x: Made, how: How, args: Seq[ℕ]): Bool
 {
@@ -206,32 +256,31 @@ fn sameArgs(f: Facts, a: Seq[ℕ], b: Seq[ℕ], i: ℕ): Bool
 }
 
 impl fn askingOf(f: Facts, v: ℕ): Asking or none {
-    askingFrom(f, v, 0)
-}
-
-fn askingFrom(f: Facts, v: ℕ, i: ℕ): Asking or none
-{
-    if i ∉ indices(f.made) then none
-    else if f.made[i].value ≠ v ∨ 0 ∉ indices(f.made[i].args) then askingFrom(f, v, i + 1)
+    let i: ℕ ≔ madeOf(f, find(f, v), x ↦ x.value = v ∧ 0 ∈ indices(x.args) ∧ (match x.how {
+        Belonging(_) ↦ true
+        _ ↦ false
+    }))?
+    if i ∉ indices(f.made) ∨ 0 ∉ indices(f.made[i].args) then none
     else match f.made[i].how {
         Belonging(t) ↦ Asking { value ≔ f.made[i].args[0], ty ≔ t }
-        _ ↦ askingFrom(f, v, i + 1)
+        _ ↦ none
     }
 }
 
 impl fn knownAs(f: Facts, how: How, args: Seq[ℕ]): ℕ or none {
-    knownFrom(f, how, args, 0)
-}
-
-fn knownFrom(f: Facts, how: How, args: Seq[ℕ], i: ℕ): ℕ or none
-{
-    if i ∉ indices(f.made) then none
-    else if isMade(f, f.made[i], how, args) then f.made[i].value
-    else knownFrom(f, how, args, i + 1)
+    let i: ℕ ≔ chosen(f, alikeTo(f, args), x ↦ isMade(f, x, how, args))?
+    if i ∈ indices(f.made) then f.made[i].value else none
 }
 
 impl fn remember(f: Facts, how: How, args: Seq[ℕ], v: ℕ): Facts {
-    let g: Facts ≔ f with { made ≔ f.made ++ [Made { how ≔ how, args ≔ args, value ≔ v }] }
+    let n: ℕ ≔ f.written
+    let root: ℕ ≔ find(f, v)
+    let own: Links ≔ linksOf(f, root)
+    let g: Facts ≔ f with {
+        made ≔ f.made ++ [Made { how ≔ how, args ≔ args, value ≔ v }], written ≔ n + 1
+        bare ≔ if 0 ∈ indices(args) then f.bare else f.bare ++ [n]
+        links ≔ usedBy(f, table.set(f.links, root, own with { made ≔ own.made ++ [n] }), args, 0, n)
+    }
     match how {
         // 別の経路で同じ入力から得た値と、同じ値になる。
         Called(target) ↦ if let w: ℕ ≔ knownAs(f, Echo(target), args) then unite(g, v, w) else g
@@ -247,13 +296,19 @@ impl fn build(f: Facts, how: How, args: Seq[ℕ]): Valued {
 }
 
 impl fn partsOf(f: Facts, v: ℕ, how: How): Seq[ℕ] or none {
-    partsFrom(f, find(f, v), how, 0)
+    let i: ℕ ≔ madeOf(f, find(f, v), x ↦ x.how = how)?
+    argsAt(f, i)
 }
+
+fn argsAt(f: Facts, i: ℕ): Seq[ℕ] or none
+≔ if i ∈ indices(f.made) then f.made[i].args else none
 
 impl fn relatedTo(f: Facts, how: How, i: ℕ, v: ℕ): Seq[ℕ] {
     let root: ℕ ≔ find(f, v)
     let start: Seq[ℕ] ≔ []
-    seqs.fold(f.made, start, (out, x) ↦
+    seqs.fold(linksOf(f, root).used, start, (out, at) ↦
+        if at ∉ indices(f.made) then out else
+        let x: Made ≔ f.made[at]
         if x.how ≠ how ∨ 0 ∉ indices(x.args) ∨ 1 ∉ indices(x.args) then out
         else
             let own: ℕ ≔ if i = 0 then x.args[0] else x.args[1]
@@ -264,21 +319,8 @@ impl fn relatedTo(f: Facts, how: How, i: ℕ, v: ℕ): Seq[ℕ] {
 }
 
 impl fn ownPartsOf(f: Facts, v: ℕ, how: How): Seq[ℕ] or none {
-    ownFrom(f, v, how, 0)
-}
-
-fn ownFrom(f: Facts, v: ℕ, how: How, i: ℕ): Seq[ℕ] or none
-{
-    if i ∉ indices(f.made) then none
-    else if f.made[i].value = v ∧ f.made[i].how = how then f.made[i].args
-    else ownFrom(f, v, how, i + 1)
-}
-
-fn partsFrom(f: Facts, root: ℕ, how: How, i: ℕ): Seq[ℕ] or none
-{
-    if i ∉ indices(f.made) then none
-    else if find(f, f.made[i].value) = root ∧ f.made[i].how = how then f.made[i].args
-    else partsFrom(f, root, how, i + 1)
+    let i: ℕ ≔ madeOf(f, find(f, v), x ↦ x.value = v ∧ x.how = how)?
+    argsAt(f, i)
 }
 
 impl fn compare(f: Facts, a: ℕ, b: ℕ): Relation {
@@ -303,8 +345,8 @@ record Birth {
 
 fn areBornApart(f: Facts, a: ℕ, b: ℕ): Bool
 {
-    let x: Birth ≔ birthOf(f, a, 0)
-    let y: Birth ≔ birthOf(f, b, 0)
+    let x: Birth ≔ birthOf(f, a, linksOf(f, a).used, 0)
+    let y: Birth ≔ birthOf(f, b, linksOf(f, b).used, 0)
     if x.id > 0 ∧ y.id > 0 then x.id ≠ y.id
     else if x.id > 0 then isOlder(f, b, x.since, 4)
     else if y.id > 0 then isOlder(f, a, y.since, 4)
@@ -312,14 +354,13 @@ fn areBornApart(f: Facts, a: ℕ, b: ℕ): Bool
 }
 
 // 関数の中の、どの時期に生まれたか。分からなければ番号は 0。
-fn birthOf(f: Facts, root: ℕ, i: ℕ): Birth
+fn birthOf(f: Facts, root: ℕ, used: Seq[ℕ], k: ℕ): Birth
 {
-    if i ∉ indices(f.made) then Birth { id ≔ 0, since ≔ 0 }
-    else match f.made[i].how {
-        BornIn(id, since) ↦
-            if id > 0 ∧ touches(f, f.made[i].args, root) ∧ isKnownTrue(f, f.made[i].value) then Birth { id ≔ id, since ≔ since }
-            else birthOf(f, root, i + 1)
-        _ ↦ birthOf(f, root, i + 1)
+    if k ∉ indices(used) then Birth { id ≔ 0, since ≔ 0 }
+    else if used[k] ∉ indices(f.made) then Birth { id ≔ 0, since ≔ 0 }
+    else match f.made[used[k]].how {
+        BornIn(id, since) ↦ if id > 0 ∧ isKnownTrue(f, f.made[used[k]].value) then Birth { id ≔ id, since ≔ since } else birthOf(f, root, used, k + 1)
+        _ ↦ birthOf(f, root, used, k + 1)
     }
 }
 
@@ -345,7 +386,11 @@ fn hasEarlier(f: Facts, root: ℕ, since: ℕ, i: ℕ): Bool
 }
 
 fn isTakenFrom(f: Facts, root: ℕ, since: ℕ, depth: ℕ): Bool
-≔ seqs.any(f.made, x ↦ isTakenBy(f, x, root, since, depth))
+{
+    let x: Links ≔ linksOf(f, root)
+    let taken: Seq[ℕ] ≔ merged(x.made, x.used)
+    if let _: ℕ ≔ chosen(f, taken, x ↦ isTakenBy(f, x, root, since, depth)) then true else false
+}
 
 fn isTakenBy(f: Facts, x: Made, root: ℕ, since: ℕ, depth: ℕ): Bool
 {
@@ -380,25 +425,25 @@ fn takes(how: How): Bool
 }
 
 impl fn born(f: Facts, v: ℕ, id: ℕ, since: ℕ): Constant {
-    if isBorn(f, find(f, v), id, 0) then Truth(true)
+    if isBorn(f, find(f, v), id) then Truth(true)
     else if isOlder(f, v, since, 4) then Truth(false)
     else Unknown
 }
 
-fn isBorn(f: Facts, root: ℕ, id: ℕ, i: ℕ): Bool
+fn isBorn(f: Facts, root: ℕ, id: ℕ): Bool
+≔ seqs.any(linksOf(f, root).used, i ↦ if i ∈ indices(f.made) then isBirth(f, f.made[i], id) else false)
+
+fn isBirth(f: Facts, x: Made, id: ℕ): Bool
 {
-    if i ∉ indices(f.made) then false
-    else match f.made[i].how {
-        BornIn(other, _) ↦
-            if (id = 0 ∨ other = id) ∧ touches(f, f.made[i].args, root) ∧ isKnownTrue(f, f.made[i].value) then true
-            else isBorn(f, root, id, i + 1)
-        _ ↦ isBorn(f, root, id, i + 1)
+    match x.how {
+        BornIn(other, _) ↦ (id = 0 ∨ other = id) ∧ isKnownTrue(f, x.value)
+        _ ↦ false
     }
 }
 
 // 同じ作り方の値で、違うと分かっている部品があるか
 fn haveOtherParts(f: Facts, a: ℕ, b: ℕ, depth: ℕ): Bool
-≔ depth > 0 ∧ seqs.any(f.made, x ↦ isBuilt(x.how) ∧ find(f, x.value) = a ∧ seqs.any(f.made, y ↦ y.how = x.how ∧ find(f, y.value) = b ∧ haveOther(f, x.args, y.args, 0, depth − 1)))
+≔ depth > 0 ∧ anyMade(f, a, x ↦ isBuilt(x.how) ∧ anyMade(f, b, y ↦ y.how = x.how ∧ haveOther(f, x.args, y.args, 0, depth − 1)))
 
 fn isBuilt(how: How): Bool
 {
@@ -423,28 +468,32 @@ fn haveOther(f: Facts, xs: Seq[ℕ], ys: Seq[ℕ], i: ℕ, depth: ℕ): Bool
 // 直和の別のケースとして作った二つの値
 fn areOtherCases(f: Facts, a: ℕ, b: ℕ): Bool
 {
-    let x: Text ≔ caseOf(f, a, 0)
-    let y: Text ≔ caseOf(f, b, 0)
+    let x: Text ≔ caseOf(f, a)
+    let y: Text ≔ caseOf(f, b)
     (x ≠ "" ∧ y ≠ "" ∧ y ≠ x) ∨ (x ≠ "" ∧ isOutside(f, b, x)) ∨ (y ≠ "" ∧ isOutside(f, a, y))
 }
 
 fn isOutside(f: Facts, root: ℕ, name: Text): Bool
-≔ seqs.any(f.made, x ↦ match x.how {
-    OutsideCase(one) ↦ one = name ∧ find(f, x.value) = root
+≔ anyMade(f, root, x ↦ match x.how {
+    OutsideCase(one) ↦ one = name
     _ ↦ false
 })
 
 impl fn outside(f: Facts, v: ℕ, name: Text): Facts {
     let g: Facts ≔ remember(f, OutsideCase(name), [v], v)
-    if caseOf(f, find(f, v), 0) = name then contradicted(g) else g
+    if caseOf(f, find(f, v)) = name then contradicted(g) else g
 }
 
-fn caseOf(f: Facts, root: ℕ, i: ℕ): Text
+fn caseOf(f: Facts, root: ℕ): Text
 {
+    let i: ℕ ≔ madeOf(f, root, x ↦ match x.how {
+        CaseOf(_, _, _) ↦ true
+        _ ↦ false
+    }) or f.written
     if i ∉ indices(f.made) then ""
     else match f.made[i].how {
-        CaseOf(_, _, name) ↦ if find(f, f.made[i].value) = root then name else caseOf(f, root, i + 1)
-        _ ↦ caseOf(f, root, i + 1)
+        CaseOf(_, _, name) ↦ name
+        _ ↦ ""
     }
 }
 
@@ -476,6 +525,7 @@ fn isCall(how: How): Bool
         Called(_) ↦ true
         Applied ↦ true
         Ends(_) ↦ true
+        Promised(_, _, _) ↦ true
         // 枝の中でだけ分かること
         OutsideCase(_) ↦ true
         _ ↦ false
@@ -1023,7 +1073,7 @@ fn stated(f: Facts, x: Formula): Facts
         Is(v, b) ↦
             let c: Valued ≔ constant(f, Truth(b))
             let more: Facts ≔ unite(c.facts, v, c.value)
-            if b then steppedFrom(more, v, 0) else more
+            if b then stepped(more, v) else more
         Same(a, b, same, whole) ↦
             if same then unite(f, a, b)
             else if whole then withChoice(f, above(f, a, b), above(f, b, a))
@@ -1068,8 +1118,8 @@ fn isAlike(f: Facts, a: ℕ, b: ℕ, depth: ℕ): Bool
     if find(f, a) = find(f, b) then true
     else if depth ≥ 5 then false
     else if hasForm(f, a) ∨ hasForm(f, b) then isImpossible(stated(f, above(f, a, b))) ∧ isImpossible(stated(f, above(f, b, a)))
-    else seqs.any(f.made, x ↦ find(f, x.value) = find(f, a) ∧ ¬isCall(x.how)
-        ∧ seqs.any(f.made, y ↦ y.how = x.how ∧ find(f, y.value) = find(f, b) ∧ areAlike(f, x.args, y.args, 0, depth + 1)))
+    else anyMade(f, find(f, a), x ↦ ¬isCall(x.how)
+        ∧ anyMade(f, find(f, b), y ↦ y.how = x.how ∧ areAlike(f, x.args, y.args, 0, depth + 1)))
 }
 
 fn areAlike(f: Facts, xs: Seq[ℕ], ys: Seq[ℕ], i: ℕ, depth: ℕ): Bool
@@ -1098,7 +1148,7 @@ fn opened(f: Facts, i: ℕ): Facts
 {
     if i ∉ indices(f.made) ∨ f.impossible then f
     else if ¬isStructure(f.made[i].how) then opened(f, i + 1)
-    else if let j: ℕ ≔ samePlace(f, f.made[i], i + 1) then
+    else if let j: ℕ ≔ samePlace(f, f.made[i], i) then
         if j ∈ indices(f.made) then opened(unitedAll(f, f.made[i].args, f.made[j].args, 0), 0) else f
     else opened(f, i + 1)
 }
@@ -1112,11 +1162,10 @@ fn isStructure(how: How): Bool
     }
 }
 
-fn samePlace(f: Facts, x: Made, j: ℕ): ℕ or none
+fn samePlace(f: Facts, x: Made, i: ℕ): ℕ or none
 {
-    if j ∉ indices(f.made) then none
-    else if f.made[j].how = x.how ∧ find(f, f.made[j].value) = find(f, x.value) ∧ ¬sameArgs(f, x.args, f.made[j].args, 0) then j
-    else samePlace(f, x, j + 1)
+    let later: Seq[ℕ] ≔ seqs.keep(linksOf(f, find(f, x.value)).made, j ↦ j > i)
+    chosen(f, later, y ↦ y.how = x.how ∧ ¬sameArgs(f, x.args, y.args, 0))
 }
 
 fn unitedAll(f: Facts, xs: Seq[ℕ], ys: Seq[ℕ], i: ℕ): Facts
@@ -1138,12 +1187,16 @@ fn isRefuted(f: Facts, depth: ℕ): Bool
 }
 
 // 真になった v が刻みの整数倍という条件なら、その値も決める。
-fn steppedFrom(f: Facts, v: ℕ, i: ℕ): Facts
+fn stepped(f: Facts, v: ℕ): Facts
 {
-    if i ∉ indices(f.made) then f
+    let i: ℕ ≔ madeOf(f, find(f, v), x ↦ x.value = v ∧ 0 ∈ indices(x.args) ∧ (match x.how {
+        MultipleOf(_) ↦ true
+        _ ↦ false
+    })) or f.written
+    if i ∉ indices(f.made) ∨ 0 ∉ indices(f.made[i].args) then f
     else match f.made[i].how {
-        MultipleOf(step) ↦ if f.made[i].value = v ∧ 0 ∈ indices(f.made[i].args) then asMultiple(f, f.made[i].args[0], step) else steppedFrom(f, v, i + 1)
-        _ ↦ steppedFrom(f, v, i + 1)
+        MultipleOf(step) ↦ asMultiple(f, f.made[i].args[0], step)
+        _ ↦ f
     }
 }
 
