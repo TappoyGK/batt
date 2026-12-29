@@ -10,7 +10,7 @@
 
 どれも最適化の有無と、Clang の設定を変えて試す。環境変数 SEED で無作為な入口を変える。
 """
-from amount import many, ways
+from amount import discarding, many, ways
 from collections import Counter
 from concurrent.futures import ThreadPoolExecutor
 import os
@@ -451,7 +451,7 @@ def signature(f):
 
 def package(helpers, functions):
     def impl(f):
-        return f"impl {signature(f)} {{\n" + "\n".join(lines(f["body"])) + "\n}\n"
+        return discarding(f"impl {signature(f)} {{\n" + "\n".join(lines(f["body"])) + "\n}\n")
     return {
         "io.effect.wh": IO,
         "host.platform.wh": "use io\n" + "".join(f"\nentry {signature(f)}\n" for f in functions),

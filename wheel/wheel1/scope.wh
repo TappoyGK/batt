@@ -540,6 +540,7 @@ fn arm(s: Scope, x: tree.Tree, e: Env, proves: Bool): Found
         tree.Arm(p, y) ↦
             let Scoped(q, local) ≔ matched(s, p, e)?
             let One(z) ≔ (if proves then proofStep(s, y, local) else value(s, y, local))?
+            let Opened(_) ≔ allUsed(s, p, e, [z], 0)?
             One(names.Node("↦", [q, z]))
         _ ↦ vague(s, names.WrongKind, "")
     }
@@ -549,18 +550,18 @@ fn arm(s: Scope, x: tree.Tree, e: Env, proves: Bool): Found
 fn matched(s: Scope, p: tree.Tree, e: Env): Found
     failed ⇔ false
 {
-    let Pattern(q, xs) ≔ pattern(s, p, e, true, [])?
+    let Pattern(q, xs) ≔ pattern(s, p, e, [])?
     let Opened(local) ≔ declare(s, xs, 0, [], e)?
     Scoped(q, local)
 }
 
-fn pattern(s: Scope, p: tree.Tree, e: Env, root: Bool, xs: Seq[Text]): Found
+fn pattern(s: Scope, p: tree.Tree, e: Env, xs: Seq[Text]): Found
     failed ⇔ false
 {
     match p {
-        tree.Leaf(t) ↦ patternName(s, t, root, xs)
+        tree.Leaf(t) ↦ patternName(s, t, xs)
         tree.Typed(x, ty) ↦
-            let Pattern(q, ys) ≔ pattern(s, x, e, false, xs)?
+            let Pattern(q, ys) ≔ pattern(s, x, e, xs)?
             let One(z) ≔ annotation(s, ty, e)?
             Pattern(names.Node(":", [q, z]), ys)
         tree.Case(f, parts) ↦
@@ -576,11 +577,12 @@ fn pattern(s: Scope, p: tree.Tree, e: Env, root: Bool, xs: Seq[Text]): Found
     }
 }
 
-fn patternName(s: Scope, t: lexer.Token, root: Bool, xs: Seq[Text]): Found
+// 変数は、外側に同じ名前があっても新しく束縛する。
+fn patternName(s: Scope, t: lexer.Token, xs: Seq[Text]): Found
     failed ⇔ false
 {
     if t.kind ≠ lexer.Name then Pattern(names.Word(t.spelling), xs)
-    else if root then
+    else if lexer.isCaseName(t.spelling) then
         let One(x) ≔ own(s, t, names.ValueName, 0)?
         Pattern(x, xs)
     else Pattern(names.Bound(length(xs, 0)), xs ++ [t.spelling])
@@ -597,8 +599,64 @@ fn patterns(s: Scope, ps: Seq[tree.Tree], i: ℕ, e: Env, out: Seq[names.Term], 
 {
     if i ∉ indices(ps) then Patterns(out, xs)
     else
-        let Pattern(q, ys) ≔ pattern(s, ps[i], e, false, xs)?
+        let Pattern(q, ys) ≔ pattern(s, ps[i], e, xs)?
         patterns(s, ps, i + 1, e, out ++ [q], ys)
+}
+
+// Let で束縛する変数を、terms の from 番から先で使うこと。e は束縛する前の Env。型を書いた変数は調べない。
+fn letUsed(s: Scope, x: tree.Tree, e: Env, terms: Seq[names.Term], from: ℕ): Found
+    failed ⇔ false
+{
+    match x {
+        tree.Let(_, p, _, _) ↦ allUsed(s, p, e, terms, from)
+        _ ↦ Opened(e)
+    }
+}
+
+fn allUsed(s: Scope, p: tree.Tree, e: Env, terms: Seq[names.Term], from: ℕ): Found
+    failed ⇔ false
+{
+    usedAll(s, variables(p, []), 0, e, terms, from)
+}
+
+fn usedAll(s: Scope, xs: Seq[lexer.Token], i: ℕ, e: Env, terms: Seq[names.Term], from: ℕ): Found
+    failed ⇔ false
+{
+    if i ∉ indices(xs) then Opened(e)
+    else if usesFrom(terms, from, e.next + i) then usedAll(s, xs, i + 1, e, terms, from)
+    else wrong(s, names.Unused, xs[i])
+}
+
+// パターンの変数。束縛する順に並べる。
+fn variables(p: tree.Tree, out: Seq[lexer.Token]): Seq[lexer.Token]
+    failed ⇔ false
+{
+    match p {
+        tree.Leaf(t) ↦ if t.kind = lexer.Name ∧ ¬lexer.isCaseName(t.spelling) then out ++ [t] else out
+        tree.Case(_, parts) ↦ seqs.fold(parts, out, (out, x) ↦ variables(x, out))
+        tree.Tuple(parts) ↦ seqs.fold(parts, out, (out, x) ↦ variables(x, out))
+        _ ↦ out
+    }
+}
+
+fn usesFrom(xs: Seq[names.Term], i: ℕ, n: ℕ): Bool
+    failed ⇔ false
+{
+    if i ∉ indices(xs) then false
+    else if uses(xs[i], n) then true
+    else usesFrom(xs, i + 1, n)
+}
+
+// 内側の束縛には後の番号が付くので、番号だけで区別できる。
+fn uses(x: names.Term, n: ℕ): Bool
+    failed ⇔ false
+{
+    match x {
+        names.Local(k) ↦ k = n
+        names.Node(_, xs) ↦ usesFrom(xs, 0, n)
+        names.Unordered(_, xs) ↦ usesFrom(xs, 0, n)
+        _ ↦ false
+    }
 }
 
 // 本体
@@ -608,6 +666,7 @@ fn conditional(s: Scope, c: tree.Tree, yes: tree.Tree, no: tree.Tree, e: Env): F
 {
     let Scoped(d, local) ≔ condition(s, c, e)?
     let One(a) ≔ value(s, yes, local)?
+    let Opened(_) ≔ letUsed(s, c, e, [a], 0)?
     let One(b) ≔ value(s, no, e)?
     One(names.Node("if", [d, a, b]))
 }
@@ -637,7 +696,9 @@ fn body(s: Scope, tag: Text, lets: Seq[tree.Tree], exit: tree.Tree, i: ℕ, e: E
 {
     if i ∈ indices(lets) then
         let Scoped(x, local) ≔ condition(s, lets[i], e)?
-        body(s, tag, lets, exit, i + 1, local, out ++ [x])
+        let One(whole) ≔ body(s, tag, lets, exit, i + 1, local, out ++ [x])?
+        let Opened(_) ≔ letUsed(s, lets[i], e, partsOf(whole), i + 1)?
+        One(whole)
     else
         let One(x) ≔ value(s, exit, e)?
         One(names.Node(tag, out ++ [x]))
@@ -655,7 +716,9 @@ fn steps(s: Scope, xs: Seq[tree.Tree], i: ℕ, e: Env, out: Seq[names.Term]): Fo
     if i ∉ indices(xs) then One(names.Node("steps", out))
     else
         let Scoped(x, local) ≔ stepOrLet(s, xs[i], e)?
-        steps(s, xs, i + 1, local, out ++ [x])
+        let One(whole) ≔ steps(s, xs, i + 1, local, out ++ [x])?
+        let Opened(_) ≔ letUsed(s, xs[i], e, partsOf(whole), i + 1)?
+        One(whole)
 }
 
 fn stepOrLet(s: Scope, x: tree.Tree, e: Env): Found

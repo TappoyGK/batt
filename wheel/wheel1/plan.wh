@@ -202,14 +202,14 @@ fn stepsFrom(w: Work, start: algebra.Env, env: algebra.Env, b: code.Block, i: �
     else
         let past: algebra.Env ≔ algebra.following(w.base, start, b.steps[i])
         match b.steps[i] {
-            code.Require(ty, a, at, _) ↦
+            code.Require(_, a, at, _) ↦
                 if algebra.termOf(w.base, env, a) = algebra.Leaf(code.Truth(true)) then
                     let x: Work ≔ noted(w, Algebra, at, "drops the membership test: it holds for every input, by the types of the parameters and the terms")
                     stepsFrom(x, start, env, replacedAt(b, i, []), i)
                 else
                     let x: Work ≔ noted(w, Meaning, at, "keeps the membership test: " ++ algebra.shown(algebra.termOf(w.base, env, a)))
                     stepsFrom(x, past, env, b, i + 1)
-            code.Loop(slot, kind, _, _, item, inner, xs) ↦
+            code.Loop(slot, _, _, _, item, inner, xs) ↦
                 let g: algebra.Gathering ≔ if let g: algebra.Gathering ≔ gatheringOf(env, slot.id) then g else
                     ret stepsFrom(w, past, env, b, i + 1)
                 if g.kind = "→" ∧ isImage(g.range) then

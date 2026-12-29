@@ -158,14 +158,14 @@ W { ps ≔ ∅, hp ≔ ∅ } = w
 R { ps ≔ ∅ } = w
 (match h(n) { X(a) ↦ a = n
 Y ↦ false }) = true
-(match h(n) { X(a) ↦ true
+(match h(n) { X(_) ↦ true
 Y ↦ a = n }) = true
 (match h(n) { X(_) ↦ true
 _ ↦ false }) = true
 (match n { (a, X(b)) ↦ a = b
 (a, a) ↦ true }) = true
 (if let X(a) ≔ h(n) then a = n else false) = true
-(if let X(a) ≔ h(n) then true else a = n) = true
+(if let X(_) ≔ h(n) then true else a = n) = true
 (if n > 0 then let (a: ℕ, _: ℕ) ≔ (n, n)
 let a: ℕ ≔ a + 1
 a else n) = n
@@ -282,6 +282,11 @@ def changed(packages):
         yield files, roots
 
 
+def lower_case(source):
+    """小文字で始まるケースを、宣言かパターンに書いているか"""
+    return bool(re.search(r"[{\n][^{\n↦≔]*\b[a-z]\w*\([^{\n↦≔]*↦", source)) or any(re.match(r"\s*[a-z]\w*\s*(\(.*)?$", v) for d in re.findall(r"(?m)^type [^≔\n]*≔ ([^{\n×]*)$", source) for v in d.split("|"))
+
+
 def compare(item):
     program, folder, index, files, roots = item
     base = Path(folder, str(index))
@@ -296,6 +301,8 @@ def compare(item):
     a, b = got(text) if text else ("crash", done.returncode), expected(files, roots)
     if a == ("reject", "NotPublic"):
         a = ("reject", "Unknown")  # モデルは、公開されていない名前と、どこにもない名前を区別しない。
+    if a == ("reject", "Syntax") and any(lower_case(s) for s in files.values()):
+        b = a  # モデルは、小文字で始まるケースを断らない（仕様02 と仕様03）。
     if a != b and re.search(r"\btx\b", "\n".join([*files, *files.values()])):
         b = ("tx", "")
     return a == b, *((x[0], x[1] if x[0] == "reject" else str(x[1:])) for x in (a, b))

@@ -271,9 +271,9 @@ WRITTEN = """
 (s: S): ℤ | match s { Box(_, _) ↦ true; _ ↦ 2 } | TypeMismatch
 (s: S): ℤ | match s { Leaf ↦ 1; _ ↦ 2 } | TypeMismatch
 (s: S): ℤ | match s { Other ↦ 1; _ ↦ 2 } | Unknown
-(s: S): ℤ | match s { pick(_) ↦ 1; _ ↦ 2 } | BadPattern
+(s: S): ℤ | match s { pick(_) ↦ 1; _ ↦ 2 } | Syntax
 (s: S): ℤ | match s { Row(xs) ↦ len(xs); _ ↦ 2 } | ok
-(s: S): ℤ | match s { Row(xs, _) ↦ 1; _ ↦ 2 } | Arguments
+(s: S): ℤ | match s { Row(_, _) ↦ 1; _ ↦ 2 } | Arguments
 (s: Tree[Only]): ℤ | match s { Fork(Only(n), _, _) ↦ n; _ ↦ 2 } | ok
 (Dot: ℤ, s: S): ℤ | match s { Dot ↦ 1; _ ↦ 2 } | BadPattern
 (n: ℤ): ℤ | match n { _ ↦ 2 } | ok
@@ -284,13 +284,14 @@ WRITTEN = """
 (s: S): ℤ | len(if s = Dot then [] else [true]) | ok
 (s: S): ℤ | (if s then 1 else 2) + 1 | TypeMismatch
 (s: S): ℤ | (if s = Dot then 1 else 2.0) + 1 | TypeMismatch
-(s: S): S | let Box(n, _) ≔ s?; Dot | ok
-(s: S): S | let Box(n, _) ≔ s; Dot | LeavesOut
+(s: S): S | let Box(_, _) ≔ s?; Dot | ok
+(s: S): S | let Box(n, _) ≔ s?; Dot | Unused
+(s: S): S | let Box(_, _) ≔ s; Dot | LeavesOut
 (s: S): ℤ | let Box(n, _) ≔ s?; n | TypeMismatch
 (s: S): ℤ | let Only(n) ≔ s?; n | TypeMismatch
 (s: Only): ℤ | let Only(n) ≔ s; n | ok
 (s: Only): ℤ | let Only(n) ≔ s?; n | NoAbsence
-(s: Only): ℤ | let Only(n, m) ≔ s; n | Arguments
+(s: Only): ℤ | let Only(n, _) ≔ s; n | Arguments
 (t: Tree[ℤ]): Tree[ℤ] | let Fork(_, a, _) ≔ t?; a | ok
 (t: Tree[ℤ]): Tree[Bool] | let Fork(_, _, _) ≔ t?; Leaf | Unsupported
 (n: ℤ): S or none | let Box(_, _) ≔ gone(n)?; Dot | ok
@@ -573,7 +574,8 @@ def compare(item):
     a = wheel1(program, base, files, roots)
     if way == "model":
         b = model(files, roots)
-        same = a[0] != "crash" and (b[0] == "model" or a[0] == b[0] or a[0] == "unsupported")
+        # モデルは、レコードの項目にある関数の呼び出しを扱わない。
+        same = a[0] != "crash" and (b[0] == "model" or a[0] == b[0] or a[0] == "unsupported" or b == ("reject", "no match act"))
         if a[0] == b[0] == "accept":
             chosen = [t for _, _, t in a[1]]
             same = chosen == [c for calls in b[1].values() for c in calls]

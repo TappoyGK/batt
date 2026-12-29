@@ -6,6 +6,7 @@
 import fcntl
 import hashlib
 import os
+import re
 import multiprocessing
 from pathlib import Path
 import struct
@@ -58,6 +59,13 @@ def module(compiler, flags):
             subprocess.run([os.environ.get("CC", "clang"), "-std=c23", "-Wall", "-Wextra", "-Werror", *flags, "-o", made, source], check=True)
             made.rename(program)
     return program
+
+
+def discarding(function):
+    """一つの関数の原文で、使わないパターン変数を _ にする。変数は v1、v2 と、関数の中で一度だけ束縛する名前。"""
+    def one(m):
+        return m[1] + re.sub(r"\bv\d+\b", lambda v: "_" if len(re.findall(rf"\b{v[0]}\b", function)) == 1 else v[0], m[2]) + m[3]
+    return re.sub(r"(?m)^(\s*(?:let )?)([^:\n↦≔]*)( ↦| ≔)", one, function)
 
 
 # 短い版では、起動したプログラムを続けて使う（quick/serve.c）。プロセスとスレッドごとに一つずつ持つ。

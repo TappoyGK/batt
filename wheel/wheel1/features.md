@@ -13,7 +13,7 @@ python3 -B wheel/wheel1/check_features.py tmp/wheel/wheel --write    # 表を書
 - 表の後には、処理系が未対応と答える理由のうち、例が触れていないものを並べる。推論で示せないだけのものと、通常は出ないものを含む。
 
 <!-- ここから check_features.py が書く -->
-規則 95 件のうち、済み 62、一部 14、未実装 19。例は 183 個のうち 134 個が通る。
+規則 98 件のうち、済み 65、一部 14、未実装 19。例は 205 個のうち 156 個が通る。
 
 | 仕様 | 規則 | 状態 | 通る例 | 足りないもの |
 | --- | --- | --- | --- | --- |
@@ -25,10 +25,13 @@ python3 -B wheel/wheel1/check_features.py tmp/wheel/wheel --write    # 表を書
 | [02§3](../design/spec/02-expressions.md) | 式の中の if | 済み | 1/1 |  |
 | [02§3](../design/spec/02-expressions.md) | 枝の中の let | 済み | 2/2 |  |
 | [02§3](../design/spec/02-expressions.md) | if let | 済み | 3/3 |  |
-| [02§3](../design/spec/02-expressions.md) | 匿名関数 | 済み | 2/2 |  |
+| [02§3](../design/spec/02-expressions.md) | 匿名関数 | 済み | 3/3 |  |
 | [02§3](../design/spec/02-expressions.md) | 組 | 済み | 5/5 |  |
 | [02§3](../design/spec/02-expressions.md) | match | 済み | 3/3 |  |
 | [02§4](../design/spec/02-expressions.md) | 入れ子のパターン | 済み | 2/2 |  |
+| [02§4](../design/spec/02-expressions.md) | パターンのケース名と変数 | 済み | 11/11 |  |
+| [03§5](../design/spec/03-declarations.md) | ケース名は大文字で始める | 済み | 2/2 |  |
+| [04§4](../design/spec/04-names.md) | パターンの変数の使用と重複 | 済み | 8/8 |  |
 | [02§4](../design/spec/02-expressions.md) | 組に対する match | 済み | 1/1 |  |
 | [02§3](../design/spec/02-expressions.md) | 失敗の詰め替え fail { … } | 済み | 6/6 |  |
 | [02§3](../design/spec/02-expressions.md) | or | 済み | 6/6 |  |

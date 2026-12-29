@@ -16,7 +16,7 @@ import tempfile
 
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
-from amount import CORES, many, run as start  # noqa: E402
+from amount import CORES, discarding, many, run as start  # noqa: E402
 
 INPUTS = (-2, -1, 0, 1, 2, 3)
 CALLEES = """
@@ -408,7 +408,7 @@ def program(seeds):
         b = m.body(m.type, [("n", "ℤ")], 0, m.optional, False)
         sign = f"fn f{s}(n: ℤ): {m.type}{' or none' if m.optional else ''}\n"
         head += "\n" + sign
-        source += f"\nimpl {sign}{{{body_text(b, 1)}}}\n"
+        source += f"\nimpl {sign}{{{discarding(body_text(b, 1))}}}\n"
         wanted += [(f"m.f{s}", n, answer(b, n)) for n in INPUTS]
     return {"m.spec.wh": head, "m.wh": source}, wanted
 
@@ -469,12 +469,19 @@ def covering(compiler, base, seed):
     folder.mkdir()
     (folder / "m.spec.wh").write_text(f"type R ≔ Ok(ℤ) | Err(ℤ) | Both(R, R)\nfn f(x: {t}): ℤ\n")
     body = "".join(f"    {written(p)} ↦ {i}\n" for i, (p, _) in enumerate(ps))
+    # 四つに一つは使わない変数を残す。型より先に、最初の変数の位置で断る。
+    unused = next((i for i, (p, _) in enumerate(ps) if names(p)), None) if seed % 4 == 0 else None
+    body = body if unused is not None else discarding(body)
     (folder / "m.wh").write_text(f"impl fn f(x: {t}): ℤ {{\n    match x {{\n{body}    }}\n}}\n")
     done = start([compiler, "check", folder], capture_output=True, text=True)
     got = done.stdout.strip().splitlines()[0]
     # どちらも誤りの種類は type。抜けは match、重なりは枝の位置で示す。
     line = 2 if want and len(seen) == len(ps) else len(seen) + 3
-    right = got.startswith("reject type m.wh") and got.split()[4] == str(line) if want else got == "accept"
+    if unused is not None:
+        want = "unused"
+        right = got.startswith("reject unused m.wh") and got.split()[4] == str(unused + 3)
+    else:
+        right = got.startswith("reject type m.wh") and got.split()[4] == str(line) if want else got == "accept"
     return [] if right else [f"should be {want or 'accept'}: {got} {done.stderr}\n{body}"]
 
 

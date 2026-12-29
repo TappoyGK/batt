@@ -12,7 +12,7 @@ def f(params, returns, body, *calls, types="", more="", contract=FAILS, public="
     lines = "".join(f"    {c}\n" for c in contract.split("; ") if c)
     body = body if body.startswith("{\n") else "≔ " + body
     # 列、文字、直和型はコマンドの引数で渡せないので、引数を書き込んだ公開関数を通して呼ぶ。
-    if calls and any(x in params for x in ("Seq", "Text", "Char", "Tree", "Health")):
+    if calls and any(x in params for x in ("Seq", "Text", "Char", "Tree", "Health", "Door", "Event")):
         ended = f"    {FAILS}\n" if FAILS in contract else ""
         for i, (args, answer) in enumerate(calls):
             public += f"fn run{i}(): {returns}\n{ended}"
@@ -29,6 +29,7 @@ def files(want="accept", **named):
 HALF = "fn g(n: ℤ): ℤ or none\n    failed ⇔ false\n{\n    if n > 0 then n else none\n}\n"
 FALL = "fn g(n: ℤ): ℤ\n    failed ⇔ n < 0\n{\n    if n < 0 then fail n else n\n}\n"
 UP = "fn g(n: ℤ): ℤ\n    failed ⇔ false\n    post result = n + 1\n≔ n + 1\n"
+DOOR = "type Door ≔ Open | Closed | Locked(ℕ)\ntype Event ≔ Changed(Door)\nrecord Box { k: ℕ }\n"
 HEALTH = "type Health ≔ Hp(ℕ)\ntype Damage ≔ Power(ℕ)\n"
 OUT = "type Reply ≔ Ok | Err(ℤ)\ntype Out ≔ Paid | Declined(ℤ)\n"
 SETTLE = "fn g(n: ℤ): Reply\n    post failed ⇔ result ≠ Ok\n{\n    if n < 0 then fail Err(n) else Ok\n}\n"
@@ -64,7 +65,11 @@ FEATURES = [
         f("n: ℤ", "ℤ", "if let x: ℤ ≔ g(n) or g(n + 5) then x else 0", ("-1", "ret 4"), more=HALF)]),
     ("02§3", "匿名関数", [
         f("n: ℤ", "ℤ", "{\n    let h: fn(x: ℤ): ℤ failed ⇔ false ≔ x ↦ x + n\n    h(1)\n}", ("2", "ret 3")),
-        f("n: ℤ", "ℤ", "{\n    let h: fn(x: ℤ, y: ℤ): ℤ failed ⇔ false ≔ (x, y) ↦ x − y\n    h(n, 1)\n}", ("2", "ret 1"))]),
+        f("n: ℤ", "ℤ", "{\n    let h: fn(x: ℤ, y: ℤ): ℤ failed ⇔ false ≔ (x, y) ↦ x − y\n    h(n, 1)\n}", ("2", "ret 1")),
+        # 囲む関数を呼ぶ。匿名関数の先頭へは戻らない。
+        f("n: ℕ", "ℤ", "g(n, 1)", ("3", "ret 6"),
+          more="fn g(n: ℤ, m: ℤ): ℤ\n    failed ⇔ false\n≔ if n ≤ 0 then m else twice(n, m, (a, b) ↦ g(a − 1, a × b))\n"
+               "fn twice(a: ℤ, b: ℤ, h: fn(a: ℤ, b: ℤ): ℤ failed ⇔ false): ℤ\n    failed ⇔ false\n≔ h(a, b)\n")]),
     ("02§3", "組", [
         f("n: ℤ", "(ℤ, Bool)", "(n, n > 0)", ("2", "ret (2, true)")),
         f("n: ℤ", "ℤ", "{\n    let (x: ℤ, y: ℤ) ≔ (n, n + 1)\n    x × y\n}", ("2", "ret 6")),
@@ -78,6 +83,35 @@ FEATURES = [
     ("02§4", "入れ子のパターン", [
         f("t: Tree", "ℤ", "match t {\n    Fork(Fork(_, n, _), _, _) ↦ n\n    _ ↦ 0\n}", ("Fork(Fork(Leaf, 4, Leaf), 1, Leaf)", "ret 4"), ("Leaf", "ret 0"), types=TREE),
         f("t: Tree", "Tree", "{\n    let Fork(Fork(_, n, _), _, _) ≔ t?\n    Fork(Leaf, n, Leaf)\n}", ("Fork(Fork(Leaf, 4, Leaf), 1, Leaf)", "ret Fork(Leaf, 4, Leaf)"), types=TREE)]),
+    ("02§4", "パターンのケース名と変数", [
+        f("d: Door, n: ℕ", "Bool", "match (d, n) {\n    (Open, _) ↦ true\n    (Closed, _) ↦ false\n    (Locked(k), m) ↦ k = m\n}",
+          ("Open, 3", "ret true"), ("Closed, 3", "ret false"), ("Locked(2), 2", "ret true"), ("Locked(2), 3", "ret false"), types=DOOR),
+        f("d: Door, n: ℕ", "Bool", "match (d, n) {\n    (Open, _) ↦ true\n    (Locked(k), m) ↦ k = m\n}", want="reject", types=DOOR),
+        f("d: Door, n: ℕ", "Bool", "match (d, n) { (Open, _) ↦ true }", want="reject", types=DOOR),  # Closed と Locked(_) が残る
+        f("d: Door, n: ℕ", "Bool", "match (d, n) { (Opne, _) ↦ true }", want="reject", types=DOOR),  # Opne というケースはない
+        f("d: Door, n: ℕ", "Bool", "match (d, n) { (Locked, _) ↦ true }", want="reject", types=DOOR),  # 中身のパターンが要る
+        f("d: Door, n: ℕ", "Bool", "match (d, n) { (_, Open) ↦ true }", want="reject", types=DOOR),  # ℕ の位置にあるケース
+        f("d: Door, n: ℕ", "Bool", "match (d, n) { (open, _) ↦ true }", want="reject", types=DOOR),  # open を使わない
+        f("d: Door, n: ℕ", "Bool", "match (d, n) { (door, _) ↦ door = Open }", ("Open, 3", "ret true"), ("Closed, 3", "ret false"), types=DOOR),
+        f("d: Door, n: ℕ", "Bool", "match (d, n) { pair ↦ pair = (Open, 3) }", ("Open, 3", "ret true"), ("Open, 2", "ret false"), types=DOOR),
+        f("d: Door, n: ℕ", "Bool", "match (d, n) { (_, _) ↦ true }", ("Closed, 3", "ret true"), types=DOOR),
+        f("e: Event", "ℕ", "match e {\n    Changed(Open) ↦ 1\n    Changed(door) ↦ if door = Closed then 2 else 3\n}",
+          ("Changed(Open)", "ret 1"), ("Changed(Closed)", "ret 2"), ("Changed(Locked(0))", "ret 3"), types=DOOR)]),
+    ("03§5", "ケース名は大文字で始める", [
+        f("n: ℤ", "ℤ", "n", want="reject", types="type Door ≔ open | Closed\n"),
+        f("n: ℤ", "ℤ", "n", want="reject", types="type Door ≔ Open | closed(ℕ)\n")]),
+    ("04§4", "パターンの変数の使用と重複", [
+        f("d: Door", "ℕ", "match d {\n    Locked(k) ↦ 0\n    _ ↦ 1\n}", want="reject", types=DOOR),
+        f("p: (ℕ, ℕ)", "ℕ", "match p { (x, x) ↦ x }", want="reject"),
+        # 外側と同じ名前は、比べずに新しく束縛する。
+        f("d: Door, k: ℕ", "ℕ", "match d {\n    Locked(k) ↦ k\n    _ ↦ k + 1\n}", ("Locked(2), 5", "ret 2"), ("Open, 5", "ret 6"), types=DOOR),
+        # 項目名と、束縛し直した同じ名前は、使ったことにならない。
+        f("d: Door, b: Box", "ℕ", "match d {\n    Locked(k) ↦ b.k\n    _ ↦ 1\n}", want="reject", types=DOOR),
+        f("d: Door", "ℕ", "match d {\n    Locked(k) ↦\n        let k: ℕ ≔ 3\n        k\n    _ ↦ 1\n}", want="reject", types=DOOR),
+        f("d: Door", "ℕ", "{\n    let Locked(k) ≔ d?\n    0\n}".replace("ℕ", "ℕ"), want="reject", types=DOOR),
+        f("c: Char", "ℤ", "{\n    let Code(n) ≔ c\n    0\n}", want="reject"),
+        # 型を書いた変数は、使わなくてもよい。
+        f("n: ℤ", "ℤ", "{\n    let x: ℤ ≔ n\n    let (y: ℤ, z: ℤ) ≔ (n, 1)\n    n\n}", ("2", "ret 2"))]),
     ("02§4", "組に対する match", [
         f("h: Health, d: Damage", "ℤ", "match (h, d) { (Hp(n), Power(x)) ↦ n − x }", ("Hp(5), Power(2)", "ret 3"), types=HEALTH)]),
     ("02§3", "失敗の詰め替え fail { … }", [

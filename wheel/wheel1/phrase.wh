@@ -514,10 +514,24 @@ fn pairUp(p: Input, item: Item, i: ℕ): Parse
         One(tree.Tuple([x] ++ xs), k)
 }
 
+// 小文字で始まる単独の名前は変数。ほかはケースで、名前の末尾が大文字で始まる。
 fn casePattern(p: Input, i: ℕ): Parse
     failed ⇔ false
 {
-    let One(x, j) ≔ path(p, i)?
+    if isVariable(p, i) then One(leaf(p, i), i + 1)
+    else
+        let One(x, j) ≔ path(p, i)?
+        if j = 0 ∨ ¬lexer.isCaseName(at(p, j − 1).spelling) then missing(p, if j = 0 then j else j − 1, "the name of a case")
+        else partsOf(p, x, j)
+}
+
+fn isVariable(p: Input, i: ℕ): Bool
+    failed ⇔ false
+≔ isName(p, i) ∧ ¬lexer.isCaseName(at(p, i).spelling) ∧ ¬is(p, i + 1, ".")
+
+fn partsOf(p: Input, x: tree.Tree, j: ℕ): Parse
+    failed ⇔ false
+{
     if is(p, j, "(") then
         let Many(xs, k) ≔ enclosed(p, PatternItem, j + 1, ")")?
         One(tree.Case(x, xs), k)
@@ -571,7 +585,7 @@ fn bound(p: Input, i: ℕ): Parse
     failed ⇔ false
 {
     if is(p, i, "(") then pairUp(p, TypedItem, i + 1)
-    else if is(p, i + 1, ":") then one(p, TypedItem, i)
+    else if is(p, i + 1, ":") ∨ isVariable(p, i) then one(p, TypedItem, i)
     else casePattern(p, i)
 }
 

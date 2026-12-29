@@ -152,6 +152,7 @@ fn start(x: tree.Tree, last: source.Pos): source.Pos
         tree.Set(xs) ↦ if 0 ∈ indices(xs) then start(xs[0], last) else last
         tree.Map(xs) ↦ if 0 ∈ indices(xs) then start(xs[0], last) else last
         tree.Apply(y, _) ↦ start(y, last)
+        tree.Lambda(xs, y) ↦ if 0 ∈ indices(xs) then start(xs[0], last) else start(y, last)
         tree.Typed(y, _) ↦ start(y, last)
         tree.Case(y, _) ↦ start(y, last)
         tree.Subset(t, _, _) ↦ t.start
@@ -933,7 +934,7 @@ fn conversions(c: Context, x: typed.Expr, ty: names.Term, arms: Seq[tree.Tree], 
                 let One(y, more) ≔ conversion(c, armBody(arms[i]), l, st)?
                 conversions(c, x, ty, arms, i + 1, l, more, Conversions { patterns ≔ out.patterns, bodies ≔ out.bodies, gone ≔ [typed.NoValue], last ≔ [y] })
         else
-            let Taken(q, local) ≔ patternIn(c, p, ty, l, true)?
+            let Taken(q, local) ≔ patternIn(c, p, ty, l)?
             if isCovered(c, out.patterns, q, ty) then wrong(c, names.BadPattern, patternText(q), place(c, p))
             else
                 let One(y, more) ≔ conversion(c, armBody(arms[i]), local, st)?
@@ -2038,7 +2039,7 @@ fn receiveCase(c: Context, at: source.Pos, pattern: tree.Tree, x: tree.Tree, l: 
     if passes ∧ y.absent ∧ ¬c.optional then wrong(c, names.NoAbsence, "?", at)
     else if isVar(ty) then wrong(c, names.NeedType, "", y.at)
     else
-        let Taken(p, local) ≔ patternIn(c, pattern, ty, l, true)?
+        let Taken(p, local) ≔ patternIn(c, pattern, ty, l)?
         if let other: typed.Pattern ≔ uncovered(c, [p], ty) then
             if ¬passes then wrong(c, names.LeavesOut, patternText(other), at)
             else if c.clause ≠ "" ∨ 0 ∉ indices(c.returned) then wrong(c, names.WrongKind, "?", at)
@@ -2057,14 +2058,14 @@ fn isUnlike(a: names.Term, b: names.Term): Bool
     moduleOf(a) = moduleOf(b) ∧ nameOf(a) = nameOf(b) ∧ ¬names.same(a, b)
 }
 
-// 型 ty の値に合わせるパターン。導入する名前を加える。root なら、単独の名前はケースを指す。
-fn patternIn(c: Context, x: tree.Tree, ty: names.Term, l: Locals, root: Bool): Step
+// 型 ty の値に合わせるパターン。導入する名前を加える。
+fn patternIn(c: Context, x: tree.Tree, ty: names.Term, l: Locals): Step
     failed ⇔ false
 {
     match x {
         tree.Leaf(t) ↦
             if t.kind = lexer.Discard then Taken(typed.Anything, l)
-            else if ¬root ∧ t.kind = lexer.Name then Taken(typed.Named, introduce(l, t.spelling, [ty], []))
+            else if t.kind = lexer.Name ∧ ¬lexer.isCaseName(t.spelling) then Taken(typed.Named, introduce(l, t.spelling, [ty], []))
             else caseIn(c, x, [], ty, l)
         tree.Case(f, parts) ↦ caseIn(c, f, parts, ty, l)
         tree.Tuple(parts) ↦
@@ -2109,7 +2110,7 @@ fn patternsFrom(c: Context, parts: Seq[tree.Tree], types: Seq[names.Term], i: �
 {
     if i ∉ indices(parts) ∨ i ∉ indices(types) then Inside(out, l)
     else
-        let Taken(p, local) ≔ patternIn(c, parts[i], types[i], l, false)?
+        let Taken(p, local) ≔ patternIn(c, parts[i], types[i], l)?
         patternsFrom(c, parts, types, i + 1, local, out ++ [p])
 }
 
@@ -2365,7 +2366,7 @@ fn armBody(x: tree.Tree): tree.Tree
 fn arm(c: Context, x: tree.Tree, ty: names.Term, l: Locals, seen: Seq[typed.Pattern]): Step
     failed ⇔ false
 {
-    let Taken(p, local) ≔ patternIn(c, armPattern(x), ty, l, true)?
+    let Taken(p, local) ≔ patternIn(c, armPattern(x), ty, l)?
     if isCovered(c, seen, p, ty) then wrong(c, names.BadPattern, patternText(p), place(c, armPattern(x))) else Taken(p, local)
 }
 

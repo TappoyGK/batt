@@ -212,6 +212,7 @@ fn variant(p: phrase.Input, i: ℕ): phrase.Parse
     failed ⇔ false
 {
     if ¬phrase.isName(p, i) then phrase.missing(p, i, "name")
+    else if ¬lexer.isCaseName(phrase.at(p, i).spelling) then phrase.missing(p, i, "the name of a case")
     else if ¬phrase.is(p, i + 1, "(") then phrase.One(tree.Leaf(phrase.at(p, i)), i + 1)
     else
         let phrase.Many(xs, j) ≔ phrase.series(p, phrase.Annotation, i + 2)?

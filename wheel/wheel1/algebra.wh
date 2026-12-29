@@ -615,7 +615,7 @@ fn shownMade(x: code.Value, xs: Seq[Term]): Text
         code.Replaced(_, _, _) ↦ "(" ++ a ++ " with " ++ b ++ ")"
         code.Minus(_) ↦ "−" ++ a
         code.Not(_) ↦ "¬" ++ a
-        code.Fields(ty, _) ↦ "(" ++ shownFrom(xs, 0, "") ++ ")"
+        code.Fields(_, _) ↦ "(" ++ shownFrom(xs, 0, "") ++ ")"
         _ ↦ "?(" ++ shownFrom(xs, 0, "") ++ ")"
     }
 }

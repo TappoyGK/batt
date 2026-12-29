@@ -18,3 +18,7 @@ type Lexed ≔ Tokens(Seq[Token]) | Invalid(Reason, source.Pos)
 // 正しく読めれば最後の字句は End。誤りは最初の一件を返す。
 fn lex(bytes: Seq[source.Byte]): Lexed
     failed ⇔ false
+
+// 大文字で始まる、ケースの名前か
+fn isCaseName(s: Text): Bool
+    failed ⇔ false

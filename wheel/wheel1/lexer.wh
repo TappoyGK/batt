@@ -103,6 +103,17 @@ fn letter(c: Char): Bool
     (65 ≤ n ∧ n ≤ 90) ∨ (97 ≤ n ∧ n ≤ 122)
 }
 
+impl fn isCaseName(s: Text): Bool {
+    0 ∈ indices(s) ∧ isUpper(s[0])
+}
+
+fn isUpper(c: Char): Bool
+    failed ⇔ false
+{
+    let Code(n) ≔ c
+    65 ≤ n ∧ n ≤ 90
+}
+
 fn digit(c: Char): Bool
     failed ⇔ false
 {

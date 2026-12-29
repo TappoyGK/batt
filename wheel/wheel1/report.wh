@@ -119,6 +119,7 @@ fn ruleOf(x: names.Problem): Text
         names.Unknown ↦ "name"
         names.WrongKind ↦ "name"
         names.Binder ↦ "name"
+        names.Unused ↦ "unused"
         names.NotPublic ↦ "visibility"
         names.PlatformMismatch ↦ "platform"
         names.PlatformRequired ↦ "platform"
