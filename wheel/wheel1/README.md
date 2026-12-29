@@ -17,7 +17,7 @@ python3 -B wheel/wheel1/check_all.py tmp/wheel/wheel            # リリース�
 
 macOS では、プログラムの起動に 1 回 1 ミリ秒ほど、新しい実行ファイルの初回起動に 0.2 秒ほどかかり、起動は並列にしても速くならない。そこで `--quick` は、起動したプログラムを [serve.c](quick/serve.c) で続けて使い、C が前と同じなら [clang](quick/clang) が前の実行ファイルを使う。検査を加えるときは、小さな入力ごとの起動に [amount.py](amount.py) の `run` を使う。
 
-実装の範囲、結果、まだ扱わないものは [implementation.md](implementation.md)、最適化と測定の手順は [optimization.md](optimization.md) にある。
+次にすることは [implementation.md のこれからの順序](implementation.md#これからの順序)、仕様のどこまでを実装したかは [features.md](features.md)、これまでの結果は [implementation.md](implementation.md)、最適化と測定の手順は [optimization.md](optimization.md) にある。
 
 ## 判断の根拠
 

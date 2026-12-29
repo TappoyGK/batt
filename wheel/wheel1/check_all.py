@@ -32,6 +32,7 @@ def checks(wheel):
     one = lambda name, *args, seed=None: python(HERE / f"check_{name}.py", *args, seed=seed)
     out = {
         "collections": one("collections", wheel),
+        "features": one("features", wheel),
         "emit": one("emit", wheel, seed=1), "emit -O0": one("emit", wheel, "-O0", seed=1),
         "emit -O2": one("emit", wheel, "-O2", seed=2), "emit safe": one("emit", wheel, *SAFE, seed=3),
         "meaning safe": one("meaning", wheel, *SAFE, seed=1), "meaning -O0": one("meaning", wheel, "-O0", seed=1),

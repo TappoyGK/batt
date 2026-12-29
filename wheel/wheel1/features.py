@@ -1,0 +1,326 @@
+"""仕様 01〜10 の規則ごとの、最小の例。check_features.py が動かして一覧を作る。
+
+例は、f の仮引数、戻り型、本体、呼び出しと答え。答えのない例は check の判定だけを見る。
+"""
+
+FAILS = "failed ⇔ false"
+
+
+def f(params, returns, body, *calls, types="", more="", contract=FAILS, public="", generics="", limit="", want="accept"):
+    """一つのモジュールの公開関数 f。types は公開の型、public は公開のほかの宣言、more は実装のほかの宣言。"""
+    head = f"fn f{generics}({params}): {returns}{limit}"
+    lines = "".join(f"    {c}\n" for c in contract.split("; ") if c)
+    body = body if body.startswith("{\n") else "≔ " + body
+    # 列、文字、直和型はコマンドの引数で渡せないので、引数を書き込んだ公開関数を通して呼ぶ。
+    if calls and any(x in params for x in ("Seq", "Text", "Char", "Tree", "Health")):
+        ended = f"    {FAILS}\n" if FAILS in contract else ""
+        for i, (args, answer) in enumerate(calls):
+            public += f"fn run{i}(): {returns}\n{ended}"
+            more += f"impl fn run{i}(): {returns} ≔ f({args})\n"
+        calls = [("", answer, f"run{i}") for i, (_, answer) in enumerate(calls)]
+    return {"m.spec.wh": f"{types}\n{head}\n{lines}{public}", "m.wh": f"impl {head} {body}\n{more}"}, calls, want
+
+
+def files(want="accept", **named):
+    """ファイルをそのまま書く例。名前の _ は . に読み替える。"""
+    return {k.replace("_", ".") + ".wh": v for k, v in named.items()}, (), want
+
+
+HALF = "fn g(n: ℤ): ℤ or none\n    failed ⇔ false\n{\n    if n > 0 then n else none\n}\n"
+FALL = "fn g(n: ℤ): ℤ\n    failed ⇔ n < 0\n{\n    if n < 0 then fail n else n\n}\n"
+UP = "fn g(n: ℤ): ℤ\n    failed ⇔ false\n    post result = n + 1\n≔ n + 1\n"
+HEALTH = "type Health ≔ Hp(ℕ)\ntype Damage ≔ Power(ℕ)\n"
+TREE = "type Tree ≔ Leaf | Fork(Tree, ℤ, Tree)\n"
+OUTSIDE = {"port_effect": "effect Io\n\nfn Io!get(n: ℤ): ℤ\n    failed ⇔ false\nfn Io!put(n: ℤ): ℤ\n    failed ⇔ false\n",
+           "sys_platform": "use port\n\nentry fn main(io: port.Io; n: ℤ): ℤ !{io!get, io!put}\n"}
+LEDGER = """tx Ledger {
+    total: ℕ
+
+    fn add(n: ℕ): ℕ
+        post failed ⇔ result ≠ n
+        post ¬failed ⇒ after.total = before.total + n
+}
+"""
+
+FEATURES = [
+    # 01 ソースと字句
+    ("01§3", "名前、予約語、コメント", [f("aB2: ℤ", "ℤ", "aB2 // 説明", ("3", "ret 3"))]),
+    ("01§4", "整数、小数の数", [f("", "ℤ", "007", ("", "ret 7")), f("", "Bool", "0.50 = 0.5", ("", "ret true"))]),
+    ("01§5", "文字列とエスケープ", [f("", "Text", '"日\\n\\"" ++ "\\t"', ("", 'ret "日\\n\\"\\t"'))]),
+
+    # 02 式と末尾式
+    ("02§1", "改行をまたぐ式", [f("a: ℤ, b: ℤ", "ℤ", "{\n    let x: ℤ ≔ a −\n        b\n    x\n}", ("5, 2", "ret 3"))]),
+    ("02§2", "演算子の優先順位", [f("a: ℤ, b: ℤ", "ℤ", "a − b × 2 + −a", ("1, 2", "ret -4"))]),
+    ("02§3", "式の中の if", [f("n: ℤ", "ℤ", "(if n > 0 then n else 0) + 1", ("3", "ret 4"))]),
+    ("02§3", "枝の中の let", [
+        f("n: ℤ", "ℤ", "{\n    if n > 0 then\n        let m: ℤ ≔ n + 1\n        m × 2\n    else 0\n}", ("3", "ret 8")),
+        f("n: ℤ", "ℤ", "{\n    let v: ℤ ≔ if n > 0 then\n        let m: ℤ ≔ n + 1\n        m × 2\n    else 0\n    v + 1\n}", ("3", "ret 9"))]),
+    ("02§3", "if let", [
+        f("n: ℤ", "ℤ", "if let x: ℤ ≔ g(n) then x else 0", ("3", "ret 3"), ("-1", "ret 0"), more=HALF),
+        f("n: ℤ", "ℤ", "{\n    let v: ℤ ≔ if let x: ℤ ≔ g(n) then x else 0\n    v + 1\n}", ("3", "ret 4"), more=HALF),
+        f("n: ℤ", "ℤ", "if let x: ℤ ≔ g(n) or g(n + 5) then x else 0", ("-1", "ret 4"), more=HALF)]),
+    ("02§3", "匿名関数", [
+        f("n: ℤ", "ℤ", "{\n    let h: fn(x: ℤ): ℤ failed ⇔ false ≔ x ↦ x + n\n    h(1)\n}", ("2", "ret 3")),
+        f("n: ℤ", "ℤ", "{\n    let h: fn(x: ℤ, y: ℤ): ℤ failed ⇔ false ≔ (x, y) ↦ x − y\n    h(n, 1)\n}", ("2", "ret 1"))]),
+    ("02§3", "組", [
+        f("n: ℤ", "(ℤ, Bool)", "(n, n > 0)", ("2", "ret (2, true)")),
+        f("n: ℤ", "ℤ", "{\n    let (x: ℤ, y: ℤ) ≔ (n, n + 1)\n    x × y\n}", ("2", "ret 6")),
+        f("n: ℤ", "ℤ", "{\n    let p: (ℤ, ℤ) ≔ (n, 1)\n    let (x: ℤ, _: ℤ) ≔ p\n    x\n}", ("2", "ret 2"))]),
+    ("02§3", "match", [
+        f("h: Health", "ℕ", "match h { Hp(n) ↦ n }", ("Hp(3)", "ret 3"), types=HEALTH),
+        f("t: Tree", "ℤ", "match t {\n    Fork(_, n, _) ↦ n\n    _ ↦ 0\n}", ("Fork(Leaf, 4, Leaf)", "ret 4"), types=TREE),
+        f("t: Tree", "ℤ", "{\n    let v: ℤ ≔ match t {\n        Fork(_, n, _) ↦ n\n        Leaf ↦ 0\n    }\n    v + 1\n}", ("Leaf", "ret 1"), types=TREE)]),
+    ("02§4", "入れ子のパターン", [
+        f("t: Tree", "ℤ", "match t {\n    Fork(Fork(_, n, _), _, _) ↦ n\n    _ ↦ 0\n}", ("Fork(Fork(Leaf, 4, Leaf), 1, Leaf)", "ret 4"), ("Leaf", "ret 0"), types=TREE),
+        f("t: Tree", "Tree", "{\n    let Fork(Fork(_, n, _), _, _) ≔ t?\n    Fork(Leaf, n, Leaf)\n}", ("Fork(Fork(Leaf, 4, Leaf), 1, Leaf)", "ret Fork(Leaf, 4, Leaf)"), types=TREE)]),
+    ("02§4", "組に対する match", [
+        f("h: Health, d: Damage", "ℤ", "match (h, d) { (Hp(n), Power(x)) ↦ n − x }", ("Hp(5), Power(2)", "ret 3"), types=HEALTH)]),
+    ("02§3", "失敗の詰め替え fail { … }", [
+        f("n: ℤ", "ℕ", "{\n    let x: ℤ ≔ g(n) fail { _ ↦ 7 }\n    if x < 0 then 0 else x\n}", ("3", "ret 3"), ("-1", "fail 7"), more=FALL, contract="")]),
+    ("02§3", "or", [
+        f("n: ℤ", "ℤ", "g(n) or 0", ("3", "ret 3"), ("-1", "ret 0"), more=HALF),
+        f("n: ℤ", "ℤ", "{\n    let v: ℤ ≔ g(n) or 0\n    v\n}", ("-1", "ret 0"), more=HALF),
+        f("n: ℤ", "ℤ", "(g(n) or 0) + 1", ("-1", "ret 1"), more=HALF),
+        f("n: ℤ", "ℤ or none", "g(n) or g(−n)", ("-2", "ret 2"), ("0", "ret none"), more=HALF)]),
+
+    # 03 ファイルと宣言
+    ("03§2", "モジュールの分割", [({"m.spec.wh": f"fn f(n: ℤ): ℤ\n    {FAILS}\n", "m.wh/a.wh": "impl fn f(n: ℤ): ℤ ≔ g(n)\n", "m.wh/b.wh": UP}, (("1", "ret 2"),), "accept")]),
+    ("03§2", "use と as", [({"m.spec.wh": f"fn f(n: ℤ): ℤ\n    {FAILS}\n", "m.wh": "use k as j\n\nimpl fn f(n: ℤ): ℤ ≔ j.g(n)\n",
+                             "k.spec.wh": f"fn g(n: ℤ): ℤ\n    {FAILS}\n", "k.wh": "impl fn g(n: ℤ): ℤ ≔ n + 1\n"}, (("1", "ret 2"),), "accept")]),
+    ("03§4", "関数型の仮引数", [
+        f("n: ℤ, h: fn(x: ℤ): ℤ failed ⇔ false", "ℤ", "h(n)"),
+        f("n: ℤ", "ℤ", "apply(n, g)", ("2", "ret 3"), more=UP + "fn apply(n: ℤ, h: fn(x: ℤ): ℤ failed ⇔ false): ℤ\n    failed ⇔ false\n≔ h(n)\n")]),
+    ("03§1", "関数を返す関数", [
+        f("n: ℤ", "ℤ", "{\n    let h: fn(x: ℤ): ℤ failed ⇔ false ≔ make(n)\n    h(1)\n}", ("2", "ret 3"),
+          more="fn make(n: ℤ): (fn(x: ℤ): ℤ failed ⇔ false)\n    failed ⇔ false\n≔ x ↦ x + n\n")]),
+    ("03§4", "部分型 { x ∈ T | P }", [
+        f("n: Few", "Few", "if n > 0 then n − 1 else 0", ("3", "ret 2"), types="type Few ≔ { n ∈ ℕ | n < 9 }\n"),
+        f("xs: { s ∈ Seq[ℤ] | 0 ∈ indices(s) }", "ℤ", "xs[0]", ("[4]", "ret 4"))]),
+    ("03§5", "型引数を持つ部分型", [f("xs: Full[ℤ]", "ℤ", "xs[0]", ("[4]", "ret 4"), types="type Full[T] ≔ { s ∈ Seq[T] | 0 ∈ indices(s) }\n")]),
+    ("03§5", "直和型、再帰する直和型", [f("n: ℤ", "Tree", "Fork(Leaf, n, Leaf)", ("4", "ret Fork(Leaf, 4, Leaf)"), types=TREE)]),
+    ("03§5", "型引数を持つデータ", [
+        f("n: ℤ", "Maybe[ℤ]", "Some(n)", ("4", "ret Some(4)"), types="type Maybe[T] ≔ Some(T) | Nothing\n"),
+        f("n: ℤ", "ℤ", "{\n    let p: Pair[ℤ] ≔ Pair { a ≔ n, b ≔ 1 }\n    p.a + p.b\n}", ("4", "ret 5"), types="record Pair[T] {\n    a: T\n    b: T\n}\n"),
+        f("n: ℤ", "Maybe[Bool]", "{\n    let Some(x) ≔ g(n)?\n    Some(x > 1)\n}", ("0", "ret Nothing"), ("2", "ret Some(true)"), types="type Maybe[T] ≔ Some(T) | Nothing\n",
+          more="fn g(n: ℤ): Maybe[ℤ]\n    failed ⇔ false\n≔ if n > 0 then Some(n) else Nothing\n")]),
+    ("03§5", "レコードの計算で決まる項目", [
+        f("n: ℕ", "Bool", "{\n    let w: W ≔ W { hp ≔ n }\n    w.over\n}", ("0", "ret true"), types="record W {\n    hp: ℕ\n    over ≔ hp = 0\n}\n"),
+        f("n: ℕ", "ℕ", "{\n    let w: W ≔ W { hp ≔ n }\n    w.a\n}", ("1", "ret 3"), types="record W {\n    hp: ℕ\n    a ≔ b + 1\n    b ≔ hp + 1\n}\n"),
+        f("n: ℤ", "ℤ", "{\n    let w: W[ℤ] ≔ W { a ≔ n }\n    w.b\n}", ("1", "ret 1"), types="record W[T] {\n    a: T\n    b ≔ a\n}\n")]),
+    ("03§5", "計算で決まる項目を型に使う", [
+        f("n: ℕ", "ℕ", "{\n    let w: W ≔ W { hp ≔ {1 ↦ n}, low ≔ {1} }\n    ∑(p ∈ w.low) 1\n}", ("4", "ret 1"),
+          types="record W {\n    hp: ℤ ⇀ ℕ\n    alive ≔ { p ∈ dom(hp) | hp[p] > 0 }\n    low: Set[alive]\n}\n"),
+        f("n: ℕ", "ℕ", "{\n    let w: W ≔ W { s ≔ {n}, m ≔ {n ↦ 1} }\n    ∑(p ∈ dom(w.m)) w.m[p]\n}", ("4", "ret 1"),
+          types="record W {\n    s: Set[ℕ]\n    all ≔ ⋃(x ∈ s) {x, x + 1}\n    m: all ⇀ ℕ\n}\n")]),
+    ("03§5", "項目の型が前の項目に依存するレコード", [
+        f("n: ℕ", "ℕ", "{\n    let w: W ≔ W { s ≔ {n}, m ≔ {n ↦ 7} }\n    w.m[n]\n}", ("4", "ret 7"), types="record W {\n    s: Set[ℕ]\n    m: s → ℕ\n}\n")]),
+    ("03§5", "項目の条件が前の項目を使うレコード", [
+        f("n: ℕ", "ℕ", "{\n    let w: W ≔ W { a ≔ n + 1, b ≔ n }\n    w.b\n}", ("4", "ret 4"), types="record W {\n    a: ℕ\n    b: { x ∈ ℕ | x < a }\n}\n")]),
+    ("03§2", "entry[…] と impl[…]", [
+        files(sys_platform="entry[S, E]\n\nentry fn init(): S !E\n    failed ⇔ false\n", main_entry="on sys\nuse m\n\nimpl[ℤ, !{}]\n\nimpl fn init(): ℤ ≔ m.f(1)\n",
+              m_spec=f"fn f(n: ℤ): ℤ\n    {FAILS}\n", m="impl fn f(n: ℤ): ℤ ≔ n\n")]),
+
+    # 04 名前解決と照合
+    ("04§4", "引数の型で選ぶ同名の関数", [
+        f("n: ℤ", "ℤ", "g(n) + g([n, n])", ("5", "ret 7"), more="fn g(n: ℤ): ℤ\n    failed ⇔ false\n≔ n\nfn g(xs: Seq[ℤ]): ℤ\n    failed ⇔ false\n≔ ∑(i ∈ indices(xs)) 1\n")]),
+    ("04§4", "同名の証明", [
+        f("n: ℤ", "ℤ", "n", public="proof p(n: ℕ)\n    post n + 1 > 0\nproof p(b: Bool)\n    post b ∨ ¬b\n",
+          more="impl proof p(n: ℕ) {\n    assert n ≥ 0\n}\nimpl proof p(b: Bool) {\n    assert b ∨ ¬b\n}\n")]),
+    ("04§4", "同名の関数を値として選ぶ", [
+        f("n: ℤ", "ℤ", "{\n    let h: fn(x: ℤ): ℤ failed ⇔ false ≔ g\n    h(n)\n}", ("5", "ret 5"), more="fn g(n: ℤ): ℤ\n    failed ⇔ false\n≔ n\nfn g(b: Bool): ℤ\n    failed ⇔ false\n≔ 0\n")]),
+    ("04§4", "同名の入口", [
+        files(sys_platform="entry fn go(n: ℤ): ℤ\nentry fn go(b: Bool): ℤ\n", main_entry="on sys\n\nimpl fn go(n: ℤ): ℤ ≔ n\nimpl fn go(b: Bool): ℤ ≔ 0\n")]),
+
+    # 05 型と所属
+    ("05§2", "期待型から決まる型引数", [
+        f("n: ℤ", "ℤ", "first([]) or n", ("5", "ret 5"), more="fn first[T](xs: Seq[T]): T or none\n    failed ⇔ false\n{\n    if 0 ∈ indices(xs) then xs[0] else none\n}\n"),
+        f("n: ℤ", "ℤ or none", "{\n    let x: ℤ ≔ first([])?\n    x\n}", ("5", "ret none"), more="fn first[T](xs: Seq[T]): T or none\n    failed ⇔ false\n{\n    if 0 ∈ indices(xs) then xs[0] else none\n}\n")]),
+    ("05§2", "決まらない型引数を拒否する", [
+        f("n: ℤ", "ℤ", "g([])", more="fn g[T](xs: Seq[T]): ℤ\n    failed ⇔ false\n≔ ∑(i ∈ indices(xs)) 1\n", want="reject")]),
+    ("05§3", "引数や演算の中で直接使う呼び出し", [
+        f("n: ℤ", "ℤ", "g(n) + 1", ("1", "ret 2"), more="fn g(n: ℤ): ℤ\n    post ¬failed\n≔ n\n"),
+        f("n: ℤ", "ℤ", "g(n) + 1", more=FALL, want="reject")]),
+    ("05§2", "Eq を要求する型引数", [
+        f("n: ℤ", "Bool", "same(n, 3)", ("3", "ret true"), more="fn same[T: Eq](a: T, b: T): Bool\n    failed ⇔ false\n≔ a = b\n")]),
+    ("05§4", "ℕ の所属", [f("n: ℤ", "ℕ", "g(n)", ("3", "ret 3"), more="fn g(n: ℤ): ℤ\n    failed ⇔ false\n≔ n\n")]),
+    ("05§4", "刻み d × ℤ の所属", [
+        f("n: ℤ", "2 × ℤ", "n × 2", ("3", "ret 6")),
+        f("n: ℤ", "2 × ℤ", "g(n)", ("4", "ret 4"), more="fn g(n: ℤ): ℤ\n    failed ⇔ false\n≔ n\n"),
+        f("x: 0.25 × ℤ", "0.25 × ℤ", "x + 0.5", want="accept"),
+        f("x: 2⁻² × ℤ", "(1 ÷ 4) × ℤ", "x", want="accept")]),
+    ("05§4", "集合を型に使う位置", [
+        f("s: Set[ℤ], n: s", "ℤ", "n", ("{1, 2}, 2", "ret 2")),
+        f("xs: Seq[ℤ], i: indices(xs)", "ℤ", "xs[i]", ("[5, 6], 1", "ret 6"))]),
+    ("05§4", "写像の所属 S → B、S ⇀ B", [
+        f("s: Set[ℤ]", "s → ℤ", "{ x ↦ x + 1 | x ∈ s }", ("{1}", "ret {1 ↦ 2}")),
+        f("m: ℤ ⇀ ℤ", "ℤ ⇀ ℕ", "g(m)", ("{1 ↦ 2}", "ret {1 ↦ 2}"), more="fn g(m: ℤ ⇀ ℤ): ℤ ⇀ ℤ\n    failed ⇔ false\n≔ m\n"),
+        f("n: ℤ", "Bool → ℤ", "g(n)", more="fn g(n: ℤ): Bool ⇀ ℤ\n    failed ⇔ false\n≔ {true ↦ n}\n"),
+        f("n: ℤ", "Bool → ℤ", "{true ↦ 1, false ↦ n}", ("2", "ret {true ↦ 1, false ↦ 2}"))]),
+    ("05§4", "組、列、集合の要素の所属", [
+        f("n: ℤ", "(ℕ, ℤ)", "g(n)", ("2", "ret (2, 0)"), more="fn g(n: ℤ): (ℤ, ℤ)\n    failed ⇔ false\n≔ (n, 0)\n"),
+        f("n: ℤ", "Seq[ℕ]", "g(n)", ("2", "ret [2]"), more="fn g(n: ℤ): Seq[ℤ]\n    failed ⇔ false\n≔ [n]\n"),
+        f("n: ℤ", "Set[ℕ]", "g(n)", ("2", "ret {2}"), more="fn g(n: ℤ): Set[ℤ]\n    failed ⇔ false\n≔ {n}\n")]),
+    ("05§4", "自分自身を含む型の所属", [
+        f("n: ℤ", "List[ℕ]", "g(n)", ("2", "ret More(2, End)"), types="type List[T] ≔ End | More(T, List[T])\n", more="fn g(n: ℤ): List[ℤ]\n    failed ⇔ false\n≔ More(n, End)\n")]),
+    ("05§4", "関数の代入", [
+        f("n: ℤ", "ℤ", "{\n    let h: fn(x: ℕ): ℤ failed ⇔ false ≔ g\n    h(3) + n\n}", ("1", "ret 5"), more=UP)]),
+    ("05§4", "型への所属を問う式", [
+        f("n: ℤ", "Bool", "n ∈ ℕ", ("-1", "ret false")),
+        f("n: ℤ", "Bool", "n ∈ Even", ("3", "ret false"), types="type Even ≔ 2 × ℤ\n"),
+        f("n: ℤ", "Bool", "n ∈ Few", ("3", "ret true"), types="type Few ≔ { n ∈ ℕ | n < 9 }\n"),
+        f("s: Text, xs: Seq[ℤ]", "Bool", "xs ∈ Seq[indices(s)]", ('"ab", [0, 1]', "ret true")),
+        f("p: Pair", "Bool", "p ∈ Good", types="record Pair {\n    a: ℤ\n}\ntype Good ≔ { p ∈ Pair | p.a > 0 }\n")]),
+    ("05§5", "示せない所属に検査を残す", [
+        f("xs: Seq[ℤ], n: ℤ", "ℤ", "{\n    let i: ℤ ≔ g(n)\n    xs[i]\n}", ("[5], 0", "ret 5"), more="fn g(n: ℤ): ℤ\n    failed ⇔ false\n≔ n\n"),
+        f("m: ℤ ⇀ ℤ, n: ℤ", "ℤ", "{\n    let i: ℤ ≔ g(n)\n    m[i]\n}", ("{0 ↦ 5}, 0", "ret 5"), more="fn g(n: ℤ): ℤ\n    failed ⇔ false\n≔ n\n"),
+        f("n: ℤ", "Char", "{\n    let i: ℤ ≔ g(n)\n    Code(i)\n}", ("65", "ret Code(65)"), more="fn g(n: ℤ): ℤ\n    failed ⇔ false\n≔ n\n"),
+        f("n: ℤ", "ℕ", "{\n    let i: ℤ ≔ g(n)\n    i × i\n}", ("3", "ret 9"), more="fn g(n: ℤ): ℤ\n    failed ⇔ false\n≔ n\n")]),
+    ("05§5", "到達する反例で拒否する", [f("n: ℤ", "ℕ", "n", want="reject"), f("n: ℕ", "ℕ", "n − 1", want="reject"), f("xs: Seq[ℤ]", "ℤ", "xs[0]", want="reject")]),
+
+    # 06 組み込みの型と演算
+    ("06§2", "ℤ の四則と比較", [f("a: ℤ, b: ℤ", "Bool", "a × b + 1 ≥ a − b", ("2, 3", "ret true"))]),
+    ("06§2", "ℚ の計算", [
+        f("a: ℤ, b: { n ∈ ℤ | n ≠ 0 }", "ℚ", "a ÷ b"),
+        f("n: ℤ", "Bool", "1 ÷ 3 × 3 = 1.0", ("0", "ret true")),
+        f("n: ℤ", "Bool", "0.10 + 0.20 = 0.30", ("0", "ret true")),
+        f("x: ℚ", "ℚ", "x × 2 − 0.5"),
+        f("x: ℚ", "Bool", "x < 0.5")]),
+    ("06§2", "値の等値", [
+        f("t: Tree", "Bool", "t = Leaf", ("Leaf", "ret true"), types=TREE),
+        f("s: Set[ℤ]", "Bool", "s = {1, 2}", ("{2, 1}", "ret true")),
+        f("m: ℤ ⇀ ℤ", "Bool", "m = {1 ↦ 2}", ("{1 ↦ 2}", "ret true")),
+        f("n: ℤ", "Bool", "(n, 1) = (2, 1)", ("2", "ret true"))]),
+    ("06§3", "真偽の演算", [f("a: Bool, b: Bool", "Bool", "(a ⇒ b) ⇔ (¬a ∨ b)", ("true, false", "ret true"))]),
+    ("06§3", "量化 ∀ ∃", [
+        f("s: Set[ℤ]", "Bool", "∀x ∈ s. x > 0", ("{1, 2}", "ret true")),
+        f("s: Set[ℤ]", "Bool", "∃x ∈ s. x > 1", ("{1, 2}", "ret true")),
+        f("s: Set[ℤ]", "Bool", "∀x, y ∈ s. x + y > 0", ("{1, 2}", "ret true")),
+        f("s: Set[ℤ]", "Bool", "∀x ⊆ s. (∑(p ∈ x) p) < 9", ("{1, 2}", "ret true"))]),
+    ("06§3", "契約に書く無限の範囲の量化", [
+        f("n: ℤ", "ℕ", "n × n", ("3", "ret 9"), contract=FAILS + "; post ∀k ∈ ℕ. k + result ≥ result")]),
+    ("06§4", "列と文字", [
+        f("xs: Seq[ℤ]", "Seq[ℤ]", "xs ++ [1]", ("[0]", "ret [0, 1]")),
+        f("c: Char", "ℤ", "{\n    let Code(n) ≔ c\n    n\n}", ("Code(65)", "ret 65")),
+        f("s: Text", "Bool", 's = "ab"', ('"ab"', "ret true"))]),
+    ("06§4", "集合の演算", [
+        f("a: Set[ℤ], b: Set[ℤ]", "Set[ℤ]", "(a ∪ b) ∖ (a ∩ b)", ("{1, 2}, {2, 3}", "ret {1, 3}")),
+        f("a: Set[ℤ], b: Set[ℤ]", "Set[ℤ]", "a △ b", ("{1, 2}, {2, 3}", "ret {1, 3}")),
+        f("a: Set[ℤ], b: Set[ℤ]", "Bool", "a ⊆ b", ("{1}, {1, 2}", "ret true"))]),
+    ("06§4", "写像の演算", [
+        f("m: ℤ ⇀ ℤ", "Set[ℤ]", "dom(m)", ("{1 ↦ 2}", "ret {1}")),
+        f("m: ℤ ⇀ ℤ, n: ℤ ⇀ ℤ", "ℤ ⇀ ℤ", "if dom(m) ∩ dom(n) = ∅ then m ∪ n else m", ("{1 ↦ 2}, {3 ↦ 4}", "ret {1 ↦ 2, 3 ↦ 4}"))]),
+    ("06§4", "集合と写像の内包", [
+        f("s: Set[ℤ]", "Set[ℤ]", "{ x ∈ s | x > 1 }", ("{1, 2}", "ret {2}")),
+        f("s: Set[ℤ]", "Set[ℤ]", "{ x × x | x ∈ s ∧ x > 1 }", ("{1, 2}", "ret {4}")),
+        f("s: Set[ℤ]", "ℤ ⇀ ℤ", "{ x ↦ x + 1 | x ∈ s ∧ x > 1 }", ("{1, 2}", "ret {2 ↦ 3}")),
+        f("s: Set[ℤ]", "ℤ ⇀ ℤ", "{ x + 1 ↦ x | x ∈ s }", ("{1, 2}", "ret {2 ↦ 1, 3 ↦ 2}")),
+        f("s: Set[ℤ]", "ℤ ⇀ ℤ", "{ x × x ↦ 1 | x ∈ s }", ("{1, 2}", "ret {1 ↦ 1, 4 ↦ 1}"))]),
+    ("06§4", "キーを計算する写像のリテラル", [f("n: ℤ", "ℤ ⇀ ℤ", "{n ↦ 1, n + 1 ↦ 2}", ("1", "ret {1 ↦ 1, 2 ↦ 2}")),
+                                f("n: ℤ, k: ℤ", "ℤ ⇀ ℤ", "{\n    let a: ℤ ≔ g(n)\n    {a ↦ 1, k ↦ 2}\n}", ("1, 3", "ret {1 ↦ 1, 3 ↦ 2}"), more="fn g(n: ℤ): ℤ\n    failed ⇔ false\n≔ n\n")]),
+    ("06§4", "列の内包", [
+        f("xs: Seq[ℤ]", "Seq[ℤ]", "[ xs[i] × 2 | i ∈ indices(xs) ]", ("[1, 2]", "ret [2, 4]")),
+        f("xs: Seq[ℤ]", "Seq[ℤ]", "[ xs[i] | i ∈ indices(xs) ∧ xs[i] > 1 ]", ("[1, 2]", "ret [2]"))]),
+    ("06§5", "∑ と ∏", [
+        f("s: Set[ℤ]", "ℤ", "∑(x ∈ s | x > 1) x", ("{1, 2, 3}", "ret 5")),
+        f("s: Set[ℤ]", "ℤ", "∏(x ∈ s) x", ("{2, 3}", "ret 6")),
+        f("s: Set[ℤ]", "ℚ", "∑(x ∈ s) (x ÷ 2)")]),
+    ("06§5", "⋃ と ⋂", [
+        f("s: Set[ℤ]", "Set[ℤ]", "⋃(x ∈ s) {x, x + 1}", ("{1, 2}", "ret {1, 2, 3}")),
+        f("s: { t ∈ Set[ℤ] | t ≠ ∅ }", "Set[ℤ]", "⋂(x ∈ s) {x, x + 1}", ("{1, 2}", "ret {2}"))]),
+    ("06§6", "利用者の + と −", [
+        f("h: Health, d: Damage", "Health", "h − d", ("Hp(2), Power(3)", "ret Hp(0)"), types=HEALTH, public=f"fn (−)(h: Health, d: Damage): Health\n    {FAILS}\n",
+          more="impl fn (−)(h: Health, d: Damage): Health {\n    let Hp(n) ≔ h\n    let Power(x) ≔ d\n    Hp(if n < x then 0 else n − x)\n}\n")]),
+
+    # 07 評価と出口
+    ("07§2", "ret、fail、none の四つの出口", [
+        f("n: ℤ", "ℤ or none", "{\n    if n = 0 then none\n    else if n = 1 then ret 1\n    else if n = 2 then fail 2\n    else fail none\n}", ("0", "ret none"), ("1", "ret 1"), ("2", "fail 2"), ("3", "fail none"), contract="")]),
+    ("07§2", "束縛の枝から関数を出る", [
+        f("n: ℤ", "ℤ", "{\n    let x: ℤ ≔ if n > 0 then ret 9 else 0\n    x + 1\n}", ("1", "ret 9"), ("0", "ret 1")),
+        f("n: ℤ", "ℤ or none", "{\n    let x: ℤ ≔ (if n > 0 then fail 9 else g(n))?\n    x + 1\n}", ("1", "fail 9"), ("0", "ret none"), more=HALF, contract="")]),
+    ("07§4", "? による返却", [
+        f("n: ℤ", "ℤ or none", "{\n    let x: ℤ ≔ g(n)?\n    x + 1\n}", ("1", "ret 2"), ("0", "ret none"), more=HALF),
+        f("t: Tree", "Tree", "{\n    let Fork(a, _, _) ≔ t?\n    a\n}", ("Leaf", "ret Leaf"), types=TREE)]),
+    ("07§4", "失敗した値を let で受ける", [f("n: ℤ", "ℤ", "{\n    let x: ℤ ≔ g(n)\n    x + 1\n}", ("-3", "ret -2"), more=FALL)]),
+    ("07§5", "with による同時更新", [
+        f("w: W", "W", "w with { a ≔ w.b, b ≔ w.a }", ("W { a ≔ 1, b ≔ 2 }", "ret W { a ≔ 2, b ≔ 1 }"), types="record W {\n    a: ℤ\n    b: ℤ\n}\n"),
+        f("w: W, k: dom(w.m)", "W", "w with { m[k] ≔ 0 }", ("W { m ≔ {1 ↦ 2} }, 1", "ret W { m ≔ {1 ↦ 0} }"), types="record W {\n    m: ℤ ⇀ ℤ\n}\n"),
+        f("w: W", "W", "w with { m[p ∈ dom(w.m)] ≔ w.m[p] + 1 }", ("W { m ≔ {1 ↦ 2} }", "ret W { m ≔ {1 ↦ 3} }"), types="record W {\n    m: ℤ ⇀ ℤ\n}\n")]),
+
+    ("07§5", "with で一つの項目に二つの定義を書けば拒否する", [
+        f("w: W, a: dom(w.m), b: dom(w.m)", "W", "w with { m[a] ≔ 0, m[b] ≔ 1 }", types="record W {\n    m: ℤ ⇀ ℤ\n}\n", want="reject")]),
+    ("07§4", "呼び出し以外を受ける if let", [
+        f("n: ℤ, p: Bool", "ℤ", "if let x: ℤ ≔ (if p then g(n) else none) then x else 0", ("1, true", "ret 1"), ("1, false", "ret 0"), more=HALF)]),
+
+    # 08 契約と証明
+    ("08§2", "pre", [f("n: ℤ", "ℕ", "n", ("3", "ret 3"), contract="pre n ≥ 0; " + FAILS),
+                      f("n: ℤ", "ℤ", "g(n)", ("3", "ret 3"), more="fn h(n: ℤ): ℤ\n    failed ⇔ false\n≔ n\nfn g(n: ℤ): ℤ\n    failed ⇔ false\n{\n    let a: ℤ ≔ h(n)\n    k(a)\n}\nfn k(n: ℤ): ℤ\n    pre n > 0\n    failed ⇔ false\n≔ n\n")]),
+    ("08§2", "defined ⇔ と failed ⇔", [f("n: ℤ", "ℤ or none", "{\n    if n > 0 then n else fail none\n}", ("1", "ret 1"), ("0", "fail none"), contract="defined ⇔ n > 0; failed ⇔ n ≤ 0")]),
+    ("08§2", "契約の中の呼び出し", [
+        f("n: ℤ", "ℤ", "n + 1", ("1", "ret 2"), contract=FAILS + "; post result = g(n)", public=f"fn g(n: ℤ): ℤ\n    {FAILS}\n    post result = n + 1\n", more="impl fn g(n: ℤ): ℤ ≔ n + 1\n"),
+        f("n: ℕ", "ℕ", "g(n)", ("2", "ret 2"), contract=FAILS + "; post result = g(n)", public=f"fn g(n: ℕ): ℕ\n    {FAILS}\n", more="impl fn g(n: ℕ): ℕ ≔ if n = 0 then 0 else g(n − 1) + 1\n")]),
+    ("08§2", "型の条件の中の呼び出し", [
+        f("n: ℤ", "ℤ", "if n ∈ Good then 1 else 0", ("3", "ret 1"), types="type Good ≔ { n ∈ ℤ | g(n) }\n", public=f"fn g(n: ℤ): Bool\n    {FAILS}\n    post result ⇔ n > 0\nproof q(n: ℤ)\n    post g(n)↓\n    post g(n) = (n > 0)\n",
+          more="impl fn g(n: ℤ): Bool ≔ n > 0\nimpl proof q(n: ℤ) {\n    assert n = n\n}\n")]),
+    ("08§5", "pre に書く停止の命題", [
+        f("n: ℤ", "ℤ", "g(n)", contract="pre g(n)↓; " + FAILS, public=f"fn g(n: ℤ): ℤ\n    {FAILS}\n", more="impl fn g(n: ℤ): ℤ ≔ n\n")]),
+    ("08§3", "証明 proof と assert", [
+        f("n: ℤ", "ℤ", "n", public="proof p(n: ℕ)\n    pre n > 2\n    post n × 2 > 4\n", more="impl proof p(n: ℕ) {\n    assert n ≥ 3\n}\n")]),
+    ("08§3", "証明の let、if、match", [
+        f("n: ℤ", "ℤ", "n", types=HEALTH, public="proof p(n: ℤ)\n    post (if n > 0 then n else −n) ≥ 0\nproof q(h: Health)\n    post (match h { Hp(n) ↦ n + 1 }) > 0\n",
+          more="impl proof p(n: ℤ) {\n    let m: ℤ ≔ −n\n    if n > 0 then assert m < 0 else assert m ≥ 0\n}\nimpl proof q(h: Health) {\n    match h {\n        Hp(n) ↦ assert n ≥ 0\n    }\n}\n")]),
+    ("08§3", "停止の命題 f(x)↓", [
+        f("n: ℤ", "ℤ", "n + 1", public="proof p(n: ℤ)\n    post f(n)↓\n    post f(n) = n + 1\n", contract=FAILS + "; post result = n + 1", more="impl proof p(n: ℤ) {\n    assert n = n\n}\n"),
+        f("n: ℕ", "ℕ", "if n = 0 then 0 else f(n − 1)", public="proof p(n: ℕ)\n    post f(n)↓\n", more="impl proof p(n: ℕ) {\n    assert n ≥ 0\n}\n")]),
+    ("08§3", "帰納法による証明", [
+        f("n: ℕ", "ℕ", "if n = 0 then 0 else f(n − 1) + 2", public="proof p(n: ℕ)\n    post f(n) = n × 2\n",
+          more="impl proof p(n: ℕ) {\n    if n = 0 then assert f(n) = 0 else p(n − 1)\n}\n")]),
+    ("08§4", "ほかのモジュールの証明を使う", [
+        ({"m.spec.wh": "use k\n\nproof p(n: ℤ)\n    pre n > 1\n    post k.g(n) > 2\n", "m.wh": "use k\n\nimpl proof p(n: ℤ) {\n    k.q(n)\n}\n", "k.spec.wh": f"fn g(n: ℤ): ℤ\n    {FAILS}\n\nproof q(n: ℤ)\n    post g(n)↓\n    post g(n) = n + 1\n",
+          "k.wh": "impl fn g(n: ℤ): ℤ ≔ n + 1\n\nimpl proof q(n: ℤ) {\n    assert n = n\n}\n"}, (), "accept")]),
+    ("08§4", "by で証明を渡す", [
+        f("n: ℤ", "ℤ", "need(n) by p(n)", ("2", "ret 2"), more="fn need(n: ℤ): ℤ\n    pre n × n ≥ 0\n    failed ⇔ false\n≔ n\nproof p(n: ℤ)\n    post n × n ≥ 0\n{\n    if n ≥ 0 then assert n × n ≥ 0 else assert n × n ≥ 0\n}\n")]),
+    ("08§5", "関数の trace", [
+        ({"m.spec.wh": "fn each[A, B, E](\n    xs: Seq[A],\n    f: fn(A): B !E\n        failed ⇔ false\n): Seq[B] !E\n    failed ⇔ false\n    trace result = [ f!(xs[i]) | i ∈ indices(xs) ]\n",
+          "m.wh": "impl fn each[A, B, E](\n    xs: Seq[A],\n    f: fn(A): B !E\n        failed ⇔ false\n): Seq[B] !E {\n    if 0 ∉ indices(xs) then []\n    else\n        let b: B ≔ f!(xs[0])\n        let rest: Seq[B] ≔ each!([ xs[i] | i ∈ indices(xs) ∧ i > 0 ], f)\n        [b] ++ rest\n}\n"}, (), "accept")]),
+
+    # 09 作用、エフェクト、取引
+    ("09§2", "実体の受け渡しと操作", [
+        files(**OUTSIDE, main_entry="on sys\n\nimpl fn main(io: port.Io; n: ℤ): ℤ !{io!get, io!put} {\n    let a: ℤ ≔ io!get(n)\n    io!put(a)\n}\n")]),
+    ("09§3", "許可の上限の検査", [
+        files("reject", **OUTSIDE, main_entry="on sys\nuse m\n\nimpl fn main(io: port.Io; n: ℤ): ℤ !{io!get, io!put} {\n    m.f!(io; n)\n}\n",
+              m_spec="on sys\n\nfn f(io: port.Io; n: ℤ): ℤ !{io!get}\n", m="on sys\n\nimpl fn f(io: port.Io; n: ℤ): ℤ !{io!get} {\n    io!put(n)\n}\n")]),
+    ("09§2", "作用を伴う or、if let、fail { … }", [
+        files(port_effect="effect Io\n\nfn Io!get(n: ℤ): ℤ or none\n", sys_platform="use port\n\nentry fn main(io: port.Io; n: ℤ): ℤ !{io!get}\n",
+              main_entry="on sys\n\nimpl fn main(io: port.Io; n: ℤ): ℤ !{io!get} {\n    io!get(n) or 0\n}\n"),
+        files(port_effect="effect Io\n\nfn Io!get(n: ℤ): ℤ or none\n", sys_platform="use port\n\nentry fn main(io: port.Io; n: ℤ): ℤ !{io!get}\n",
+              main_entry="on sys\n\nimpl fn main(io: port.Io; n: ℤ): ℤ !{io!get} {\n    if let x: ℤ ≔ io!get(n) then x else 0\n}\n"),
+        files(port_effect="effect Io\n\nfn Io!get(n: ℤ): ℤ\n", sys_platform="use port\n\nentry fn main(io: port.Io; n: ℤ): ℤ !{io!get}\n",
+              main_entry="on sys\n\nimpl fn main(io: port.Io; n: ℤ): ℤ !{io!get} {\n    io!get(n) fail { x ↦ 0 }\n}\n".replace("x ↦", "_ ↦"))]),
+    ("09§3", "個体の生成 fresh", [
+        ({"m.spec.wh": f"entity P\n\nfn f(): Seq[P] !{{fresh P}}\n    {FAILS}\n", "m.wh": "impl fn f(): Seq[P] !{fresh P} {\n    let a: P ≔ fresh P\n    let b: P ≔ fresh P\n    [a, b]\n}\n"}, (), "accept"),
+        ({"m.spec.wh": "entity P\n\nfn f(): P !{fresh P}\n    post created(result)\n", "m.wh": "impl fn f(): P !{fresh P} { fresh P }\n"}, (), "accept")]),
+    ("09§3", "作用変数 !E", [
+        ({"m.spec.wh": f"fn f[E](n: ℤ, h: fn(ℤ): ℤ !E\n    {FAILS}\n): ℤ !E\n    {FAILS}\n", "m.wh": f"impl fn f[E](n: ℤ, h: fn(ℤ): ℤ !E\n    {FAILS}\n): ℤ !E {{\n    h!(n)\n}}\n"}, (), "accept")]),
+    ("09§3", "実体を受け取る関数値", [
+        files(**OUTSIDE, main_entry="on sys\nuse m\n\nimpl fn main(io: port.Io; n: ℤ): ℤ !{io!get, io!put} {\n    m.twice!(io; n, m.f)\n}\n",
+              m_spec="on sys\n\nfn f(io: port.Io; n: ℤ): ℤ !{io!get}\nfn twice(io: port.Io; n: ℤ, h: fn(j: port.Io; k: ℤ): ℤ !{j!get}): ℤ !{io!get}\n",
+              m="on sys\n\nimpl fn f(io: port.Io; n: ℤ): ℤ !{io!get} {\n    io!get(n)\n}\nimpl fn twice(io: port.Io; n: ℤ, h: fn(j: port.Io; k: ℤ): ℤ !{j!get}): ℤ !{io!get} {\n    let a: ℤ ≔ h!(io; n)\n    h!(io; a)\n}\n")]),
+    ("09§4", "外部状態の契約 before、after", [
+        files(port_effect="effect Io {\n    total: ℕ\n}\n\nfn Io!add(n: ℕ): ℕ\n    failed ⇔ false\n    post after.total = before.total + n\n",
+              sys_platform="use port\n\nentry fn main(io: port.Io; n: ℕ): ℕ !{io!add}\n", main_entry="on sys\n\nimpl fn main(io: port.Io; n: ℕ): ℕ !{io!add} {\n    io!add(n)\n}\n")]),
+    ("09§5", "取引 tx（保留）", [
+        files(ledger_tx=LEDGER, bank_platform="use ledger\n\nentry fn main(db: ledger.Ledger; n: ℕ): ℕ !{tx(db!add)}\n",
+              main_entry="on bank\n\nimpl fn main(db: ledger.Ledger; n: ℕ): ℕ !{tx(db!add)} {\n    tx db as s { s!add(n) }\n}\n")]),
+]
+
+# 10 全数検査と反例の探索。search に渡す関数は m.f で、探索のプログラムが作れるかを見る。
+SEARCHES = [
+    ("10§1", "純粋な関数の探索", [f("a: Bool, n: ℕ", "ℕ", "if a then n else 0")]),
+    ("10§1", "依存する引数の探索", [f("xs: Seq[ℤ], i: indices(xs)", "ℤ", "xs[i]")]),
+    ("10§1", "型引数を持つ関数の探索", [f("xs: Seq[T]", "Seq[T]", "xs", generics="[T]")]),
+    ("10§1", "同名の関数の探索", [f("n: ℤ", "ℤ", "n", public=f"fn f(b: Bool): ℤ\n    {FAILS}\n", more="impl fn f(b: Bool): ℤ ≔ 0\n")]),
+    ("10§3", "作用を持つ関数の探索", [
+        files(**OUTSIDE, main_entry="on sys\nuse m\n\nimpl fn main(io: port.Io; n: ℤ): ℤ !{io!get, io!put} {\n    m.f!(io; n)\n}\n",
+              m_spec="on sys\n\nfn f(io: port.Io; n: ℤ): ℤ !{io!get}\n", m="on sys\n\nimpl fn f(io: port.Io; n: ℤ): ℤ !{io!get} {\n    io!get(n)\n}\n")]),
+    ("10§3", "個体を受け取る関数の探索", [f("p: P, s: Set[P]", "Bool", "p ∈ s", types="entity P\n")]),
+]
