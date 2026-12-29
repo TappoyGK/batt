@@ -71,26 +71,49 @@ class Check:
         self.variables.clear()
         self.equality.clear()
 
-    def comparable(self, t, seen=()):
-        if t in seen or isinstance(t, str):
-            return True
-        if t[0] == "apply":
-            return self.comparable(t[2], seen)
-        if t[0] in ("tuple", "→"):
-            return all(self.comparable(part, seen) for part in t[1:])
-        if t[0] == "type":
-            return all(field[0] != "fn" and self.comparable(self.shape(field), (*seen, t))
-                       for field in self.fields(t))
-        raise NotImplementedError(t)
+    def comparable(self, typ):
+        """再帰先で型が大きくなっても、各型引数に必要な情報は Eq の真偽だけ。"""
+        answers = {}
+
+        def eq(t, params):
+            if isinstance(t, str):
+                return True
+            if t[0] == "fn":
+                return False
+            if t[0] == "local":
+                return params[t[1]]
+            if t[0] == "subset":
+                return eq(t[1], params)
+            if t[0] in ("tuple", "→", "⇀"):
+                return all(eq(part, params) for part in t[1:])
+            if t[0] in ("call", "field", "grid"):
+                return eq(self.shape(t), params)
+            if t[0] == "apply":
+                if t[1] in ("Seq", "Set"):
+                    return eq(t[2], params)
+                return answers.setdefault((t[1], tuple(eq(a, params) for a in t[2:])), True)
+            if t[0] == "type":
+                return answers.setdefault((t, ()), True)
+            raise NotImplementedError(t)
+
+        while True:
+            previous = answers.copy()
+            result = eq(typ, ())
+            for (ref, args), possible in previous.items():
+                if possible and not all(eq(field, args) for field in self.fields(ref)):
+                    answers[ref, args] = False
+            if previous == answers:
+                return result
 
     def fields(self, t):
         if self.pkg.kinds[t] == "entity":
             return ()
         if self.pkg.kinds[t] == "record":
             return self.pkg.data[t].values()
-        (file, decl), = self.pkg.exports[t]
-        return [Scope(self.pkg, file).term(p, {}, "type")
-                for _, _, *payload in decl.signature[1][1:] for p in payload]
+        if t in self.pkg.data:
+            return (self.pkg.data[t],)
+        return [field for (owner, _), fields in self.pkg.payloads.items() if owner == t
+                for field in fields]
 
     def constrained(self, typ):
         if typ[0] == "type":

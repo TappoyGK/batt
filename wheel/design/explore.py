@@ -442,7 +442,7 @@ class Search:
                     return
                 save(position + 1)
         if report.checked == 0:
-            report.status = "no new cases"
+            raise Incomplete("no new admissible input checked")
 
 
 if __name__ == "__main__":

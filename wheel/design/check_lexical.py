@@ -66,7 +66,9 @@ def scan(raw):
     try:
         source = raw.decode("utf-8")
     except UnicodeDecodeError as exc:
-        raise Invalid("UTF-8", exc.start) from None
+        prefix = raw[:exc.start].decode("utf-8")
+        raise Invalid("UTF-8", exc.start, prefix.count("\n") + 1,
+                      len(prefix.rpartition("\n")[2]) + 1) from None
 
     tokens = []
     base = 0
@@ -144,10 +146,7 @@ def expect_error(source, reason, offset, *, names=False):
             check_positions(tokens)
     except Invalid as err:
         assert (err.reason, err.offset) == (reason, offset), (source, err)
-        if reason == "UTF-8":
-            assert err.line is None and err.column is None
-        else:
-            assert Spot(err.line, err.column) == reference(Spot(1, 1), raw[:offset].decode())
+        assert Spot(err.line, err.column) == reference(Spot(1, 1), raw[:offset].decode())
     else:
         raise AssertionError(source)
 
@@ -209,6 +208,10 @@ def check_boundaries():
                         ("//日\r", 5), ("\ufefflet", 0), ("ℕ　x", 3), ("θ", 0), ("a１", 1)):
         expect_error(word, "CR" if "\r" in word else "character", index)
     expect_error(b"@\xe6\x97", "UTF-8", 1)
+    expect_error("日\r\n\t".encode() + b"\xe6\x97", "UTF-8", 6)
+    expect_error('a .b @', "character", 5, names=True)
+    expect_error('"a\r', "unterminated", 0)
+    expect_error('"a\\\r', "escape", 2)
     expect_error(b"//\xff", "UTF-8", 2)
     expect_error('"日\\z"', "escape", 4)
     expect_error('"a' + "\\", "escape", 2)

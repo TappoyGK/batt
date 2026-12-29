@@ -18,6 +18,12 @@ def change(model, path, old, new):
 
 
 def finite():
+    # pre を満たす入力が 0 件だと分かるのは全域を確認した場合だけ。
+    for typ, expected in (("Bool", "empty"), ("ℕ", "incomplete")):
+        signature = f"fn f(x: {typ}): Bool"
+        files = {"m.spec.wh": signature + "\n    pre false", "m.wh": "impl " + signature + " ≔ true"}
+        empty = Search("f", Budget(cases=2), package=("spec", "m"), sources=files).run()
+        assert (empty.status, empty.checked, empty.excluded) == (expected, 0, 2)
     damage = Search("damage")
     result = damage.run()
     assert (result.status, result.checked) == ("exhaustive", 16)
@@ -184,6 +190,8 @@ def environment():
     run = Run(spawn.program)
     a, b = (run.call_routine(spawn.root, ()).values[0] for _ in range(2))
     assert a != b
+    other = Run(spawn.program).call_routine(spawn.root, ()).values[0]
+    assert other not in (a, b)
     # 一つの Ledger を要求する関数に二実体を渡す環境を拒否する。
     transfer = Search("transfer")
     reject("effect arity", connect, transfer.program, transfer.root, ("a", "b"))

@@ -45,6 +45,33 @@ def simple(name):
     return name if isinstance(name, str) else name[1]
 
 
+def check_bases(data):
+    """基底の型だけを展開する。部分型の条件式や直和型の中身には降りない。"""
+    done = set()
+
+    def visit(t, path):
+        if not isinstance(t, tuple) or not t:
+            return
+        if t[0] == "type":
+            definition = data.get(t)
+            if t in done or not isinstance(definition, tuple):
+                return
+            require(t not in path, f"cyclic type {t}")
+            visit(definition, path | {t})
+            done.add(t)
+        elif t[0] == "subset":
+            visit(t[1], path)
+        elif t[0] == "fn":
+            for part in (*t[1], *t[2], t[3][0]):
+                visit(part, path)
+        elif t[0] in ("apply", "tuple", "→", "⇀", "or"):
+            for part in t[1:]:
+                visit(part, path)
+
+    for ref in data:
+        visit(ref, set())
+
+
 def declare(env, names):
     """束縛位置を外から番号付けする。同じ綴りの外側の変数も区別する。"""
     result = dict(env)
@@ -131,6 +158,10 @@ class Package:
         if unit.platform:
             self.read(unit.platform + ".platform.wh")
         if unit.role == ".wh":
+            root, separator, part = file.partition("/")
+            if separator:
+                require(root not in self.sources, f"mixed implementations {root}")
+                require("/" not in part, f"nested implementation {file}")
             header = self.read(owner(file, unit))
             check_dependency(header.platform, unit.platform or None)
         for original, alias in unit.imports:
@@ -187,6 +218,7 @@ class Package:
                 if d.kind in DATA:
                     scope.data(d)
 
+        check_bases(self.data)
         declared, supplied, helpers = {}, {}, {}
         bodies = []
         for file, unit in self.units.items():
@@ -431,8 +463,13 @@ class Scope:
         if part[0] == "∧":
             first, local = self.qualifier(part[1], env)
             return ("∧", first, self.term(part[2], local)), local
-        require(part[0] == "∈" and isinstance(part[1], str), "expected a comprehension binder")
+        require(self.binder(part), "expected a comprehension binder")
         return ("∈", self.term(part[2], env)), declare(env, [part[1]])
+
+    @staticmethod
+    def binder(part):
+        return (part[0] == "∈" and isinstance(part[1], str)
+                and part[1][0].isascii() and part[1][0].isalpha() and part[1] not in ATOMS)
 
     def term(self, node, env, space="value", *, arity=0):
         """束縛名を位置に置き換え、別名を宣言元に戻す。項目名はそのまま残す。"""
@@ -546,14 +583,18 @@ class Scope:
             return (tag, len(parts) - 1, self.term(parts[-1], declare(env, parts[:-1])))
         if tag in ("map", "set", "seq") and parts and parts[-1][0] == "|":
             head, (_, condition) = parts
-            if head[0] == "∈":
+            if tag == "set" and self.binder(head):
                 domain, local = self.qualifier(head, env)
                 return (tag, "filter", domain, self.term(condition, local))
             domain, local = self.qualifier(condition, env)
             return (tag, "build", self.term(head, local), domain)
         if tag in ("with", "record"):
             fields = []
+            seen = set()
             for _, target, expr in parts[1:]:
+                name = target if isinstance(target, str) else target[1]
+                require(name not in seen, f"duplicate field {name}")
+                seen.add(name)
                 local = env
                 if not isinstance(target, str):
                     _, key, index = target
@@ -563,7 +604,11 @@ class Scope:
                         index = self.term(index, env)
                     target = ("index", key, index)
                 fields.append((target, self.term(expr, local)))
-            return (tag, self.term(parts[0], env, "type" if tag == "record" else "value"), *fields)
+            base = self.term(parts[0], env, "type" if tag == "record" else "value")
+            if tag == "record" and self.pkg.kinds.get(base) == "record" and base in self.pkg.data:
+                stored = self.pkg.data[base].keys()
+                require(seen == stored, f"record fields {sorted(seen ^ stored)}")
+            return (tag, base, *fields)
         if tag == "by":
             # 証明名として引くのは右辺の一番外側の呼び出しだけ。実引数は値の式。
             match parts[1]:

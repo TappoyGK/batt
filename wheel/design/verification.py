@@ -6,7 +6,7 @@ import operator
 from check_lexical import text_value
 from check_transactions import Exit, Store, Violation, normal
 from evaluation import Case, Evaluation, receive
-from names import Scope, TEXT, require
+from names import GeneratedIdentifier, Scope, TEXT, require
 
 
 class Incomplete(Exception):
@@ -81,14 +81,16 @@ class Program:
         for _, name, *_ in items:
             yield ("value", typ[1], name), self.pkg.payloads[typ, name]
 
-    def domain(self, typ, texts=None):
+    def domain(self, typ, texts=None, visiting=frozenset()):
         """texts を与えた場合だけ文字列の有限標本を使う。無限型を勝手に切らない。"""
         if typ == "Bool":
             return (False, True)
         if typ == TEXT and texts is not None:
             return texts
+        if typ in visiting:
+            raise Incomplete(f"recursive domain {typ}")
         return tuple(Case(ref, args) for ref, fields in self.variants(typ)
-                     for args in product(*(self.domain(t, texts) for t in fields)))
+                     for args in product(*(self.domain(t, texts, visiting | {typ}) for t in fields)))
 
     def member(self, value, typ):
         if typ == "ℤ":
@@ -99,6 +101,9 @@ class Program:
             return type(value) is bool
         if typ == TEXT:
             return isinstance(value, str)
+        if typ[0] == "tuple":
+            return (isinstance(value, tuple) and len(value) == len(typ) - 1
+                    and all(self.member(v, t) for v, t in zip(value, typ[1:])))
         if typ[:2] == ("apply", "Seq"):
             return isinstance(value, tuple) and all(self.member(v, typ[2]) for v in value)
         if self.pkg.kinds.get(typ) == "entity":
@@ -108,10 +113,9 @@ class Program:
             self.member(v, t) for v, t in zip(value.fields, fields))
 
 
-@dataclass(frozen=True)
+@dataclass(frozen=True, eq=False)
 class Identity:
     typ: tuple
-    serial: int
 
 
 BINARY = {"=": operator.eq, "≠": operator.ne, "⇔": operator.eq, "≥": operator.ge,
@@ -133,6 +137,7 @@ class Run(Evaluation):
         self.fresh = []
         self.frame = {}
         self.types = {}
+        self.observed = set()
 
     def value(self, node, env):
         return receive(self.expr(node, env))
@@ -172,6 +177,8 @@ class Run(Evaluation):
                 return normal(self.value(xs, env)[self.value(i, env)])
             case ("∑", domain, term):
                 return normal(sum(self.value(term, env + (v,)) for v in self.value(domain, env)))
+            case ("tuple", *items):
+                return normal(tuple(self.value(x, env) for x in items))
             case ("seq" | "set" as kind, *items):
                 values = tuple(self.value(x, env) for x in items)
                 return normal(values if kind == "seq" else frozenset(values))
@@ -195,7 +202,7 @@ class Run(Evaluation):
                         result[field] = {**old[field], **updates}
                 return normal(result)
             case ("fresh", typ):
-                self.fresh.append(Identity(typ, len(self.fresh)))
+                self.fresh.append(Identity(typ))
                 return normal(self.fresh[-1])
             case ("created", term):
                 return normal(self.value(term, env) in self.fresh[self.frame["start"]:])
@@ -210,23 +217,28 @@ class Run(Evaluation):
             return self.call_routine(self.program.select(ref), tuple(args), repack=repack)
         return super().invoke(ref, args, repack)
 
-    def conditions(self, routine, args, end):
+    def exit_flags(self, routine, args, end):
         self.frame["exit"] = end
-        count = 0
-        for kind, term in routine.conditions:
-            count += kind == "post"
-            if kind == "pre" or (kind == "post" and not end.values):
-                continue
-            expected = {"post": True, "defined": bool(end.values), "failed": end.failed}[kind]
-            if self.value(term, args) != expected:
-                return f"post[{count}]" if kind == "post" else kind
-        return None
+        for clause, actual in (("defined", bool(end.values)), ("failed", end.failed)):
+            for kind, term in routine.conditions:
+                if kind == clause and self.value(term, args) != actual:
+                    return clause
+
+    def conditions(self, routine, args, end):
+        error = self.exit_flags(routine, args, end)
+        if error or not end.values:
+            return error
+        for i, term in enumerate((t for k, t in routine.conditions if k == "post"), 1):
+            if not self.value(term, args):
+                return f"post[{i}]"
 
     def transition(self, routine, args, end):
         """例の after 等式から状態を構築。指定のない正常出口を不変と仮定しない。"""
         frame = self.frame
-        frame["exit"] = end
+        if self.exit_flags(routine, args, end):
+            return None
         updates = {}
+        frame["after"] = updates
         for kind, term in routine.conditions:
             if kind != "post" or not end.values:
                 continue
@@ -246,19 +258,37 @@ class Run(Evaluation):
                 key = frame["names"][lhs[2]]
             if end.failed:
                 return None
-            updates[key] = self.value(rhs, args)
-        frame["after"] = updates
-        if self.conditions(routine, args, end):
-            return None
+            value = self.value(rhs, args)
+            if key in updates and updates[key] != value:
+                return None
+            updates[key] = value
         if not end.failed:
             for key in (frame["receiver"], *frame["names"].values()):
-                if self.store.work.get(key) and key not in updates:
+                if frame["before"].get(key) and key not in updates:
                     raise Incomplete(f"unspecified after {routine.where}")
             if any(n < 0 for state in updates.values() for n in state.get("balance", {}).values()):
                 return None
-        return {**self.store.work, **updates}
+        return {**frame["before"], **updates}
 
-    def operation(self, routine, args):
+    def before_states(self):
+        """初回の状態は入力で固定。通常の操作の間には外界からの変更を許す。"""
+        if self.store.active:
+            yield self.store.work
+            return
+        # 同じ実体を複数の位置に渡しても、直前の状態は一つ。
+        keys = dict.fromkeys((self.frame["receiver"], *self.frame["names"].values()))
+        seen = [key for key in keys if key in self.observed]
+        self.observed.update(keys)
+
+        def states(key):
+            fields = self.program.pkg.data[GeneratedIdentifier(self.types[key], "State")]
+            for values in product(*(self.program.domain(t, self.texts) for t in fields.values())):
+                yield dict(zip(fields, values))
+
+        for values in product(*(states(key) for key in seen)):
+            yield {**self.store.work, **dict(zip(seen, values))}
+
+    def operation(self, routine, args, pre):
         # 戻り型の各値と終了区分を組にして、契約に合わないものを除く。
         typ = routine.signature.returns[0]
         optional = typ[0] == "or"
@@ -266,19 +296,27 @@ class Run(Evaluation):
         if optional:
             results.append(())  # 不在は値域に加えず、値を渡さない出口を試す。
         allowed = []
-        for values in results:
-            for failed in (False, True):
-                end = Exit(failed, values)
-                state = self.transition(routine, args, end)
-                if state is not None:
-                    allowed.append((end, state))
+        for before in self.before_states():
+            self.frame["before"] = before
+            pre()
+            count = len(allowed)
+            for values in results:
+                for failed in (False, True):
+                    end = Exit(failed, values)
+                    state = self.transition(routine, args, end)
+                    if state is not None:
+                        allowed.append((before, end, state))
+            if count == len(allowed):
+                raise Incomplete(f"no admissible response {routine.where}")
         if not allowed:
-            raise Incomplete(f"no admissible response {routine.where}")
+            raise Incomplete(f"no initial state {routine.where}")
         at = len(self.trace)
         if len(allowed) > 1 and at >= len(self.choices):
             raise Fork(tuple(range(len(allowed))))
         index = self.choices[at] if at < len(self.choices) else 0
-        end, self.store.work = allowed[index]
+        self.frame["before"], end, self.store.work = allowed[index]
+        if not self.store.active:
+            self.store.visible = self.store.work
         self.trace.append((index, routine.name, args, end))
         return end
 
@@ -305,16 +343,19 @@ class Run(Evaluation):
                 violation.observed = end
                 raise violation
 
-        try:
+        def pre():
             for index, term in enumerate((x for k, x in routine.conditions if k == "pre"), 1):
                 if not self.value(term, args):
                     if not saved and receiver is None:
                         raise Excluded(routine.where)
                     raise Violation(f"pre[{index}]", routine.where)
+
+        try:
             if receiver is None:
+                pre()
                 body = lambda: self.body(routine.body, args)
             else:
-                body = lambda: self.operation(routine, args)
+                body = lambda: self.operation(routine, args, pre)
             return self.store.call(body, check, defined=None if optional else True, repack=repack)
         finally:
             self.frame = saved

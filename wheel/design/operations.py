@@ -216,8 +216,10 @@ def indexed(check, op, parts, env):
         style, term, source = parts
         if style == "filter":
             predicate, source, term = source, term, ("local", len(env))
-        elif source[0] == "∧":
-            _, source, predicate = source
+        else:
+            while source[0] == "∧":
+                _, source, test = source
+                predicate = test if predicate is None else ("∧", test, predicate)
         _, domain = source
         if op == "seq":
             require(domain[:2] == ("call", "indices"), "order required")
