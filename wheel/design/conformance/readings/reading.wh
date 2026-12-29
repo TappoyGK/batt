@@ -5,4 +5,6 @@ impl fn read(n: ℤ, present: Bool, broken: Bool): ℤ or none {
         if broken then fail none else none
 }
 
-fn keep(n: ℤ): ℤ { n }
+fn keep(n: ℤ): ℤ
+    may fail
+{ n }

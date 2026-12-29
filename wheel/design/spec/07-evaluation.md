@@ -4,26 +4,30 @@
 
 ## 1　枝の結果をどこで受け取るか
 
-以下の宣言では、`read()` は戻るときに 3 を渡す。`post result = 3` は `ret 3` と `fail 3` の両方を許す。`next` は正常に戻るとき、受け取った数に 1 を足す。
+以下の宣言では、`read()` は `may fail` と `post result = 3` により `ret 3` と `fail 3` の両方を許す。`next` は既定で異常終了を禁止し、戻るときは受け取った数に 1 を足す。
 
 ```wheel
 fn read(): ℕ
+    may fail
     post result = 3
 
 fn next(n: ℕ): ℕ
-    failed ⇔ false
     post result = n + 1
 ```
 
 次の二つの関数は `ret` 一語だけが違う。
 
 ```wheel
-fn keepGoing(p: Bool): ℕ {
+fn keepGoing(p: Bool): ℕ
+    may fail
+{
     let n: ℕ ≔ if p then read() else 0
     next(n)
 }
 
-fn leave(p: Bool): ℕ {
+fn leave(p: Bool): ℕ
+    may fail
+{
     let n: ℕ ≔ if p then ret read() else 0
     next(n)
 }
@@ -64,7 +68,7 @@ fn leave(p: Bool): ℕ {
 4. **明示した出口**　`ret e` と `fail e` は、e を一度評価して値 v を受け取り、最も内側の区切りをそれぞれ `ret v` と `fail v` で終える。そこまでの途中の枝、束縛、外側の式の残りには戻らない。e には値が要る。不在もあり得る呼び出しをそのまま委譲するなら末尾式を使う。`ret none` と `fail none` は直接その出口を選ぶ。
 5. **先に抜けた場合**　e の途中で同じ区切りへの明示した出口、`?` による返却、または第4節の失敗伝播が決まれば、e の値を待っていた処理も行わない。`ret (if p then fail 1 else 2)` は p が真なら `fail 1`。外側の `ret` には達しない。
 
-例えば `s` を 取引実体、`r!read()` を自然数を渡す操作とする。次の関数には[読み取りを含む取引の許可](09-effects.md)がある。
+例えば `s` を取引実体、`r!read()` を自然数を渡し `may fail` を宣言した操作とする。次の関数には[読み取りを含む取引の許可](09-effects.md)がある。`choose` 自身の出口には既定の禁止が適用される。
 
 ```wheel
 fn choose(s: store.Source; p: Bool): ℕ !{tx(s!read)} {
@@ -84,7 +88,7 @@ fn choose(s: store.Source; p: Bool): ℕ !{tx(s!read)} {
 1. 呼び出す関数値を一度求める。エフェクト実体の指定だけでは操作を起こさない。
 2. 値の引数を記述順に一つずつ求め、直ちに対応する仮引数の[型への所属](05-types.md)を検査する。後の仮引数の型が参照するのは先に受け取った値である。使われない引数も受け取る。
 3. 全引数を受け取ってから `pre` を宣言順に検査する。すべて通ったら本体に入る。外部操作はこの位置で一度要求する。
-4. 本体の出口について、値があれば戻り型への所属を検査する。次に `defined ⇔ …`、`failed ⇔ …` の順で指定された条件を調べる。値があるときだけ `post` を宣言順に調べる。`post ¬failed` だけでは `fail none` を除けない。
+4. 本体の出口について、値があれば戻り型への所属を検査する。次に `defined ⇔ …`、`failed ⇔ …` の順で[既定を含む条件](08-contracts.md#異常終了の契約)を調べる。値があるときだけ `post` を宣言順に調べる。`may fail` と `post ¬failed` を併記した場合、`or none` なら `fail none` が残る。
 5. 以上を通った出口に第4節を適用する。受け取り先の追加の所属条件はその後に検査する。外部操作の結果については[提供者の契約](../16-effects.md)を使う。
 
 各段階が完了する前にその後の段階での違反を報告してはならない。例えば [`pick("車輪", index(), limit())`](../02-functions.md#引数の評価順と回数) で `index()` が 2 を返せば、その位置の所属検査で止まり、`limit` を呼ばない。先に `ℕ` で受けてから `limit` を計算する書き方ではこの順が変わる。

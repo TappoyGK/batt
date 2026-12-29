@@ -54,9 +54,9 @@ def checkout():
     assert (callee.name, callee.result) == ("transfer", "ledger.Reply")
     assert (caller.name, caller.result) == ("settle", "Outcome")
     assert "type Reply ≔ Ok | Err(Reason)" in LEDGER
-    assert "post failed ⇔ result ≠ ledger.Ok" in payment
+    assert "may fail\n    post failed ⇔ result ≠ ledger.Ok" in payment
     assert "type Outcome ≔ Paid | Declined(ledger.Reason)" in header
-    assert "post failed ⇔ result ≠ Paid" in header
+    assert "may fail\n    post failed ⇔ result ≠ Paid" in header
     reasons = re.search(r"^type Reason ≔ (.+)$", LEDGER, re.M)[1].split(" | ")
     # 既存の振込モデルでは Err(e) を e に略している。
     reply = Contract(callee.result, frozenset([normal("Ok"), *(fail(e) for e in reasons)]))

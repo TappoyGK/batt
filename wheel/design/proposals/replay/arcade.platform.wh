@@ -2,3 +2,4 @@ use game
 
 entry fn turn(g: game.Game; score: ℕ, move: game.Move): game.Reply
     !{tx(g!save, g!append)}
+    may fail

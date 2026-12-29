@@ -53,7 +53,7 @@ def symbol(file, decl):
 
 
 def prototype(file, decl, sig):
-    if sig.requirements or decl.contracts:
+    if sig.requirements or any(c not in (("may", "fail"), ("failed", "false")) for c in decl.contracts):
         raise NotImplementedError(decl)
     result = sig.returns[0]
     if result[0] == "or":
@@ -97,7 +97,10 @@ def forward(pkg, effects, file, decl, declarations):
     actuals = ["allocator", *(f"e{i}" for i in passed), *(f"v{i}" for i in range(len(args)))]
     unused = [f"    (void)e{i};" for i in range(len(sig.effects)) if i not in passed]
     head = owner(file, pkg.units[file])
-    public_decl = declarations[next(k for k, v in pkg.pairs.items() if v == f"{file}:{decl.line}")]
+    public_key = next(k for k, v in pkg.pairs.items() if v == f"{file}:{decl.line}")
+    public_decl = declarations[public_key]
+    if ("failed", "false") in pkg.contracts[public_key] and ("failed", "false") not in pkg.contracts[target]:
+        raise NotImplementedError("failure check required")
     call = symbol(target.split(":")[0], declarations[target])
     return [prototype(head, public_decl, sig) + " {", *unused, f"    return {call}({', '.join(actuals)});", "}"]
 

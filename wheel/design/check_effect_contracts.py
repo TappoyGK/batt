@@ -66,7 +66,7 @@ def derive(source, name):
     if model not in compact(source):
         raise Rejected("unsupported model")
     pattern = (
-        r"Ledger!\w+\(p: Account, n: ℕ\): Reply "
+        r"Ledger!\w+\(p: Account, n: ℕ\): Reply may fail "
         r"post result = \( if p ∉ dom\(before\.balance\) ∨ p ∈ before\.closed then Err\(Closed\) "
         r"(?:else if n (>|≥) before\.balance\[p\] then Err\(Insufficient\) )?"
         r"else Ok \) post failed ⇔ result ≠ Ok "

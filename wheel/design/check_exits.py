@@ -33,7 +33,7 @@ def patterns():
 
 def choice_body():
     files = {
-        "store.tx.wh": "tx Source { fn read(): ℕ }",
+        "store.tx.wh": "tx Source { fn read(): ℕ\n    may fail\n}",
         "sample.platform.wh": "use store",
         "m.spec.wh": "on sample",
         "m.wh": "on sample\n" + CHOICE + "\nfn next(n: ℕ): ℕ\n    failed ⇔ false\n{ n + 1 }",
@@ -103,7 +103,7 @@ def branches():
 
 
 def absence():
-    header = "fn look(): ℕ or none\nfn other(): ℕ\n    failed ⇔ false"
+    header = "fn look(): ℕ or none\n    may fail\nfn other(): ℕ"
     scope = Scope(public({"m.spec.wh": header}), "m.spec.wh")
     forms = ("look() or other()", "if let x: ℕ ≔ look() then x else other()",
              "let x: ℕ ≔ look()?\nx", "let x: ℕ ≔ look() fail { none ↦ 7 }?\nx")
@@ -146,7 +146,7 @@ def absence():
 
 
 def explicit_exit():
-    header = "fn look(): ℤ or none\nfn ready(): Bool"
+    header = "fn look(): ℤ or none\nfn ready(): Bool\n    may fail"
     scope = Scope(public({"m.spec.wh": header}), "m.spec.wh")
 
     def run(source, end=normal()):
@@ -190,9 +190,8 @@ def transfer_program(change=None):
     for file in ("payment.spec.wh", "checkout.spec.wh", "bank.platform.wh"):
         scope = Scope(package, file)
         d, = (d for d in scope.unit.declarations if d.kind in ("fn", "entry fn"))
-        tag, expr = d.contracts[0]
-        assert tag == "post"
-        match scope.term(expr, scope.routine(d)[1]):
+        clauses = scope.declaration(d)[2]
+        match next(expr for tag, expr in clauses if tag == "post"):
             case ("⇔", "failed", ("≠", "result", ref)):
                 checks[d.name] = partial(check_outcome, d.name, Case(ref))
             case ("¬", "failed"):

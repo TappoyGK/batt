@@ -2,6 +2,7 @@ on bank
 
 fn transfer(s: tx ledger.Ledger; t: ledger.Request): ledger.Reply
     !{s!debit, s!credit, s!accept}
+    may fail
     post failed ⇔ result ≠ ledger.Ok
     post result = ledger.Ok ⇒
         {t.source, t.target} ⊆ (dom(before.s.balance) ∖ before.s.closed)

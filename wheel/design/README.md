@@ -340,7 +340,7 @@ fn lookup(s: Scope, x: Text): Set[Decl]
 
 **[第3章の関数型](03-higher-order.md)では、受け取る関数に必要な契約をその引数の型に書く。** `failed ⇔ false` は `fail` を除く。停止が必要な範囲は `∀x ∈ s. f(x)↓` と書く。停止しても、値を渡すか、正常に終了するかは別に調べる。
 
-[探索](06-errors.md)と [HP 計算](14-modules.md)の例は `fail` を許さないことを明記する。契約を省いた関数に `fail` しないという保証はない。
+[探索](06-errors.md)と [HP 計算](14-modules.md)の例は `fail` を許さないことを明記する。省略しても同じ保証になる。[異常終了を許す契約](spec/08-contracts.md#異常終了の契約)は `may fail`、条件まで指定する契約は `failed ⇔ P` と書く。`post` に `failed` を使うだけでは既定は変わらない。
 
 ### 機能を増やす前に確かめたこと
 

@@ -38,14 +38,16 @@ def conditions():
         assert ("k" in m and m["k"]) == m.get("k", False)
         assert ("k" not in m or m["k"]) == m.get("k", True)
     assert direct("fn ready(): Bool", "post ¬failed")
-    assert not direct("fn ready(): Bool", "")
+    assert direct("fn ready(): Bool", "")
+    assert not direct("fn ready(): Bool", "may fail")
     assert not direct("fn send(out: Alerts; message: Text): Bool !{out!send}", "post ¬failed")
     print(f"logic: {checked} cases, partial map guards, operand contracts")
 
 
 def permissions():
     chapter = document("06-errors")
-    assert "tx Settings {\n    fn read(key: Text): Bool or none\n    fn fallback(key: Text): Bool or none\n}" in chapter
+    assert ("tx Settings {\n    fn read(key: Text): Bool or none\n        may fail\n"
+            "    fn fallback(key: Text): Bool or none\n        may fail\n}") in chapter
     assert "post key ∈ dom(local) ⇒ (¬failed ∧ result = local[key])" in chapter
     assert "tx s as r { r!read(key) or r!fallback(key) }" in chapter
     assert "tx s as r { r!read(key) } or tx s as r { r!fallback(key) }" in chapter

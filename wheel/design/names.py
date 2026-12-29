@@ -15,6 +15,16 @@ DATA = {"type", "entity", "record", "tx", "effect"}
 ROUTINES = {"fn", "proof", "entry fn", "impl fn", "impl proof", "operation"}
 
 
+def effective_contracts(clauses):
+    """関数ごとに異常終了の既定を補い、明示した同じ保証と同じ形にする。"""
+    failures = tuple(c for c in clauses if c[0] in ("may", "failed"))
+    if failures == (("may", "fail"),):
+        return tuple(c for c in clauses if c[0] != "may")
+    if not failures or failures == (("failed", "false"),):
+        return (("failed", "false"), *(c for c in clauses if c[0] != "failed"))
+    return clauses
+
+
 def require(ok, message):
     if not ok:
         raise InvalidModule(message)
@@ -244,7 +254,7 @@ class Package:
                     require(result[0] != "or" and limit == ("limit", frozenset()),
                             f"operator result or effect {d.name}")
                     if d.kind != "impl fn":
-                        require(("failed", "false") in d.contracts or ("post", ("¬", "failed")) in d.contracts,
+                        require(("failed", "false") in clauses or ("post", ("¬", "failed")) in clauses,
                                 f"operator failure {d.name}")
                 key = (module, kind, d.name, shape)
                 where = f"{file}:{d.line}"
@@ -370,7 +380,10 @@ class Scope:
         env[None] = 0
         effects, values, local = self.params(params, env)
         result = self.result(returns, local)
-        clauses = tuple((k, self.term(expr, local)) for k, expr in decl.contracts)
+        raw = decl.contracts
+        if decl.kind in ("fn", "entry fn", "operation"):
+            raw = effective_contracts(raw)
+        clauses = tuple((k, self.term(expr, local)) for k, expr in raw)
         eq = tuple(not isinstance(g, str) for g in generic)
         return Signature(eq, effects, values, result), local, clauses
 
@@ -530,7 +543,7 @@ class Scope:
         if tag == "fn":
             effects, values, local = self.params(parts[0], env)
             return ("fn", effects, values, self.result(parts[1], local),
-                    tuple((k, self.term(e, local)) for k, e in parts[2]))
+                    tuple((k, self.term(e, local)) for k, e in effective_contracts(parts[2])))
         if tag == "×" and space == "type":
             # 型の照合には刻みの表記によらず、基底型と正確な数値を残す。
             def literal(x):

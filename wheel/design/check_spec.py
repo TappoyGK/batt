@@ -100,6 +100,17 @@ def cases():
         ("secondPost", "1", "post true\npost false", "post[2]"),
         ("noPost", "none", "post false\nfailed ⇔ false", None),
         ("repeat", "1", "failed ⇔ false\nfailed ⇔ false", None),
+        ("defaultValue", "fail 1", "", "failed"),
+        ("defaultNone", "fail none", "", "failed"),
+        ("defaultAbsent", "none", "", None),
+        ("mayReturn", "1", "may fail", None),
+        ("mayValue", "fail 1", "may fail", None),
+        ("mayNone", "fail none", "may fail\npost ¬failed", None),
+        ("postOnly", "fail 1", "post failed ⇔ result = 1", "failed"),
+        ("mayPost", "fail 1", "may fail\npost failed ⇔ result = 1", None),
+        ("mayWrongPost", "1", "may fail\npost failed ⇔ result = 1", "post[1]"),
+        ("mustFail", "fail none", "failed ⇔ ¬defined", None),
+        ("mustFailNormal", "none", "failed ⇔ ¬defined", "failed"),
     ):
         yield name, function("fn f(): ℕ or none", body, clauses=clauses), exit_checks, error
     yield "switch", switch(False), readings, None
@@ -229,6 +240,26 @@ def readings(files):
 
 
 def boundaries():
+    # 公開側と非公開側で別々に既定を適用する。末尾委譲は許可を引き継がない。
+    for permit_outer, permit_inner in product((False, True), repeat=2):
+        clause = "\n    may fail"
+        files = function("fn f(): ℕ", "g()", clauses=clause if permit_outer else "")
+        files["m.wh"] += "\nfn g(): ℕ" + (clause if permit_inner else "") + "\n{ fail 1 }"
+        program = Program(provide(files))
+        outer, inner = sorted(program.functions.values(), key=lambda r: r.name)
+        try:
+            end = Run(program).call_routine(outer, ())
+        except Violation as error:
+            assert not (permit_inner and permit_outer)
+            assert error.args == ("failed", outer.where if permit_inner else inner.where)
+        else:
+            assert permit_inner and permit_outer and end.failed and end.values == (1,)
+    # 操作と取引メソッドの既定でも応答候補から異常終了が消える。
+    for tx in (True, False):
+        sources = switch(tx)
+        file = "panel.tx.wh" if tx else "panel.effect.wh"
+        sources[file] = sources[file].replace("\n    failed ⇔ false", "")
+        readings(sources)
     # 同じパスをファイルとディレクトリにできるのは論理入力だけ。
     files = {"m.spec.wh": "", "m.wh": "fn a(): ℕ ≔ 1", "m.wh/b.wh": "fn b(): ℕ ≔ 2"}
     assert set(public(files).units) == {"m.spec.wh"}
@@ -264,6 +295,9 @@ def compare(compiler, name, files, error):
     if done.returncode != int(error is not None):
         print(name, "expected", error or "accept", "got", done.returncode, message)
         return "decision"
+    if name in ("defaultValue", "defaultNone", "postOnly", "mayWrongPost", "mustFailNormal") and "contract" not in message:
+        print(name, "expected contract violation", error, "got", message)
+        return "reason"
     # この三例では同じ経路に複数の節があり、どの行を指したかも調べる。
     if name in ("definedFirst", "failedFirst", "secondPost") and "m.spec.wh:3:" not in message:
         print(name, "expected m.spec.wh:3", error, "got", message)
@@ -295,8 +329,9 @@ def main():
             results.append(compare(args.compiler, name, files, error))
     print(f"spec: {len(examples)} examples, header isolation, recursive domain and empty response OK")
     if args.compiler:
-        print(f"compiler check: {results.count('matched') + results.count('position')}/{len(results)}"
-              f" accept/reject matched, {results.count('position')} different contract positions,"
+        print(f"compiler check: {len(results) - results.count('decision') - results.count('timeout')}/{len(results)}"
+              f" accept/reject matched, {results.count('reason')} different rejection reasons,"
+              f" {results.count('position')} different contract positions,"
               f" {results.count('timeout')} timeouts")
         rationals(args.compiler)
         boundary(args.compiler)

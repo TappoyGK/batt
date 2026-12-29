@@ -134,7 +134,7 @@ def effects():
     load = parse(signature, operations, set())[0]
 
     # readAll の関数引数と source.load を照合する。実体は上限から補わない。
-    callback, = re.findall(r"^    read: fn(\(f: .+)$", document("16-effects"), re.M)
+    callback, = re.findall(r"^    read: fn(\(f: .+)\n        may fail$", document("16-effects"), re.M)
     read, names, _ = parse("fn read" + callback, operations, set())
     assert (read.effects, read.values, read.result, read.allowed) == (
         load.effects, load.values, load.result, load.allowed)

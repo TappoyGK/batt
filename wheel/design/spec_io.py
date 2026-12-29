@@ -82,9 +82,9 @@ def boundary(compiler):
         directory = Path(root)
         src = directory / "src"
         src.mkdir()
-        (src / "io.effect.wh").write_text("effect Io\nfn Io!echo(xs: Seq[Text]): Seq[Text] or none")
+        (src / "io.effect.wh").write_text("effect Io\nfn Io!echo(xs: Seq[Text]): Seq[Text] or none\n    may fail")
         entry = "fn echo(a: io.Io; xs: Seq[Seq[Char]]): Seq[Text] or none !{a!echo}"
-        (src / "host.platform.wh").write_text("use io\nentry " + entry)
+        (src / "host.platform.wh").write_text("use io\nentry " + entry + "\n    may fail")
         # ヘッダーを作る工程にアプリ本体を与えない。
         for name in ("io.effect", "host.platform"):
             (directory / (name + ".h")).write_text(invoke(compiler, "header", name + ".wh", src))

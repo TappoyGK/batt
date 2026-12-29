@@ -18,6 +18,7 @@ tx Ledger {
     history: Seq[Event]
 
     fn debit(p: Account, n: ℕ): Reply
+        may fail
         post result = (
             if p ∉ dom(before.balance) ∨ p ∈ before.closed then Err(Closed)
             else if n > before.balance[p] then Err(Insufficient)
@@ -27,6 +28,7 @@ tx Ledger {
         post result = Ok ⇒ after = before with { balance[p] ≔ before.balance[p] − n }
 
     fn credit(p: Account, n: ℕ): Reply
+        may fail
         post result = (
             if p ∉ dom(before.balance) ∨ p ∈ before.closed then Err(Closed)
             else Ok
@@ -46,6 +48,7 @@ tx Ledger {
     fn recordWithFee(t: Request): Reply
         pre t.source ∈ dom(before.balance)
         pre t.source ∉ before.closed
+        may fail
         post failed ⇔ result ≠ Ok
         post before.balance[t.source] = 0 ⇒ result = Err(Insufficient)
         post before.balance[t.source] ≥ 1 ⇒ (result = Ok ∨ result = Err(Unavailable))

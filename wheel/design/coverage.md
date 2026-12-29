@@ -22,11 +22,25 @@ python3 -B wheel/design/check_spec.py --compiler tmp/wheel/wheel
 | [06 演算](spec/06-operations.md) | 文字番号の範囲、コマンドラインからの有理数と整数の区別 | `charLast`、`surrogate`、[有理数の往復](spec_io.py) |
 | [07 評価](spec/07-evaluation.md) | `match` の部分的な重なり、選べない枝、組や再帰型の漏れ | `partial`、`hidden`、`redundant`、`hole`、`knownValue`、`nested`、`nestedHole` |
 | [08 契約](spec/08-contracts.md) | 出口での検査順、同種の節の順、不在、停止だけを問う式 | `definedFirst`、`failedFirst`、`secondPost`、`noPost`、`repeat`、`sumStops` |
+| [08 異常終了の契約](spec/08-contracts.md#異常終了の契約) | 既定の禁止、許可と義務の違い、値を渡す出口だけの条件 | `defaultValue`、`defaultNone`、`defaultAbsent`、`mayReturn`、`mayValue`、`mayNone`、`postOnly`、`mayPost`、`mayWrongPost`、`mustFail`、`mustFailNormal` |
 | [09 作用](spec/09-effects.md) | 空の作用での `!`、同じ実体を二回読むときに外界の変更を許す範囲 | `pureCall`、`switch`、`inTransaction` |
 | [10 探索](spec/10-tests.md) | 二回の読み取りで許される全経路、入力全域が空の場合と標本が空の場合、契約を満たす応答がない場合 | `switch`、`inTransaction`、[全数検査と標本](check_verification.py)、[応答のない例](check_spec.py) |
 | [C 境界](spec/c-interface.md) | 本体のない状態でのヘッダー作成、`Seq[Seq[Char]]` と `Seq[Text]`、四つの出口、入力と結果の寿命 | [手書きの C から入口を呼び、操作を C で受ける例](spec_io.py) |
 
-### wheel1 で異なる結果になった入力
+### 異常終了の既定を変更したときの照合
+
+`check_spec.py` の 56 例のうち、今回追加した 11 例を `tmp/wheel/wheel check`（実行ファイルの SHA-256 の先頭 `dd7ce6daba86`）にも渡した。設計側の 11 例はすべて期待どおり。処理系は以下の状態だった。
+
+| 入力 | 仕様からの期待 | 処理系の結果 |
+| --- | --- | --- |
+| 禁止の省略 `defaultValue`、`defaultNone`、`postOnly` | `fail 1` または `fail none` を `failed` 違反で拒否 | 3 例とも受理 |
+| 許可 `mayReturn`、`mayValue`、`mayNone`、`mayPost` | 4 例とも受理 | `may` の位置で構文エラー |
+| 許可と値の条件 `mayWrongPost` | `ret 1` が `post failed ⇔ result = 1` を破るため拒否 | `may` の位置で構文エラー。拒否理由が異なる |
+| 従来の条件 `defaultAbsent`、`mustFail`、`mustFailNormal` | 順に受理、受理、`failed` 違反で拒否 | 3 例とも一致 |
+
+実装では `may` を予約語に加え、契約を読む時点で [仕様08](spec/08-contracts.md#異常終了の契約) の既定を適用する。公開関数と入口の `impl fn` は対応する宣言を参照する。関数型の内側は独立に処理し、[シグネチャの照合](spec/04-names.md#提供側が照合するもの)でも既定と明示を一致させる。既存ソースの `failed ⇔ false` は残せる。異常終了を渡す宣言は、すでに `failed ⇔ P` があればそのまま、なければ `may fail` を書く。末尾委譲と `?` で渡す失敗も対象になる。
+
+### wheel1 で異なる結果になった入力（異常終了の既定を変更する前の記録）
 
 `7b498bb` を基点とする作業ツリーの `tmp/wheel/wheel`（SHA-256 の先頭 `f1575b9557e2`）で確認した。45 例のうち受理・拒否が一致したのは 41 例。そのうち契約違反の位置も調べた 3 例で 1 例の位置が違った。次の表は差が出た 5 例をすべて示す。
 

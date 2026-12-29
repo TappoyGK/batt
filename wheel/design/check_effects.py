@@ -264,7 +264,8 @@ def check_examples():
     reject("unknown effect argument", declared, module.replace("src!", "other!"))
     reject("effect used as a value", declared, "fn leak(x: fs.Fs;): fs.Fs")
     reject("effect used as a value", declared, "fn keep(x: fs.Fs): Text")
-    reject("unknown or duplicate effect argument", parse, module.splitlines()[-1], {}, entities)
+    signature, = (s for s in module.splitlines() if s.startswith("fn load("))
+    reject("unknown or duplicate effect argument", parse, signature, {}, entities)
     pure = declared("fn spawn(): Player")
     reject("effect exceeds limit", verify, player_body.replace(" !{fresh Player}", ""),
            pure, {}, entities, {})

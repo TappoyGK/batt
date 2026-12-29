@@ -97,9 +97,8 @@ def read(files):
         ref = scope.lookup(decl.name, "value")
         if ref in funcs:
             return None
-        sig, env = scope.routine(decl)
+        sig, env, conditions = scope.declaration(decl)
         expr = scope.term(decl.body, env)
-        conditions = tuple((op, scope.term(t, env)) for op, t in decl.contracts)
         if sig.effects or sig.returns[1] != ("limit", frozenset()):
             return None
         funcs[ref] = sig, expr, conditions
@@ -118,7 +117,7 @@ def read(files):
               and sig.returns[0] == ("apply", "Set", ("generic", 1))
               and conditions == (("failed", "false"), ("post", ("=", "result", image)))):
             ops[ref] = "image"
-        elif entry is None and not conditions:
+        elif entry is None and conditions == (("failed", "false"),):
             entry = sig, expr
         else:
             return None

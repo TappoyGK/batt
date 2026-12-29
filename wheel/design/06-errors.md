@@ -140,7 +140,9 @@ if let x: T ≔ first(xs) then onValue(x) else onEmpty()
 ```wheel
 tx Settings {
     fn read(key: Text): Bool or none
+        may fail
     fn fallback(key: Text): Bool or none
+        may fail
 }
 ```
 
@@ -148,6 +150,7 @@ tx Settings {
 
 ```wheel
 fn enabled(s: Settings; local: Text ⇀ Bool, key: Text): Bool !{tx(s!read)}
+    may fail
     post key ∈ dom(local) ⇒ (¬failed ∧ result = local[key])
 ```
 
@@ -172,7 +175,7 @@ impl fn enabled(s: Settings; local: Text ⇀ Bool, key: Text): Bool !{tx(s!read)
 
 #### 取引の境界をまたぐ場合
 
-同じ `Settings` の実体で、主設定の `read` を a、予備の `fallback` を b とする。次の二式は、どちらも `Bool or none` を返す。どちらの操作にも `fail` を除く契約はない。
+同じ `Settings` の実体で、主設定の `read` を a、予備の `fallback` を b とする。次の二式は、どちらも `Bool or none` を返す。どちらの操作も `may fail` を宣言している。
 
 ```wheel
 tx s as r { r!read(key) or r!fallback(key) }
@@ -253,7 +256,7 @@ impl fn get[K, V](m: K ⇀ V, k: K): V or none {
 
 キーがある枝で `m[k]` をそのまま返せば、`first` と同じ根拠で `post` が成立する。[第13章の規則案](13-proofs.md)では、どちらの実装にも証明の追記を要求しない。キーがない枝では `m[k]` を読まない。キー K は所属判定のために等値判定を要する。値 V には比較できない `Actor[S]` も使える。
 
-例えば取引中に自然数を引く `get(m, k) or 0` を考える。k が欠けていれば、`ret none` を受けて 0 を使う。`failed ⇔ false` を外すと、同じ入力で `fail none` を返す実装も残りの契約を満たす。その場合、伝播先がすべて不在を許せば 0 を使う前に取引が取り消される。値を要求する伝播先では[第18章](18-transactions.md)の詰め替えが必要になる。`post ¬failed` を足しても値のない経路は検査されない。そこで `first` と `get` は値の有無にかかわらず `fail` しないと明記した。この保証から停止性は導けない。
+例えば取引中に自然数を引く `get(m, k) or 0` を考える。k が欠けていれば、`ret none` を受けて 0 を使う。`failed ⇔ false` を `may fail` に変えると、同じ入力で `fail none` を返す実装も残りの契約を満たす。その場合、伝播先がすべて不在を許せば 0 を使う前に取引が取り消される。値を要求する伝播先では[第18章](18-transactions.md)の詰め替えが必要になる。`post ¬failed` を足しても値のない経路は検査されない。そこで `first` と `get` は値の有無にかかわらず `fail` しないと明記した。この保証から停止性は導けない。
 
 同じ入力に対する二つの純粋な探索 f と g がどちらも正常に完了するとする。`f(x) or g(x)` が値を持つ範囲は `dom(f) ∪ dom(g)`。両方に値があれば左が優先される。値を受け取ったときだけ次へ渡す合成では `dom(g ∘ f) = { x ∈ dom(f) | f(x) ∈ dom(g) }`。関数の定義域を必ず列挙できるという仮定は要らない。
 
@@ -346,7 +349,7 @@ fn locate(s: Scope, x: Text): Result[Span, Diagnostic] or none
 
 `probe` の公開契約から `Ok(d)` のとき `d ∈ s.decls` と分かる。[`Scope`](README.md) の `span: decls → Span` から添字の条件を満たす。`defined` の条件は `probe` と `locate` で同じであり、重複時も値がある。
 
-`Ok(d)` を受け取る一行を読むだけで、次の行で使えるものは分かる。そこで返すのが `Err` だけか、不在もあるかは `probe` の宣言を読む必要がある。`locate` から `or none` を消すと、0 件の経路を返せないため束縛の位置で拒否する。`probe` から `failed ⇔ false` を消せば、`fail Err(e)` も考慮する必要がある。型引数が `Decl` から `Span` に変わるので、異常終了をそのまま伝播できない。詰め替えだけを足しても `locate` の `failed ⇔ false` には合わない。
+`Ok(d)` を受け取る一行を読むだけで、次の行で使えるものは分かる。そこで返すのが `Err` だけか、不在もあるかは `probe` の宣言を読む必要がある。`locate` から `or none` を消すと、0 件の経路を返せないため束縛の位置で拒否する。`probe` の `failed ⇔ false` を `may fail` に変えれば、`fail Err(e)` も考慮する必要がある。型引数が `Decl` から `Span` に変わるので、異常終了をそのまま伝播できない。詰め替えだけを足しても `locate` の `failed ⇔ false` には合わない。
 
 ### 二段に分けると出口を失う場合
 

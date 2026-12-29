@@ -10,6 +10,7 @@
 
 ```wheel
 fn load(src: fs.Fs; path: fs.Path): fs.ReadResult !{src!readFile}
+    may fail
 ```
 
 この許可の判断に必要なのは [公開ヘッダー](examples/platform/source.spec.wh) と [操作の宣言](examples/platform/fs.effect.wh) だけである。利用側の検査は `load` の本体をたどらない。
@@ -50,7 +51,9 @@ type ReadResult ≔ Data(Text) | NotFound | ReadError(Text)
 type WriteResult ≔ Saved | WriteError(Text)
 
 fn Fs!readFile(path: Path): ReadResult
+    may fail
 fn Fs!writeFile(path: Path, data: Text): WriteResult
+    may fail
 ```
 
 `Fs` は外界への操作を行うために渡される。対して `Path` や `ReadResult` は通常の値として保存したり照合したりできる。ファイルが存在しないことを報告する `NotFound` は、この API が返す診断の一つである。
@@ -67,6 +70,7 @@ fn Fs!writeFile(path: Path, data: Text): WriteResult
 use fs
 
 entry fn openFile(input: fs.Fs; path: fs.Path): fs.ReadResult !{input!readFile}
+    may fail
 ```
 
 プラットフォームが `Fs` の実体を用意し、開くファイルが指定されたときに `openFile` を呼ぶ。呼び出す回数、渡す実体と値、戻り値の扱いはプラットフォームの責任とする。CLI なら起動時に 1 回、ゲームならフレームごとに別の入口を呼ぶ構成も取れる。言語共通の主ループは要求しない。
@@ -230,7 +234,7 @@ impl[duel.State, ℕ, !{fresh duel.Player}, !{fresh duel.Bullet}]
 例えば、読み取りに使う関数そのものは値として渡せる。ファイルシステムの実体は、呼び出すときに選ぶ。
 
 ```wheel
-let read: fn(src: fs.Fs; path: fs.Path): fs.ReadResult !{src!readFile} ≔ source.load
+let read: fn(src: fs.Fs; path: fs.Path): fs.ReadResult !{src!readFile} may fail ≔ source.load
 let readResult: fs.ReadResult ≔ read!(disk; path)
 ```
 
@@ -250,6 +254,7 @@ fn readAll(
     src: fs.Fs;
     paths: Seq[fs.Path],
     read: fn(f: fs.Fs; path: fs.Path): fs.ReadResult !{f!readFile}
+        may fail
 ): Seq[fs.ReadResult] !{src!readFile}
     failed ⇔ false
     trace result = [ read!(src; paths[i]) | i ∈ indices(paths) ]
@@ -264,7 +269,7 @@ fn readAll(
 
 `readAll!(disk; paths, source.load)` では、列の各位置で `read` の f に `disk` を渡す。同じパスが二度現れれば、両方の位置で関数を呼ぶ。`read` の宣言と `source.load` の公開仕様を照合すれば、読み取りを許した場所へ書き込みを持ち込めないことが分かる。関数を一度呼ぶたびに実際に何回ファイルを読むかまでは、許可の上限からは分からない。
 
-この `readAll` は `Fs` 一つと読み取りの許可を明記している。`read` に `failed ⇔ false` は要求していない。`Fs` は取引の外で使うため、`read` が `fail` で値を渡しても通常の `let` で受け取れる。`readAll` 自身は結果の列を正常に返す。[`trace`](03-higher-order.md#呼び出しの順序と回数を契約にする) が指定するのは `read` の呼び出しである。
+この `readAll` は `Fs` 一つと読み取りの許可を明記している。`read` の型に `may fail` を書き、異常終了も許す。`Fs` は取引の外で使うため、`read` が `fail` で値を渡しても通常の `let` で受け取れる。`readAll` 自身は結果の列を正常に返す。[`trace`](03-higher-order.md#呼び出しの順序と回数を契約にする) が指定するのは `read` の呼び出しである。
 
 ### 作用の上限
 
@@ -284,6 +289,7 @@ fn readAll(
 ```wheel
 fn copy(src: fs.Fs, dst: fs.Fs; path: fs.Path): CopyResult
     !{src!readFile, dst!writeFile}
+    may fail
 ```
 
 `CopyResult` はコピーの結果を表す通常の型とする。次の表は `copy` の利用側に必要な作用を示す。
@@ -585,6 +591,7 @@ tx Ledger {
     history: Seq[Event]
 
     fn debit(p: Account, n: ℕ): Reply
+        may fail
         post result = (
             if p ∉ dom(before.balance) ∨ p ∈ before.closed then Err(Closed)
             else if n > before.balance[p] then Err(Insufficient)

@@ -2,6 +2,7 @@ on bank
 
 fn transfer(s: tx ledger.Ledger; t: ledger.Request): ledger.Reply
     !{s!debit, s!credit, s!recordWithFee}
+    may fail
     post failed ⇔ result ≠ ledger.Ok
     post match t.amount {
         ledger.Yen(n) ↦

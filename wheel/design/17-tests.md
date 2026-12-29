@@ -47,7 +47,7 @@ fn points(h: Health): ℕ
 
 一方、手数料を伴わない `Ledger!accept` の `Err(Unavailable)` は正常な出口で、この場合の履歴を宣言が規定していない。例の評価器は未確認と報告する。取り消しが保証する最終状態と、操作直後の未指定の状態を区別する。
 
-[`Fs!readFile`](examples/platform/fs.effect.wh) はパスと内容の関係を約束していない。パスと応答の文字列 `s` を独立に生成する。この組ごとに `Data(s)`、`NotFound`、`ReadError(s)` の正常・異常を合わせた 6 通りを [`load`](examples/platform/source.wh) に渡す。`load` にだけ `failed ⇔ false` を追加すると、異常終了をそのまま渡す実装に反例が出る。正しいパスを読んだことや、実際のファイルの内容まではこの宣言から判断できない。
+[`Fs!readFile`](examples/platform/fs.effect.wh) は `may fail` を宣言し、パスと内容の関係を約束していない。パスと応答の文字列 `s` を独立に生成する。この組ごとに `Data(s)`、`NotFound`、`ReadError(s)` の正常・異常を合わせた 6 通りを [`load`](examples/platform/source.wh) に渡す。`load` にだけ `failed ⇔ false` を追加すると、異常終了をそのまま渡す実装に反例が出る。正しいパスを読んだことや、実際のファイルの内容まではこの宣言から判断できない。
 
 ## 4　探索量を調整する
 

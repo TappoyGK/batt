@@ -39,7 +39,7 @@ word   = letter { letter | digit } .
 ```text
 as      effect  entity  entry   fn      impl    on      record  type    use
 else    fail    false   fresh   if      let     match   none    or      ret     then    true    tx    with
-after   before  by      created defined failed  post    pre     proof   result  trace
+after   before  by      created defined failed  may     post    pre     proof   result  trace
 assert
 ```
 

@@ -34,7 +34,7 @@ impl fn tabulate[A, B](
 
 | 読む位置 | 対象 | 実装側の規則 |
 | --- | --- | --- |
-| 引数リストの内側の `failed ⇔ false` | 受け取る f が負う条件 | f の型に含め、再掲する。消すとシグネチャが変わる |
+| 引数リストの内側の `failed ⇔ false` | 受け取る f が負う条件 | f の型に含む。省略しても同じ型。`may fail` に変えるとシグネチャが変わる |
 | 引数リストを閉じ、戻り型を書いた後の `failed ⇔ false` | `tabulate` 自身の保証 | ヘッダーだけに置く。同じ内容でも `impl fn` に置けば拒否 |
 | `post ∀x …` | 返す写像の各要素についての保証 | ヘッダーだけに置く。提供側で本体が満たすかを検査する |
 
@@ -139,10 +139,11 @@ limit         = "!" name | concreteLimit .
 concreteLimit = "!" "{" [ permission { "," permission } ] "}" .
 permission    = "fresh" path | access | "tx" "(" access { "," access } ")" .
 access        = name "!" name .
-clause        = ("pre" | "post") expr | ("defined" | "failed") "⇔" expr
+clause        = "may" "fail" | ("pre" | "post") expr | ("defined" | "failed") "⇔" expr
               | "trace" "result" "=" traceExpr .
 ```
 
+- `may fail` は同じ行に書く二語で一節とする。各契約で一度だけ書ける。同じ契約に `failed ⇔ P` と併記すれば順序を問わず拒否する。`post failed ⇔ P` は `post` 節なので併記できる。[異常終了の契約](08-contracts.md#異常終了の契約)に従う。
 - `!E` は作用変数。`!{}` と上限の省略は空の上限を表す。`!{s!debit, s!accept}` は借りた取引の操作、`!{tx(db!debit, db!accept)}` はその組で取引を始める許可である。一組に同じ実体の操作を一つ以上書く。[作用と取引の制限](09-effects.md)に従う。
 - `traceExpr` は `[]`、一件の呼び出し `[f!(x)]`、添字を取る `[f!(xs[i]) | i ∈ indices(xs)]` とそれらの `++` による連結に限る。純粋な呼び出しには `f(x)` の形を使える。`trace` は関数ごとに高々一つ。f がその関数の仮引数か、順序と応答が実装で保証されるかは[第3章](../03-higher-order.md#呼び出しの順序と回数を契約にする)で扱う。
 

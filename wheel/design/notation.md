@@ -69,8 +69,9 @@ fn tabulate[A, B](
 | 記法 | 読み方 |
 | --- | --- |
 | `fn f(x: A): B` | 関数 f は A を受け取り B を返す |
-| `fn(A): B` | 同じ入出力を持つ関数の型。作用の省略だけでは `fail` を除けない |
-| `fn(A): B failed ⇔ false` | `fail` しない。停止する保証はない |
+| `fn(A): B` | 同じ入出力を持つ関数の型。既定で異常終了を禁止する |
+| `fn(A): B failed ⇔ false` | `fn(A): B` と同じ。停止する保証はない |
+| `fn(A): B may fail` | A を受け取り、正常・異常のいずれでも B を渡せる関数の型 |
 | `f(x)↓` | 入力 x で計算が停止する。`fail` や契約違反による停止も含む。[静的に検査する命題](13-proofs.md) |
 | `∀x ∈ s. f(x)↓` | s の各要素について計算が停止する |
 | `m: S → T` | 全域写像。`dom(m) = S` |
@@ -144,6 +145,7 @@ allowed ∩ ⋂(x ∈ group) permissions[x]
 
 ```wheel
 fn load(src: fs.Fs; path: fs.Path): fs.ReadResult !{src!readFile}
+    may fail
 ```
 
 | 記法 | 読み方 |
@@ -177,7 +179,8 @@ trace result = [ f!(x, y; xs[i]) | i ∈ indices(xs) ]
 | `f() fail { Err(e) ↦ Declined(e) }` | `f()` の `fail Err(e)` を呼び出し側の `fail Declined(e)` に詰め替える。正常終了には適用しない |
 | `f() fail { none ↦ SaveUnavailable }` | `fail none` を値のある失敗として伝播する |
 | `defined ⇔ P`、`failed ⇔ Q` | 値を渡す条件と、異常終了する条件。値のない出口も検査する |
-| `post failed ⇔ result ≠ Ok` | 値を渡す出口で、異常終了と結果の関係を検査する |
+| `may fail` | この宣言で異常終了を許す。`fail e` は実際に異常終了する |
+| `post failed ⇔ result ≠ Ok` | 値を渡す出口で、異常終了と結果の関係を検査する。異常終了を許すには別途 `may fail` または `failed ⇔ Q` が要る |
 
 ## 表記の照合
 

@@ -1,3 +1,4 @@
 on viewer
 
 fn load(src: fs.Fs; path: fs.Path): fs.ReadResult
+    may fail

@@ -33,6 +33,7 @@ entry fn submit(db: ledger.Ledger; t: ledger.Request): ledger.Reply
 ```wheel
 fn transfer(s: tx ledger.Ledger; t: ledger.Request): ledger.Reply
     !{s!debit, s!credit, s!recordWithFee}
+    may fail
     post failed ⇔ result ≠ ledger.Ok
 ```
 
@@ -50,7 +51,7 @@ let reply: ledger.Reply ≔ tx db as s { fees.transfer!(s; t) }
 
 ### 初版で扱う通常のエフェクト
 
-[wheel/design/examples/platform/fs.effect.wh](../examples/platform/fs.effect.wh) の `readFile` には `or none` も出口の契約もない。`Data`、`NotFound`、`ReadError` のどれを渡しても、正常終了と異常終了の両方があり得る。プラットフォームは実体を初期化して入口に渡す。入口から受け取った値は、実体を破棄した後も使える。操作の許可は実体や結果の寿命を表さない。
+[wheel/design/examples/platform/fs.effect.wh](../examples/platform/fs.effect.wh) の `readFile` は `may fail` を宣言し、`or none` は宣言しない。`Data`、`NotFound`、`ReadError` のどれを渡しても、正常終了と異常終了の両方があり得る。その出口をそのまま返す `load` と入口 `openFile` にも `may fail` が要る。操作だけに許可を書いても、転送先の契約は変わらない。プラットフォームは実体を初期化して入口に渡す。入口から受け取った値は、実体を破棄した後も使える。操作の許可は実体や結果の寿命を表さない。
 
 入口と通常の外部操作を C に接続するときは [wheel/design/spec/c-interface.md](c-interface.md) に従う。公開宣言から決める型、引数の順、出口、違反、結果の寿命を定める。[ファイルの読み取り例](../proposals/effects/README.md)と[試作の検査記録](../proposals/effects/prototype.md)は適用例である。
 

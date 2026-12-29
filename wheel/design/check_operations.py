@@ -239,12 +239,14 @@ def operators():
         ("): Health", "): Health or none", "operator result"),
         ("): Health", "): Health !{fresh P}", "operator result"),
         ("failed ⇔ false", "failed ⇔ true", "operator failure"),
+        ("failed ⇔ false", "may fail", "operator failure"),
     ):
         reject(error, public, {"m.spec.wh": "entity P\n" + HEALTH.replace(old, new)})
     expression = "≔ match (h, d) { (Hp(n), Power(x)) ↦ Hp(if n < x then 0 else n − x) }"
     body = "impl fn (−)(h: Health, d: Damage): Health " + expression
     # ここで検査するのはシグネチャ。契約を満たす実装の証明は対象外。
     provide({"m.spec.wh": HEALTH, "m.wh": body})
+    provide({"m.spec.wh": HEALTH.replace("failed ⇔ false", ""), "m.wh": body})
     local = provide({"health.spec.wh": HEALTH.split("fn")[0],
                      "health.wh": HEALTH[HEALTH.index("fn"):] + expression,
                      "m.spec.wh": "use health as h"})

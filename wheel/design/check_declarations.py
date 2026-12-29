@@ -330,7 +330,7 @@ def check_contracts():
         impl, = example(".wh", source).declarations
         assert public.signature == impl.signature
         assert public.contracts and not public.body and not impl.contracts and impl.body
-        changed = source.replace("        failed ⇔ false\n", "", 1)
+        changed = source.replace("        failed ⇔ false\n", "        may fail\n", 1)
         other, = example(".wh", changed).declarations
         assert other.signature != public.signature
         assert example(".spec.wh", header) == example(".spec.wh", "\r\n".join(
@@ -344,6 +344,7 @@ def check_contracts():
     assert outer.contracts == (("defined", "ready"), ("post", ("↓", ("call", "result", "1"))),
                                ("post", ("=", ("call", "result", "1"), "2")))
     for kind, clause in (("fn f(): T", "pre p"), ("fn f(): T", "post result = t"),
+                         ("fn f(): T", "may fail"),
                          ("fn f(): T or none", "defined ⇔ p"), ("fn f(): T", "failed ⇔ false"),
                          ("fn f(): T", "trace result = []"), ("proof p()", "post q()")):
         reject(".wh", f"impl {kind}\n    {clause}\n{{ f() }}", line=2)
@@ -357,6 +358,10 @@ def check_boundaries():
             "type Door ≔ open | Closed", "type Door ≔ Open | locked(ℕ)",
             "type Arg ≔ One(T) |\nfn f(): T", "fn f(): T { x }", "fn f(): T\n≔ x",
             "fn f(): T\nuse other", "fn f(): T fn g(): T", "fn f(): T\npost result =",
+            "fn may(): T", "fn f(): T may fail", "fn f(): T\nmay", "fn f(): T\nmay\nfail",
+            "fn f(): T\nmay fail\nmay fail", "fn f(): T\nmay fail\nfailed ⇔ true",
+            "fn f(): T\nfailed ⇔ false\nmay fail", "proof p()\nmay fail\npost true",
+            "fn f(g: fn(): T may fail\nfailed ⇔ false): T",
             "fn f(): fn(x: ℕ): ℕ\nfailed ⇔ false", "fn (+)(x, y: T): T", "fn (=)(x: T, y: T): Bool",
             "proof p(x: T): Bool\npost ok(x)", "proof p(x: T)\npre x > 0", "proof p() !E\npost q()",
             "fn f[T: Other](x: T): T", "fn f(x: Seq[]): T", "fn f(): ℕ !{tx()}", "fn f(): ℕ !{tx(,)}",

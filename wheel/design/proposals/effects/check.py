@@ -26,6 +26,16 @@ def check_sources(files):
     entry = "main.entry.wh"
     wrong_receiver[entry] = wrong_receiver[entry].replace("load!(b;", "load!(a;")
     reject("effect exceeds limit", generate, wrong_receiver, entry)
+    for header, body in (("source.spec.wh", "source.wh"), ("viewer.platform.wh", entry)):
+        strict = files | {header: files[header].replace("\n    may fail", "")}
+        assert generate(strict, header) == generate(files, header)
+        # この試作は追加の出口検査を実装しない。そのまま転送できない組を検出する。
+        try:
+            generate(strict, body)
+        except NotImplementedError as error:
+            assert str(error) == "failure check required"
+        else:
+            raise AssertionError("unchecked failure")
 
 
 def check_names_in_c(dst):
@@ -115,14 +125,14 @@ def write_files(files):
 def exit_files(files):
     changed = {n: s.replace("fs.ReadResult", "Seq[Text] or none")
                .replace("fs.Path", "Seq[Text]").replace("readFile", "readMany") for n, s in files.items()}
-    changed["fs.effect.wh"] = "effect Fs\nfn Fs!readMany(paths: Seq[Text]): Seq[Text] or none\n"
+    changed["fs.effect.wh"] = "effect Fs\nfn Fs!readMany(paths: Seq[Text]): Seq[Text] or none\n    may fail\n"
     return changed
 
 
 def second_files(files):
     sig = "fn openFile(a: fs.Fs, b: fs.Fs; path: fs.Path): fs.ReadResult !{b!readFile}"
     return files | {
-        "viewer.platform.wh": f"use fs\n\nentry {sig}\n",
+        "viewer.platform.wh": f"use fs\n\nentry {sig}\n    may fail\n",
         "main.entry.wh": f"on viewer\nuse source\n\nimpl {sig} {{\n    source.load!(b; path)\n}}\n",
     }
 

@@ -26,7 +26,7 @@
 
 `checks` で照合するのは、値を受け渡す位置に残る所属検査である。提供側が `read` の出口で検査する `defined`、`failed`、`post` の節数は含めない。契約そのものは[wheel/design/spec/08-contracts.md](../spec/08-contracts.md) 第2節の順序で守る必要がある。
 
-例えば `present` が真、`broken` が偽の枝は非公開の `keep(n)` に末尾委譲する。`keep` の戻り型 `ℤ` により、出口に達すれば値がある。正常か異常か、その値が n と等しいかは分からない。提供側で本体から示せれば検査を省ける。未確認なら `failed ⇔ broken` と `post result = n` をその出口で検査する。利用側が `keep` の本体を読む必要はない。
+例えば `present` が真、`broken` が偽の枝は非公開の `keep(n)` に末尾委譲する。`keep` は転送先の検査を試すために `may fail` を宣言している。戻り型 `ℤ` により、出口に達すれば値がある。正常か異常か、その値が n と等しいかは宣言からは分からない。提供側で本体から示せれば検査を省ける。未確認なら `failed ⇔ broken` と `post result = n` をその出口で検査する。利用側が `keep` の本体を読む必要はない。
 
 元の 15 呼び出しではこの二つの節は破れない。検査の有効性は [reading.wh](readings/reading.wh) を一箇所ずつ変え、`read(3, true, false)` で別に確かめられる。
 

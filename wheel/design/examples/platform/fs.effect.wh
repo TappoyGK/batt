@@ -5,4 +5,6 @@ type ReadResult ≔ Data(Text) | NotFound | ReadError(Text)
 type WriteResult ≔ Saved | WriteError(Text)
 
 fn Fs!readFile(path: Path): ReadResult
+    may fail
 fn Fs!writeFile(path: Path, data: Text): WriteResult
+    may fail

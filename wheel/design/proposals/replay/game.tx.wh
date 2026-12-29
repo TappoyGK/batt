@@ -11,6 +11,7 @@ tx Game {
         post after = before with { score ≔ score }
 
     fn append(move: Move): Reply
+        may fail
         post failed ⇔ result = Full
         post result = Saved ⇒ after = before with { moves ≔ before.moves ++ [move] }
 }

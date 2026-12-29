@@ -3,7 +3,9 @@ from itertools import permutations, product
 import re
 
 from check_laws import commutes
+from check_lexical import Invalid
 from check_modules import InvalidModule, check_module
+from check_names import provide
 from check_review import document
 from check_transactions import fail, normal
 
@@ -176,18 +178,23 @@ def declarations():
     impl, = re.findall(r"^impl fn tabulate\[.*?^}", chapter, re.M | re.S)
     assert "f: fn(x: s): B\n        failed ⇔ false" in header
     # この例の型は同じ名前で書かれている。外側の契約だけを取り除く。
-    signature, post = header.split("\n    failed ⇔ false\n", 1)
+    _, post = header.split("\n    failed ⇔ false\n", 1)
     assert post == "    post ∀x ∈ s. result[x] = f(x)\n"
 
     def matches(body):
-        return body.split(" {\n", 1)[0] == "impl " + signature
+        try:
+            provide({"m.spec.wh": header, "m.wh": body})
+        except (InvalidModule, Invalid):
+            return False
+        return True
 
     assert matches(impl)
     # 宣言の照合だけでは、同じ入力で再帰し続ける実装も区別できない。
     expression = "{ x ↦ f(x) | x ∈ s }"
     assert expression in impl
     assert matches(impl.replace(expression, "tabulate(s, f)"))
-    assert not matches(impl.replace("\n        failed ⇔ false", ""))
+    assert matches(impl.replace("\n        failed ⇔ false", ""))
+    assert not matches(impl.replace("failed ⇔ false", "may fail"))
     assert not matches(impl.replace("failed ⇔ false", "failed ⇔ true"))
     assert not matches(impl.replace(" {\n", "\n    failed ⇔ false {\n"))
     assert document("12-laws").count("pre ∀s ∈ S. ∀k ∈ keys. step(s, k)↓") == 2

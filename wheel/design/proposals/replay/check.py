@@ -31,7 +31,7 @@ def generate(source):
             or sig.returns[0] != game("Reply")):
         raise Rejected("unsupported C signature")
     save, = (d for d in pkg.units["game.tx.wh"].declarations if d.name == "Game!save")
-    if ("failed", "false") not in save.contracts:
+    if ("failed", "false") not in pkg.contracts[f"game.tx.wh:{save.line}"]:
         raise Rejected("save may fail")
     # 最初の操作が失敗したら契約違反。終了の確認が取れなければ先へ進まない。
     match scope.term(impl.body, env):

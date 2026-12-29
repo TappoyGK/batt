@@ -127,6 +127,7 @@ def check_signatures():
         ("(w: World, m: w.players → ℕ): ℕ", "(w: World, m: w.alive ⇀ Positive): ℕ"),
         ("[T](x: T): T", "[U: Eq](y: U): U"),
         ("(f: fn(x: ℕ): ℕ failed ⇔ false): ℕ", "(g: fn(ℤ): ℕ): ℕ"),
+        ("(f: fn(ℕ): ℕ): ℕ", "(g: fn(ℕ): ℕ may fail): ℕ"),
     ):
         prefix = ("type Positive ≔ { n ∈ ℕ | n > 0 }\ntype Position ≔ 10⁻² × ℤ\n"
                   "type Velocity ≔ 2⁻¹⁶ × ℤ\nentity Player\n"
@@ -144,6 +145,9 @@ def check_signatures():
     header = "fn f[A: Eq](s: Set[A], g: fn(x: s): A post result = x): A"
     body = "impl fn f[B: Eq](a: Set[B], h: fn(y: a): B post result = y): B { f(a, h) }"
     assert provide({"m.spec.wh": header, "m.wh": body}).pairs
+    explicit = body.replace("post result = y", "post result = y\nfailed ⇔ false")
+    assert provide({"m.spec.wh": header, "m.wh": explicit}).pairs
+    reject("duplicate f", public, {"m.spec.wh": "fn f(): ℕ\nfn f(): ℕ\n    may fail"})
     reject("unknown type later", public, {"m.spec.wh": "fn bad(i: later, later: Set[ℕ]): ℕ"})
     print("signatures: membership, maps, resolution, alpha-renaming, or none and callback contracts OK")
 
@@ -157,6 +161,10 @@ def check_platforms():
         "m.wh": "on viewer\nimpl fn copy(x: io.Fs, y: io.Fs;): Text !{y!write, x!read} ≔ x!read()",
     }
     assert provide(files).pairs
+    for permission, expected in (("", (("failed", "false"),)), ("\n    may fail", ())):
+        platform = "viewer.platform.wh"
+        pkg = public({**files, platform: files[platform] + permission}, platform)
+        assert pkg.contracts[platform + ":2"] == expected
     reject("signature mismatch copy", provide, {**files, "m.wh": files["m.wh"].replace("x!read}", "y!read}")})
     reject("unknown operation erase", provide, {**files, "m.wh": files["m.wh"].replace("x!read}", "x!erase}")})
     reject("platform mismatch", provide, {**files, "m.spec.wh": "fn copy(): Text"})

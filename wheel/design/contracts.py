@@ -60,7 +60,7 @@ def resolved(pkg, where):
     _, local = scope.routine(d)
     if d.body:
         return scope.term(d.body, local)
-    return tuple((tag, scope.term(expr, local)) for tag, expr in d.contracts)
+    return pkg.contracts[where]
 
 
 def linear(expr, domain, values):

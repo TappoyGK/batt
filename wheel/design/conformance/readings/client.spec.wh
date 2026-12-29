@@ -1,3 +1,6 @@
 fn forward(n: ℤ, present: Bool, broken: Bool): ℤ or none
+    may fail
 fn receive(n: ℤ, present: Bool, broken: Bool): ℤ or none
+    may fail
 fn narrow(n: ℤ, present: Bool, broken: Bool): ℤ or none
+    may fail

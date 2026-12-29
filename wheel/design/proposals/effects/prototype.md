@@ -89,6 +89,7 @@ Wheel_fs_ReadResult__Exit Wheel_source__Fn_load(Wheel_Allocator *allocator, Whee
 
 ```wheel
 fn load(src: fs.Fs; path: fs.Path): fs.ReadResult !{src!readFile}
+    may fail
     post match result {
         fs.ReadError(_) ↦ failed
         _ ↦ true
@@ -132,7 +133,7 @@ python3.12 -B wheel/design/proposals/effects/generate.py --out tmp/effect-exampl
 - `fs.effect.wh` 単独で操作のヘッダーが決まる。入口のヘッダーにはアプリが不要で、`main.entry.wh` の検査と出力には `source.wh` が不要である。
 - 書き込みを許さない本体を拒否する。書き込みを許した別の入口では [writer.c](writer.c) から実際に保存する。本文中の NUL を保存し、ファイル名中の NUL は拒否する。
 - 読み取りでは空、非 ASCII、NUL、1 MiB を越えるファイル、不正な UTF-8、存在しない名前を試す。読み取り先を差し替え、同じ `NotFound` で異なる終了方法を観測する。
-- [probe.c](probe.c) は別の宣言 `fn Fs!readMany(paths: Seq[Text]): Seq[Text] or none` を使う。二つの実体の呼び出し回数が独立していること、入力の寿命を越えて結果を保持できること、別のアロケーターで確保と破棄を 1,000 回行った後も最初の結果を読めること、四つの出口を検査する。
+- [probe.c](probe.c) は別の操作 `fn Fs!readMany(paths: Seq[Text]): Seq[Text] or none` に `may fail` を宣言して使う。二つの実体の呼び出し回数が独立していること、入力の寿命を越えて結果を保持できること、別のアロケーターで確保と破棄を 1,000 回行った後も最初の結果を読めること、四つの出口を検査する。
 - [作用の検査](../../check_permissions.py) と [契約からの探索](../../check_verification.py) では実体の格納、契約内の作用、操作結果についての保証のない仮定を検出する。作用上限の検査だけでは `f!readFile(42)` を検出できない。生成器は [型の検査](../../type_rules.py) も使い、第 1 引数の `ℤ` と `fs.Path` の不一致として拒否する。
 
 この生成器は具体的な `Text`、`Seq[Text]`、上記形式の選択型、実体を仮引数から選んで値引数を同じ順序で末尾転送する関数に限定している。一般の型検査や契約の C 出力、任意の列や再帰型、数値の外部表現、非末尾呼び出しの寿命解析は扱わない。初版でこの範囲を越える接続が必要になった場合は、対応する外部表現とその実行例を追加してから受理する。

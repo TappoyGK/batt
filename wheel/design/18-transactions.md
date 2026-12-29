@@ -44,6 +44,7 @@ on bank
 
 fn transfer(s: tx ledger.Ledger; t: ledger.Request): ledger.Reply
     !{s!debit, s!credit, s!accept}
+    may fail
     post failed ⇔ result ≠ ledger.Ok
     post result = ledger.Ok ⇒
         {t.source, t.target} ⊆ (dom(before.s.balance) ∖ before.s.closed)
@@ -121,6 +122,7 @@ tx Ledger {
     history: Seq[Event]
 
     fn debit(p: Account, n: ℕ): Reply
+        may fail
         post result = (
             if p ∉ dom(before.balance) ∨ p ∈ before.closed then Err(Closed)
             else if n > before.balance[p] then Err(Insufficient)
@@ -130,6 +132,7 @@ tx Ledger {
         post result = Ok ⇒ after = before with { balance[p] ≔ before.balance[p] − n }
 
     fn credit(p: Account, n: ℕ): Reply
+        may fail
         post result = (
             if p ∉ dom(before.balance) ∨ p ∈ before.closed then Err(Closed)
             else Ok
@@ -149,6 +152,7 @@ tx Ledger {
     fn recordWithFee(t: Request): Reply
         pre t.source ∈ dom(before.balance)
         pre t.source ∉ before.closed
+        may fail
         post failed ⇔ result ≠ Ok
         post before.balance[t.source] = 0 ⇒ result = Err(Insufficient)
         post before.balance[t.source] ≥ 1 ⇒ (result = Ok ∨ result = Err(Unavailable))
@@ -231,6 +235,7 @@ on bank
 
 fn transfer(s: tx ledger.Ledger; t: ledger.Request): ledger.Reply
     !{s!debit, s!credit, s!recordWithFee}
+    may fail
     post failed ⇔ result ≠ ledger.Ok
     post match t.amount {
         ledger.Yen(n) ↦
@@ -309,7 +314,7 @@ fn get[K, V](m: K ⇀ V, k: K): V or none
 ```
 
 - [第2章の順序](02-functions.md#条件を検査する場所)で、`defined ⇔ P` と `failed ⇔ Q` は四つの出口すべてで検査する。Q には入力と `defined` を使える。値を渡さない場合もあるので `result` は使えない。`failed ⇔ ¬defined` と書くと、不在のときに限り異常終了する。
-- `post` は値を渡す両方の出口で検査する。`fail e` で渡す値も対象になる。値がない出口に対して `post ¬failed` だけで正常終了は保証できない。
+- `post` は値を渡す両方の出口で検査する。`fail e` で渡す値も対象になる。`may fail` を宣言しているとき、`post ¬failed` では値がない出口の異常終了を除けない。既定では値の有無を問わず異常終了を禁じる。
 - `Ok` と `Err` は利用者が定義するケース名で、値だけでは確定を決めない。契約が許せば `ret Err(e)` も `fail Ok` も書ける。
 - 契約違反は四つの出口に含めない。未確定の変更を破棄し、違反を報告して停止する。[第17章の自動検査](17-tests.md)でも、契約を満たす `fail` は許された出口である。
 
@@ -350,6 +355,7 @@ type Outcome ≔ Paid | Declined(ledger.Reason)
 
 fn settle(s: tx ledger.Ledger; t: ledger.Request): Outcome
     !{s!debit, s!credit, s!accept}
+    may fail
     post failed ⇔ result ≠ Paid
 ```
 
@@ -382,7 +388,7 @@ impl fn settle(s: tx ledger.Ledger; t: ledger.Request): Outcome
 
 伝播先は今いる関数の出口とする。`tx` 本体に直接書いた呼び出しなら、その `tx` 式の出口とする。途中の関数を飛ばして最終的な型にだけ合わせることはできない。
 
-1. 呼び出し先の公開する戻り型、`or none`、`defined`、`failed`、`post` と、その場所で分かる条件から、届き得る異常終了を求める。関数値を呼ぶ場合も[第3章](03-higher-order.md)の関数型の保証を使う。除外する根拠がない経路は残す。
+1. 呼び出し先の公開する戻り型、`or none`、`defined`、[異常終了の契約](spec/08-contracts.md#異常終了の契約)、`post` と、その場所で分かる条件から、届き得る異常終了を求める。関数値を呼ぶ場合も[第3章](03-higher-order.md)の関数型の保証を使う。除外する根拠がない経路は残す。
 2. 各経路について、明示した枝があればその右辺を使う。なければ下表に従う。値の型は型引数を具体化し、宣言を解決した上で比較する。構成子の名前や内部表現が同じでも、別の型へ暗黙に変換しない。
 3. 詰め替えの枝は重複させない。右辺はその枝で必ず結果を決められる純粋な式、または値を渡さない指定 `none` に限る。外部操作、個体生成、`ret`、別の `fail`、`?` による途中の脱出は使えない。新しい終了の仕方を選ぶ箇所はない。
 4. 呼び出し先の契約は元の出口に適用する。[外部操作の契約](16-effects.md) は提供者が保証する。その後、渡すものを決め、呼び出し側の `fail` として戻り型と契約を検査する。さらに外側でも同じ手順を繰り返す。契約違反を詰め替えることはできない。
@@ -397,7 +403,7 @@ impl fn settle(s: tx ledger.Ledger; t: ledger.Request): Outcome
 
 `none` の枝に束縛できる値はない。逆に、値のある失敗を `fail none` として渡す場合は、`or none` と契約が許す場合に限り、右辺に `none` を明記する。値を黙って捨てる変換はしない。
 
-`transfer` の `post failed ⇔ result ≠ ledger.Ok` があるので、`ledger.Err(e)` 一つで異常終了を網羅できる。これを外すと、`fail ledger.Ok` も型の上ではあり得る。今の実装が一度もそうしないことを理由に、その経路を無視してはならない。同様に `T or none` の `post ¬failed` だけでは `fail none` が残る。`failed ⇔ false` なら、値の有無にかかわらず異常終了しない。
+`transfer` の `post failed ⇔ result ≠ ledger.Ok` があるので、`ledger.Err(e)` 一つで異常終了を網羅できる。`may fail` を残してこの `post` を外すと、`fail ledger.Ok` も型の上ではあり得る。今の実装が一度もそうしないことを理由に、その経路を無視してはならない。同様に `T or none` に `may fail` と `post ¬failed` があれば `fail none` が残る。`failed ⇔ false` なら、値の有無にかかわらず異常終了しない。
 
 この規則には負担もある。例えば、取引中に別の型を返す補助関数を呼ぶたび、公開契約から失敗の可能性を除けなければ詰め替えが要る。作用の上限が空でも `fail` は書けるので、純粋性だけを理由に省略できない。失敗しない関数ではその保証を宣言に一度書けばよい。
 

@@ -20,7 +20,7 @@ def read_charge(ledger, *, fee=1):
     if signature != "Ledger!recordWithFee(t: Request): Reply":
         raise Rejected("operation signature")
     assert contract.startswith("t.source ∈ dom(before.balance) pre t.source ∉ before.closed ")
-    assert "post failed ⇔ result ≠ Ok" in contract
+    assert "may fail post failed ⇔ result ≠ Ok" in contract
     # 他の口座を保存する保証は、総額を調べるときだけ必要になる。
     short = "= 0" if fee == 1 else f"< {fee}"
     if (f"post before.balance[t.source] {short} ⇒ result = Err(Insufficient)" not in contract or

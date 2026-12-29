@@ -29,6 +29,7 @@ impl fn openFile(disk: fs.Fs; path: fs.Path): fs.ReadResult !{disk!readFile} {
 on viewer
 
 fn load(src: fs.Fs; path: fs.Path): fs.ReadResult !{src!readFile}
+    may fail
 ```
 
 ```wheel
@@ -55,7 +56,9 @@ type ReadResult ≔ Data(Text) | NotFound | ReadError(Text)
 type WriteResult ≔ Saved | WriteError(Text)
 
 fn Fs!readFile(path: Path): ReadResult
+    may fail
 fn Fs!writeFile(path: Path, data: Text): WriteResult
+    may fail
 ```
 
 `fs.effect.h` を取り込んで [disk.c](disk.c) に `Fs` の内部構造と読み書きの関数本体を書く。プラットフォームが実体を作って破棄できるように、`Disk_create` と `Disk_destroy` を [disk.h](disk.h) に宣言し、`disk.c` に実装する。
@@ -71,6 +74,7 @@ fn Fs!writeFile(path: Path, data: Text): WriteResult
 use fs
 
 entry fn openFile(input: fs.Fs; path: fs.Path): fs.ReadResult !{input!readFile}
+    may fail
 ```
 
 `viewer.platform.h` を取り込んで [viewer.c](viewer.c) に起動処理を書く。次は入口を呼ぶ部分の抜粋である。実体とアロケーターを作って渡し、戻り値を使い終わったらアロケーターを破棄する。
@@ -146,7 +150,7 @@ Wheel_fs_ReadResult__Exit Wheel_viewer__Entry_openFile(
 | `ret none` | false | false | なし |
 | `fail none` | true | false | なし |
 
-`readFile` は `or none` を宣言していない。三つのケースについてそれぞれ正常と異常があり、六通りの組合せを許す。今回の `disk.c` はファイルが存在しなければ `ret NotFound`、不正な UTF-8 なら `fail ReadError("read failed")` を選ぶ。別の提供者が `fail NotFound` を返すこともできる。ケース名と終了方法を結びつけるには、提供者が `post` にその関係を明記する必要がある。外部実装が契約を守ることは引き続き信用する。
+`readFile` は `may fail` を宣言し、`or none` は宣言していない。三つのケースについてそれぞれ正常と異常があり、六通りの組合せを許す。今回の `disk.c` はファイルが存在しなければ `ret NotFound`、不正な UTF-8 なら `fail ReadError("read failed")` を選ぶ。別の提供者が `fail NotFound` を返すこともできる。ケース名と終了方法を結びつけるには、提供者が `post` にその関係を明記する必要がある。外部実装が契約を守ることは引き続き信用する。
 
 ### 有理数の受け渡し
 

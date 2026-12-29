@@ -3,6 +3,7 @@ from dataclasses import replace
 from itertools import product
 import re
 
+from check_declarations import example as parse_example
 from check_effects import FRESH, ROOT as VIEWER, Rejected, Tx, check_limit, parse, reject, require_call
 from check_higher_order import subsets
 from check_notation import BLOCK
@@ -11,6 +12,7 @@ from check_shared_effects import KINDS, OPS
 from check_transactions import (
     FAILED_IFF_ERR, NORMAL, ROOT, State, Store, check_context, fail, normal, signature_of, transfer,
 )
+from names import effective_contracts
 
 
 BLOCKS = BLOCK.findall(document("16-effects"))
@@ -60,12 +62,14 @@ def generic():
 
 
 def instantiate(caller, names, actual, callback, ops, item, result):
-    # 関数型の入力・出力は例の具体型で照合。出口の根拠は例の二つの記法だけに限る。
+    # この例の戻り型に or none はない。既定または明示の禁止を確認する。
     fn = signature_of(callback, ops)[0]
     bound = require_call(caller, names, fn, actual)
     if fn.values != (item,) or fn.result != result:
         raise Rejected("value signature")
-    if not re.search(r"^    (failed ⇔ false|post ¬failed)$", callback, re.M):
+    declaration, = parse_example(".spec.wh", callback.partition("\n{")[0]).declarations
+    clauses = effective_contracts(declaration.contracts)
+    if ("failed", "false") not in clauses and ("post", ("¬", "failed")) not in clauses:
         raise Rejected("may fail")
     check_limit(bound, caller.allowed)
     return bound
@@ -82,6 +86,7 @@ def files():
 
     assert check(copy) == runner.allowed
     reject("may fail", check, example("copy"))
+    assert check(example("copy").replace("\n    may fail", "")) == runner.allowed
     reject("effect argument mismatch", check, (VIEWER / "source.spec.wh").read_text())
     reject("value signature", check, copy.replace("fs.Path", "Text"))
     reject("value signature", check, copy.replace("CopyResult", "Text"))

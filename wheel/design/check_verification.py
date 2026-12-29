@@ -160,7 +160,7 @@ def environment():
     exits = [end for end, run in load.paths(("好きなパス", "空でない応答"))]
     assert len(exits) == 6 and sum(end.failed for end in exits) == 3
     assert {end.values[0].fields for end in exits} == {(), ("空でない応答",)}
-    strong = change(load, "source.spec.wh", "!{src!readFile}", "!{src!readFile}\n    failed ⇔ false")
+    strong = change(load, "source.spec.wh", "\n    may fail", "")
     assert Search("load", changes=strong).run().status == "counterexample"
     # 現行の fs.effect.wh ではエラーという名前でも正常終了を許す。
     assumption = change(load, "source.spec.wh", "!{src!readFile}", """!{src!readFile}

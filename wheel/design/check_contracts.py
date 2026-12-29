@@ -74,7 +74,15 @@ def check_consumer():
     files = source_files(EXAMPLES / "audio")
     module = "sound.spec.wh"
     header = files[module].read_text()
-    declarations, current = BLOCK.findall(document("spec/08-contracts"))
+    declarations, current, exits = BLOCK.findall(document("spec/08-contracts"))
+    # この四つの公開宣言だけで、許される出口を区別する。
+    spec = public({"m.spec.wh": exits})
+    rules = {d.name: spec.contracts[f"m.spec.wh:{d.line}"]
+             for d in spec.units["m.spec.wh"].declarations if d.kind == "fn"}
+    assert rules["next"][0] == ("failed", "false")
+    assert rules["read"] == ()
+    assert [kind for kind, _ in rules["transfer"]] == ["post"]
+    assert rules["lookup"] == (("failed", ("local", 0)),)
     assert declarations in header and current in header
     facts = verified_sizes(provide(files), module)
     assert len(facts.claims) == 1

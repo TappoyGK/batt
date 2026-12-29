@@ -477,12 +477,21 @@ class Reader:
         return ("returns", typ, limit)
 
     def contracts(self, *, in_type=False, proof=False):
-        allowed = {"pre", "post"} if proof else {"pre", "post", "defined", "failed", "trace"}
+        allowed = {"pre", "post"} if proof else {"pre", "post", "defined", "failed", "may", "trace"}
         clauses = []
+        failure = None
         while self.next_part(allowed):
             if not (in_type and not clauses) and self.tokens[self.i - 1].kind != "NL":
                 self.error("new line before contract")
+            if self.at() in ("may", "failed"):
+                if failure == "may" or (failure == "failed" and self.at() == "may"):
+                    self.error("either one may fail or failed ⇔ conditions")
+                failure = self.at()
             kind = self.take()
+            if kind == "may":
+                self.take("fail")
+                clauses.append(("may", "fail"))
+                continue
             if kind in ("defined", "failed"):
                 self.take("⇔")
             if kind == "trace":

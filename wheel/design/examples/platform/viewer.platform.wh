@@ -1,3 +1,4 @@
 use fs
 
 entry fn openFile(input: fs.Fs; path: fs.Path): fs.ReadResult !{input!readFile}
+    may fail

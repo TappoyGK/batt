@@ -3,10 +3,12 @@
 from itertools import product
 import re
 
+from check_declarations import example
 from check_functions import issue
 from check_notation import BLOCK, ROOT
 from check_review import document
 from check_transactions import Store, Violation, fail, normal
+from names import effective_contracts
 
 
 def direct(signature, clauses, *, fallback=False):
@@ -15,8 +17,10 @@ def direct(signature, clauses, *, fallback=False):
     if "!" in signature or (optional and not fallback):
         return False
     # 戻り値の具体的な内容を捨象し、値がある場合の代表として 1 を使う。
-    guarantee = "¬failed" if "post ¬failed" in clauses else None
-    rule = (lambda defined: False) if "failed ⇔ false" in clauses else None
+    declaration, = example(".spec.wh", signature + "\n" + clauses).declarations
+    conditions = effective_contracts(declaration.contracts)
+    guarantee = "¬failed" if ("post", ("¬", "failed")) in conditions else None
+    rule = (lambda defined: False) if ("failed", "false") in conditions else None
     for end in (normal(1), fail(1), normal(), fail()):
         try:
             end.check(guarantee, defined=None if optional else True, failed_iff=rule)
@@ -32,20 +36,22 @@ def permissions():
     checked = accepted = 0
     for effect, optional, fallback, clause in product(
         (False, True), (False, True), (False, True),
-        ("", "post result = 1", "post ¬failed", "failed ⇔ false"),
+        ("", "post result = 1", "failed ⇔ false", "may fail",
+         "may fail\npost result = 1", "may fail\npost ¬failed"),
     ):
         if fallback and not optional:
             continue
         sig = "fn read(): ℕ" + (" or none" if optional else "") + (" !{fresh Item}" if effect else "")
-        actual = direct(sig, [clause], fallback=fallback)
-        guaranteed = clause == "failed ⇔ false" or (not optional and clause == "post ¬failed")
+        actual = direct(sig, clause, fallback=fallback)
+        guaranteed = clause in ("", "post result = 1", "failed ⇔ false") or (
+            not optional and clause == "may fail\npost ¬failed")
         expected = not effect and guaranteed and (not optional or fallback)
         assert actual == expected, (sig, clause, fallback)
         checked += 1
         accepted += actual
 
     def declarations(source, name):
-        return re.findall(rf"^(fn {name}\b[^\n]*)\n((?:    (?:post |failed ⇔ |defined ⇔ ).*\n)*)",
+        return re.findall(rf"^(fn {name}\b[^\n]*)\n((?:    (?:may fail|post |failed ⇔ |defined ⇔ ).*\n)*)",
                           source, re.M)
 
     def wheel(chapter):
@@ -62,8 +68,8 @@ def permissions():
     header = (ROOT / "examples/overload/health.spec.wh").read_text(encoding="utf-8")
     damage, recovery = declarations(header, "apply")
     assert "Damage" in damage[0] and "Recovery" in recovery[0]
-    assert not direct(*damage) and not direct(*recovery)
-    assert direct(damage[0], damage[1] + "    post ¬failed\n")
+    assert direct(*damage) and direct(*recovery)
+    assert not direct(damage[0], damage[1] + "    may fail\n")
     print("arguments:", accepted, "direct of", checked, "forms; hit, g, h, first, apply OK")
 
 

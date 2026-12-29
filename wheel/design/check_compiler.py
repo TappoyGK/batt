@@ -201,6 +201,7 @@ def check_syntax_proofs():
 
     available = claims(header)
     assert set(available) == {"uses", "read"}
+    assert set(claims(header.replace("    failed ⇔ false\n", ""))) == set(available)
     provider = provide({module: header, "syntax.wh": files["syntax.wh"]})
     for proof, fn, _ in available.values():
         assert proof in provider.pairs and fn in provider.pairs
