@@ -85,7 +85,7 @@ record W {
 fn f(w: W, p: P): W
 ---
 impl fn f(w: W, p: P): W ≔ w with { hp[p] ≔ 1 }
-=== unsupported
+=== contract
 
 entity P
 record W {
@@ -106,7 +106,7 @@ impl fn f(s: Set[ℕ]): ℕ {
     let low: Set[Low] ≔ { x ∈ s | x < 0 }
     −1
 }
-=== unsupported
+=== membership
 
 entity P
 record W {
@@ -117,7 +117,9 @@ fn f(w: W, p: w.all, q: w.all): W
     post result.hp[q] = w.hp[q]
 ---
 impl fn f(w: W, p: w.all, q: w.all): W ≔ w with { hp[p] ≔ 1 }
-=== unsupported
+=== accept
+f | W { all ≔ {#0, #1}, hp ≔ {#0 ↦ 5, #1 ↦ 6} } | #0 | #1 | ret W { all ≔ {#0, #1}, hp ≔ {#0 ↦ 1, #1 ↦ 6} }
+f | W { all ≔ {#0, #1}, hp ≔ {#0 ↦ 5, #1 ↦ 6} } | #0 | #0 | post
 
 entity P
 record W {
@@ -202,7 +204,7 @@ impl fn f(n: ℤ): ℤ {
     let m: ℤ ⇀ ℤ ≔ { k ↦ k + 1 | k ∈ {n, 5} }
     m[4]
 }
-=== unsupported
+=== contract
 
 type Low ≔ { n ∈ ℕ | n < 10 }
 fn any(n: ℤ): ℤ
@@ -226,7 +228,9 @@ h | {1, 2} | {2 ↦ 0, 1 ↦ 9} | ret {1 ↦ 11, 2 ↦ 3}
 fn f(s: Set[ℤ]): Set[ℕ]
 ---
 impl fn f(s: Set[ℤ]): Set[ℕ] ≔ { x + 1 | x ∈ s }
-=== unsupported
+=== accept; tail Set[ℕ]
+f | {-1, 2} | ret {0, 3}
+f | {-2, 2} | Set[ℕ]
 
 fn f(s: Set[ℤ]): ℤ
     failed ⇔ false
@@ -294,7 +298,7 @@ fn f(n: ℤ): ℤ
 ---
 fn sum(xs: Seq[ℤ], keys: Set[indices(xs)]): ℤ ≔ ∑(i ∈ keys) xs[i]
 impl fn f(n: ℤ): ℤ ≔ sum([n, 10], {0, n})
-=== unsupported
+=== membership
 """
 
 

@@ -72,11 +72,11 @@ impl fn make(n: ℤ): S ≔ Box(0, n)
 """
 # 入力と結果の型、契約、本体、答え。答えは no-checks、checks、membership、contract、unsupported。
 # 比較を使う defined と failed は呼び出し側の推論に使わないので、some の契約を写しても検査が残る。
-# 反例が必ずあると言えるのは限られた形だけなので、ℕ の n − 1 は拒否でなく未対応になる。
+# 示せず、反例も見つからない条件には、検査が残る。
 WRITTEN = """
 (n: ℤ): ℕ | | n | membership
 (n: ℕ): ℕ | | n + 1 | no-checks
-(n: ℕ): ℕ | | n − 1 | unsupported
+(n: ℕ): ℕ | | n − 1 | membership
 (n: ℤ): ℕ | | if n ≥ 0 then n else −n | no-checks
 (n: ℤ): ℕ | | if n > 0 then n − 1 else 0 | no-checks
 (n: ℤ): ℕ | | any(n) | checks
@@ -88,7 +88,7 @@ WRITTEN = """
 (n: Small): Small | | n | no-checks
 (n: Small): ℕ | | n | no-checks
 (n: Tiny): Small | | n − 1 | no-checks
-(n: Small): Tiny | | n | unsupported
+(n: Small): Tiny | | n | membership
 (n: Even): ℤ | | n | no-checks
 (n: ℤ): Even | | n | membership
 (n: ℤ): Tiny | | if n > 0 ∧ n < 10 then n else 1 | no-checks
@@ -96,14 +96,14 @@ WRITTEN = """
 (n: ℤ): ℤ | failed ⇔ false | n | no-checks
 (n: ℤ): ℤ | failed ⇔ false | fail n | contract
 (n: ℤ): ℤ | failed ⇔ n > 0 | if n > 0 then fail n else n | no-checks
-(n: ℤ): ℤ | failed ⇔ n > 0 | if n > 1 then fail n else n | unsupported
+(n: ℤ): ℤ | failed ⇔ n > 0 | if n > 1 then fail n else n | contract
 (n: ℤ): ℤ | post result = n | n | no-checks
 (n: ℤ): ℤ | post result = n | n + 1 | contract
 (n: ℤ): ℤ | post result = n | id(n) | no-checks
 (n: ℤ): ℤ | post result = n | any(n) | checks
 (n: ℤ): ℤ | post result ≥ n; post result ≥ 0 | if n ≥ 0 then n else 0 | no-checks
 (n: ℤ): ℤ or none | defined ⇔ n > 0 | if n > 0 then n else none | no-checks
-(n: ℤ): ℤ or none | defined ⇔ n > 0 | n | unsupported
+(n: ℤ): ℤ or none | defined ⇔ n > 0 | n | contract
 (n: ℤ): ℤ or none | defined ⇔ true | none | contract
 (n: ℤ): ℤ or none | defined ⇔ n > 0; failed ⇔ n < 0; post result > n | some(n) | checks
 (n: ℤ): ℤ or none | defined ⇔ n > 0 | may(n) | checks
@@ -112,14 +112,14 @@ WRITTEN = """
 (n: ℤ): ℤ | post result > n | if let a: ℤ ≔ some(n) then a else n + 1 | no-checks
 (n: ℤ): ℕ | | if let a: ℤ ≔ may(n) then a else 0 | checks
 (xs: Seq[ℕ]): ℕ | | if 0 ∈ indices(xs) then xs[0] else 0 | no-checks
-(xs: Seq[ℤ]): ℕ | | if 0 ∈ indices(xs) then xs[0] else 0 | unsupported
-(xs: Seq[ℤ]): ℤ | | xs[0] | unsupported
+(xs: Seq[ℤ]): ℕ | | if 0 ∈ indices(xs) then xs[0] else 0 | membership
+(xs: Seq[ℤ]): ℤ | | xs[0] | contract
 (xs: Seq[ℕ], n: ℕ): Seq[ℕ] | | xs ++ [n, 1] | no-checks
-(xs: Seq[ℕ], n: ℤ): Seq[ℕ] | | [n] | unsupported
+(xs: Seq[ℕ], n: ℤ): Seq[ℕ] | | [n] | membership
 (xs: Seq[ℕ], n: ℤ): ℤ | | let ys: Seq[ℤ] ≔ [n, 1] ++ xs; ys[1] | no-checks
 (xs: Seq[ℕ], n: ℤ): ℕ | | let ys: Seq[ℕ] ≔ seq(n); if n ∈ indices(ys) then ys[n] + n else 0 | no-checks
 (s: S): ℕ | | match s { Box(a, _) ↦ a; Row(_) ↦ 1; Dot ↦ 0 } | no-checks
-(s: S): ℕ | | match s { Box(_, b) ↦ b; _ ↦ 0 } | unsupported
+(s: S): ℕ | | match s { Box(_, b) ↦ b; _ ↦ 0 } | membership
 (n: ℤ): S | | Box(n, 0) | membership
 (n: ℤ): S | | Box(up(n), n) | no-checks
 (n: ℤ): S | | Box(any(n), n) | checks
@@ -127,7 +127,7 @@ WRITTEN = """
 (n: ℤ): S | post result = Dot | let Box(_, _) ≔ make(n)?; Dot | checks
 (o: Only): ℤ | post Only(result) = o | let Only(n) ≔ o; n | no-checks
 (r: R): ℕ | | r.size | no-checks
-(r: R): ℕ | | r.x | unsupported
+(r: R): ℕ | | r.x | membership
 (r: R): R | post result.x = r.x | R { x ≔ r.x, size ≔ r.size + 1 } | no-checks
 (r: R): R | | R { x ≔ 0, size ≔ −1 } | membership
 (r: R): R | | R { size ≔ any(1), x ≔ any(2) } | checks
@@ -135,7 +135,7 @@ WRITTEN = """
 (q: Q): ℕ | | q.r.size + q.few | no-checks
 (c: Char): ℕ | post result < 1114112 | let Code(n) ≔ c; n | no-checks
 (c: Char): Text | | let Code(n) ≔ c; if n < 100 then [Code(n + 1)] else [c] | no-checks
-(n: ℤ): Char | | Code(n) | unsupported
+(n: ℤ): Char | | Code(n) | contract
 (n: ℤ): Bool | post result ⇔ n > 0 | n > 0 | no-checks
 (n: ℤ): Bool | post result | n > 0 ∨ n ≤ 0 | no-checks
 (n: ℤ): Bool | | any(n) > 0 ∧ up(n) > 1 ∨ n ∈ {1, 2} | no-checks
@@ -144,7 +144,7 @@ WRITTEN = """
 (n: ℤ): ℕ | | if n > 5 then probe(n − 1) else 5 | no-checks
 (n: ℤ): ℤ | post result = 2 × n + 1 | n + id(n) + 1 | no-checks
 (n: ℤ): ℤ | post 2 × result ≠ 3 | n | no-checks
-(n: ℤ): ℕ | | let a: Bool ≔ n > 0 ∧ up(n) > 0; −1 | unsupported
+(n: ℤ): ℕ | | let a: Bool ≔ n > 0 ∧ up(n) > 0; −1 | membership
 (n: ℤ): ℕ | | let a: Bool ≔ n > 0 ∧ n < 9; −1 | membership
 """
 # 入力と結果の型、契約、本体、呼び出しと結果。違反は型か節の名前だけを書く。
@@ -227,7 +227,7 @@ def meant(program, base):
     if kind == "Unsound":
         reason, at = x["reason"][0], x["at"]
         way = "unsupported" if reason == "Unsupported" else reason.lower()
-        return way, (x["what"], at["file"], at["at"]["byte"]), None
+        return way, (x["what"], at["file"], at["at"]["byte"]), x["given"]
     rows = []
     for c in x["checks"]:
         rows.append(("check", name_of(c), c["kind"], shown(c["ty"]), c["at"]["file"], c["at"]["at"]["byte"]))
@@ -279,6 +279,14 @@ def against_given(a, b):
     return "reject before this" if other != "accept" else None
 
 
+def shown_input(f, given):
+    """拒否と一緒に示した入力。小さい入力の範囲の外にもある。"""
+    found = dict(x.split(" value ") for x in given)
+    if set(found) != {n for n, _ in f.params}:
+        return []
+    return [tuple(found[n] == "true" if t == "Bool" else int(found[n].replace("−", "-")) for n, t in f.params)]
+
+
 def by_interpreter(seed, a):
     """拒否には反例があり、受理したものは同じように動く。"""
     p = random_programs.Program(seed)
@@ -288,7 +296,7 @@ def by_interpreter(seed, a):
     if kind in ("membership", "contract"):
         what, _, byte = detail
         for f in p.functions:
-            for args in p.inputs(f):
+            for args in p.inputs(f) + shown_input(f, program):
                 got = p.outcome(f, args)
                 if len(got) == 2 and (got[0] == "ℕ") == (kind == "membership") and got[1] in (byte, None):
                     return None

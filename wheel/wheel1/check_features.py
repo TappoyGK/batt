@@ -68,7 +68,8 @@ def tried(compiler, folder, example, searched):
             return "wrong", "C", err[:200]
         for args, answer, *name in calls:
             code, out, err = run(folder / "p", f"m.{(name or ['f'])[0]}", *split(args))
-            if out.strip() != answer:
+            # 違反は、破られた検査の種類だけを例に書いてもよい。
+            if answer not in (out.strip(), " ".join(out.split()[:2]) if out.startswith("violation ") else None):
                 return "wrong", "run", f"f({args}) should be {answer}: {out.strip()} {err.strip()[:200]} {' '.join(way)}"
     return "ok", "", ""
 

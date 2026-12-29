@@ -13,7 +13,7 @@ python3 -B wheel/wheel1/check_features.py tmp/wheel/wheel --write    # 表を書
 - 表の後には、処理系が未対応と答える理由のうち、例が触れていないものを並べる。推論で示せないだけのものと、通常は出ないものを含む。
 
 <!-- ここから check_features.py が書く -->
-規則 101 件のうち、済み 86、一部 5、未実装 10。例は 284 個のうち 266 個が通る。
+規則 101 件のうち、済み 90、一部 1、未実装 10。例は 288 個のうち 277 個が通る。
 
 | 仕様 | 規則 | 状態 | 通る例 | 足りないもの |
 | --- | --- | --- | --- | --- |
@@ -62,12 +62,12 @@ python3 -B wheel/wheel1/check_features.py tmp/wheel/wheel --write    # 表を書
 | [06§2](../design/spec/06-operations.md) | 分解能の型 | 済み | 11/11 |  |
 | [05§4](../design/spec/05-types.md) | 集合を型に使う位置 | 済み | 2/2 |  |
 | [05§4](../design/spec/05-types.md) | 写像の所属 S → B、S ⇀ B | 済み | 4/4 |  |
-| [05§4](../design/spec/05-types.md) | 組、列、集合の要素の所属 | 一部 | 2/3 | `deciding whether this value belongs to the type` |
+| [05§4](../design/spec/05-types.md) | 組、列、集合の要素の所属 | 済み | 3/3 |  |
 | [05§4](../design/spec/05-types.md) | 自分自身を含む型の所属 | 済み | 2/2 |  |
 | [05§4](../design/spec/05-types.md) | 関数の代入 | 済み | 1/1 |  |
-| [05§4](../design/spec/05-types.md) | 型への所属を問う式 | 一部 | 4/5 | `a question about this type` |
-| [05§5](../design/spec/05-types.md) | 示せない所属に検査を残す | 一部 | 1/4 | `deciding whether this index is one of the sequence`、`deciding whether this key is in the map`、`deciding whether this is the number of a Char` |
-| [05§5](../design/spec/05-types.md) | 到達する反例で拒否する | 一部 | 1/3 | `deciding whether this value belongs to the type`、`deciding whether this index is one of the sequence` |
+| [05§4](../design/spec/05-types.md) | 型への所属を問う式 | 済み | 5/5 |  |
+| [05§5](../design/spec/05-types.md) | 示せない所属に検査を残す | 済み | 4/4 |  |
+| [05§5](../design/spec/05-types.md) | 到達する反例で拒否する | 済み | 7/7 |  |
 | [06§2](../design/spec/06-operations.md) | ℤ の四則と比較 | 済み | 1/1 |  |
 | [06§2](../design/spec/06-operations.md) | ℚ の計算 | 済み | 15/15 |  |
 | [06§2](../design/spec/06-operations.md) | 値の等値 | 済み | 4/4 |  |
@@ -119,7 +119,7 @@ python3 -B wheel/wheel1/check_features.py tmp/wheel/wheel --write    # 表を書
 | [10§3](../design/spec/10-tests.md) | 作用を持つ関数の探索 | 未実装 | 0/1 | `a search of a function with effects` |
 | [10§3](../design/spec/10-tests.md) | 個体を受け取る関数の探索 | 未実装 | 0/1 | `trying every value of Set[m.P]` |
 
-例が触れていない未対応の理由は 64 種類ある。
+例が触れていない未対応の理由は 65 種類ある。
 
 - ` in a function shared with C`
 - `? in a call in a proof`
@@ -160,9 +160,9 @@ python3 -B wheel/wheel1/check_features.py tmp/wheel/wheel --write    # 表を書
 - `calling this function`
 - `created`
 - `deciding whether a call keeps the pre of the function`
-- `deciding whether the function keeps this`
 - `deciding whether these keys are different`
 - `deciding whether this function fits the type that receives it`
+- `deciding whether this value belongs to the type`
 - `leaving a function in a proof`
 - `match on this type`
 - `result`
@@ -183,5 +183,6 @@ python3 -B wheel/wheel1/check_features.py tmp/wheel/wheel --write    # 表を書
 - `this proof`
 - `this step of a proof`
 - `this trace`
+- `this type`
 - `this update`
 - `↓ of anything but a call`

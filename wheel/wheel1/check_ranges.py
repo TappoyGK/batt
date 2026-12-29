@@ -215,7 +215,8 @@ def proofs(wheel, top, pick):
         spec = "".join(subset(f"T{k}", *r, pick) for k, r in enumerate([*ranges, (low, high)]))
         folder = write(top / f"proof{i}_{low}_{high}", {
             "m.spec.wh": spec + "fn f(a: T0, b: T1): T2\n    failed ⇔ false\n", "m.wh": "impl fn f(a: T0, b: T1): T2 { a × b }\n"})
-        return asked(wheel, "check", folder)[0]
+        code, out, *_ = asked(wheel, "check", folder)
+        return code or "\ncheck " in out  # 残した検査があれば、示したことにはならない
     def one(i):
         _, low, high = tight[i]
         need(asks(i, low, high) == 0, f"product {tight[i]} was not shown")

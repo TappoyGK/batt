@@ -83,12 +83,12 @@ CASES = [
     ("a type with arguments", "record Box[T] {\n    x: T\n    xs: Seq[T]\n}\ntype Opt[T] ≔ No | Yes(T)\nfn f(n: ℕ): Box[ℕ]\n" + N + "    post result.x = n\nfn g(n: ℕ): ℕ\n" + N,
      "impl fn f(n: ℕ): Box[ℕ] { Box { x ≔ n, xs ≔ [n, n] } }\nfn h(n: ℕ): Opt[ℕ]\n" + N + "{\n    if n = 0 then No else Yes(n)\n}\n"
      "impl fn g(n: ℕ): ℕ {\n    match h(n) {\n        No ↦ 7\n        Yes(m) ↦ m\n    }\n}\n", 0, []),
-    ("an argument that a value does not have", "record Box[T] {\n    x: T\n}\nfn f(n: ℤ): Box[ℕ]\n" + N, "impl fn f(n: ℤ): Box[ℕ] { Box { x ≔ n } }\n", 3, []),
+    ("an argument that a value does not have", "record Box[T] {\n    x: T\n}\nfn f(n: ℤ): Box[ℕ]\n" + N, "impl fn f(n: ℤ): Box[ℕ] { Box { x ≔ n } }\n", 1, []),
     # 積
     ("a product of naturals", "fn f(n: ℕ, m: ℕ): ℕ\n" + N, "impl fn f(n: ℕ, m: ℕ): ℕ { n × m + 1 }\n", 0, [("3 4", "ret 13")]),
     ("a square", "fn f(n: ℤ): ℕ\n" + N, "impl fn f(n: ℤ): ℕ { n × n }\n", 0, [("-3", "ret 9")]),
-    ("a product that can be negative", "fn f(n: ℕ, m: ℤ): ℕ\n" + N, "impl fn f(n: ℕ, m: ℤ): ℕ { n × m }\n", 3, []),
-    ("other products", "fn f(a: ℤ, b: ℤ): ℤ\n" + N + "    post result = a × a\n", "impl fn f(a: ℤ, b: ℤ): ℤ { a × b }\n", 3, []),
+    ("a product that can be negative", "fn f(n: ℕ, m: ℤ): ℕ\n" + N, "impl fn f(n: ℕ, m: ℤ): ℕ { n × m }\n", 1, []),
+    ("other products", "fn f(a: ℤ, b: ℤ): ℤ\n" + N + "    post result = a × a\n", "impl fn f(a: ℤ, b: ℤ): ℤ { a × b }\n", 1, []),
     ("equal products", "fn f(a: ℤ, b: ℤ): ℤ\n" + N + "    post result = b × a\n", "impl fn f(a: ℤ, b: ℤ): ℤ { a × b }\n", 0, [("3 -4", "ret -12")]),
 ]
 

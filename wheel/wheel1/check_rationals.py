@@ -13,6 +13,7 @@ from math import gcd
 import os
 from pathlib import Path
 import random
+import re
 import subprocess
 import sys
 import tempfile
@@ -184,6 +185,12 @@ def conditional(r, k):
     return public, body, types, holds, lambda env: f(env) if chosen(env) else g(env), lambda env, v: v >= bound(env) + more
 
 
+def value_shown(text):
+    """処理系が示した値"""
+    top, *bottom = text.replace("−", "-").strip("()").split(" ÷ ")
+    return Q(top) / (Q(bottom[0]) if bottom else 1)
+
+
 def conditions(compiler, folder, seed):
     count = many(400)
     r = random.Random(f"{seed} conditions")
@@ -193,9 +200,9 @@ def conditions(compiler, folder, seed):
         code, out, err = run(compiler, "check", write(folder, f"if{k}", all_[k][0], all_[k][1]))
         if code not in (0, 1, 3):
             sys.exit(f"{all_[k][0]}{all_[k][1]}{out}{err}")
-        return code
+        return code, dict(re.findall(r"^given (\S+) value (.+)$", out, re.M))
     with ThreadPoolExecutor(6) as pool:
-        codes = list(pool.map(accepted, range(count)))
+        codes, given = zip(*pool.map(accepted, range(count)))
     kept = [k for k in range(count) if codes[k] == 0]
     program = build(compiler, write(folder, "ifs", "".join(all_[k][0] for k in kept), "".join(all_[k][1] for k in kept)), "ifs")
     problems, table = [], Counter({"conditions refused": codes.count(1), "conditions unsupported": codes.count(3)})
@@ -216,13 +223,16 @@ def conditions(compiler, folder, seed):
             table[kind] += 1
             if not good:
                 problems.append(f"{public}{body}{env}: exit {code}: {out}{err}, {kind}, {want}")
-    # 条件に合わない値を断る関数が一つもなければ、証明が何も見ていない。
+    # 拒否と一緒に示した入力は、型と pre を満たし、事後条件を破る。示さない拒否では、小さい入力から探す。
+    grid = {"ℚ": None, "ℤ": 1, "0.5 × ℤ": Q(1, 2), "2 × ℤ": 2}
     for k in range(count):
         if codes[k] == 1:
             _, _, types, holds, value, fits = all_[k]
-            tries = ({n: scale[t]() for n, t in types.items()} for _ in range(3000))
-            if not any(holds(env) and not fits(env, value(env)) for env in tries):
-                problems.append(f"{all_[k][0]}{all_[k][1]}: refused, and no input breaks it")
+            shown = {n: value_shown(v) for n, v in given[k].items()}
+            table["counterexamples shown"] += bool(shown)
+            tries = [shown] if shown else ({n: scale[t]() for n, t in types.items()} for _ in range(3000))
+            if not any(set(env) == set(types) and all(grid[t] is None or (env[n] / grid[t]).denominator == 1 for n, t in types.items()) and holds(env) and not fits(env, value(env)) for env in tries):
+                problems.append(f"{all_[k][0]}{all_[k][1]}: refused, and {given[k] or 'no input'} does not break it")
     return problems, table
 
 

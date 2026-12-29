@@ -283,10 +283,15 @@ FEATURES = [
         f("p: Pair", "Bool", "p ∈ Good", types="record Pair {\n    a: ℤ\n}\ntype Good ≔ { p ∈ Pair | p.a > 0 }\n")]),
     ("05§5", "示せない所属に検査を残す", [
         f("xs: Seq[ℤ], n: ℤ", "ℤ", "{\n    let i: ℤ ≔ g(n)\n    xs[i]\n}", ("[5], 0", "ret 5"), more="fn g(n: ℤ): ℤ\n    failed ⇔ false\n≔ n\n"),
-        f("m: ℤ ⇀ ℤ, n: ℤ", "ℤ", "{\n    let i: ℤ ≔ g(n)\n    m[i]\n}", ("{0 ↦ 5}, 0", "ret 5"), more="fn g(n: ℤ): ℤ\n    failed ⇔ false\n≔ n\n"),
+        f("m: ℤ ⇀ ℤ, n: ℤ", "ℤ", "{\n    let i: ℤ ≔ g(n)\n    m[i]\n}", ("{0 ↦ 5}, 0", "ret 5"), ("{0 ↦ 5}, 1", "violation pre"), more="fn g(n: ℤ): ℤ\n    failed ⇔ false\n≔ n\n"),
         f("n: ℤ", "Char", "{\n    let i: ℤ ≔ g(n)\n    Code(i)\n}", ("65", "ret Code(65)"), more="fn g(n: ℤ): ℤ\n    failed ⇔ false\n≔ n\n"),
         f("n: ℤ", "ℕ", "{\n    let i: ℤ ≔ g(n)\n    i × i\n}", ("3", "ret 9"), more="fn g(n: ℤ): ℤ\n    failed ⇔ false\n≔ n\n")]),
-    ("05§5", "到達する反例で拒否する", [f("n: ℤ", "ℕ", "n", want="reject"), f("n: ℕ", "ℕ", "n − 1", want="reject"), f("xs: Seq[ℤ]", "ℤ", "xs[0]", want="reject")]),
+    ("05§5", "到達する反例で拒否する", [
+        f("n: ℤ", "ℕ", "n", want="reject"), f("n: ℕ", "ℕ", "n − 1", want="reject"), f("xs: Seq[ℤ]", "ℤ", "xs[0]", want="reject"),
+        f("n: ℕ", "ℕ", "if n < 100000 then n else 100000 − n", want="reject"),
+        f("m: ℤ ⇀ ℤ", "ℤ", "m[1]", want="reject"),
+        f("s: Set[ℤ]", "Set[ℕ]", "s", want="reject"),
+        f("s: Shape", "ℕ", "match s {\n    Dot ↦ 0\n    Line(n) ↦ n\n}", types="type Shape ≔ Dot | Line(ℤ)\n", want="reject")]),
 
     # 06 組み込みの型と演算
     ("06§2", "ℤ の四則と比較", [f("a: ℤ, b: ℤ", "Bool", "a × b + 1 ≥ a − b", ("2, 3", "ret true"))]),

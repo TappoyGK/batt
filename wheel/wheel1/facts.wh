@@ -237,6 +237,21 @@ fn sameArgs(f: Facts, a: Seq[ℕ], b: Seq[ℕ], i: ℕ): Bool
     else false
 }
 
+impl fn askingOf(f: Facts, v: ℕ): Asking or none {
+    askingFrom(f, v, 0)
+}
+
+fn askingFrom(f: Facts, v: ℕ, i: ℕ): Asking or none
+    failed ⇔ false
+{
+    if i ∉ indices(f.made) then none
+    else if f.made[i].value ≠ v ∨ 0 ∉ indices(f.made[i].args) then askingFrom(f, v, i + 1)
+    else match f.made[i].how {
+        Belonging(t) ↦ Asking { value ≔ f.made[i].args[0], ty ≔ t }
+        _ ↦ askingFrom(f, v, i + 1)
+    }
+}
+
 impl fn knownAs(f: Facts, how: How, args: Seq[ℕ]): ℕ or none {
     knownFrom(f, how, args, 0)
 }
@@ -1025,21 +1040,6 @@ fn isComputed(f: Facts, v: ℕ): Bool
     let x: Class ≔ classOf(f, v)
     x.computed
 }
-
-impl fn isObscure(f: Facts, x: Formula): Bool {
-    match x {
-        Always(_) ↦ false
-        Is(v, _) ↦ isComputed(f, v)
-        Same(a, b, _, _) ↦ isComputed(f, a) ∨ isComputed(f, b)
-        AtLeast(l) ↦ anyComputed(f, l.parts)
-        Both(a, b) ↦ isObscure(f, a) ∨ isObscure(f, b)
-        Either(a, b) ↦ isObscure(f, a) ∨ isObscure(f, b)
-    }
-}
-
-fn anyComputed(f: Facts, xs: Seq[Part]): Bool
-    failed ⇔ false
-≔ seqs.any(xs, x ↦ isComputed(f, x.value))
 
 impl fn assume(f: Facts, x: Formula): Facts {
     match x {
