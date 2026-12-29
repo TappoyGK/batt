@@ -10,8 +10,20 @@
 }
 
 [[maybe_unused]] static void wh_leave(wh_memory before) {
-    if (wh_here.from != nullptr) Wheel_Allocator__destroy(wh_here.from);
+    if (wh_here.lent != nullptr) Wheel_Allocator__destroy(wh_here.lent);
+    wh_release();
     wh_here = before;
+}
+
+// The memory for what an operation gives. It is gone when that has been copied.
+[[maybe_unused]] static Wheel_Allocator *wh_own(void) {
+    if (wh_here.lent == nullptr) wh_here.lent = Wheel_Allocator__create();
+    return wh_here.lent;
+}
+[[maybe_unused]] static void wh_taken(void) {
+    if (wh_here.lent == nullptr) return;
+    Wheel_Allocator__destroy(wh_here.lent);
+    wh_here.lent = nullptr;
 }
 
 // What a call gives is made in the memory of its caller, in small pieces.

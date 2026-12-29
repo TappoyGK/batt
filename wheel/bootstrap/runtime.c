@@ -47,7 +47,9 @@ typedef struct { bool failed, defined; wh_entity value; } wh_exit_entity;
 
 // Room for the items of a sequence. Sequences that start with the same items share it: the
 // one that uses all that is in use can grow in place, unseen by the others.
-typedef struct { size_t used, size; } wh_room;
+// 'at' is the number of the piece of memory that was in use when it was last written to, or WH_LAST until all of the
+// items are there: what they point to can be newer than the room.
+typedef struct { size_t used; uint64_t size : 36, at : 28; } wh_room;
 
 // That of a set or a map, which finds its items by 'slots', a table of the first 'indexed' items
 // that is made when it is first needed. A slot is a position from 1, or 0. All of the items differ.
@@ -125,38 +127,64 @@ static void wh_see(const char *what, size_t size) {
 #endif
 
 // Memory is taken from the end of a piece. wh_raw gives it as it is, and wh_alloc zeroed.
-enum { WH_FIRST = 1 << 12, WH_PIECE = 1 << 20, WH_ALIGN = 16 };
+//
+// A function notes how much memory is in use when it starts. If it has used a lot since then when it returns, or when
+// it starts over, what its result reaches is moved to new pieces, and those that came after the start are given back.
+// Whatever was there at the start stays where it is. It can hold what is new only in the room at the end of
+// a sequence, which 'at' tells, and in the tables of 'late'.
+#ifndef WH_LIMIT
+#define WH_LIMIT ((size_t)1 << 25)
+#endif
+#ifndef WH_PIECES
+#define WH_PIECES (1 << 16)
+#endif
+enum { WH_FIRST = 1 << 12, WH_PIECE = WH_PIECES, WH_ALIGN = 16, WH_LAST = (1 << 28) - 1 };
 static inline size_t wh_rounded(size_t size) {
     if (size > PTRDIFF_MAX) wh_stop("out of memory");
     return (size + WH_ALIGN - 1) / WH_ALIGN * WH_ALIGN;
 }
+// 'size' is what is in use of a piece that is not the last, 'taken' the size of all pieces up to this one, and 'late'
+// the number of late tables when it was made.
+typedef struct wh_part { struct wh_part *before; size_t size, whole, taken, late, number; } wh_part;
+// When memory was last given back, 'moved' was kept of what came after 'since'. 'at' is the number of the last piece
+// and 'born' the highest number so far. With 'from', all memory is that of an allocator.
+typedef struct {
+    char *next;
+    size_t left, piece, first, taken, since, moved, at, born;
+    wh_part *parts;
+    wh_table **late;
+    size_t lates, room;
 #ifdef WHEEL_APP
-// The allocator is made when it is needed.
-typedef struct { Wheel_Allocator *from; char *next; size_t left, piece; } wh_memory;
+    Wheel_Allocator *from, *lent;
+#endif
+} wh_memory;
+#ifdef WHEEL_APP
 static thread_local wh_memory wh_here;
-static Wheel_Allocator *wh_own(void) {
-    if (wh_here.from == nullptr) wh_here.from = Wheel_Allocator__create();
-    return wh_here.from;
-}
-[[gnu::noinline]] static void wh_more(size_t size) {
-    size_t piece = wh_here.piece == 0 ? WH_FIRST : wh_here.piece < WH_PIECE ? 2 * wh_here.piece : WH_PIECE;
-    if (piece < size) piece = size;
-    else wh_here.piece = piece;
-    wh_here.next = Wheel_Allocator__alloc(wh_own(), 1, piece);
-    wh_here.left = piece;
-}
 #else
-typedef struct wh_part { struct wh_part *before; size_t size; } wh_part; // of those before the last, the size in use
-static struct { char *next; size_t left, piece, first; wh_part *parts; } wh_here;
+static wh_memory wh_here;
+#endif
+static void *wh_kept(void *p) {
+    if (p == nullptr) wh_stop("out of memory");
+    return p;
+}
 [[gnu::noinline]] static void wh_more(size_t size) {
-    static_assert(sizeof(wh_part) % WH_ALIGN == 0);
     size_t piece = wh_here.piece == 0 ? (wh_here.first != 0 ? wh_here.first : WH_FIRST) : wh_here.piece < WH_PIECE ? 2 * wh_here.piece : WH_PIECE;
     if (piece < size) piece = wh_rounded(size + size / 16); // and for what goes with it
     else wh_here.piece = piece;
-    wh_part *p = malloc(sizeof *p + piece);
-    if (p == nullptr) wh_stop("out of memory");
+#ifdef WHEEL_APP
+    if (wh_here.from != nullptr) {
+        wh_here.next = Wheel_Allocator__alloc(wh_here.from, 1, piece);
+        wh_here.left = piece;
+        return;
+    }
+#endif
+    static_assert(sizeof(wh_part) % WH_ALIGN == 0);
+    wh_part *p = wh_kept(malloc(sizeof *p + piece));
     if (wh_here.parts != nullptr) wh_here.parts->size -= wh_here.left;
-    *p = (wh_part){ wh_here.parts, piece };
+    wh_here.taken += piece;
+    if (wh_here.born < WH_LAST) wh_here.born++;
+    wh_here.at = wh_here.born;
+    *p = (wh_part){ wh_here.parts, piece, piece, wh_here.taken, wh_here.lates, wh_here.at };
     wh_here.parts = p;
     wh_here.next = (char *)(p + 1);
     wh_here.left = piece;
@@ -164,17 +192,16 @@ static struct { char *next; size_t left, piece, first; wh_part *parts; } wh_here
 // For a host that is done with every value: all of the memory is given back. The next first piece will
 // be as large as what was in use, so that the same work takes one piece.
 [[maybe_unused]] static void wh_release(void) {
-    if (wh_here.parts == nullptr) return;
     size_t used = 0;
-    wh_here.parts->size -= wh_here.left;
+    if (wh_here.parts != nullptr) wh_here.parts->size -= wh_here.left;
     for (wh_part *p = wh_here.parts, *before; p != nullptr; p = before) {
         before = p->before;
         used += p->size;
         free(p);
     }
-    wh_here = (typeof(wh_here)){ .first = used };
+    free(wh_here.late);
+    wh_here = (wh_memory){ .first = used < WH_LIMIT ? used : WH_LIMIT };
 }
-#endif
 static void *wh_raw(size_t size) {
     WH_SEE("allocate", size);
     size = wh_rounded(size);
@@ -196,6 +223,290 @@ static void *wh_raw(size_t size) {
     wh_here.left -= size - old;
     return true;
 }
+
+// A table whose slots or 'like' may be newer than itself.
+static void wh_later(wh_table *r) {
+#ifdef WHEEL_APP
+    if (wh_here.from != nullptr) return;
+#endif
+    if (wh_here.lates == wh_here.room) {
+        wh_here.room = 2 * wh_here.room + 64;
+        wh_here.late = wh_kept(realloc(wh_here.late, wh_here.room * sizeof *wh_here.late));
+    }
+    wh_here.late[wh_here.lates++] = r;
+}
+
+// How much memory is in use when a function starts, and how much of what it made was kept when it last started over.
+typedef struct { size_t taken, kept; } wh_start;
+[[maybe_unused]] static inline wh_start wh_mark(void) {
+#ifdef WH_STRESS
+    if (wh_here.parts == nullptr || wh_here.left < wh_here.parts->whole) wh_more(1);
+#endif
+    return (wh_start){ .taken = wh_here.taken };
+}
+// Is it worth it? Not if there is little in the pieces, or if most of it was moved just before, by a function that this
+// one called.
+[[gnu::noinline, maybe_unused]] static bool wh_is_ripe(wh_start from, size_t least) {
+    const size_t made = wh_here.taken - from.taken - wh_here.left;
+    if (made <= least || made / 2 < from.kept || wh_here.born == WH_LAST) return false;
+    return wh_here.since < from.taken || wh_here.moved < made / 2;
+}
+[[maybe_unused]] static inline bool wh_is_full(wh_start from) {
+    const size_t made = wh_here.taken - from.taken;
+#ifdef WH_STRESS
+    return made > 0;
+#else
+    return __builtin_expect(made > WH_LIMIT, false) && wh_is_ripe(from, WH_LIMIT);
+#endif
+}
+
+// Changes the pointers in 'count' values in a row to where their targets are now.
+typedef void (*wh_mover)(void *at, size_t count);
+// What was found so far. 'seen' of the items at 'key' are now at 'to', after 'room'.
+typedef struct { const void *key; void *to; size_t seen; wh_room *room; } wh_place;
+typedef struct { void *at; size_t count; wh_mover how; } wh_work;
+#ifdef WHEEL_APP
+static thread_local
+#else
+static
+#endif
+struct {
+    wh_part *old, *kept;     // the pieces before, the last of which are given back after 'kept'
+    wh_part **parts;         // those, by their addresses
+    size_t count, late;
+    uint32_t *slots;         // of places, from 1
+    size_t mask, places, place_room, works, work_room;
+    wh_place *place;
+    wh_work *work;
+} wh_sweep;
+
+static int wh_by_address(const void *a, const void *b) {
+    const wh_part *p = *(wh_part *const *)a, *q = *(wh_part *const *)b;
+    return (p > q) - (p < q);
+}
+// Is this in a piece that will be given back?
+static bool wh_is_going(const void *p) {
+    size_t low = 0, high = wh_sweep.count;
+    while (low < high) {
+        const size_t middle = (low + high) / 2;
+        if ((const void *)wh_sweep.parts[middle] < p) low = middle + 1;
+        else high = middle;
+    }
+    return low > 0 && (const char *)p <= (const char *)(wh_sweep.parts[low - 1] + 1) + wh_sweep.parts[low - 1]->whole;
+}
+static size_t wh_spot(const void *key) {
+    size_t h = ((uintptr_t)key >> 3) * 0x9E3779B97F4A7C15u;
+    h = (h ^ h >> 32) & wh_sweep.mask;
+    while (wh_sweep.slots[h] != 0 && wh_sweep.place[wh_sweep.slots[h] - 1].key != key) h = (h + 1) & wh_sweep.mask;
+    return h;
+}
+// The place of the key. Its 'to' is nullptr if it is a new one.
+static wh_place *wh_place_of(const void *key) {
+    if (2 * (wh_sweep.places + 1) > wh_sweep.mask) {
+        free(wh_sweep.slots);
+        wh_sweep.mask = 4 * wh_sweep.mask + 1023;
+        while ((wh_sweep.mask & (wh_sweep.mask + 1)) != 0) wh_sweep.mask |= wh_sweep.mask >> 1;
+        wh_sweep.slots = wh_kept(calloc(wh_sweep.mask + 1, sizeof *wh_sweep.slots));
+        for (size_t i = 0; i < wh_sweep.places; i++) wh_sweep.slots[wh_spot(wh_sweep.place[i].key)] = (uint32_t)i + 1;
+    }
+    const size_t h = wh_spot(key);
+    if (wh_sweep.slots[h] != 0) return &wh_sweep.place[wh_sweep.slots[h] - 1];
+    if (wh_sweep.places == wh_sweep.place_room) {
+        wh_sweep.place_room = 2 * wh_sweep.place_room + 1024;
+        wh_sweep.place = wh_kept(realloc(wh_sweep.place, wh_sweep.place_room * sizeof *wh_sweep.place));
+    }
+    if (wh_sweep.places >= UINT32_MAX - 1) wh_stop("out of memory");
+    wh_sweep.place[wh_sweep.places++] = (wh_place){ .key = key };
+    wh_sweep.slots[h] = (uint32_t)wh_sweep.places;
+    return &wh_sweep.place[wh_sweep.places - 1];
+}
+static void wh_push_work(void *at, size_t count, wh_mover how) {
+    if (how == nullptr) return;
+    if (wh_sweep.works == wh_sweep.work_room) {
+        wh_sweep.work_room = 2 * wh_sweep.work_room + 1024;
+        wh_sweep.work = wh_kept(realloc(wh_sweep.work, wh_sweep.work_room * sizeof *wh_sweep.work));
+    }
+    wh_sweep.work[wh_sweep.works++] = (wh_work){ at, count, how };
+}
+// Where the one thing at p is now.
+[[maybe_unused]] static const void *wh_move_one(const void *p, size_t size, wh_mover how) {
+    if (!wh_is_going(p)) return p;
+    wh_place *x = wh_place_of(p);
+    if (x->to == nullptr) {
+        x->to = wh_raw(size);
+        memcpy(x->to, p, size);
+        wh_push_work(x->to, 1, how);
+    }
+    return x->to;
+}
+// Where the len items are now. Sequences that share their items still do.
+[[maybe_unused]] static const void *wh_move_items(const void *items, wh_room **room, size_t len, size_t size, bool table, wh_mover how) {
+    if (!wh_is_going(items) && (*room == nullptr || !wh_is_going(*room))) {
+        if (how == nullptr || *room == nullptr || (*room)->at <= (wh_sweep.kept != nullptr ? wh_sweep.kept->number : 0)) return items;
+        wh_place *x = wh_place_of(items);
+        x->to = (void *)items;
+        if (x->seen < len) {
+            wh_push_work((char *)x->to + x->seen * size, len - x->seen, how);
+            x->seen = len;
+        }
+        return items;
+    }
+    wh_place *x = wh_place_of(items);
+    if (x->to == nullptr) {
+        const size_t start = wh_rounded(table ? sizeof(wh_table) : sizeof(wh_room));
+        // The room to grow stays, or else the next item would need a copy that is twice as large.
+        size_t count = len;
+        if (*room != nullptr) {
+            if (count < (*room)->size) count = (*room)->size < 2 * len ? (*room)->size : 2 * len;
+            if (count < (*room)->used) count = (*room)->used;
+        }
+        char *to = wh_raw(start + count * size);
+        x->room = (wh_room *)to;
+        if (table) {
+            const wh_table *r = (const wh_table *)*room;
+            *(wh_table *)to = (wh_table){ .run = r->run, .least = r->least, .leasts = r->leasts };
+        }
+        *x->room = (wh_room){ .size = count, .at = wh_here.at };
+        x->to = to + start;
+    }
+    if (x->seen < len) {
+        char *to = (char *)x->to + x->seen * size;
+        memcpy(to, (const char *)items + x->seen * size, (len - x->seen) * size);
+        wh_push_work(to, len - x->seen, how);
+        x->room->used = x->seen = len;
+        if (table) {
+            wh_table *r = (wh_table *)x->room;
+            const wh_table *old = (const wh_table *)*room;
+            r->run = old->run < len ? old->run : len;
+            r->least = old->least;
+            r->leasts = old->leasts < len ? old->leasts : len;
+        }
+    }
+    *room = x->room;
+    return x->to;
+}
+
+// Everything made since 'from' is about to go, except for what is moved before wh_close.
+[[maybe_unused]] static inline bool wh_is_heavy(wh_start from) {
+    const size_t made = wh_here.taken - from.taken;
+#ifdef WH_STRESS
+    return made > 0;
+#else
+    return __builtin_expect(made > WH_LIMIT / 256, false) && wh_is_ripe(from, WH_LIMIT / 256);
+#endif
+}
+[[maybe_unused, gnu::noinline]] static void wh_open(wh_start start) {
+    const size_t from = start.taken;
+    WH_SEE("move", wh_here.taken - from);
+    wh_here.parts->size -= wh_here.left;
+    wh_sweep.old = wh_here.parts;
+    size_t count = 0;
+    wh_part *p = wh_here.parts;
+    for (; p != nullptr && p->taken > from; p = p->before) count++, wh_sweep.late = p->late;
+    wh_sweep.kept = p;
+    wh_sweep.parts = wh_kept(malloc(count * sizeof *wh_sweep.parts));
+    wh_sweep.count = 0;
+    for (p = wh_here.parts; p != wh_sweep.kept; p = p->before) wh_sweep.parts[wh_sweep.count++] = p;
+    qsort(wh_sweep.parts, count, sizeof *wh_sweep.parts, wh_by_address);
+    wh_here.parts = nullptr;
+    wh_here.next = nullptr;
+    wh_here.left = 0;
+    wh_here.taken = wh_here.since = from;
+}
+[[maybe_unused, gnu::noinline]] static void wh_close(void) {
+    while (wh_sweep.works > 0) {
+        const wh_work x = wh_sweep.work[--wh_sweep.works];
+        x.how(x.at, x.count);
+    }
+    // The tables that stay forget what goes. The slots are made again when they are needed.
+    size_t kept = wh_sweep.late;
+    for (size_t i = wh_sweep.late; i < wh_here.lates; i++) {
+        wh_table *r = wh_here.late[i];
+        if (wh_is_going(r)) continue;
+        if (r->slots != nullptr && wh_is_going(r->slots)) r->slots = nullptr, r->indexed = r->mask = 0;
+        if (r->like != nullptr && wh_is_going(r->like)) r->like = nullptr, r->likes = 0;
+        if (r->slots != nullptr || r->like != nullptr) wh_here.late[kept++] = r;
+    }
+    wh_here.lates = kept;
+    for (size_t i = 0; i < wh_sweep.count; i++) {
+#ifdef WH_STRESS
+        memset(wh_sweep.parts[i], 0xA5, sizeof(wh_part) + wh_sweep.parts[i]->whole);
+#endif
+        free(wh_sweep.parts[i]);
+    }
+    free(wh_sweep.parts);
+    wh_part *first = nullptr;
+    for (wh_part *p = wh_here.parts; p != nullptr; p = p->before) first = p, p->late = wh_sweep.late;
+    if (first != nullptr) first->before = wh_sweep.kept;
+    else if ((wh_here.parts = wh_sweep.kept) != nullptr) {
+        // Nothing was moved, so the last piece is what it was.
+        wh_part *p = wh_sweep.kept;
+        wh_here.next = (char *)(p + 1) + p->size;
+        wh_here.left = p->whole - p->size;
+        p->size = p->whole;
+        wh_here.at = p->number;
+    }
+    wh_here.moved = first == nullptr ? 0 : wh_here.taken - wh_here.since - wh_here.left;
+    free(wh_sweep.slots);
+    free(wh_sweep.place);
+    free(wh_sweep.work);
+    wh_sweep = (typeof(wh_sweep)){};
+}
+// At a return of the exit e, whose type ends in N. What is rare is apart, so that a small function stays small.
+#define WH_GIVE(e, N) do { \
+        if (wh_is_full(wh_from)) return wh_given_##N(wh_from, e); \
+        return e; \
+    } while (false)
+#define WH_GIVEN(N) \
+    [[maybe_unused, gnu::cold, gnu::noinline]] static wh_exit_##N wh_given_##N(wh_start from, wh_exit_##N e) { \
+        wh_open(from); \
+        if (e.defined) wh_move_##N(&e.value); \
+        wh_close(); \
+        return e; \
+    }
+// Before starting over with the parameters that MOVES moves.
+// Before a call that is not the last thing to do. MOVES moves what is used after it. What this function no longer needs
+// would stay until the call returns, once for each level of a recursion, so less of it is enough.
+#define WH_CLEAR(MOVES) do { \
+        if (!wh_is_heavy(wh_from)) break; \
+        wh_open(wh_from); \
+        MOVES \
+        wh_close(); \
+        wh_from.kept = wh_here.moved; \
+    } while (false)
+#define WH_MOVED_EXIT(N, e) if (e.defined) WH_MOVED(N, e.value)
+// The address of x itself is not taken, so that it can stay in a register. Without optimization, each copy would only
+// make the frame larger.
+#ifdef __OPTIMIZE__
+#define WH_MOVED(N, x) { auto wh_x = (x); wh_move_##N(&wh_x); (x) = wh_x; }
+#else
+#define WH_MOVED(N, x) wh_move_##N(&(x));
+#endif
+#define WH_AGAIN(MOVES) do { \
+        if (!wh_is_full(wh_from)) break; \
+        wh_open(wh_from); \
+        MOVES \
+        wh_close(); \
+        wh_from.kept = wh_here.moved; \
+    } while (false)
+
+// Of a sequence, a set or a map. HOW is for the items, or nullptr if they have no pointers.
+#define WH_MOVE_ITEMS(N, T, TABLE, HOW) \
+    [[maybe_unused]] static void wh_move_##N(wh_t##N *a) { \
+        if (a->len == 0) *a = (wh_t##N){ .len = 0 }; \
+        else a->items = wh_move_items(a->items, &a->room, a->len, sizeof(T), TABLE, HOW); \
+    }
+// Of len values in a row, from that of one of them.
+#define WH_MOVES(N, T) \
+    [[maybe_unused]] static void wh_moves_##N(void *at, size_t count) { \
+        for (T *x = at; count-- > 0; x++) wh_move_##N(x); \
+    }
+// What a function holds starts with this.
+typedef struct { size_t size; wh_mover how; } wh_env;
+#define WH_MOVE_RUN(N) \
+    [[maybe_unused]] static void wh_move_##N(wh_t##N *a) { \
+        if (a->env != nullptr) a->env = wh_move_one(a->env, ((const wh_env *)a->env)->size, ((const wh_env *)a->env)->how); \
+    }
 
 static wh_big *wh_new(size_t len) {
     size_t size;
@@ -222,6 +533,24 @@ static wh_int wh_normal(wh_big *b) {
 
 static inline bool wh_is_big(wh_int a) { return a.small < WH_LEAST; }
 static inline const wh_big *wh_big_of(wh_int a) { return (const wh_big *)(uintptr_t)((uint64_t)a.small & (((uint64_t)1 << 48) - 1)); }
+
+[[maybe_unused]] static void wh_move_bool(bool *) {}
+[[maybe_unused]] static void wh_move_char(wh_char *) {}
+[[maybe_unused]] static void wh_move_entity(wh_entity *) {}
+[[maybe_unused]] static void wh_move_int(wh_int *a) {
+    if (!wh_is_big(*a)) return;
+    const wh_big *b = wh_big_of(*a);
+    b = wh_move_one(b, sizeof *b + b->len * sizeof *b->limb, nullptr);
+    *a = wh_small(INT64_MIN + (int64_t)(uintptr_t)b);
+}
+WH_MOVES(int, wh_int)
+[[maybe_unused]] static void wh_move_ratio(wh_ratio *a) { wh_move_int(&a->top), wh_move_int(&a->bottom); }
+WH_MOVES(ratio, wh_ratio)
+WH_GIVEN(bool)
+WH_GIVEN(char)
+WH_GIVEN(entity)
+WH_GIVEN(int)
+WH_GIVEN(ratio)
 
 static const wh_big *wh_widen(wh_int a) {
     if (wh_is_big(a)) return wh_big_of(a);
@@ -615,7 +944,8 @@ static void wh_put_char(FILE *f, wh_char c) {
         ROOM *r = wh_raw(bytes); \
         *r = (ROOM){}; \
         *room = (wh_room *)r; \
-        **room = (wh_room){ used, size }; \
+        if (size >> 36 != 0) wh_stop("out of memory"); \
+        **room = (wh_room){ .used = used, .size = size, .at = WH_LAST }; \
         return (T *)((char *)r + start); \
     } \
     /* Room for size items after those of a, which are at the end of its own: where they are, or else in a copy. */ \
@@ -624,17 +954,20 @@ static void wh_put_char(FILE *f, wh_char c) {
         if (ckd_mul(&bytes, size, sizeof(T))) wh_stop("out of memory"); \
         if (a.room != nullptr && a.room->used == a.len && wh_resize(a.items, a.room->size * sizeof(T), bytes)) { \
             a.room->size = size; \
+            a.room->at = wh_here.at; \
             return a; \
         } \
         wh_room *room; \
         T *items = wh_items_##N(a.len, size, &room); \
         if (a.len > 0) memcpy(items, a.items, a.len * sizeof(T)); \
+        room->at = wh_here.at; \
         return (wh_t##N){ a.len, items, room }; \
     } \
     [[maybe_unused]] static wh_t##N wh_push_##N(wh_t##N a, T x) { \
         if (a.room == nullptr || a.room->used != a.len || a.room->size == a.len) a = wh_wider_##N(a, wh_wide(a.len)); \
         ((T *)a.items)[a.len] = x; \
         a.room->used = ++a.len; \
+        a.room->at = wh_here.at; \
         return a; \
     }
 
@@ -645,6 +978,7 @@ static void wh_put_char(FILE *f, wh_char c) {
         wh_room *room; \
         T *items = wh_items_##N(len, len, &room); \
         memcpy(items, from, len * sizeof(T)); \
+        room->at = wh_here.at; \
         return (wh_t##N){ len, items, room }; \
     } \
     [[maybe_unused]] static wh_t##N wh_join_##N(wh_t##N a, wh_t##N b) { \
@@ -654,6 +988,7 @@ static void wh_put_char(FILE *f, wh_char c) {
         if (a.room == nullptr || a.room->used != a.len || a.room->size < len) a = wh_wider_##N(a, len < 8 ? 8 : 2 * len); \
         memcpy((T *)a.items + a.len, b.items, b.len * sizeof(T)); \
         a.room->used = len; \
+        a.room->at = wh_here.at; \
         return (wh_t##N){ len, a.items, a.room }; \
     } \
     [[maybe_unused]] static bool wh_equal_##N(wh_t##N a, wh_t##N b) { \
@@ -703,13 +1038,25 @@ static void wh_put_char(FILE *f, wh_char c) {
     return items == set || (r != nullptr && r->like == set && r->likes >= len);
 }
 
+// Notes that they are.
+[[maybe_unused]] static inline void wh_alike(wh_room *room, const void *set, size_t len) {
+    wh_table *r = (wh_table *)room;
+    if (r->like != set) {
+        r->like = set;
+        if (set != nullptr) wh_later(r);
+    }
+    r->likes = len;
+}
+
 // What none of the values of a map with this room and len items is less than, as far as that is known.
 [[maybe_unused]] static inline int64_t wh_lowest(const wh_room *room, size_t len) {
     const wh_table *r = (const wh_table *)room;
     return r != nullptr && r->leasts >= len ? r->least : INT64_MIN;
 }
 // The values of the only map with this room are about to change in place.
-[[maybe_unused]] static inline void wh_change(wh_room *room) { if (room != nullptr) ((wh_table *)room)->leasts = 0; }
+[[maybe_unused]] static inline void wh_change(wh_room *room) { if (room != nullptr) ((wh_table *)room)->leasts = 0, room->at = WH_LAST; }
+// All of the items are there.
+[[maybe_unused]] static inline void wh_filled(wh_room *room) { if (room != nullptr) room->at = wh_here.at; }
 
 // The start of the items of a set or a map whose keys count up from 'first'. A loop takes it once.
 typedef struct { uint64_t first, len; } wh_run;
@@ -735,6 +1082,7 @@ typedef struct { uint64_t first, len; } wh_run;
             r->slots = wh_alloc(bytes); \
             r->mask = size - 1; \
             r->indexed = 0; \
+            wh_later(r); \
         } \
         WH_SEE("index", a.len - r->indexed); \
         for (; r->indexed < a.len; r->indexed++) { \
@@ -774,7 +1122,8 @@ typedef struct { uint64_t first, len; } wh_run;
         for (size_t h = wh_hash_##KK(x);; h++) { \
             size_t at = r->slots[h & r->mask]; \
             if (at == 0) return a.len; \
-            if (wh_equal_##KK(a.items[at - 1]KEY, x)) return at <= a.len ? at - 1 : a.len; \
+            /* an item after the last one of a may be gone */ \
+            if (at <= a.len && wh_equal_##KK(a.items[at - 1]KEY, x)) return at - 1; \
         } \
     } \
     /* r is the run at the start of a. */ \
@@ -844,6 +1193,7 @@ typedef struct { uint64_t first, len; } wh_run;
         /* the room comes just before the items */ \
         wh_table *r = (wh_table *)((char *)w - wh_rounded(sizeof(wh_table))); \
         r->room.used = len; \
+        r->room.at = wh_here.at; \
         if (wh_resize(w, a.len * sizeof(T), len * sizeof(T))) r->room.size = len; \
         return (wh_t##N){ len, w, &r->room }; \
     } \
@@ -864,7 +1214,7 @@ typedef struct { uint64_t first, len; } wh_run;
     /* The items that a host made, which all differ. They are not copied. */ \
     [[maybe_unused]] static wh_t##N wh_view_##N(const T *items, size_t len) { \
         wh_table *r = wh_raw(sizeof *r); \
-        *r = (wh_table){ .room = { len, len } }; \
+        *r = (wh_table){ .room = { .used = len, .size = len, .at = wh_here.at } }; \
         return (wh_t##N){ len, items, &r->room }; \
     } \
     [[maybe_unused]] static wh_t##N wh_differ_##N(wh_t##N a, wh_t##N b) { \
@@ -893,6 +1243,7 @@ typedef struct { uint64_t first, len; } wh_run;
         wh_int *items = wh_items_##N(len, len, &room); \
         for (size_t i = 0; i < len; i++) items[i] = wh_small((int64_t)i); \
         ((wh_table *)room)->run = len; \
+        room->at = wh_here.at; \
         return (wh_t##N){ len, items, room }; \
     }
 
@@ -910,10 +1261,10 @@ typedef struct { uint64_t first, len; } wh_run;
         wh_room *room; \
         wh_p##N *items = wh_items_##N(a.len, a.len, &room); \
         memcpy(items, a.items, a.len * sizeof(wh_p##N)); \
+        room->at = wh_here.at; \
         const wh_table *r = (const wh_table *)a.room; \
         ((wh_table *)room)->run = wh_least(r->run, a.len); \
-        ((wh_table *)room)->like = r->like; \
-        ((wh_table *)room)->likes = wh_least(r->likes, a.len); \
+        wh_alike(room, r->like, wh_least(r->likes, a.len)); \
         return (wh_t##N){ a.len, items, room }; \
     } \
     [[maybe_unused]] static VT wh_at_##N(wh_t##N a, KT key) { \
@@ -923,7 +1274,7 @@ typedef struct { uint64_t first, len; } wh_run;
     } \
     [[maybe_unused]] static wh_t##N wh_view_##N(const wh_p##N *items, size_t len) { \
         wh_table *r = wh_raw(sizeof *r); \
-        *r = (wh_table){ .room = { len, len } }; \
+        *r = (wh_table){ .room = { .used = len, .size = len, .at = wh_here.at } }; \
         return (wh_t##N){ len, items, &r->room }; \
     } \
     [[maybe_unused]] static inline VT wh_value_##N(wh_t##N a, size_t i) { \
@@ -952,8 +1303,7 @@ typedef struct { uint64_t first, len; } wh_run;
             if (differ == 0) { \
                 if (a.len > 0) { \
                     wh_table *r = (wh_table *)a.room, *q = (wh_table *)s.room; \
-                    r->like = s.items; \
-                    r->likes = a.len; \
+                    wh_alike(a.room, s.items, a.len); \
                     if (WH_NUMBERS(VT)) r->least = least, r->leasts = a.len; \
                     if (runs == 0 && r->run < a.len) r->run = a.len; \
                     if (runs == 0 && q->run < a.len) q->run = a.len; \
@@ -1016,6 +1366,7 @@ typedef struct { uint64_t first, len; } wh_run;
         if (i == a.len) return wh_push_##N(a, x); \
         wh_int *value = &((wh_p##N *)a.items)[i].value; \
         *value = wh_add(*value, x.value); \
+        a.room->at = wh_here.at; \
         return a; \
     }
 
@@ -1053,6 +1404,7 @@ typedef struct { uint64_t first, len; } wh_run;
         wh_room *room; \
         wh_int *items = wh_items_##N(len, len, &room); \
         for (size_t i = 0; i < len; i++) items[i] = wh_small(s[i]); \
+        room->at = wh_here.at; \
         return (wh_bytes){ len, items, room }; \
     } \
     [[maybe_unused]] static bool wh_read_##N(const char *s, wh_t##N *out) { \

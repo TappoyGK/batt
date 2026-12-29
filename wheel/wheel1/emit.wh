@@ -18,6 +18,7 @@ record Target {
     at: names.Place
     args: Seq[names.Term]
     label: Text
+    takes: Seq[names.Term]
 }
 
 record Goal {
@@ -38,6 +39,19 @@ record Context {
     tested: Seq[code.Value]        // 後の計算が兼ねるので、普段の形では調べない非負の値
     places: Seq[Found]
     near: Seq[ℕ]                   // 作った関数の中だけで使う、関数の値の変数
+    steady: Set[ℕ]                 // 繰り返しても変わらない仮引数。関数が始まる前の値なので、移さない
+    live: Seq[Held]                // 今の命令より前に決まった、仮引数と変数と出口
+    later: Set[ℕ]                  // そのうち、今の枝を抜けた後で使うもの
+    clears: Bool                   // 呼び出しの前に片付けてよい所か。ループの中では、作りかけの値があるので片付けない
+    made: Bool                     // 今の命令より前に、ほかの呼び出しがあるか
+    keeps: Text                    // 関数を出るときに残す値の型の key。空なら領域を返さない
+}
+
+// ty は値の型。exit なら、その値を渡す出口
+record Held {
+    id: ℕ
+    ty: names.Term
+    exit: Bool
 }
 
 // ループの前か初めに求めた、キーの位置。run なら、name は集合か写像の初めの続き番号で、キーはどれでもよい。
@@ -92,7 +106,7 @@ fn contextOf(l: layout.Layout, all: Seq[code.Function], sought: Seq[Goal]): Cont
 {
     Context {
         plan ≔ l, targets ≔ targetsFrom(all, 0, []), params ≔ [], label ≔ "", hashed ≔ hashedFrom(l, l.kinds, ∅), sought ≔ sought
-        outside ≔ false, quick ≔ false, flat ≔ false, tested ≔ [], places ≔ [], near ≔ []
+        outside ≔ false, quick ≔ false, flat ≔ false, tested ≔ [], places ≔ [], near ≔ [], steady ≔ ∅, live ≔ [], later ≔ ∅, clears ≔ false, made ≔ false, keeps ≔ ""
     }
 }
 
@@ -121,11 +135,11 @@ fn targetsFrom(xs: Seq[code.Function], i: ℕ, out: Seq[Target]): Seq[Target]
     if i ∉ indices(xs) then out
     else
         let label: Text ≔ "f" ++ spelling.decimal(i)
-        targetsFrom(xs, i + 1, publicFrom(xs[i], label, out ++ [Target { at ≔ xs[i].at, args ≔ xs[i].args, label ≔ label }]))
+        targetsFrom(xs, i + 1, publicFrom(xs[i], label, out ++ [Target { at ≔ xs[i].at, args ≔ xs[i].args, label ≔ label, takes ≔ slotTypes(xs[i].params) }]))
 }
 
 fn publicFrom(f: code.Function, label: Text, out: Seq[Target]): Seq[Target]
-≔ seqs.fold(f.public, out, (out, x) ↦ out ++ [Target { at ≔ x, args ≔ f.args, label ≔ label }])
+≔ seqs.fold(f.public, out, (out, x) ↦ out ++ [Target { at ≔ x, args ≔ f.args, label ≔ label, takes ≔ slotTypes(f.params) }])
 
 fn targetOf(xs: Seq[Target], at: names.Place, args: Seq[names.Term], i: ℕ): Text
 {
@@ -329,15 +343,17 @@ fn closure(c: Context, n: Text, label: Text, ty: names.Term, params: Seq[code.Sl
     let all: ℕ ≔ ∑(i ∈ indices(params)) 1
     let held: Seq[names.Term] ≔ [params[i].ty | i ∈ indices(params) ∧ i + own < all]
     let kind: Text ≔ typeOf(c, ty)
-    let first: Text ≔ if 0 ∈ indices(held) then line(out ++ "\n", 0, "typedef struct { " ++ slotsFrom(c, held, 0, "") ++ "} wh_kept_" ++ n ++ ";") else out ++ "\n"
+    let first: Text ≔ if 0 ∈ indices(held) then line(out ++ "\n", 0, "typedef struct { wh_env env; " ++ slotsFrom(c, held, 0, "") ++ "} wh_kept_" ++ n ++ ";") else out ++ "\n"
     let head: Text ≔ line(first, 0, "static " ++ exitOf(c, x.returned) ++ " wh_apply_" ++ n ++ "([[maybe_unused]] const void *env" ++ slotted(c, x.values, "x", 0, holding(x.effects, 0, "")) ++ ") {")
     let run: Text ≔ line(line(head, 1, "return " ++ label ++ "(" ++ listed("x", x.values, 0, listed("((const wh_kept_" ++ n ++ " *)env)->p", held, 0, listed("h", x.effects, 0, ""))) ++ ");"), 0, "}")
     let given: Text ≔ if 0 ∈ indices(held) then slotted(c, held, "x", 0, "") else ""
-    let bind: Text ≔ line(run, 0, "[[maybe_unused]] static " ++ kind ++ " wh_bind_" ++ n ++ "(" ++ trimmed(given) ++ ") {")
+    let mover: Text ≔ if areFlat(c.plan, held) then "nullptr" else "wh_moves_kept_" ++ n
+    let ready: Text ≔ if areFlat(c.plan, held) then run else moverOf(c, "kept_" ++ n, "wh_kept_" ++ n, held, run)
+    let bind: Text ≔ line(ready, 0, "[[maybe_unused]] static " ++ kind ++ " wh_bind_" ++ n ++ "(" ++ trimmed(given) ++ ") {")
     let made: Text ≔ if 0 ∉ indices(held) then line(bind, 1, "return (" ++ kind ++ "){ (void (*)(void))wh_apply_" ++ n ++ ", nullptr };")
         else
             let room: Text ≔ line(bind, 1, "wh_kept_" ++ n ++ " *env = wh_alloc(sizeof *env);")
-            line(line(room, 1, "*env = (wh_kept_" ++ n ++ "){ " ++ listed("x", held, 0, "") ++ " };"), 1, "return (" ++ kind ++ "){ (void (*)(void))wh_apply_" ++ n ++ ", env };")
+            line(line(room, 1, "*env = (wh_kept_" ++ n ++ "){ { sizeof *env, " ++ mover ++ " }, " ++ listed("x", held, 0, "") ++ " };"), 1, "return (" ++ kind ++ "){ (void (*)(void))wh_apply_" ++ n ++ ", env };")
     line(made, 0, "}")
 }
 
@@ -638,9 +654,9 @@ fn step(c: Context, x: code.Step, d: ℕ, out: Text): Text
             let n: Text ≔ spelling.decimal(slot.id)
             let from: Text ≔ line(planned(c, slot.id, d, out), d, "const " ++ typeOf(c, slot.ty) ++ " b" ++ n ++ " = " ++ value(c, a) ++ ";")
             let start: Text ≔ line(from, d, declared(c, slot) ++ " = " ++ (if own then "b" ++ n else "wh_copy_" ++ key ++ "(b" ++ n ++ ")") ++ ";")
-            let ready: Text ≔ if own then line(start, d, "wh_change(b" ++ n ++ ".room);") else start
+            let ready: Text ≔ line(start, d, "wh_change(" ++ variable(slot.id) ++ ".room);")
             let run: Text ≔ line(ready, d, "const wh_run s" ++ n ++ " = wh_run_" ++ key ++ "(b" ++ n ++ ");")
-            spread(c, slot, op, r, d, run)
+            line(spread(c, slot, op, r, d, run), d, "wh_filled(" ++ variable(slot.id) ++ ".room);")
         code.Keep(n, kind, a, at) ↦
             let broken: Text ≔ if kind = "pre" then "!" ++ value(c, a) else if kind = "post" then exit(n) ++ ".defined && !" ++ value(c, a)
                 else exit(n) ++ "." ++ kind ++ " != " ++ value(c, a)
@@ -975,9 +991,9 @@ fn loop(whole: Context, slot: code.Slot, kind: Text, ty: names.Term, range: code
             let one: Text ≔ if kind = "Seq" then x else "(wh_p" ++ key ++ "){ " ++ x ++ " }"
             let filled: Text ≔ line(line(body, d + 1, "w" ++ n ++ "[" ++ index ++ "] = " ++ one ++ ";"), d, "}")
             let told: Text ≔ if kind = "Seq" ∨ part ≠ "" ∨ ¬startsWith(xs, code.Variable(item.id)) then filled
-                else line(filled, d, "if (m" ++ n ++ " != nullptr) " ++ (if positions = "" then "((wh_table *)m" ++ n ++ ")->like = r" ++ n ++ ".items, ((wh_table *)m" ++ n ++ ")->likes = r" ++ n ++ ".len;"
+                else line(filled, d, "if (m" ++ n ++ " != nullptr) " ++ (if positions = "" then "wh_alike(m" ++ n ++ ", r" ++ n ++ ".items, r" ++ n ++ ".len);"
                     else "((wh_table *)m" ++ n ++ ")->run = r" ++ n ++ ".len;"))
-            line(told, d, to ++ " = (" ++ typeOf(c, slot.ty) ++ "){ r" ++ n ++ ".len, w" ++ n ++ ", m" ++ n ++ " };")
+            line(line(told, d, "wh_filled(m" ++ n ++ ");"), d, to ++ " = (" ++ typeOf(c, slot.ty) ++ "){ r" ++ n ++ ".len, w" ++ n ++ ", m" ++ n ++ " };")
         else line(line(body, d + 1, gathered(key, kind, to, variable(item.id), index, x)), d, "}")
 }
 
@@ -1118,23 +1134,281 @@ fn declared(c: Context, slot: code.Slot): Text
 fn absentFrom(c: Context, n: ℕ, xs: Seq[code.Block], d: ℕ, out: Text): Text
 ≔ seqs.fold(xs, out, (out, x) ↦ line(block(c, x, d + 1, line(out, d, "if (!" ++ exit(n) ++ ".defined) {")), d, "}"))
 
+// 最後の呼び出しの後に使うものはない。領域が増えていれば、実引数だけを残して返してから呼ぶ。
+fn lastCall(c: Context, b: code.Block, d: ℕ, out: Text): Text
+{
+    let xs: Seq[code.Step] ≔ b.steps
+    let k: ℕ ≔ ∑(i ∈ indices(xs)) 1
+    if k = 0 then out
+    else
+        let start: Text ≔ along(c, b, 0, k − 1, d, out)
+        let plain: Text ≔ step(c, xs[k − 1], d, start)
+        match xs[k − 1] {
+            code.Call(_, target, types, entities, args) ↦
+                let applied: Bool ≔ target = walk.applied()
+                let takes: Seq[names.Term] ≔ if ¬applied then takesOf(c.targets, target, types)
+                    else if 0 ∈ indices(types) then [types[0]] ++ layout.functionOf(types[0]).values else []
+                let fits: Bool ≔ (∑(i ∈ indices(takes)) 1) = (∑(i ∈ indices(args)) 1)
+                // この関数の変数に置いた関数の値は、中身を移せない。
+                if ¬fits ∨ areFlat(c.plan, takes) ∨ seqs.any(c.near, n ↦ seqs.any(args, x ↦ walk.valueUses(x, n))) then plain
+                else
+                    let open: Text ≔ line(start, d, "if (wh_is_full(wh_from)) {")
+                    let given: Text ≔ seqs.fold([i | i ∈ indices(args)], open, (out, i) ↦ if i ∈ indices(args) ∧ i ∈ indices(takes) then line(out, d + 1, typeOf(c, takes[i]) ++ " a" ++ spelling.decimal(i) ++ " = " ++ value(c, args[i]) ++ ";") else out)
+                    let ready: Text ≔ line(given, d + 1, "wh_open(wh_from); " ++ partsMoved(c, "a", takes, 0, "") ++ "wh_close();")
+                    let called: Text ≔ if applied then "((" ++ (if 0 ∈ indices(types) then runType(c, types[0]) else "") ++ ")a0.run)(" else targetOf(c.targets, target, types, 0) ++ (if isHanded(args, 0) then "own(" else "(")
+                    let first: Text ≔ entitiesFrom(entities, if applied then "a0.env" else "")
+                    let rest: Text ≔ seqs.fold([i | i ∈ indices(args) ∧ (¬applied ∨ i > 0)], first, (out, i) ↦ out ++ (if out = "" then "" else ", ") ++ "a" ++ spelling.decimal(i))
+                    step(c, xs[k − 1], d, line(line(ready, d + 1, "return " ++ called ++ rest ++ ");"), d, "}"))
+            _ ↦ plain
+        }
+}
+
+fn takesOf(xs: Seq[Target], at: names.Place, args: Seq[names.Term]): Seq[names.Term]
+≔ if let x: Target ≔ seqs.first(xs, x ↦ x.at = at ∧ names.allSame(x.args, args)) then x.takes else []
+
+fn endsWithCall(xs: Seq[code.Step], n: ℕ): Bool
+{
+    let k: ℕ ≔ ∑(i ∈ indices(xs)) 1
+    if k = 0 then false
+    else match xs[k − 1] {
+        code.Call(slot, _, _, _, _) ↦ slot.id = n
+        _ ↦ false
+    }
+}
+
+// k 番の仮引数を、同じ値のまま渡して繰り返すか
+fn isSteady(b: code.Block, k: ℕ, id: ℕ): Bool
+≔ seqs.all(b.steps, x ↦ staysIn(x, k, id)) ∧ (match b.end {
+    code.Return(_) ↦ true
+    code.Again(_, xs) ↦ if k ∈ indices(xs) then xs[k] = code.Variable(id) else false
+    code.Branch(_, yes, no) ↦ isSteady(yes, k, id) ∧ isSteady(no, k, id)
+})
+
+// 途中で終わる枝の中にも、繰り返しがある。
+fn staysIn(x: code.Step, k: ℕ, id: ℕ): Bool
+{
+    match x {
+        code.Leave(_, b) ↦ isSteady(b, k, id)
+        code.Take(_, _, absent) ↦ seqs.all(absent, b ↦ isSteady(b, k, id))
+        _ ↦ true
+    }
+}
+
+// 呼び出しを含む関数と、値を作りながら繰り返す関数だけが、領域を返す。ほかの関数が使う量は、値の大きさで決まる。
+fn needsStart(b: code.Block): Bool
+≔ blockMakes(b, false) ∨ (repeats(b) ∧ blockMakes(b, true))
+
+// values なら、値を作ることも数える。
+fn blockMakes(b: code.Block, values: Bool): Bool
+{
+    if seqs.any(b.steps, x ↦ stepMakes(x, values)) then true
+    else match b.end {
+        code.Return(_) ↦ false
+        code.Again(_, xs) ↦ values ∧ seqs.any(xs, x ↦ valueMakes(x))
+        code.Branch(a, yes, no) ↦ (values ∧ valueMakes(a)) ∨ blockMakes(yes, values) ∨ blockMakes(no, values)
+    }
+}
+
+fn stepMakes(x: code.Step, values: Bool): Bool
+{
+    match x {
+        code.Call(_, _, _, _, _) ↦ true
+        code.Set(_, a) ↦ values ∧ valueMakes(a)
+        code.Bear(_) ↦ false
+        code.Pick(_, a, yes, no) ↦ (values ∧ valueMakes(a)) ∨ sideMakes(yes, values) ∨ sideMakes(no, values)
+        code.Leave(a, b) ↦ (values ∧ valueMakes(a)) ∨ blockMakes(b, values)
+        code.Take(_, _, absent) ↦ seqs.any(absent, y ↦ blockMakes(y, values))
+        code.Make(_, a, xs) ↦ values ∧ seqs.any([a] ++ xs, y ↦ valueMakes(y))
+        code.Loop(_, kind, _, a, _, inner, xs) ↦ seqs.any(inner, y ↦ stepMakes(y, values)) ∨ (values ∧ (kind ∉ {"∀", "∃"} ∨ seqs.any([a] ++ xs, y ↦ valueMakes(y))))
+        code.Here(_, _) ↦ false
+        _ ↦ values
+    }
+}
+
+fn sideMakes(x: code.Side, values: Bool): Bool
+≔ (values ∧ valueMakes(x.value)) ∨ seqs.any(x.steps, y ↦ stepMakes(y, values))
+
+// 領域を使うことがあるか。数え上げのような、決まった数との和と差は使わないとみなす。
+fn valueMakes(x: code.Value): Bool
+{
+    let own: Bool ≔ match x {
+        code.Operation(w, _, a, b) ↦ w ∉ {"=", "≠", "<", "≤", ">", "≥", "∧", "∨", "⇒", "⇔", "∈", "∉"} ∧ ¬(w ∈ {"+", "−", "∸"} ∧ (isWritten(a) ∨ isWritten(b)))
+        code.Items(_, xs) ↦ 0 ∈ indices(xs)
+        code.CaseValue(_, _, xs) ↦ 0 ∈ indices(xs)
+        code.Group(_, xs) ↦ 0 ∈ indices(xs)
+        code.KeysOf(_, _) ↦ true
+        code.IndicesOf(_, _) ↦ true
+        code.SubsetsOf(_, _) ↦ true
+        code.Replaced(_, _, _) ↦ true
+        code.Recast(_, _, _) ↦ true
+        code.Closure(_, _, _, xs) ↦ 0 ∈ indices(xs)
+        _ ↦ false
+    }
+    own ∨ seqs.any(walk.childrenOf(x), y ↦ valueMakes(y))
+}
+
+fn isWritten(x: code.Value): Bool
+{
+    match x {
+        code.Integer(_, _) ↦ true
+        _ ↦ false
+    }
+}
+
+// ポインターを含まない値。移すものがない。
+fn isFlat(l: layout.Layout, ty: names.Term): Bool
+{
+    let k: layout.Kind ≔ layout.kindOf(l, ty)
+    if k.key ∈ {"bool", "char", "entity"} then true
+    else match k.form {
+        layout.Members(xs) ↦ areFlat(l, typesOf(xs))
+        layout.Variants(xs) ↦ seqs.all(xs, x ↦ 0 ∉ indices(x.parts))
+        _ ↦ false
+    }
+}
+
+fn areFlat(l: layout.Layout, xs: Seq[names.Term]): Bool
+≔ seqs.all(xs, x ↦ isFlat(l, x))
+
+// 並んだ値を移す関数の名前
+fn moving(c: Context, ty: names.Term): Text
+≔ if isFlat(c.plan, ty) then "nullptr" else "wh_moves_" ++ keyOf(c, ty)
+
+// p0 からの項目を持つ構造体を移す関数
+fn moverOf(c: Context, name: Text, ty: Text, xs: Seq[names.Term], out: Text): Text
+{
+    let start: Text ≔ line(out, 0, "[[maybe_unused]] static void wh_moves_" ++ name ++ "(void *at, size_t count) {")
+    line(line(line(start, 1, ty ++ " *x = at;"), 1, "for (; count-- > 0; x++) { " ++ partsMoved(c, "x->p", xs, 0, "") ++ "}"), 0, "}")
+}
+
+fn partsMoved(c: Context, from: Text, xs: Seq[names.Term], i: ℕ, out: Text): Text
+{
+    if i ∉ indices(xs) then out
+    else partsMoved(c, from, xs, i + 1, if isFlat(c.plan, xs[i]) then out else out ++ "wh_move_" ++ keyOf(c, xs[i]) ++ "(&" ++ from ++ spelling.decimal(i) ++ "); ")
+}
+
+fn moverHeads(c: Context, out: Text): Text
+≔ seqs.fold(c.plan.kinds, out, (out, k) ↦ if ¬k.own then out else
+    line(line(out, 0, "[[maybe_unused]] static void wh_move_" ++ k.key ++ "(wh_t" ++ k.key ++ " *a);"), 0, "[[maybe_unused]] static void wh_moves_" ++ k.key ++ "(void *at, size_t count);"))
+
+// 型ごとに、値の指す先を新しい領域へ移す関数を置く。
+fn movers(c: Context, out: Text): Text
+≔ seqs.fold(c.plan.kinds, if hasAny(c) then line(line(out, 0, "WH_MOVES(any, wh_any)"), 0, "WH_GIVEN(any)") else out, (out, k) ↦ if ¬k.own then out else mover(c, k, out))
+
+fn mover(c: Context, k: layout.Kind, out: Text): Text
+{
+    let ty: Text ≔ "wh_t" ++ k.key
+    let head: Text ≔ "[[maybe_unused]] static void wh_move_" ++ k.key ++ "([[maybe_unused]] " ++ ty ++ " *a) {"
+    let one: Text ≔ match k.form {
+        layout.Items(item) ↦ line(out, 0, "WH_MOVE_ITEMS(" ++ k.key ++ ", " ++ typeOf(c, item) ++ ", false, " ++ moving(c, item) ++ ")")
+        layout.Elements(item) ↦ line(out, 0, "WH_MOVE_ITEMS(" ++ k.key ++ ", " ++ typeOf(c, item) ++ ", true, " ++ moving(c, item) ++ ")")
+        layout.Pairs(key, item) ↦
+            let some: Seq[names.Term] ≔ [key, item]
+            let pair: Text ≔ "wh_p" ++ k.key
+            let start: Text ≔ if areFlat(c.plan, some) then out
+                else
+                    let first: Text ≔ line(line(out, 0, "static void wh_moves_p" ++ k.key ++ "(void *at, size_t count) {"), 1, pair ++ " *x = at;")
+                    let moves: Text ≔ (if isFlat(c.plan, key) then "" else "wh_move_" ++ keyOf(c, key) ++ "(&x->key); ") ++ (if isFlat(c.plan, item) then "" else "wh_move_" ++ keyOf(c, item) ++ "(&x->value); ")
+                    line(line(first, 1, "for (; count-- > 0; x++) { " ++ moves ++ "}"), 0, "}")
+            line(start, 0, "WH_MOVE_ITEMS(" ++ k.key ++ ", " ++ pair ++ ", true, " ++ (if areFlat(c.plan, some) then "nullptr" else "wh_moves_p" ++ k.key) ++ ")")
+        layout.Members(xs) ↦ line(line(line(out, 0, head), 1, partsMoved(c, "a->p", typesOf(xs), 0, "")), 0, "}")
+        layout.Variants(xs) ↦
+            let payloads: Text ≔ seqs.fold([i | i ∈ indices(xs)], out, (out, i) ↦
+                if i ∉ indices(xs) ∨ areFlat(c.plan, xs[i].parts) then out
+                else moverOf(c, k.key ++ "_" ++ spelling.decimal(i), ty ++ "_" ++ spelling.decimal(i), xs[i].parts, out))
+            let cases: Text ≔ seqs.fold([i | i ∈ indices(xs)], line(payloads, 0, head), (out, i) ↦
+                if i ∉ indices(xs) ∨ 0 ∉ indices(xs[i].parts) then out
+                else
+                    let part: Text ≔ k.key ++ "_" ++ spelling.decimal(i)
+                    line(out, 1, "if (a->which == " ++ spelling.decimal(i) ++ ") a->parts = wh_move_one(a->parts, sizeof(wh_t" ++ part ++ "), " ++ (if areFlat(c.plan, xs[i].parts) then "nullptr" else "wh_moves_" ++ part) ++ ");"))
+            line(cases, 0, "}")
+        layout.Function ↦ line(out, 0, "WH_MOVE_RUN(" ++ k.key ++ ")")
+        _ ↦ line(line(out, 0, head), 0, "}")
+    }
+    line(line(one, 0, "WH_MOVES(" ++ k.key ++ ", " ++ ty ++ ")"), 0, "WH_GIVEN(" ++ k.key ++ ")")
+}
+
 fn side(c: Context, x: code.Side, to: Text, d: ℕ, out: Text): Text
 {
-    line(stepsFrom(c, x.steps, d, out), d, to ++ " = " ++ value(c, x.value) ++ ";")
+    // 値を最後に使う本体とみなす。
+    let b: code.Block ≔ code.Block { steps ≔ x.steps, end ≔ code.Again([], [x.value]) }
+    line(along(c, b, 0, ∑(i ∈ indices(x.steps)) 1, d, out), d, to ++ " = " ++ value(c, x.value) ++ ";")
+}
+
+// 本体の i 番から size 番の前までの命令。呼び出しの前には、使い終わった値を片付ける。
+fn along(c: Context, b: code.Block, i: ℕ, size: ℕ, d: ℕ, out: Text): Text
+{
+    if i ≥ size ∨ i ∉ indices(b.steps) then out
+    else
+        let x: code.Step ≔ b.steps[i]
+        let inside: Context ≔ match x {
+            code.Pick(_, _, _, _) ↦ if c.clears then c with { later ≔ { c.live[k].id | k ∈ indices(c.live) ∧ isLater(c, b, i + 1, c.live[k].id) } } else c
+            code.Loop(_, _, _, _, _, _, _) ↦ c with { clears ≔ false }
+            _ ↦ c
+        }
+        let text: Text ≔ step(inside, x, d, cleared(c, b, i, d, out))
+        along(if c.clears then c with { live ≔ c.live ++ heldBy(x), made ≔ c.made ∨ stepMakes(x, false) } else c, b, i + 1, size, d, text)
+}
+
+fn isLater(c: Context, b: code.Block, i: ℕ, id: ℕ): Bool
+≔ id ∈ c.later ∨ walk.laterUses(b, i, id)
+
+fn heldBy(x: code.Step): Seq[Held]
+{
+    match x {
+        code.Call(slot, _, _, _, _) ↦ [Held { id ≔ slot.id, ty ≔ slot.ty, exit ≔ true }]
+        code.Make(slot, _, _) ↦ [Held { id ≔ slot.id, ty ≔ slot.ty, exit ≔ true }]
+        code.Set(slot, _) ↦ variableOf(slot)
+        code.Take(_, slot, _) ↦ variableOf(slot)
+        code.Loop(slot, _, _, _, _, _, _) ↦ variableOf(slot)
+        code.Tally(slot, _) ↦ variableOf(slot)
+        code.Spread(slot, _, _, _, _) ↦ variableOf(slot)
+        code.Pick(slot, _, _, _) ↦ if let ty: names.Term ≔ layout.exitOf(slot.ty) then [Held { id ≔ slot.id, ty ≔ ty, exit ≔ true }] else variableOf(slot)
+        _ ↦ []
+    }
+}
+
+fn variableOf(x: code.Slot): Seq[Held]
+≔ [Held { id ≔ x.id, ty ≔ x.ty, exit ≔ false }]
+
+fn cleared(c: Context, b: code.Block, i: ℕ, d: ℕ, out: Text): Text
+{
+    let calls: Bool ≔ if i ∈ indices(b.steps) then (match b.steps[i] {
+        code.Call(_, _, _, _, _) ↦ true
+        _ ↦ false
+    }) else false
+    if ¬calls ∨ ¬c.clears ∨ ¬c.made ∨ c.keeps = "" then out
+    else
+        let kept: Seq[Held] ≔ seqs.keep(c.live, h ↦ h.id ∉ c.steady ∧ isLater(c, b, i, h.id))
+        // この関数の変数に置いた関数の値は、中身を移せない。
+        if seqs.any(kept, h ↦ seqs.any(c.near, n ↦ n = h.id)) then out
+        else
+            let moves: Text ≔ seqs.fold(kept, "", (out, h) ↦ if isFlat(c.plan, h.ty) then out
+                else out ++ (if h.exit then "WH_MOVED_EXIT(" else "WH_MOVED(") ++ keyOf(c, h.ty) ++ ", " ++ (if h.exit then exit(h.id) else variable(h.id)) ++ ") ")
+            line(out, d, "WH_CLEAR(" ++ moves ++ ");")
 }
 
 fn block(c: Context, b: code.Block, d: ℕ, out: Text): Text
 {
-    let start: Text ≔ stepsFrom(c, b.steps, d, out)
+    let size: ℕ ≔ ∑(i ∈ indices(b.steps)) 1
+    let start: Text ≔ match b.end {
+        code.Return(n) ↦ if c.keeps ≠ "" ∧ endsWithCall(b.steps, n) then lastCall(c, b, d, out) else along(c, b, 0, size, d, out)
+        _ ↦ along(c, b, 0, size, d, out)
+    }
     match b.end {
-        code.Return(n) ↦ line(start, d, "return " ++ exit(n) ++ ";")
+        // 最後の呼び出しの結果をそのまま返すなら、呼び先が既に片付けている。
+        code.Return(n) ↦ line(start, d, if c.keeps = "" ∨ endsWithCall(b.steps, n) then "return " ++ exit(n) ++ ";" else "WH_GIVE(" ++ exit(n) ++ ", " ++ c.keeps ++ ");")
         code.Again(entities, args) ↦
             // すべて計算してから置き換える。
             let given: Text ≔ givenFrom(c, args, d + 1, 0, movedFrom(entities, false, d + 1, 0, line(start, d, "{")))
-            line(line(replacedFrom(c.params, d + 1, 0, movedFrom(entities, true, d + 1, 0, given)), d + 1, "continue;"), d, "}")
+            let ready: Text ≔ replacedFrom(c.params, d + 1, 0, movedFrom(entities, true, d + 1, 0, given))
+            let moves: Text ≔ seqs.fold(c.params, "", (out, x) ↦ if isFlat(c.plan, x.ty) ∨ x.id ∈ c.steady then out else out ++ "WH_MOVED(" ++ keyOf(c, x.ty) ++ ", " ++ variable(x.id) ++ ") ")
+            line(line(if c.keeps = "" then ready else line(ready, d + 1, "WH_AGAIN(" ++ moves ++ ");"), d + 1, "continue;"), d, "}")
         code.Branch(a, yes, no) ↦
-            let first: Text ≔ block(c, yes, d + 1, line(start, d, "if (" ++ value(c, a) ++ ") {"))
-            line(block(c, no, d + 1, line(first, d, "} else {")), d, "}")
+            // 枝の中では、ここまでに決めた変数も残す。
+            let inside: Context ≔ if c.clears then c with { live ≔ seqs.fold(b.steps, c.live, (out, x) ↦ out ++ heldBy(x)), made ≔ c.made ∨ seqs.any(b.steps, x ↦ stepMakes(x, false)) } else c
+            let first: Text ≔ block(inside, yes, d + 1, line(start, d, "if (" ++ value(c, a) ++ ") {"))
+            line(block(inside, no, d + 1, line(first, d, "} else {")), d, "}")
     }
 }
 
@@ -1179,7 +1453,8 @@ fn repeats(b: code.Block): Bool
 // own は、引数を引き継ぐ別の本体の名前に付く。
 fn head(c: Context, f: code.Function, i: ℕ, own: Text): Text
 {
-    "[[maybe_unused]] static " ++ exitOf(c, f.returns) ++ " f" ++ spelling.decimal(i) ++ own ++ "(" ++ paramsFrom(c, f.params, holdersFrom(f.entities, 0, "")) ++ ")"
+    // inline は、片付けの判定が入っても小さい関数を展開させるため
+    "[[maybe_unused]] static inline " ++ exitOf(c, f.returns) ++ " f" ++ spelling.decimal(i) ++ own ++ "(" ++ paramsFrom(c, f.params, holdersFrom(f.entities, 0, "")) ++ ")"
 }
 
 fn paramsFrom(c: Context, xs: Seq[code.Slot], out: Text): Text
@@ -1211,7 +1486,7 @@ fn nearby(c: Context, slot: code.Slot, x: code.Value, xs: Seq[code.Value], d: �
 {
     let n: Text ≔ spelling.decimal(closureAt(c.plan.closures, x))
     let own: Text ≔ "kept" ++ spelling.decimal(slot.id)
-    let first: Text ≔ line(out, d, "const wh_kept_" ++ n ++ " " ++ own ++ " = { " ++ valuesFrom(c, xs, "") ++ " };")
+    let first: Text ≔ line(out, d, "const wh_kept_" ++ n ++ " " ++ own ++ " = { .env = {}, " ++ valuesFrom(c, xs, "") ++ " };")
     line(first, d, declared(c, slot) ++ " = { (void (*)(void))wh_apply_" ++ n ++ ", &" ++ own ++ " };")
 }
 
@@ -1367,9 +1642,11 @@ fn marked(b: code.Block, d: ℕ, out: Text): Text
 
 fn bodyOf(whole: Context, f: code.Function, b: code.Block, i: ℕ, own: Text, out: Text): Text
 {
-    let c: Context ≔ labelled(whole, "f" ++ spelling.decimal(i) ++ own)
+    let c: Context ≔ labelled(whole, "f" ++ spelling.decimal(i) ++ own) with { keeps ≔ if needsStart(b) then keyOf(whole, f.returns) else "", steady ≔ { f.params[k].id | k ∈ indices(f.params) ∧ isSteady(b, k, f.params[k].id) },
+        live ≔ seqs.map(f.params, x ↦ Held { id ≔ x.id, ty ≔ x.ty, exit ≔ false }), clears ≔ true }
     let named: Text ≔ if f.opens then own ++ "tx" else own
-    let start: Text ≔ line(out ++ "\n", 0, head(c, f with { entities ≔ startedAll(f) }, i, named) ++ " {")
+    let first: Text ≔ line(out ++ "\n", 0, head(c, f with { entities ≔ startedAll(f) }, i, named) ++ " {")
+    let start: Text ≔ if c.keeps = "" then first else line(first, 1, "[[maybe_unused]] wh_start wh_from = wh_mark();")
     let body: Text ≔ if repeats(b) then line(block(c, b, 2, marked(b, 2, line(start, 1, "for (;;) {"))), 1, "}") else block(c, b, 1, marked(b, 1, start))
     let end: Text ≔ line(body, 0, "}")
     if f.opens then transactionOf(c, f, i, own, end) else end
@@ -1519,8 +1796,8 @@ fn payloadsFrom(c: Context, xs: Seq[layout.Variant], key: Text, i: ℕ, out: Tex
 
 fn defineTypes(c: Context, out: Text): Text
 {
-    let heads: Text ≔ derivedHeads(c, 0, recastHeads(c, prototypesFrom(c, c.plan.kinds, 0, out)))
-    recastsFrom(c, boxesFrom(c, definedFrom(c, c.plan.kinds, 0, heads)))
+    let heads: Text ≔ derivedHeads(c, 0, recastHeads(c, prototypesFrom(c, c.plan.kinds, 0, moverHeads(c, out))))
+    recastsFrom(c, boxesFrom(c, movers(c, definedFrom(c, c.plan.kinds, 0, heads))))
 }
 
 // 型引数が伸びる関数と型の、共通の表し方
@@ -1530,11 +1807,13 @@ fn hasAny(c: Context): Bool
 
 // 値は変わらないので、中身を指すだけでよい。
 fn anyHead(): Text
-≔ "typedef struct { bool (*equal)(const void *, const void *); uint64_t (*hash)(const void *); void (*print)(const void *); } wh_info;\n"
+≔ "typedef struct { bool (*equal)(const void *, const void *); uint64_t (*hash)(const void *); void (*print)(const void *); size_t size; wh_mover how; } wh_info;\n"
     ++ "typedef struct { const wh_info *info; const void *cell; } wh_any;\n"
     ++ "[[maybe_unused]] static bool wh_equal_any(wh_any a, wh_any b) { return a.info->equal(a.cell, b.cell); }\n"
     ++ "[[maybe_unused]] static uint64_t wh_hash_any(wh_any a) { return a.info->hash(a.cell); }\n"
     ++ "[[maybe_unused]] static void wh_print_any(wh_any a) { a.info->print(a.cell); }\n"
+    ++ "[[maybe_unused]] static void wh_move_any(wh_any *a) { if (a->cell != nullptr) a->cell = wh_move_one(a->cell, a->info->size, a->info->how); }\n"
+    ++ "[[maybe_unused]] static void wh_moves_any(void *at, size_t count);\n"
 
 // any の中身になる型ごとの操作
 fn boxesFrom(c: Context, out: Text): Text
@@ -1545,7 +1824,7 @@ fn boxesFrom(c: Context, out: Text): Text
     let print: Text ≔ line(equal, 0, "static void wh_show_" ++ key ++ "(const void *a) { wh_print_" ++ key ++ cell ++ "a); }")
     let isHashed: Bool ≔ uniform.anything() ∈ c.hashed ∧ ¬holdsFunction(c.plan, [ty], 0)
     let hash: Text ≔ if isHashed then line(print, 0, "static uint64_t wh_code_" ++ key ++ "(const void *a) { return wh_hash_" ++ key ++ cell ++ "a); }") else print
-    line(hash, 0, "static const wh_info wh_info_" ++ key ++ " = { wh_same_" ++ key ++ ", " ++ (if isHashed then "wh_code_" ++ key else "nullptr") ++ ", wh_show_" ++ key ++ " };")
+    line(hash, 0, "static const wh_info wh_info_" ++ key ++ " = { wh_same_" ++ key ++ ", " ++ (if isHashed then "wh_code_" ++ key else "nullptr") ++ ", wh_show_" ++ key ++ ", sizeof(" ++ typeOf(c, ty) ++ "), " ++ moving(c, ty) ++ " };")
 )
 
 fn recast(c: Context, from: names.Term, to: names.Term, x: Text): Text
@@ -1569,9 +1848,10 @@ fn passed(c: Context, a: layout.Kind, b: layout.Kind, out: Text, head: Bool): Te
         let from: layout.Shape ≔ layout.functionOf(a.ty)
         let to: layout.Shape ≔ layout.functionOf(b.ty)
         let start: Text ≔ "static " ++ exitOf(c, to.returned) ++ " " ++ passName(a, b) ++ "(const void *env" ++ slotted(c, to.values, "p", 0, holding(to.effects, 0, "")) ++ ")"
-        if head then line(out, 0, start ++ ";")
+        let kept: Text ≔ "wh_kept_" ++ a.key ++ "_" ++ b.key
+        if head then line(line(out, 0, "typedef struct { wh_env env; " ++ typeOf(c, a.ty) ++ " p0; } " ++ kept ++ ";"), 0, start ++ ";")
         else
-            let inner: Text ≔ line(line(out, 0, start ++ " {"), 1, "const " ++ typeOf(c, a.ty) ++ " *f = env;")
+            let inner: Text ≔ line(line(moverOf(c, "kept_" ++ a.key ++ "_" ++ b.key, kept, [a.ty], out), 0, start ++ " {"), 1, "const " ++ typeOf(c, a.ty) ++ " *f = &((const " ++ kept ++ " *)env)->p0;")
             let given: Text ≔ recastAll(c, to.values, from.values, "")
             let call: Text ≔ line(inner, 1, exitOf(c, from.returned) ++ " e = ((" ++ runType(c, a.ty) ++ ")f->run)(" ++ listed("h", to.effects, 0, "f->env") ++ (if given = "" then "" else ", ") ++ given ++ ");")
             let made: Text ≔ line(call, 1, exitOf(c, to.returned) ++ " out = { .failed = e.failed, .defined = e.defined };")
@@ -1620,7 +1900,7 @@ fn recastBody(c: Context, x: layout.Recast, out: Text): Text
                     line(line(open, 2, "return wh_case_" ++ b.key ++ "_" ++ n ++ "(" ++ recastAll(c, xs[i].parts, ys[i].parts, "x->") ++ ");"), 1, "}")
             )
             line(cases, 1, "return (" ++ to ++ "){ .which = a.which };")
-        _ ↦ line(line(line(out, 1, typeOf(c, x.from) ++ " *f = wh_alloc(sizeof *f);"), 1, "*f = a;"), 1, "return (" ++ to ++ "){ (void (*)(void))" ++ passName(a, b) ++ ", f };")
+        _ ↦ line(line(line(out, 1, "wh_kept_" ++ a.key ++ "_" ++ b.key ++ " *f = wh_alloc(sizeof *f);"), 1, "*f = (wh_kept_" ++ a.key ++ "_" ++ b.key ++ "){ { sizeof *f, wh_moves_kept_" ++ a.key ++ "_" ++ b.key ++ " }, a };"), 1, "return (" ++ to ++ "){ (void (*)(void))" ++ passName(a, b) ++ ", f };")
     }
 }
 
@@ -3072,7 +3352,8 @@ fn operationOf(c: Context, p: meaning.Program, xs: Seq[names.Term], b: meaning.B
     let absent: Text ≔ if b.optional then start
         else line(start, 1, "if (!r.defined) wh_stop(" ++ spelling.quoted(spelling.moduleOf(b.module) ++ "." ++ b.name ++ " gave no value, but its declaration has no 'or none'") ++ ");")
     let taking: Text ≔ line(absent, 1, exitOf(c, b.returns) ++ " e = { .failed = r.failed, .defined = r.defined };")
-    let taken: Text ≔ line(taking, 1, "if (r.defined) e.value = " ++ carrier(c, p, xs, gives, "wh_in_") ++ "(r.value);")
+    // 値は写したので、提供者が確保した領域は返してよい。
+    let taken: Text ≔ line(line(taking, 1, "if (r.defined) e.value = " ++ carrier(c, p, xs, gives, "wh_in_") ++ "(r.value);"), 1, "wh_taken();")
     let tested: Text ≔ if ¬border.isConditional(p, gives) then taken
         else line(taken, 1, "if (!" ++ fitting(c, b) ++ ") wh_stop(" ++ spelling.quoted(spelling.moduleOf(b.module) ++ "." ++ b.name ++ " gave a value that is not of its declared type") ++ ");")
     line(line(tested, 1, "return e;"), 0, "}")

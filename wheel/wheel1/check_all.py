@@ -46,8 +46,11 @@ def checks(wheel):
     for name in ("types", "pairing", "parser", "lexer"):
         out[f"{name} safe"] = one(name, wheel, *SAFE)
         out[f"{name} -O0"] = one(name, wheel, "-O0")
-    for name in ("search", "descent", "game", "proofs", "endings", "effects", "transactions", "border", "births", "rationals"):
+    for name in ("search", "descent", "game", "proofs", "endings", "effects", "transactions", "border", "births", "rationals", "memory"):
         out[name] = one(name, wheel)
+    # 呼び出しのたびにメモリを片付け、返した所を塗りつぶす
+    for name in ("meaning", "types", "pairing", "parser", "lexer"):
+        out[f"{name} stress"] = one(name, wheel, "-O1", "-DWH_STRESS", "-DWH_PIECES=4096")
     adapter = [sys.executable, "-B", "wheel/wheel1/adapter.py", wheel]
     for flags in (["-O0"], ["-O2"], SAFE):
         out[f"conformance {flags[0]}"] = python("wheel/design/check_conformance.py", *CASES, "--adapter", *adapter, *flags)
