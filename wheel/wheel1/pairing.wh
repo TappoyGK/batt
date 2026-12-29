@@ -217,6 +217,15 @@ fn definitionsIn(s: scope.Scope, i: ℕ, out: Seq[scope.Definition]): Stage
         }
 }
 
+fn methodPos(x: tree.Tree): source.Pos
+    failed ⇔ false
+{
+    match x {
+        tree.Operation(_, t) ↦ t.start
+        _ ↦ posOf(x)
+    }
+}
+
 fn dataPos(d: tree.Tree): source.Pos
     failed ⇔ false
 {
@@ -224,6 +233,7 @@ fn dataPos(d: tree.Tree): source.Pos
         tree.DataType(name, _, _) ↦ name.start
         tree.RecordType(name, _, _) ↦ name.start
         tree.Effect(name, _) ↦ name.start
+        tree.Lasting(name, _) ↦ name.start
         _ ↦ source.start()
     }
 }
@@ -259,7 +269,8 @@ fn routine(s: scope.Scope, definitions: Seq[scope.Definition], d: tree.Tree, out
 {
     match d {
         tree.Routine(head, name, signature, clauses, body) ↦
-            signed(at(s, posOf(name)), definitions, head, nameOf(name), signature, clauses, body, out)
+            // 取引のメソッドは、取引の名前でなく、メソッドの名前の位置で区別する。
+            signed(at(s, if s.file.role = parser.TxFile then methodPos(name) else posOf(name)), definitions, head, nameOf(name), signature, clauses, body, out)
         _ ↦ Routines(out)
     }
 }

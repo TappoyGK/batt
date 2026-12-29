@@ -4,7 +4,6 @@
 
 入力は、wheel/ 以下の全 .wh ファイル、モデル自身の検査が読む全入力、それらの字句を無作為に
 消す、重ねる、入れ替える、置き換える変形。木に残る字句は、綴りと位置をソースとも比べる。
-wheel1 がまだ読まない .tx.wh は除き、tx のあるファイルの食い違いは数だけを示す。
 """
 import amount
 from amount import CORES, QUICK, many, module
@@ -30,7 +29,7 @@ import check_expressions as expressions  # noqa: E402
 from check_lexical import Invalid, scan  # noqa: E402
 
 ROLES = {".spec.wh": "Header", ".wh": "Implementation", ".entry.wh": "Entry", ".platform.wh": "Platform",
-         ".effect.wh": "EffectFile"}
+         ".effect.wh": "EffectFile", ".tx.wh": "TxFile"}
 HEADS = {"Fn": "fn", "ImplFn": "impl fn", "Proof": "proof", "ImplProof": "impl proof", "EntryFn": "entry fn",
          "OperationFn": "operation"}
 WORD = re.compile(r'\s*("(?:[^"\\]|\\.)*"|[^\W\d]\w*|\d+(?:\.\d+)?|[()\[\]{},≔÷])')
@@ -168,8 +167,10 @@ def tree(node):
             return ("match", tree(x), *many(arms))
         case ("Arm" | "Pair", x, y):
             return ("↦", tree(x), tree(y))
-        case ("Transaction", b):
-            return ("tx", tree(b))
+        case ("Transaction", _, x, y, b):
+            return ("transaction", tree(x), tree(y), tree(b))
+        case ("Active", x):
+            return ("active", tree(x))
         case ("Created" | "Fresh", x):
             return (node[0].lower(), tree(x))
         case ("Tuple" | "Set" | "Map", xs):
@@ -215,6 +216,8 @@ def declaration(node):
             return ("record", spelling(name), (many(generics), many(members)), (), ())
         case ("DataType", name, generics, x):
             return ("type", spelling(name), (many(generics), tree(x)), (), ())
+        case ("Lasting", name, states):
+            return ("tx", spelling(name), many(states), (), ())
         case ("Effect", name, states):
             return ("effect", spelling(name), many(states), (), ())
         case ("Routine", (head,), name, s, cs, bodies):
@@ -383,16 +386,13 @@ def main():
     different = [(i, a, b) for i, (a, b) in zip(inputs, results) if a != b]
     moved = [x for x in different if x[1][0] == x[2][0] == "error" and same_error(*x[0], x[1][1])]
     different = [x for x in different if x not in moved]
-    # tx の新しい構文はまだ読まず、前の構文を読む。型検査で未対応になる。
-    later = [x for x in different if re.search(rb"\btx\b", x[0][1])]
-    different = [x for x in different if x not in later]
     for (role, raw), a, b in different[:5]:
         print(f"--- {role}\n{raw.decode(errors='replace')[:600]}\nwheel1: {str(a)[:600]}\nmodel:  {str(b)[:600]}")
     if different:
         sys.exit(f"{len(different)} of {len(inputs)} inputs differ")
     accepted = sum(a[0] == "file" for a, _ in results)
     print(f"wheel1 parser: {len(inputs)} inputs matched, {accepted} without an error, "
-          f"{len(moved)} errors at another place that the model chooses, {len(later)} differ because of tx")
+          f"{len(moved)} errors at another place that the model chooses")
 
 
 if __name__ == "__main__":

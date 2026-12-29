@@ -576,12 +576,12 @@ def headers(wheel, base):
         done = asked(*CC, "-fsyntax-only", "-I", HERE / "include", folder / "x.c")
         need(done[0] == 0, f"{module}.{name}", done[2])
         count += 1
-    refused = [("ℤ", "effect Fs\nfn Fs!get(p: ℤ): Text\n", 0), ("Char", "effect Fs\nfn Fs!get(p: Char): Text\n", 3),
-               ("a case with a set", "type T ≔ A(Set[ℤ])\neffect Fs\nfn Fs!get(p: Text): T\n", 3),
-               ("a type with itself", "type T ≔ A | B(Seq[T])\neffect Fs\nfn Fs!get(p: Text): T\n", 3),
-               ("positions of an argument", "effect Fs\nfn Fs!get(p: Seq[ℤ]): (indices(p) → ℤ)\n", 3),
+    refused = [("ℤ", "effect Fs\nfn Fs!get(p: ℤ): Text\n", 0),
+               ("a case with a set", "type T ≔ A(Set[ℤ])\neffect Fs\nfn Fs!get(p: Text): T\n", 0),
+               ("a type with itself", "type T ≔ A | B(Seq[T])\neffect Fs\nfn Fs!get(p: Text): T\n", 0),
+               ("positions of an argument", "effect Fs\nfn Fs!get(p: Seq[ℤ]): (indices(p) → ℤ)\n", 0),
                ("a condition on what C is given", "type T ≔ { t ∈ Text | t ≠ \"\" }\neffect Fs\nfn Fs!get(p: T): Text\n", 0),
-               ("a condition on what C gives", "type T ≔ { t ∈ Text | t ≠ \"\" }\neffect Fs\nfn Fs!get(p: Text): T\n", 3),
+               ("a condition on what C gives", "type T ≔ { t ∈ Text | t ≠ \"\" }\neffect Fs\nfn Fs!get(p: Text): T\n", 0),
                ("two parts", "type T ≔ A(Text, Text)\neffect Fs\nfn Fs!get(p: Text): T\n", 0), ("a type that no function uses", "type Odd ≔ A(ℤ)\neffect Fs\nfn Fs!get(p: Text): Text\n", 0),
                ("a type that is not there", "effect Fs\nfn Fs!get(p: T): Text\n", 1)]
     for name, source, want in refused:
@@ -725,6 +725,9 @@ fn Io!pair(p: Pair): Pair
     failed ⇔ false
 fn Io!even(p: Seq[Even]): Seq[Even]
     failed ⇔ false
+type Name ≔ { t ∈ Text | t ≠ "" }
+fn Io!names(p: ℤ): Seq[Name] or none
+    failed ⇔ false
 """,
     "host.platform.wh": """use io
 
@@ -735,6 +738,8 @@ entry fn part(a: io.Io; x: io.Part): io.Part !{a!part}
 entry fn pair(a: io.Io; p: io.Pair): io.Pair !{a!pair}
     failed ⇔ false
 entry fn even(a: io.Io; xs: Seq[io.Even]): Seq[io.Even] !{a!even}
+    failed ⇔ false
+entry fn names(a: io.Io; x: ℤ): Seq[io.Name] or none !{a!names}
     failed ⇔ false
 entry fn low(x: io.Low): io.Low
     failed ⇔ false
@@ -751,6 +756,7 @@ impl fn get(a: io.Io; x: ℚ): ℚ or none !{a!get} {
 impl fn part(a: io.Io; x: io.Part): io.Part !{a!part} { a!part(x) }
 impl fn pair(a: io.Io; p: io.Pair): io.Pair !{a!pair} { a!pair(p) }
 impl fn even(a: io.Io; xs: Seq[io.Even]): Seq[io.Even] !{a!even} { a!even(xs) }
+impl fn names(a: io.Io; x: ℤ): Seq[io.Name] or none !{a!names} { a!names(x) }
 impl fn low(x: io.Low): io.Low ≔ x
 impl fn square(x: ℚ): ℚ ≔ x × x
 impl fn whole(n: ℤ): ℚ ≔ n ÷ 1
@@ -789,6 +795,12 @@ Wheel__Seq__Int__Exit Wheel_io_Io_even(Wheel_Allocator *allocator, Wheel_io_Io *
     for (size_t i = 0; i < v0.len; i++) items[i] = self->even;
     return (Wheel__Seq__Int__Exit){ false, true, { v0.len, items } };
 }
+Wheel_Texts__Exit Wheel_io_Io_names(Wheel_Allocator *allocator, Wheel_io_Io *self, Wheel_Int v0) {
+    if (self->absent) return (Wheel_Texts__Exit){};
+    Wheel_Text *items = Wheel_Allocator__alloc(allocator, 2, sizeof *items);
+    items[0] = (Wheel_Text){ 1, (const unsigned char *)"a" }, items[1] = (Wheel_Text){ (size_t)v0.small, (const unsigned char *)"b" };
+    return (Wheel_Texts__Exit){ false, true, { 2, items } };
+}
 int main(int argc, char **argv) {
     Wheel_Allocator *m = Wheel_Allocator__create();
     Wheel_io_Io a = { .next = q(6, 16) };
@@ -801,11 +813,14 @@ int main(int argc, char **argv) {
             case 4: Wheel_host__Entry_low(m, q(9, 8)); break;
             case 5: a.even.small = 3, Wheel_host__Entry_even(m, &a, (Wheel__Seq__Int){ 1, &(Wheel_Int){ .small = 2 } }); break;
             case 6: Wheel_host__Entry_even(m, &a, (Wheel__Seq__Int){ 1, &(Wheel_Int){ .small = 1 } }); break;
+            case 7: Wheel_host__Entry_names(m, &a, (Wheel_Int){ .small = 0 }); break;
         }
         return 0;
     }
     assert(same(Wheel_host__Entry_get(m, &a, q(1, 2)).value, 11, 8));
+    assert(Wheel_host__Entry_names(m, &a, (Wheel_Int){ .small = 1 }).value.len == 2);
     a.absent = true;
+    assert(!Wheel_host__Entry_names(m, &a, (Wheel_Int){ .small = 0 }).defined);
     Wheel_Rational__Exit none = Wheel_host__Entry_get(m, &a, q(1, 2));
     assert(!none.failed && !none.defined);
     assert(same(Wheel_host__Entry_part(m, &a, q(-6, -16)).value, 3, 8));
@@ -838,10 +853,10 @@ def rationals(wheel, base, k):
     program = compiled(wheel, write(base / f"rationals{k}", FRACTIONS), RATIONALS, base / f"rationals{k}.out", options, flags)
     done = asked(program)
     need(done[0] == 0, "rationals", *done)
-    for i, why in enumerate(["denominator of zero"] * 2 + ["", "multiple of the step", "", "multiple of the step", ""]):
+    for i, why in enumerate(["denominator of zero"] * 2 + ["", "multiple of the step", "", "", "", "not of its declared type"]):
         code, _, error = asked(program, i)
         need(code not in (0, 1) and why in error and "runtime error" not in error, f"rationals {i}", code, error)
-    return Counter(rationals=8)
+    return Counter(rationals=9)
 
 
 def life(wheel, base, k):

@@ -2,8 +2,8 @@ use lexer
 use source
 use tree
 
-// ファイルの役割。拡張子の .spec.wh、.wh、.entry.wh、.platform.wh、.effect.wh に対応する。
-type Role ≔ Header | Implementation | Entry | Platform | EffectFile
+// ファイルの役割。拡張子の .spec.wh、.wh、.entry.wh、.platform.wh、.effect.wh、.tx.wh に対応する。
+type Role ≔ Header | Implementation | Entry | Platform | EffectFile | TxFile
 
 record Import {
     module: lexer.Token

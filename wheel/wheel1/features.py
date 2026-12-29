@@ -44,8 +44,8 @@ LEDGER = """tx Ledger {
     total: ℕ
 
     fn add(n: ℕ): ℕ
-        post failed ⇔ result ≠ n
-        post ¬failed ⇒ after.total = before.total + n
+        post ¬failed
+        post after = before with { total ≔ before.total + n }
 }
 """
 
@@ -208,6 +208,17 @@ FEATURES = [
           more="impl proof p(n: ℕ) {\n    assert n ≥ 0\n}\nimpl proof p(b: Bool) {\n    assert b ∨ ¬b\n}\n")]),
     ("04§4", "同名の関数を値として選ぶ", [
         f("n: ℤ", "ℤ", "{\n    let h: fn(x: ℤ): ℤ failed ⇔ false ≔ g\n    h(n)\n}", ("5", "ret 5"), more="fn g(n: ℤ): ℤ\n    failed ⇔ false\n≔ n\nfn g(b: Bool): ℤ\n    failed ⇔ false\n≔ 0\n")]),
+    ("03§2", "選んだ関数と、枝の値を使う匿名関数", [
+        f("n: ℤ", "ℤ", "(if let y: ℤ ≔ g(n) then ap(x ↦ x + y, n) else 7) + 1", ("4", "ret 9"), ("-4", "ret 8"), more="fn g(n: ℤ): ℤ or none\n    failed ⇔ false\n{\n    if n > 0 then n else none\n}\nfn ap(k: fn(x: ℤ): ℤ failed ⇔ false, n: ℤ): ℤ\n    failed ⇔ false\n≔ k(n)\n"),
+        f("n: ℤ", "ℤ", "ap(if n > 0 then h else j, n)", ("4", "ret 4"), ("-4", "ret -3"), more="fn h(x: ℤ): ℤ\n    failed ⇔ false\n≔ x\nfn j(x: ℤ): ℤ\n    failed ⇔ false\n≔ x + 1\nfn ap(k: fn(x: ℤ): ℤ failed ⇔ false, n: ℤ): ℤ\n    failed ⇔ false\n≔ k(n)\n"),
+        f("n: ℤ", "ℤ", "ap(if n ≠ 0 then (x ↦ w(n) + x) else h, n)", ("4", "ret 100"), ("0", "ret 0"), more="fn h(x: ℤ): ℤ\n    failed ⇔ false\n≔ x\nfn j(x: ℤ): ℤ\n    failed ⇔ false\n≔ x + 1\nfn w(n: ℤ): ℤ\n    pre n ≠ 0\n    failed ⇔ false\n≔ 100 − n\nfn ap(k: fn(x: ℤ): ℤ failed ⇔ false, n: ℤ): ℤ\n    failed ⇔ false\n≔ k(n)\n"),
+        f("n: ℤ", "ℤ", "{\n    let k: fn(x: ℤ): ℤ failed ⇔ false ≔ if n > 0 then h else (x ↦ x × n)\n    k(n) + ap(k, 1)\n}", ("4", "ret 5"), ("-4", "ret 12"), more="fn h(x: ℤ): ℤ\n    failed ⇔ false\n≔ x\nfn j(x: ℤ): ℤ\n    failed ⇔ false\n≔ x + 1\nfn ap(k: fn(x: ℤ): ℤ failed ⇔ false, n: ℤ): ℤ\n    failed ⇔ false\n≔ k(n)\n"),
+        f("n: ℤ", "ℤ", "ap(if n > 0 then h else b, n)", want="reject", more="fn h(x: ℤ): ℤ\n    failed ⇔ false\n≔ x\nfn j(x: ℤ): ℤ\n    failed ⇔ false\n≔ x + 1\nfn b(x: ℤ): ℤ ≔ fail x\nfn ap(k: fn(x: ℤ): ℤ failed ⇔ false, n: ℤ): ℤ\n    failed ⇔ false\n≔ k(n)\n")]),
+    ("08§3", "契約の中の匿名関数と、その停止", [
+        f("n: ℤ", "ℤ", "n + 1", ("4", "ret 5"), contract=FAILS + "; post result = ap(x ↦ x + 1, n)", public="fn ap(k: fn(x: ℤ): ℤ failed ⇔ false, n: ℤ): ℤ\n    failed ⇔ false\n    pre k(n)↓\n    post result = k(n)\n", more="impl fn ap(k: fn(x: ℤ): ℤ failed ⇔ false, n: ℤ): ℤ ≔ k(n)\n"),
+        f("n: ℤ", "ℤ", "n + 2", ("4", "violation post"), contract=FAILS + "; post result = ap(x ↦ x + 1, n)", public="fn ap(k: fn(x: ℤ): ℤ failed ⇔ false, n: ℤ): ℤ\n    failed ⇔ false\n    pre k(n)↓\n    post result = k(n)\n", more="impl fn ap(k: fn(x: ℤ): ℤ failed ⇔ false, n: ℤ): ℤ ≔ k(n)\n"),
+        f("n: ℤ", "ℤ", "n + 1", ("4", "ret 5"), contract=FAILS + "; post n = ap(x ↦ result − x, 1)", public="fn ap(k: fn(x: ℤ): ℤ failed ⇔ false, n: ℤ): ℤ\n    failed ⇔ false\n    pre k(n)↓\n    post result = k(n)\n", more="impl fn ap(k: fn(x: ℤ): ℤ failed ⇔ false, n: ℤ): ℤ ≔ k(n)\n"),
+        f("n: ℤ", "ℤ", "ap(x ↦ x + 1, n)", ("4", "ret 5"), public="fn ap(k: fn(x: ℤ): ℤ failed ⇔ false, n: ℤ): ℤ\n    failed ⇔ false\n    pre k(n)↓\n    post result = k(n)\n", more="impl fn ap(k: fn(x: ℤ): ℤ failed ⇔ false, n: ℤ): ℤ ≔ k(n)\n")]),
     ("04§4", "同名の入口の拒否", [
         files(sys_platform="entry fn go(n: ℤ): ℤ\nentry fn go(b: Bool): ℤ\n", main_entry="on sys\n\nimpl fn go(n: ℤ): ℤ ≔ n\nimpl fn go(b: Bool): ℤ ≔ 0\n", want="reject")]),
 
@@ -421,6 +432,37 @@ FEATURES = [
         f("n: ℤ", "ℤ", "g(h, n)", more="fn h(n: ℤ): ℤ\n    failed ⇔ false\n≔ n\nfn g(k: fn(n: ℤ): ℤ failed ⇔ false, n: ℤ): ℤ\n    failed ⇔ false\n    pre k(n)↓\n≔ k(n)\n"),
         f("n: ℤ", "ℤ", "g(h, n)", ("3", "ret 3"), more="fn h(n: ℤ): ℤ\n    failed ⇔ false\n≔ n\nfn g(k: fn(n: ℤ): ℤ failed ⇔ false, n: ℤ): ℤ\n    failed ⇔ false\n    pre k(n)↓\n≔ j(k, n)\n"
           "fn j(k: fn(n: ℤ): ℤ failed ⇔ false, n: ℤ): ℤ\n    failed ⇔ false\n    pre k(n)↓\n≔ k(n)\n")]),
+    ("07§5", "列の項目を添字で更新する", [
+        f("n: ℤ", "ℤ", "{\n    let v: V ≔ V { data ≔ [2, 7, n], n ≔ 1 }\n    s((v with { data[0] ≔ v.data[2] + 1, n ≔ 5 }).data)\n}", ("4", "ret 31"), types="record V {\n    data: Seq[ℤ]\n    n: ℤ\n}\nrecord W {\n    t: Text\n}\n", more="fn s(xs: Seq[ℤ]): ℤ\n    failed ⇔ false\n≔ ∑(i ∈ indices(xs)) (xs[i] × (i + 1))\n"),
+        f("n: ℤ", "ℤ", "{\n    let v: V ≔ V { data ≔ [2, 7], n ≔ 1 }\n    s((v with { data[i ∈ indices(v.data)] ≔ v.data[1 − i] }).data) + n\n}", ("0", "ret 11"), types="record V {\n    data: Seq[ℤ]\n    n: ℤ\n}\nrecord W {\n    t: Text\n}\n", more="fn s(xs: Seq[ℤ]): ℤ\n    failed ⇔ false\n≔ ∑(i ∈ indices(xs)) (xs[i] × (i + 1))\n"),
+        f("n: ℤ", "ℤ", "{\n    let v: V ≔ V { data ≔ [2, 7], n ≔ 1 }\n    if n ∈ indices(v.data) then s((v with { data[n] ≔ 9 }).data) else 0\n}", ("0", "ret 23"), ("1", "ret 20"), ("2", "ret 0"), types="record V {\n    data: Seq[ℤ]\n    n: ℤ\n}\nrecord W {\n    t: Text\n}\n", more="fn s(xs: Seq[ℤ]): ℤ\n    failed ⇔ false\n≔ ∑(i ∈ indices(xs)) (xs[i] × (i + 1))\n"),
+        f("n: ℤ", "ℤ", "{\n    let v: V ≔ V { data ≔ [2, 7], n ≔ 1 }\n    if n ∈ indices(v.data) then s((v with { data[i ∈ {0, n}] ≔ i + 5 }).data) else 0\n}", ("1", "ret 17"), ("0", "ret 19"), ("2", "ret 0"), types="record V {\n    data: Seq[ℤ]\n    n: ℤ\n}\nrecord W {\n    t: Text\n}\n", more="fn s(xs: Seq[ℤ]): ℤ\n    failed ⇔ false\n≔ ∑(i ∈ indices(xs)) (xs[i] × (i + 1))\n"),
+        f("n: ℤ", "ℤ", "{\n    let v: V ≔ V { data ≔ [2, 7], n ≔ 1 }\n    let k: Set[ℕ] ≔ ∅\n    s((v with { data[i ∈ k] ≔ g(i) }).data) + n\n}", ("1", "ret 17"), types="record V {\n    data: Seq[ℤ]\n    n: ℤ\n}\nrecord W {\n    t: Text\n}\n", more="fn s(xs: Seq[ℤ]): ℤ\n    failed ⇔ false\n≔ ∑(i ∈ indices(xs)) (xs[i] × (i + 1))\nfn g(n: ℤ): ℤ\n    pre n > 100\n    failed ⇔ false\n≔ n\n"),
+        f("n: ℤ", "Text", "(W { t ≔ \"añb\" } with { t[1] ≔ \"🌐\"[0] }).t", types="record V {\n    data: Seq[ℤ]\n    n: ℤ\n}\nrecord W {\n    t: Text\n}\n"),
+        f("n: ℤ", "ℤ", "(V { data ≔ [n, 7], n ≔ 1 } with { data[1] ≔ n + 1 }).data[1]", ("4", "ret 5"), types="record V {\n    data: Seq[ℤ]\n    n: ℤ\n}\nrecord W {\n    t: Text\n}\n", contract=FAILS + "; post result = n + 1"),
+        f("n: ℤ", "ℤ", "(V { data ≔ [2, 7], n ≔ 1 } with { data[2] ≔ n }).data[0]", types="record V {\n    data: Seq[ℤ]\n    n: ℤ\n}\nrecord W {\n    t: Text\n}\n", want="reject"),
+        f("n: ℤ", "ℤ", "(V { data ≔ [2, 7], n ≔ 1 } with { data[0] ≔ true }).data[0]", types="record V {\n    data: Seq[ℤ]\n    n: ℤ\n}\nrecord W {\n    t: Text\n}\n", want="reject")]),
+    ("08§3", "呼び出し以外の式の停止 (n + 1)↓", [
+        f("n: ℤ", "ℤ", "n", public="fn g(n: ℕ): ℕ\n    failed ⇔ false\nproof p(n: ℕ)\n    post (n + 1)↓\n    post (if n > 3 then g(n) else g(n + 1) + 2)↓\n    post (g(n) + 1)↓\n",
+          more="impl fn g(n: ℕ): ℕ ≔ if n = 0 then 0 else g(n − 1)\nimpl proof p(n: ℕ) {\n    assert true\n}\n"),
+        f("n: ℤ", "ℤ", "n", public="fn g(n: ℕ): ℕ\n    failed ⇔ false\nproof p(n: ℕ)\n    post (g(n) + 1)↓\n", want="reject",
+          more="impl fn g(n: ℕ): ℕ ≔ if n = 0 then 0 else g(n)\nimpl proof p(n: ℕ) {\n    assert true\n}\n"),
+        f("n: ℤ", "ℤ", "h(n)", ("2", "ret 3"), more="fn h(n: ℤ): ℤ\n    pre (n + 1)↓\n    failed ⇔ false\n≔ n + 1\n")]),
+    ("08§3", "減る自然数と進む添字による停止", [
+        f("n: ℤ", "ℤ", "n", public="fn even(n: ℕ): Bool\n    failed ⇔ false\nproof p(n: ℕ)\n    post even(n)↓\n",
+          more="impl fn even(n: ℕ): Bool ≔ if n = 0 then true else odd(n − 1)\nfn odd(n: ℕ): Bool\n    failed ⇔ false\n≔ ¬even(n)\nimpl proof p(n: ℕ) {\n    assert true\n}\n"),
+        f("n: ℤ", "ℤ", "n", public="fn scan(t: Text, i: ℕ, m: ℕ): ℕ\n    failed ⇔ false\nproof p(t: Text, i: ℕ, m: ℕ)\n    post scan(t, i, m)↓\n",
+          more="impl fn scan(t: Text, i: ℕ, m: ℕ): ℕ ≔ if i ∉ indices(t) then m else scan(t, i + 2, m + 7)\nimpl proof p(t: Text, i: ℕ, m: ℕ) {\n    assert true\n}\n"),
+        f("n: ℤ", "ℤ", "n", public="fn down(n: ℤ): ℤ\n    failed ⇔ false\nproof p(n: ℤ)\n    post down(n)↓\n", want="reject",
+          more="impl fn down(n: ℤ): ℤ ≔ if n = 0 then 0 else down(n − 1)\nimpl proof p(n: ℤ) {\n    assert true\n}\n"),
+        f("n: ℤ", "ℤ", "n", public="fn scan(xs: Seq[ℕ], i: ℕ): ℕ\n    failed ⇔ false\nproof p(xs: Seq[ℕ], i: ℕ)\n    post scan(xs, i)↓\n", want="reject",
+          more="impl fn scan(xs: Seq[ℕ], i: ℕ): ℕ ≔ if 0 ∉ indices(xs) then i else scan(xs, i + 1)\nimpl proof p(xs: Seq[ℕ], i: ℕ) {\n    assert true\n}\n")]),
+    ("05§3", "型全体を定義域に取る写像", [
+        f("n: ℤ", "ℤ", "{\n    let m: (Bool → ℤ) ≔ { true ↦ n, false ↦ 2 }\n    m[n > 3] + m[false]\n}", ("4", "ret 6"), ("1", "ret 4")),
+        f("n: ℤ", "ℤ", "{\n    let m: (C → ℤ) ≔ { Red ↦ n, Blue ↦ 2 }\n    ∑(k ∈ dom(m)) m[k]\n}", ("4", "ret 6"), types="type C ≔ Red | Blue\n"),
+        f("n: ℤ", "ℤ", "{\n    let m: (C → ℤ) ≔ { Red ↦ n }\n    n\n}", types="type C ≔ Red | Blue\n", want="reject"),
+        f("n: ℤ", "ℤ", "{\n    let m: (ℕ → ℤ) ≔ { 0 ↦ n }\n    n\n}", want="reject"),
+        f("n: ℤ", "ℤ", "{\n    let m: (C ⇀ ℤ) ≔ if n > 0 then { Red ↦ n, Blue ↦ 1 } else ∅\n    g(m)\n}", types="type C ≔ Red | Blue\n", more="fn g(m: (C → ℤ)): ℤ\n    failed ⇔ false\n≔ m[Blue]\n", want="reject")]),
     ("08§3", "帰納法による証明", [
         f("n: ℕ", "ℕ", "if n = 0 then 0 else f(n − 1) + 2", public="proof p(n: ℕ)\n    post f(n) = n × 2\n",
           more="impl proof p(n: ℕ) {\n    if n = 0 then assert f(n) = 0 else p(n − 1)\n}\n")]),
@@ -459,9 +501,15 @@ FEATURES = [
     ("09§4", "外部状態の契約 before、after", [
         files(port_effect="effect Io {\n    total: ℕ\n}\n\nfn Io!add(n: ℕ): ℕ\n    failed ⇔ false\n    post after.total = before.total + n\n",
               sys_platform="use port\n\nentry fn main(io: port.Io; n: ℕ): ℕ !{io!add}\n", main_entry="on sys\n\nimpl fn main(io: port.Io; n: ℕ): ℕ !{io!add} {\n    io!add(n)\n}\n")]),
-    ("09§5", "取引 tx（保留）", [
+    ("09§5", "取引 tx", [
         files(ledger_tx=LEDGER, bank_platform="use ledger\n\nentry fn main(db: ledger.Ledger; n: ℕ): ℕ !{tx(db!add)}\n",
-              main_entry="on bank\n\nimpl fn main(db: ledger.Ledger; n: ℕ): ℕ !{tx(db!add)} {\n    tx db as s { s!add(n) }\n}\n")]),
+              main_entry="on bank\n\nimpl fn main(db: ledger.Ledger; n: ℕ): ℕ !{tx(db!add)} {\n    tx db as s { s!add(n) }\n}\n"),
+        files(ledger_tx=LEDGER, bank_platform="use ledger\n\nentry fn main(db: ledger.Ledger; n: ℕ): ℕ !{tx(db!add)}\n",
+              main_entry="on bank\nuse moves\n\nimpl fn main(db: ledger.Ledger; n: ℕ): ℕ !{tx(db!add)} {\n    tx db as s { moves.twice!(s; n) }\n}\n",
+              moves_spec="on bank\n\nfn twice(s: tx ledger.Ledger; n: ℕ): ℕ !{s!add}\n    post ¬failed\n    post after.s.total = before.s.total + n + n\n",
+              moves="on bank\n\nimpl fn twice(s: tx ledger.Ledger; n: ℕ): ℕ !{s!add} {\n    let _: ℕ ≔ s!add(n)\n    s!add(n)\n}\n"),
+        files("reject", ledger_tx=LEDGER, bank_platform="use ledger\n\nentry fn main(db: ledger.Ledger; n: ℕ): ℕ !{tx(db!add)}\n",
+              main_entry="on bank\n\nimpl fn main(db: ledger.Ledger; n: ℕ): ℕ !{tx(db!add)} {\n    db!add(n)\n}\n")]),
 ]
 
 # 10 全数検査と反例の探索。search に渡す関数は、書かなければ m.f で、探索のプログラムが作れるかを見る。

@@ -58,6 +58,7 @@ type How ≔
     | SetJoin(Text)                // 二つの集合の演算か、キーの重ならない二つの写像の ∪
     | SubsetsOf                    // すべての部分集合の集合
     | Replaced                     // 写像と、置き換える対応の写像
+    | TotalOf                      // 写像の値の合計
     | Gathered(ℕ)                  // 番号ごとに別の計算
 
 record Made {
@@ -90,6 +91,8 @@ record Facts {
     choices: Choices
     apart: Seq[Formula]
     impossible: Bool
+    // 仮定を加えるたびに、残った選択から決まるものを決める。取引の状態を調べるときだけ使う。
+    thorough: Bool
     // 値の等しさのほかに条件がない。
     free ≔ 0 ∉ indices(rows) ∧ choices = NoChoice ∧ 0 ∉ indices(apart)
 }
@@ -231,6 +234,13 @@ fn atLeast(f: Facts, a: ℕ, b: ℕ, plus: ℤ): Formula
 
 // a > b
 fn above(f: Facts, a: ℕ, b: ℕ): Formula
+    failed ⇔ false
+
+fn thoroughly(f: Facts): Facts
+    failed ⇔ false
+
+// f から始めた経路で加わり、まだ決まっていない選択
+fn undecided(f: Facts, path: Facts): Formula
     failed ⇔ false
 
 fn assume(f: Facts, x: Formula): Facts

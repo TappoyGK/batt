@@ -11,7 +11,8 @@ inspect が impact のケースは、個体名の付いた HP と弾の JSON を
 JSON に直す。個体の番号は現れた順に付け、結果の計算はしない。
 
 inspect が proofs と effects のケースは、check が書く証明と外部の操作の行を並べる。enumerate のケースは、search が
-出した C をビルドし、cases 件まで調べさせて最後の行を読む。環境変数 WHEEL_DIRECT があれば、最適化しない C を使う。
+出した C をビルドし、cases 件まで調べさせて最後の行を読む。transfer のケースは、app が出した C を、残高と履歴を持つ
+transfer.c の台帳とつなぐ。記録を断る場合と受ける場合に一度ずつ入口を呼び、最初の取引が終わったときの状態を読む。環境変数 WHEEL_DIRECT があれば、最適化しない C を使う。
 """
 import json
 import os
@@ -50,6 +51,8 @@ def checked(code, output, inspect):
                     case ["proof", name, _, _]:
                         verified.append(name)
                     case ["effect", function, receiver, operation, _, _]:
+                        if operation.startswith("tx("):
+                            operation = f"tx({','.join(sorted(set(operation[3:-1].split(','))))})"
                         required.append(f"{function}({receiver})!{operation}")
                     case _:
                         unexpected(code, output)
@@ -141,7 +144,41 @@ def enumerated(compiler, flags, folder, package, target, cases):
     unexpected(code, output)
 
 
-KEYS = {"functions": {"roots", "calls"}, "impact": {"roots", "calls"}, "proofs": {"roots"}, "effects": {"roots"}, "enumerate": {"target", "cases"}}
+KEYS = {"functions": {"roots", "calls"}, "impact": {"roots", "calls"}, "proofs": {"roots"}, "effects": {"roots"}, "enumerate": {"target", "cases"}, "transfer": {"input"}}
+
+
+OPENING = "entry fn open(): ledger.Account !{fresh ledger.Account}"
+
+
+def transferred(compiler, flags, folder, package, given):
+    (ticket, source, target, amount), balances, closed, history = given
+    if closed or history:
+        raise ValueError(f"unsupported input: {given!r}")
+    # C が渡せる口座は、wheel が作って渡したものだけ。ケースのソースには口座を作る入口がないので、足しておく。
+    for name, more in (("bank.platform.wh", OPENING), ("main.entry.wh", f"impl {OPENING} {{ fresh ledger.Account }}\n")):
+        with open(package / name, "a", encoding="utf-8") as file:
+            file.write("\n" + (more.replace("impl entry fn", "impl fn")))
+    include = Path(folder, "include")
+    include.mkdir()
+    for name in ("ledger.tx.wh", "bank.platform.wh"):
+        code, text = run(compiler, "header", name, package)
+        if code:
+            unexpected(code, text)
+        (include / name.replace(".wh", ".h")).write_text(text, encoding="utf-8")
+    code, text = run(compiler, "app", *DIRECT, package)
+    if code:
+        unexpected(code, text)
+    source_file, program, here = Path(folder, "app.c"), Path(folder, "app"), Path(__file__).resolve().parent
+    source_file.write_text(text, encoding="utf-8")
+    subprocess.run([CC, "-std=c23", "-Wall", "-Wextra", "-Werror", *flags, "-I", include, "-I", here / "include", "-o", program,
+                    source_file, here / "transfer.c", here / "allocator.c"], check=True)
+    outcomes = []
+    for accepts in "01":
+        code, line = run(program, accepts, *map(str, (ticket, source, target, amount)), *(str(x) for pair in balances for x in pair))
+        if code:
+            unexpected(code, line)
+        outcomes.append(json.loads(line))
+    return outcomes
 
 
 def observe(compiler, flags, case):
@@ -160,6 +197,8 @@ def observe(compiler, flags, case):
         if case["inspect"] == "enumerate":
             return enumerated(compiler, flags, folder, package, case["target"], case["cases"])
         result = checked(*run(compiler, "check", *roots, package), case["inspect"])
+        if case["inspect"] == "transfer" and result["status"] == "accept":
+            return {"status": "accept", "outcomes": transferred(compiler, flags, folder, package, case["input"])}
         if "calls" not in case or result["status"] == "reject":
             return result
         code, source = run(compiler, "emit", *DIRECT, package)

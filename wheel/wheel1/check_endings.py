@@ -24,26 +24,26 @@ def ends(name, sig, body, call, params, want, types="", steps="assert true", ext
     a, b = fn(sig, body)
     add(name, types+a+f"proof p({params})\n    post {call}↓\n"+extra[0], b+f"impl proof p({params}) {{\n{steps}\n}}\n"+extra[1], want)
 ends("木の高さ", "f(t: Tree): ℤ", "match t {\nLeaf ↦ 0\nNode(a, n, b) ↦ f(a) + n + f(b)\n}", "f(t)", "t: Tree", "accept", TREE)
-ends("木をそのまま", "f(t: Tree): ℤ", "match t {\nLeaf ↦ 0\nNode(a, n, _) ↦ f(a) + n + f(t)\n}", "f(t)", "t: Tree", "unsupported", TREE)
-ends("木を作り直す", "f(t: Tree): ℤ", "match t {\nLeaf ↦ 0\nNode(a, n, b) ↦ f(Node(a, n, b))\n}", "f(t)", "t: Tree", "unsupported", TREE)
+ends("木をそのまま", "f(t: Tree): ℤ", "match t {\nLeaf ↦ 0\nNode(a, n, _) ↦ f(a) + n + f(t)\n}", "f(t)", "t: Tree", "contract", TREE)
+ends("木を作り直す", "f(t: Tree): ℤ", "match t {\nLeaf ↦ 0\nNode(a, n, b) ↦ f(Node(a, n, b))\n}", "f(t)", "t: Tree", "contract", TREE)
 ends("孫", "f(t: Tree): ℤ", "match t {\nLeaf ↦ 0\nNode(Node(a, _, _), _, _) ↦ f(a)\n_ ↦ 1\n}", "f(t)", "t: Tree", "accept", TREE)
 ends("集合から一つ除く", "f(s: Set[ℤ], k: ℤ): ℤ", "if k ∈ s then f(s ∖ {k}, k + 1) else 0", "f(s, k)", "s: Set[ℤ], k: ℤ", "accept")
-ends("除いたか不明", "f(s: Set[ℤ], k: ℤ): ℤ", "if k > 0 then f(s ∖ {k}, k) else 0", "f(s, k)", "s: Set[ℤ], k: ℤ", "unsupported")
-ends("自然数だけでは示さない", "f(n: ℕ): ℕ", "if n = 0 then 0 else f(n − 1)", "f(n)", "n: ℕ", "unsupported")
+ends("除いたか不明", "f(s: Set[ℤ], k: ℤ): ℤ", "if k > 0 then f(s ∖ {k}, k) else 0", "f(s, k)", "s: Set[ℤ], k: ℤ", "contract")
+ends("自然数が減る", "f(n: ℕ): ℕ", "if n = 0 then 0 else f(n − 1)", "f(n)", "n: ℕ", "accept")
 ends("自然数の帰納法", "f(n: ℕ): ℕ", "if n = 0 then 0 else f(n − 1)", "f(n)", "n: ℕ", "accept", steps="if n = 0 then assert true else p(n − 1)")
 ends("減らない帰納法", "f(n: ℕ): ℕ", "f(n)", "f(n)", "n: ℕ", "proof", steps="p(n)")
 ends("増える帰納法", "f(n: ℕ): ℕ", "f(n + 1)", "f(n)", "n: ℕ", "unsupported", steps="p(n + 1)")
 ends("失敗で終わる", "f(n: ℤ): ℤ", "n", "f(n)", "n: ℤ", "accept")
 W = "u: Set[ℤ], x: Set[u], k: ℤ"
 ends("残りが減る", f"f({W}): ℤ", "if k ∈ u ∧ k ∉ x then f(u, x ∪ {k}, k + 1) else 0", "f(u, x, k)", W, "accept")
-ends("残りが減るか不明", f"f({W}): ℤ", "if k ∈ u then f(u, x ∪ {k}, k + 1) else 0", "f(u, x, k)", W, "unsupported")
-ends("上限が変わる", f"f({W}): ℤ", "if k ∉ x then f(u ∪ {k}, x ∪ {k}, k + 1) else 0", "f(u, x, k)", W, "unsupported")
-ends("上限のない集合", "f(u: Set[ℤ], x: Set[ℤ], k: ℤ): ℤ", "if k ∉ x then f(u, x ∪ {k}, k + 1) else 0", "f(u, x, k)", "u: Set[ℤ], x: Set[ℤ], k: ℤ", "unsupported")
+ends("残りが減るか不明", f"f({W}): ℤ", "if k ∈ u then f(u, x ∪ {k}, k + 1) else 0", "f(u, x, k)", W, "contract")
+ends("上限が変わる", f"f({W}): ℤ", "if k ∉ x then f(u ∪ {k}, x ∪ {k}, k + 1) else 0", "f(u, x, k)", W, "contract")
+ends("上限のない集合", "f(u: Set[ℤ], x: Set[ℤ], k: ℤ): ℤ", "if k ∉ x then f(u, x ∪ {k}, k + 1) else 0", "f(u, x, k)", "u: Set[ℤ], x: Set[ℤ], k: ℤ", "contract")
 ends("増えなければ止まる", "f(u: Set[ℤ], x: Set[u]): ℤ", "let more: Set[u] ≔ x ∪ { y ∈ u | y > 3 }\nif more = x then 0 else f(u, more)", "f(u, x)", "u: Set[ℤ], x: Set[u]", "accept")
-ends("増えなくても続ける", "f(u: Set[ℤ], x: Set[u]): ℤ", "let more: Set[u] ≔ x ∪ { y ∈ u | y > 3 }\nf(u, more)", "f(u, x)", "u: Set[ℤ], x: Set[u]", "unsupported")
+ends("増えなくても続ける", "f(u: Set[ℤ], x: Set[u]): ℤ", "let more: Set[u] ≔ x ∪ { y ∈ u | y > 3 }\nf(u, more)", "f(u, x)", "u: Set[ℤ], x: Set[u]", "contract")
 E2, O2 = "fn even(t: Tree): Bool"+F+"fn odd(t: Tree): Bool"+F, "impl fn even(t: Tree): Bool {\nmatch t {\nLeaf ↦ true\nNode(a, _, _) ↦ odd(a)\n}\n}\nimpl fn odd(t: Tree): Bool ≔ ¬even(t)\n"
 add("相互再帰", TREE+E2+"proof p(t: Tree)\n    post odd(t)↓\n", O2+"impl proof p(t: Tree) {\nassert true\n}\n", "accept")
-add("減らない相互再帰", TREE+E2+"proof p(t: Tree)\n    post odd(t)↓\n", O2.replace("odd(a)", "odd(t)").replace("Node(a,", "Node(_,")+"impl proof p(t: Tree) {\nassert true\n}\n", "unsupported")
+add("減らない相互再帰", TREE+E2+"proof p(t: Tree)\n    post odd(t)↓\n", O2.replace("odd(a)", "odd(t)").replace("Node(a,", "Node(_,")+"impl proof p(t: Tree) {\nassert true\n}\n", "contract")
 add("値の帰納法", "fn f(n: ℕ): ℕ"+F+"proof p(n: ℕ)\n    post f(n) = n × 2\n", "impl fn f(n: ℕ): ℕ ≔ if n = 0 then 0 else f(n − 1) + 2\nimpl proof p(n: ℕ) {\nif n = 0 then assert f(n) = 0 else p(n − 1)\n}\n", "accept")
 add("偽の値の帰納法", "fn f(n: ℕ): ℕ"+F+"proof p(n: ℕ)\n    post f(n) = n × 2\n", "impl fn f(n: ℕ): ℕ ≔ if n = 0 then 0 else f(n − 1) + 3\nimpl proof p(n: ℕ) {\nif n = 0 then assert f(n) = 0 else p(n − 1)\n}\n", "contract")
 add("自分を仮定", "proof p(n: ℕ)\n    post n > 3\n", "impl proof p(n: ℕ) {\np(n)\n}\n", "proof")
@@ -78,14 +78,14 @@ impl proof p(a: Seq[ℕ], b: Seq[ℕ]) {
 assert true
 }
 '''
-add("merge の tail は停止が未確認", L, M, "unsupported")
+add("merge と、添字を進める tail", L, M, "violation")
 D = "impl fn drop(xs: Seq[ℤ], n: ℤ): ℤ ≔ if let k: ℕ ≔ last(xs) then drop([xs[i] | i ∈ indices(xs) ∧ i < k], n) else n\nfn last(xs: Seq[ℤ]): ℕ or none"+F+"≔ if 0 ∈ indices(xs) then 0 else none\nimpl proof p(xs: Seq[ℤ], n: ℤ) {\nassert true\n}\n"
 S2 = "fn sub(xs: Seq[ℤ], ys: Seq[ℤ]): ℤ"+F+"proof p(xs: Seq[ℤ], ys: Seq[ℤ])\n    post sub(xs, ys)↓\n"
 add("ケースの中の列", TREE.replace("Tree", "L").replace("Node(L, ℤ, L)", "More(ℤ, L)")+"fn len(t: L): ℕ"+F+"proof p(t: L)\n    post len(t)↓\n    post len(t) ≥ 0\n", "impl fn len(t: L): ℕ {\nmatch t {\nLeaf ↦ 0\nMore(_, r) ↦ len(r) + 1\n}\n}\nimpl proof p(t: L) {\nassert true\n}\n", "accept")
 W = "fn sum(xs: Seq[ℤ], out: ℤ): ℤ"+F+"proof p(xs: Seq[ℤ], out: ℤ)\n    post sum(xs, out)↓\n"
 W2 = "impl fn sum(xs: Seq[ℤ], out: ℤ): ℤ ≔ if 0 ∈ indices(xs) then sum(rest(xs), out + xs[0]) else out\nfn rest(xs: Seq[ℤ]): Seq[ℤ]"+F+"    post 0 ∈ indices(xs) ⇒ ∑(i ∈ indices(result)) 1 = (∑(i ∈ indices(xs)) 1) − 1\n≔ [xs[i] | i ∈ indices(xs) ∧ i > 0]\nimpl proof p(xs: Seq[ℤ], out: ℤ) {\nassert true\n}\n"
 add("短くなる列", W, W2, "violation")
-add("同じ列", W, W2.replace("sum(rest(xs)", "sum(xs").replace("fn rest(xs: Seq[ℤ]): Seq[ℤ]", "fn rest(xs: Seq[ℤ]): Seq[ℤ]"), "unsupported")
+add("同じ列", W, W2.replace("sum(rest(xs)", "sum(xs").replace("fn rest(xs: Seq[ℤ]): Seq[ℤ]", "fn rest(xs: Seq[ℤ]): Seq[ℤ]"), "contract")
 Q = "    pre n × n ≥ 0\n"
 def by(name, call, want, post="n × n ≥ 0", pre="n × n ≥ 0", need="n", more="", steps="if n ≥ 0 then assert n × n ≥ 0 else assert n × n ≥ 0", ppre="", sig="n: ℤ", specmore=""):
     add("by "+name, "fn f(n: ℤ): ℤ"+F+specmore, f"impl fn f(n: ℤ): ℤ {{\n{call}\n}}\nfn need(n: ℤ): ℤ\n    pre {pre}{F}≔ {need}\n"+(f"proof p({sig})\n{ppre}    post {post}\n{{\n{steps}\n}}\n" if steps else "")+more, want)

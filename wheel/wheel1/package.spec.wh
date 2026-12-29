@@ -24,7 +24,7 @@ record Loaded {
     unit: parser.Unit
 }
 
-type Category ≔ Data | EffectType | CaseName | Function | Proof
+type Category ≔ Data | EffectType | LastingType | CaseName | Function | Proof
 
 record Symbol {
     space: names.Space

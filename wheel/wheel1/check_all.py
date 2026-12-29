@@ -21,7 +21,7 @@ HERE = Path(__file__).resolve().parent
 ROOT = HERE.parents[1]
 SAFE = ["-O1", "-fsanitize=address,undefined"]
 CASES = [x for name in ("integerHeader", "naturalHeader", "fourExits", "arithmetic", "signature", "privateName", "optionalRet",
-                        "negativeConstant", "nameCharacter", "ordinaryAssert") for x in ("--case", name)]
+                        "negativeConstant", "nameCharacter", "ordinaryAssert", "transactionBounds", "transaction") for x in ("--case", name)]
 
 
 def python(file, *args, seed=None):
@@ -46,7 +46,7 @@ def checks(wheel):
     for name in ("types", "pairing", "parser", "lexer"):
         out[f"{name} safe"] = one(name, wheel, *SAFE)
         out[f"{name} -O0"] = one(name, wheel, "-O0")
-    for name in ("search", "descent", "game", "proofs", "endings", "effects", "births", "rationals"):
+    for name in ("search", "descent", "game", "proofs", "endings", "effects", "transactions", "border", "births", "rationals"):
         out[name] = one(name, wheel)
     adapter = [sys.executable, "-B", "wheel/wheel1/adapter.py", wheel]
     for flags in (["-O0"], ["-O2"], SAFE):
@@ -54,6 +54,9 @@ def checks(wheel):
     for file in sorted((ROOT / "wheel" / "design").glob("check_*.py")):
         if file.stem != "check_conformance":
             out[f"design {file.stem[6:]}"] = python(file)
+    # 設計側が期待値を決め、処理系の答えと比べるもの
+    for name in ("spec", "c_interface", "termination"):
+        out[f"compared {name}"] = python(ROOT / "wheel" / "design" / f"check_{name}.py", "--compiler", wheel)
     return out
 
 

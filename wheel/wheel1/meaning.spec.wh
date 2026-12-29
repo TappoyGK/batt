@@ -81,6 +81,10 @@ record Program {
     boundary: Seq[Boundary]
     hidden: Seq[Hidden]
     resources: Seq[names.Term]
+    // entity で宣言した個体の種類
+    entities: Seq[names.Term]
+    // 使う型が限りなく増えるので、実行するものを作り終えられない関数。検査の結果には影響しない。
+    endless: Seq[names.Place]
 }
 
 // Unnamed は、本体のある関数がその名前にないこと

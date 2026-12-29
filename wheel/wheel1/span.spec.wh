@@ -57,6 +57,14 @@ fn isExact(all: Seq[scope.Definition], ty: names.Term): Bool
 fn ofCondition(x: names.Term): Span
     failed ⇔ false
 
+// Local(level) が値を指すときの、条件が表す範囲
+fn conditionAt(x: names.Term, level: ℕ): Span
+    failed ⇔ false
+
+// 条件が、範囲のほかに何も求めないか
+fn isPlainAt(x: names.Term, level: ℕ): Bool
+    failed ⇔ false
+
 fn isPlain(x: names.Term): Bool
     failed ⇔ false
 

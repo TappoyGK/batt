@@ -76,8 +76,8 @@ fn one(p: Input, item: Item, i: ℕ): Parse
         PatternItem ↦ pattern(p, i)
         TypedItem ↦ if is(p, i, "_") then typed(p, i) else named(p, i)
         Annotation ↦ annotation(p, i)
-        Parameter ↦ named(p, i)
-        InputItem ↦ if is(p, i + 1, ":") then named(p, i) else annotation(p, i)
+        Parameter ↦ parameter(p, i)
+        InputItem ↦ if is(p, i + 1, ":") then parameter(p, i) else inputType(p, i)
         GenericItem ↦ generic(p, i)
         Permission ↦ permission(p, i)
         Access ↦ access(p, i)
@@ -332,7 +332,7 @@ fn atom(p: Input, i: ℕ): Parse
         let One(x, j) ≔ expr(p, i + 1)?
         let Many(arms, k) ≔ armList(p, j, false)?
         One(tree.Match(t.start, x, arms), k)
-    else if t.spelling = "tx" then block(p, i + 1)
+    else if t.spelling = "tx" then block(p, i + 1, t.start)
     else if t.spelling = "fresh" then
         let One(x, j) ≔ path(p, i + 1)?
         One(tree.Fresh(x), j)
@@ -347,13 +347,16 @@ fn grouped(xs: Seq[tree.Tree]): tree.Tree
     if 0 ∈ indices(xs) ∧ 1 ∉ indices(xs) then xs[0] else tree.Tuple(xs)
 }
 
-fn block(p: Input, i: ℕ): Parse
+fn block(p: Input, i: ℕ, start: source.Pos): Parse
     failed ⇔ false
 {
-    if ¬is(p, i, "{") then missing(p, i, "{")
+    if ¬isName(p, i) then missing(p, i, "name")
+    else if ¬is(p, i + 1, "as") then missing(p, i + 1, "as")
+    else if ¬isName(p, i + 2) then missing(p, i + 2, "name")
+    else if ¬is(p, i + 3, "{") then missing(p, i + 3, "{")
     else
-        let One(b, j) ≔ ownBody(p, i + 1)?
-        if is(p, j, "}") then One(tree.Transaction(b), j + 1) else missing(p, j, "}")
+        let One(b, j) ≔ ownBody(p, i + 4)?
+        if is(p, j, "}") then One(tree.Transaction(start, leaf(p, i), leaf(p, i + 2), b), j + 1) else missing(p, j, "}")
 }
 
 fn createdTerm(p: Input, i: ℕ): Parse
@@ -705,15 +708,47 @@ fn generic(p: Input, i: ℕ): Parse
 
 // シグネチャと契約
 
+// 仮引数。; より左では、取引を借りる型 tx T も書ける。
+fn parameter(p: Input, i: ℕ): Parse
+    failed ⇔ false
+{
+    if ¬isName(p, i) then missing(p, i, "name")
+    else if ¬is(p, i + 1, ":") then missing(p, i + 1, ":")
+    else
+        let One(x, j) ≔ inputType(p, i + 2)?
+        One(tree.Typed(leaf(p, i), x), j)
+}
+
+fn inputType(p: Input, i: ℕ): Parse
+    failed ⇔ false
+{
+    if ¬is(p, i, "tx") then annotation(p, i)
+    else
+        let One(x, j) ≔ path(p, i + 1)?
+        One(tree.Active(x), j)
+}
+
+fn isActive(x: tree.Tree): Bool
+    failed ⇔ false
+{
+    match x {
+        tree.Active(_) ↦ true
+        tree.Typed(_, y) ↦ isActive(y)
+        _ ↦ false
+    }
+}
+
 impl fn signature(p: Input, i: ℕ, form: Form, generics: Seq[tree.Tree]): Parse {
     let item: Item ≔ if form = InType then InputItem else Parameter
     if ¬is(p, i, "(") then missing(p, i, "(")
     else if is(p, i + 1, ")") then returns(p, i + 2, form, generics, [], [])
     else
         let Many(first, j) ≔ series(p, item, i + 1)?
-        if form ≠ Conclusion ∧ is(p, j, ";") then
+        if form ∉ {Conclusion, Method} ∧ is(p, j, ";") then
             let Many(values, k) ≔ listed(p, item, j + 1, ")")?
-            returns(p, k, form, generics, first, values)
+            if seqs.any(values, isActive) then missing(p, if k ≥ 1 then k − 1 else k, "tx before ;")
+            else returns(p, k, form, generics, first, values)
+        else if seqs.any(first, isActive) then missing(p, j, "tx before ;")
         else if is(p, j, ")") then returns(p, j + 1, form, generics, [], first)
         else missing(p, j, ")")
 }
@@ -728,7 +763,8 @@ fn returns(p: Input, i: ℕ, form: Form, generics: Seq[tree.Tree], effects: Seq[
         let optional: Bool ≔ is(p, j, "or")
         if optional ∧ ¬is(p, j + 1, "none") then missing(p, j + 1, "none")
         else
-            let One(l, k) ≔ limit(p, if optional then j + 2 else j)?
+            let end: ℕ ≔ if optional then j + 2 else j
+            let One(l, k) ≔ (if form = Method then One(tree.Limit([]), end) else limit(p, end))?
             One(tree.Signature(generics, effects, values, [tree.Gives(x, optional, l)]), k)
 }
 

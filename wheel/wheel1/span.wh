@@ -149,25 +149,33 @@ fn isRange(definitions: Seq[scope.Definition], ty: names.Term, inside: Bool, dep
 }
 
 impl fn ofCondition(x: names.Term): Span {
+    conditionAt(x, 0)
+}
+
+impl fn isPlain(x: names.Term): Bool {
+    isPlainAt(x, 0)
+}
+
+impl fn conditionAt(x: names.Term, level: ℕ): Span {
     match x {
         names.Node(op, xs) ↦
             if 1 ∉ indices(xs) then all()
-            else if op = "∧" then both(ofCondition(xs[0]), ofCondition(xs[1]))
-            else if xs[0] = names.Local(0) then compared(op, literal(xs[1]))
-            else if xs[1] = names.Local(0) then compared(turned(op), literal(xs[0]))
+            else if op = "∧" then both(conditionAt(xs[0], level), conditionAt(xs[1], level))
+            else if xs[0] = names.Local(level) then compared(op, literal(xs[1]))
+            else if xs[1] = names.Local(level) then compared(turned(op), literal(xs[0]))
             else all()
         _ ↦ all()
     }
 }
 
-impl fn isPlain(x: names.Term): Bool {
+impl fn isPlainAt(x: names.Term, level: ℕ): Bool {
     match x {
         names.Node(op, xs) ↦
             if 1 ∉ indices(xs) then false
-            else if op = "∧" then isPlain(xs[0]) ∧ isPlain(xs[1])
+            else if op = "∧" then isPlainAt(xs[0], level) ∧ isPlainAt(xs[1], level)
             else if op ∉ {"=", "<", "≤", ">", "≥"} then false
-            else if xs[0] = names.Local(0) then literal(xs[1]) ≠ Open
-            else xs[1] = names.Local(0) ∧ literal(xs[0]) ≠ Open
+            else if xs[0] = names.Local(level) then literal(xs[1]) ≠ Open
+            else xs[1] = names.Local(level) ∧ literal(xs[0]) ≠ Open
         _ ↦ false
     }
 }

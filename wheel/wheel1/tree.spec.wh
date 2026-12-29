@@ -26,7 +26,8 @@ type Tree ≔
     | If(source.Pos, Tree, Tree, Tree)             // 条件は式か Let
     | Match(source.Pos, Tree, Seq[Tree])
     | Arm(Tree, Tree)
-    | Transaction(Tree)
+    | Transaction(source.Pos, Tree, Tree, Tree)    // 開始前の実体、開始中の名前、本体
+    | Active(Tree)                                 // 借りる取引の型 tx T
     | Created(Tree)
     | Fresh(Tree)
     | Tuple(Seq[Tree])                             // 組の値、型、パターン、束縛
@@ -62,6 +63,7 @@ type Tree ≔
     | DataType(lexer.Token, Seq[Tree], Tree)
     | Variants(Seq[Tree])
     | Effect(lexer.Token, Seq[Tree])                   // 名前、状態
+    | Lasting(lexer.Token, Seq[Tree])                  // tx の名前と状態。メソッドは、操作と同じ Routine としてこの後に並ぶ
     | Routine(Head, Tree, Tree, Seq[Tree], Seq[Tree])  // 名前、Signature、契約、本体
     | Steps(Seq[Tree])
     | Assert(Tree)

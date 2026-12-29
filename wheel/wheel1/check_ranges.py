@@ -245,7 +245,7 @@ def refusals(wheel, top):
         "q.spec.wh": spec, "io.effect.wh": "use q\neffect Io\nfn Io!give(): q.Odd\n", "p.platform.wh": "use io\nuse q\nentry fn f(e: io.Io; x: Bool): q.Odd !{e!give}\n    failed ⇔ false\n",
         "main.entry.wh": "on p\nuse q\nimpl fn f(e: io.Io; x: Bool): q.Odd !{e!give} { e!give() }\n"})
     code, _, error = asked(wheel, "app", folder)
-    need(code == 3, "a condition on what C gives was not refused as unsupported", code, error)
+    need(code == 0, "a condition on what C gives was not taken", code, error)
 
 
 def main():

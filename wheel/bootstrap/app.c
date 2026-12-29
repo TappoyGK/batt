@@ -31,6 +31,7 @@
 #include "numbers.h"
 [[gnu::noinline]] static wh_int wh_in_big(Wheel_Int a) {
     if (a.large == nullptr) return wh_sub(wh_small(WH_LEAST), wh_small(WH_LEAST - a.small));
+    if (a.large->len > 0 && a.large->digits == nullptr) wh_stop("a number from C has no digits");
     wh_big *b = wh_new(a.large->len);
     b->negative = a.large->negative;
     for (size_t i = 0; i < b->len; i++) {
@@ -43,6 +44,8 @@
 [[maybe_unused]] static inline wh_int wh_in_int(Wheel_Int a) {
     return a.large == nullptr && a.small >= WH_LEAST ? wh_small(a.small) : wh_in_big(a);
 }
+
+[[maybe_unused]] static inline wh_int wh_in_word(int64_t a) { return wh_in_int((Wheel_Int){ .small = a }); }
 
 [[maybe_unused]] static wh_int wh_in_natural(Wheel_Int a) {
     wh_int n = wh_in_int(a);
@@ -72,6 +75,17 @@
     return wh_ratio_from(top, bottom);
 }
 [[maybe_unused]] static Wheel_Rational wh_out_ratio(wh_ratio a) { return (Wheel_Rational){ wh_out_int(a.top), wh_out_int(a.bottom) }; }
+
+[[maybe_unused]] static wh_char wh_in_char(uint32_t a) {
+    if (a > 0x10FFFF || (a >= 0xD800 && a < 0xE000)) wh_stop("a character from C is not a Unicode scalar value");
+    return a;
+}
+[[maybe_unused]] static uint32_t wh_out_char(wh_char a) { return a; }
+
+[[maybe_unused]] static wh_entity wh_in_being(uint64_t a) {
+    if (a == 0 || a > (uint64_t)wh_last_born) wh_stop("an individual from C was never given to it");
+    return (wh_entity){ (int64_t)a };
+}
 
 // The numbers of a sequence. A block of them is carried at once, and again one by one if some do not fit in a word.
 enum { WH_BLOCK = 64 };
@@ -143,6 +157,32 @@ enum { WH_BLOCK = 64 };
     }
 #endif
 
+#define WH_ITEMS_FROM_C(a) if ((a).len > 0 && (a).items == nullptr) wh_stop("a value from C has no items, but it is not empty")
+
+// Values that can hold values of their own type are pointers in C. The way down to one is followed until it comes
+// back to where it was: a mark is left at the depths 1, 2, 4 and so on, and a way that never ends meets it.
+typedef struct { const void *at; int type; size_t depth, next; } wh_way;
+static thread_local wh_way wh_down;
+[[maybe_unused]] static wh_way wh_step(const void *at, int type) {
+    const wh_way before = wh_down;
+    if (at == nullptr) wh_stop("a value from C has no part where there must be one");
+    if (wh_down.at == at && wh_down.type == type) wh_stop("a value from C is a part of itself");
+    if (++wh_down.depth > wh_down.next) wh_down = (wh_way){ at, type, wh_down.depth, 2 * wh_down.depth };
+    return before;
+}
+#define WH_DEEP(N, T, V) \
+    [[maybe_unused]] static V wh_in_p##N(const T *a) { \
+        const wh_way before = wh_step(a, N); \
+        const V value = wh_in_b##N(*a); \
+        wh_down = before; \
+        return value; \
+    } \
+    [[maybe_unused]] static const T *wh_out_p##N(V a) { \
+        T *to = wh_raw(sizeof *to); \
+        *to = wh_out_b##N(a); \
+        return to; \
+    }
+
 // A copy with nothing in common with the value, for what outlives a call. C can hold it for as long as it
 // likes, and give it to several calls at a time.
 [[maybe_unused]] static bool wh_clone_bool(bool a) { return a; }
@@ -210,6 +250,7 @@ enum { WH_BLOCK = 64 };
 
 #define WH_CARRY_TEXT(N) \
     [[maybe_unused]] static wh_t##N wh_in_##N(Wheel_Text a) { \
+        if (a.bytes > 0 && a.data == nullptr) wh_stop("a text from C has no bytes, but it is not empty"); \
         size_t len = wh_decode(a, nullptr); \
         wh_room *room; \
         wh_char *items = wh_items_##N(len, len, &room); \

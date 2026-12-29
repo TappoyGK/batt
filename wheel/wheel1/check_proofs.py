@@ -82,7 +82,7 @@ PROOFS = """
 (n: ℕ) | post twice(n)↓ | assert true | accept
 (n: ℕ) | post least(n) ≤ 5 | assert true | accept
 (n: ℤ) | post half(n)↓ | assert true | accept
-(n: ℕ) | post spin(n)↓ | assert true | unsupported
+(n: ℕ) | post spin(n)↓ | assert true | contract
 (n: ℕ) | post spin(n) = 0 | assert true | unsupported
 (n: ℕ) | post n > 0 | p(n) | proof
 (n: ℤ) | post n > 0 | above(n) | contract | n value 0
@@ -136,7 +136,7 @@ def written():
     yield "dec with another body", altered("proofs", ("counter.wh", "h − 1", "(h + 1) − 2")), (), "accept", None
     yield "dec with a wrong body", altered("proofs", ("counter.wh", "h − 1", "h")), (), "contract", None
     yield "a false step", altered("proofs", ("counter.wh", "h ≥ 1", "h ≥ 2")), (), "assert", [["h", "value", "1"]]
-    yield "dec calls itself", altered("proofs", ("counter.wh", "h − 1", "dec(h)")), (), "unsupported", None
+    yield "dec calls itself", altered("proofs", ("counter.wh", "h − 1", "dec(h)")), (), "contract", None
     yield "another premise", altered("proofs", ("counter.spec.wh", "proof decValue(h: Positive)", "proof decValue(h: Positive)\n    pre h > 1")), \
         (), "contract", [["h", "value", "1"]]
     yield "another domain", altered("proofs", ("counter.spec.wh", "n > 0", "n > 1")), (), "membership", [["h", "value", "1"]]

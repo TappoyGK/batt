@@ -4,7 +4,7 @@
 
 入力は、モデルの適合例が作る全パッケージ、wheel/design/examples の各パッケージ、wheel1 自身、それらの
 名前と宣言を無作為に変えたもの。受理なら対応と解決したシグネチャを、拒否なら理由の種類を比べる。
-tx のあるものの食い違いと、モデルが tx の型の誤りとしたものは、数だけを示す。
+モデルが tx の型の誤りとしたものは、数だけを示す。
 """
 import amount
 from amount import CORES, QUICK, many, module
@@ -303,8 +303,6 @@ def compare(item):
         a = ("reject", "Unknown")  # モデルは、公開されていない名前と、どこにもない名前を区別しない。
     if a == ("reject", "Syntax") and any(lower_case(s) for s in files.values()):
         b = a  # モデルは、小文字で始まるケースを断らない（仕様02 と仕様03）。
-    if a != b and re.search(r"\btx\b", "\n".join([*files, *files.values()])):
-        b = ("tx", "")
     return a == b, *((x[0], x[1] if x[0] == "reject" else str(x[1:])) for x in (a, b))
 
 

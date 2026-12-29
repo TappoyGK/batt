@@ -17,9 +17,10 @@ type Kind ≔
     Literal(Text)
     | LocalValue(ℕ)
     | ResultValue
-    | StateOf(Bool)                       // 操作の契約に書く before、after。真なら after
+    | StateOf(Bool)                       // 実体の状態を指す before、after。真なら after
     | CallOf(names.Place)                 // 選んだ公開宣言か、モジュール内の関数
     | Performs(names.Place, Seq[ℕ])       // 作用を伴う呼び出し。関数か操作の宣言と、渡す実体の束縛。操作なら受け手が先頭
+    | Transacts(ℕ, ℕ)                     // 取引。開始前の実体と、開始中の取引の束縛。parts は本体
     | FunctionOf(names.Place)             // 選んだ関数の値
     | Lambda(Seq[names.Term])             // 匿名関数。本体が必要とする作用。parts は本体で、仮引数は外側に続く番号の束縛
     | Invokes(Seq[ℕ], Seq[names.Term])    // 関数の値の呼び出し。渡す実体と、作用の上限。parts は関数の値と実引数

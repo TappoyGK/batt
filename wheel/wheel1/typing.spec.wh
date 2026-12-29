@@ -8,10 +8,12 @@ use typed
 
 // 本体が必要とする作用。外部の操作なら receiver は実体の仮引数の位置。
 // 個体の生成なら operation は空で、bears はその種類。操作なら bears は Word("")。
+// 取引の開始なら operation は tx で、joint は一つの取引で行う操作。ほかは空。
 record Access {
     receiver: ℕ
     operation: Text
     bears: names.Term
+    joint: Seq[Text]
     at: source.Pos
 }
 

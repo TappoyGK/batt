@@ -58,6 +58,7 @@ fn roleOf(path: Text): parser.Role
     else if ends(path, ".entry.wh", 0) then parser.Entry
     else if ends(path, ".platform.wh", 0) then parser.Platform
     else if ends(path, ".effect.wh", 0) then parser.EffectFile
+    else if ends(path, ".tx.wh", 0) then parser.TxFile
     else parser.Implementation
 }
 
@@ -127,28 +128,12 @@ fn unreadable(reason: lexer.Reason): Text
 fn read(files: Seq[File], f: File): Opened
     failed ⇔ false
 {
-    if ends(f.path, ".tx.wh", 0) then wrong(names.Unsupported, "tx", place(f.path, source.start()))
-    else match parser.parse(roleOf(f.path), f.bytes) {
+    match parser.parse(roleOf(f.path), f.bytes) {
         parser.File(unit) ↦ arranged(files, f.path, unit)
-        parser.Unexpected(expected, t) ↦
-            // tx の構文はまだ読まないので、使っているファイルの誤りとは言えない。
-            if usesTx(f.bytes) then wrong(names.Unsupported, "tx", place(f.path, t.start)) else wrong(names.Syntax, expected, place(f.path, t.start))
+        parser.Unexpected(expected, t) ↦ wrong(names.Syntax, expected, place(f.path, t.start))
         parser.Unreadable(reason, at) ↦ wrong(names.Syntax, unreadable(reason), place(f.path, at))
     }
 }
-
-fn usesTx(bytes: Seq[source.Byte]): Bool
-    failed ⇔ false
-{
-    match lexer.lex(bytes) {
-        lexer.Tokens(ts) ↦ hasTx(ts)
-        lexer.Invalid(_, _) ↦ false
-    }
-}
-
-fn hasTx(ts: Seq[lexer.Token]): Bool
-    failed ⇔ false
-≔ seqs.any(ts, x ↦ x.kind = lexer.Keyword ∧ x.spelling = "tx")
 
 fn arranged(files: Seq[File], path: Text, unit: parser.Unit): Opened
     failed ⇔ false
@@ -233,7 +218,7 @@ fn effects(path: Text, given: Seq[Alias], i: ℕ, out: Seq[Alias]): Opened
     failed ⇔ false
 {
     if i ∉ indices(given) then Aliases(out, [])
-    else if ¬ends(given[i].target, ".effect.wh", 0) then effects(path, given, i + 1, out)
+    else if ¬(ends(given[i].target, ".effect.wh", 0) ∨ ends(given[i].target, ".tx.wh", 0)) then effects(path, given, i + 1, out)
     else if let _: Text ≔ targetIn(out, given[i].name, 0) then
         wrong(names.Duplicate, given[i].name, place(path, source.start()))
     else effects(path, given, i + 1, out ++ [given[i]])
@@ -266,6 +251,7 @@ fn introduced(f: Loaded, d: tree.Tree, out: Seq[Symbol]): Opened
         tree.Entity(name) ↦ joined(out, symbol(f, names.TypeName, name, Data))
         tree.RecordType(name, _, _) ↦ joined(out, symbol(f, names.TypeName, name, Data))
         tree.Effect(name, _) ↦ joined(out, symbol(f, names.TypeName, name, EffectType))
+        tree.Lasting(name, _) ↦ joined(out, symbol(f, names.TypeName, name, LastingType))
         tree.DataType(name, _, tree.Variants(cases)) ↦
             let Symbols(more) ≔ joined(out, symbol(f, names.TypeName, name, Data))?
             casesFrom(f, cases, 0, more)
@@ -356,7 +342,7 @@ fn operation(f: Loaded, symbols: Seq[Symbol], d: tree.Tree, out: Seq[Operation])
 
 fn isEffect(symbols: Seq[Symbol], module: Text, name: Text): Bool
     failed ⇔ false
-≔ seqs.any(symbols, x ↦ x.name = name ∧ x.module = module ∧ x.category = EffectType)
+≔ seqs.any(symbols, x ↦ x.name = name ∧ x.module = module ∧ x.category ∈ {EffectType, LastingType})
 
 fn operationAt(all: Seq[Operation], module: Text, receiver: Text, name: Text): Operation or none
     failed ⇔ false

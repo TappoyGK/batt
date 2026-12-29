@@ -149,7 +149,7 @@ fn nodeShape(k: Known, t: names.Term, tag: Text, xs: Seq[names.Term], seen: Seq[
     else if tag = "call" ∧ 1 ∈ indices(xs) ∧ xs[0] = names.Word("dom") then keys(k, xs[1])
     else
         let Many(ys) ≔ shapes(k, xs, 0, seen, [])?
-        One(names.Node(if tag = "⇀" then "→" else tag, ys))
+        One(names.Node(if tag = "→" then "⇀" else tag, ys))
 }
 
 // 宣言した部分型か刻みの型の中身。ほかの型ならそのまま。
@@ -208,7 +208,7 @@ fn keys(k: Known, x: names.Term): Shaped
 {
     let One(t) ≔ valueType(k, x, [])?
     match t {
-        names.Node(tag, xs) ↦ if tag = "→" ∧ 0 ∈ indices(xs) then One(xs[0]) else Unclear("map")
+        names.Node(tag, xs) ↦ if tag = "⇀" ∧ 0 ∈ indices(xs) then One(xs[0]) else Unclear("map")
         _ ↦ Unclear("map")
     }
 }
@@ -296,5 +296,29 @@ fn written(t: names.Term): Grid or none
     match t {
         names.Grid(base, size) ↦ Grid { base ≔ base, size ≔ size }
         _ ↦ none
+    }
+}
+
+impl fn isVast(t: names.Term): Bool {
+    roomAfter(t, 2000) = 0 ∨ isDeep(t, 50)
+}
+
+// left 個までの節を数えた残り
+fn roomAfter(t: names.Term, left: ℕ): ℕ
+    failed ⇔ false
+{
+    if left = 0 then 0
+    else match t {
+        names.Node(_, xs) ↦ seqs.fold(xs, left − 1, (n, x) ↦ roomAfter(x, n))
+        _ ↦ left − 1
+    }
+}
+
+fn isDeep(t: names.Term, depth: ℕ): Bool
+    failed ⇔ false
+{
+    match t {
+        names.Node(_, xs) ↦ depth = 0 ∨ seqs.any(xs, x ↦ isDeep(x, depth − 1))
+        _ ↦ false
     }
 }

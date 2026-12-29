@@ -35,6 +35,10 @@ fn argumentsOf(t: names.Term): Seq[names.Term]
 fn partsOf(x: names.Term): Seq[names.Term]
     failed ⇔ false
 
+// 書いた型とは思えないほど大きいか。型引数が再帰のたびに伸びる型を、作り続けないために使う。
+fn isVast(t: names.Term): Bool
+    failed ⇔ false
+
 // i 番の型引数が、作用の上限を表す変数か
 fn isLimit(x: scope.Signature, i: ℕ): Bool
     failed ⇔ false

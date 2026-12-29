@@ -2,7 +2,7 @@
 #include "wheel.h"
 #include <stdint.h>
 
-// What a header made from public declarations uses for ℕ, ℤ and Bool.
+// What a header made from public declarations uses for ℕ, ℤ, ℚ, Bool and Char.
 
 // An integer without bounds. If 'large' is NULL, it is 'small', and it always is if the number fits. The digits
 // of the others are in base 1000000000, the lowest first.
@@ -16,6 +16,9 @@ typedef struct { Wheel_Int numerator; Wheel_Int denominator; } Wheel_Rational;
 typedef struct { bool failed, defined; Wheel_Int value; } Wheel_Int__Exit;
 typedef struct { bool failed, defined; Wheel_Rational value; } Wheel_Rational__Exit;
 typedef struct { bool failed, defined; bool value; } Wheel_Bool__Exit;
+
+// A character is a Unicode scalar value: up to 0x10FFFF, but not from 0xD800 to 0xDFFF.
+typedef struct { bool failed, defined; uint32_t value; } Wheel_Char__Exit;
 
 // An integer whose declared bounds fit is the narrowest of these types, unsigned if it is never negative.
 typedef struct { bool failed, defined; int8_t value; } Wheel_Int8__Exit;

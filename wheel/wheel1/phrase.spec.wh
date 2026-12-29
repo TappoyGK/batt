@@ -65,7 +65,7 @@ fn grid(p: Input, i: ℕ): Parse
     failed ⇔ false
 
 // 仮引数から戻り型まで。generics は読み終えた型引数。
-type Form ≔ Declared | InType | Conclusion
+type Form ≔ Declared | InType | Conclusion | Method
 
 fn signature(p: Input, i: ℕ, form: Form, generics: Seq[tree.Tree]): Parse
     failed ⇔ false

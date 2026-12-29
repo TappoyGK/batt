@@ -4,10 +4,11 @@ use names
 // C で書いたプラットフォームと外部の操作との境目。C での名前と型を決め、ヘッダーを作る。
 // 名前の _ は利用者の名前どうしをつなぎ、__ の後ろはこの処理系が付けた役割を表す。
 
-// 境目を越えられる値。Whole は整数で、ℕ なら true。Rational は有理数。Stepped は基底型の決まった刻みで、C から受け取るときに所属を調べる。Placed は、引数の列の位置から値への写像。
+// 境目を越えられる値。Letter は Char。Together は集合、Mapped は写像のキーと値、Individual は個体。組は、項目の名前が p0 からのレコードと同じ。Whole は整数で、ℕ なら true。Rational は有理数。Stepped は基底型の決まった刻みで、C から受け取るときに所属を調べる。Placed は、引数の列の位置から値への写像。
 // Ranged は、両端の決まった整数。C の型の幅と、C で書いた下限と上限。
+// 下限が INT64_MIN で始まる式なら、内部の一語に収まらない数がある。
 // Hidden は、アプリが選び、C からは中身が見えない型。Foreign は、C での形を決めていない型。
-type Carried ≔ PlainText | Whole(Bool) | Rational | Stepped(Text) | Ranged(Text, Text, Text) | Truth | Listed(names.Term) | Placed(names.Term) | Fields(Seq[Field]) | Cases(Seq[Case]) | Hidden | Foreign
+type Carried ≔ PlainText | Letter | Together(names.Term) | Mapped(names.Term, names.Term) | Individual | Whole(Bool) | Rational | Stepped(Text) | Ranged(Text, Text, Text) | Truth | Listed(names.Term) | Placed(names.Term) | Fields(Seq[Field]) | Cases(Seq[Case]) | Hidden | Foreign
 
 record Field {
     label: Text
@@ -28,6 +29,22 @@ fn outerOf(p: meaning.Program, b: meaning.Boundary): Seq[names.Term]
 fn givenBy(p: meaning.Program, b: meaning.Boundary): names.Term
     failed ⇔ false
 
+// 所属条件を外した型。C での形はどちらも同じ。
+fn bare(ty: names.Term): names.Term
+    failed ⇔ false
+
+// 型 owner の値を作る part が、owner に戻る型か。C ではポインタになる。
+fn isPointed(p: meaning.Program, owner: names.Term, part: names.Term): Bool
+    failed ⇔ false
+
+// 自分の値を中に持てる型か。列、集合、写像を通るものも含む。
+fn isLooped(p: meaning.Program, ty: names.Term): Bool
+    failed ⇔ false
+
+// 写像の C の配列の、一つの対応
+fn pairOf(key: names.Term, item: names.Term): names.Term
+    failed ⇔ false
+
 fn carried(p: meaning.Program, ty: names.Term): Carried
     failed ⇔ false
 
@@ -41,6 +58,10 @@ fn exitName(ty: names.Term): Text
 fn fieldName(label: Text): Text
     failed ⇔ false
 
+// 開始前の取引の型を扱う、処理系の役割の名前。begin、commit、rollback のどれか
+fn endingName(ty: names.Term, role: Text): Text
+    failed ⇔ false
+
 fn functionName(b: meaning.Boundary): Text
     failed ⇔ false
 
@@ -51,6 +72,10 @@ fn prototype(p: meaning.Program, b: meaning.Boundary): Text
 fn hasEntry(p: meaning.Program): Bool
     failed ⇔ false
 
+// 範囲と刻みのほかの条件を持つ型か。操作の結果なら、受け取ってから条件を調べる。
+fn isConditional(p: meaning.Program, ty: names.Term): Bool
+    failed ⇔ false
+
 // 境目の宣言のうち、C での形を決められないもの。file が空なら全部を調べる。
 fn obstacles(p: meaning.Program, file: Text): Seq[names.Problem]
     failed ⇔ false
@@ -59,6 +84,6 @@ fn obstacles(p: meaning.Program, file: Text): Seq[names.Problem]
 fn includes(p: meaning.Program): Text
     failed ⇔ false
 
-// .effect.wh、.platform.wh、.spec.wh の公開宣言一枚に対する C ヘッダー
+// .effect.wh、.tx.wh、.platform.wh、.spec.wh の公開宣言一枚に対する C ヘッダー
 fn header(p: meaning.Program, file: Text): Header
     failed ⇔ false

@@ -60,13 +60,27 @@ typedef struct { wh_room room; size_t indexed, mask; uint32_t *slots; size_t run
 // and its memory is that of the call.
 #ifdef WHEEL_APP
 #include "platform.h"
+
+// The transaction this thread is in, if 'wh_undo' is set. A program that stops asks for it to be rolled back.
+static thread_local void *wh_live;
+static thread_local void (*wh_undo)(void *);
+
+[[noreturn]] static void wh_abandon(void) {
+    void (*undo)(void *) = wh_undo;
+    wh_undo = nullptr;
+    if (undo != nullptr) undo(wh_live);
+    abort();
+}
 [[noreturn]] static void wh_stop(const char *message) {
     fprintf(stderr, "%s\n", message);
-    abort();
+    wh_abandon();
 }
 [[noreturn, maybe_unused]] static void wh_violation(const char *what, const char *file, long long byte) {
     fprintf(stderr, "violation %s %s %lld\n", what, file, byte);
-    abort();
+    wh_abandon();
+}
+[[maybe_unused]] static void wh_ended(bool confirmed, const char *message) {
+    if (!confirmed) wh_stop(message);
 }
 #else
 [[noreturn]] static void wh_stop(const char *message) {
