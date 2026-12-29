@@ -8,6 +8,8 @@
 
 環境変数 SEED で無作為な入力を変える。
 """
+import amount
+from amount import CORES, many
 from collections import Counter
 from concurrent.futures import ProcessPoolExecutor
 import itertools
@@ -18,7 +20,7 @@ import subprocess
 import sys
 import tempfile
 
-RANDOM = 6000
+RANDOM = many(6000)
 EXAMPLES = Path(__file__).resolve().parent.parent / "design" / "examples"
 
 
@@ -31,7 +33,7 @@ def check(compiler, files, roots=()):
         for name, text in files.items():
             Path(folder, name).write_text(text)
         options = [x for r in roots for x in ("--root", r)]
-        done = subprocess.run([compiler, "check", *options, folder], capture_output=True, text=True)
+        done = amount.run([compiler, "check", *options, folder], capture_output=True, text=True)
     lines = [line.split(" ") for line in done.stdout.splitlines()]
     if done.returncode == 3 and "wheel1 does not support" in done.stderr:
         return "unsupported", [], done.stderr.splitlines()[0]
@@ -361,7 +363,7 @@ def main():
     items = [("against_answer", (compiler, "proofs", x)) for x in written()]
     items += [("against_answer", (compiler, "effects", x)) for x in effects()]
     items += [("by_range", (compiler, i)) for i in range(seed * 10000, seed * 10000 + RANDOM)]
-    with ProcessPoolExecutor() as pool:
+    with ProcessPoolExecutor(CORES) as pool:
         results = list(pool.map(call, items, chunksize=8))
     problems = [p for _, p in results if p]
     for p in problems[:12]:

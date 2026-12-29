@@ -1,14 +1,16 @@
-"""wheel1 の型検査をビルドし、仕様 05 の照合モデル、wheel0、手で決めた答えと比べる。
+"""wheel1 の型検査をビルドし、仕様 05 の照合モデル、渡したコンパイラ、手で決めた答えと比べる。
 
     python3 -B wheel/wheel1/check_types.py <コンパイラの実行ファイル> [<clang の引数>...]
 
 - モデルの適合例と、その字句を無作為に入れ替えたもの: 受理と拒否、選んだ公開宣言をモデルと比べる。
-- wheel1 のソースと下の WRITTEN、その字句を入れ替えたもの: wheel0 が受理したものは受理し、
+- wheel1 のソースと下の WRITTEN、その字句を入れ替えたもの: 渡したコンパイラが受理したものは受理し、
   型、名前、引数、不在で拒否したものは拒否する。
 - 下の WRITTEN: 拒否の理由も含めて、書いた答えと比べる。
 
 所属と契約が成り立つかは、ここでは比べない。
 """
+import amount
+from amount import CORES, QUICK, many, module
 from collections import Counter
 from concurrent.futures import ProcessPoolExecutor
 import contextlib
@@ -33,8 +35,8 @@ from check_pairing import text_of  # noqa: E402
 from check_parser import Shown  # noqa: E402
 from type_rules import Check  # noqa: E402
 
-MODEL_CHANGES, OWN_CHANGES, WRITTEN_CHANGES = 2500, 700, 2500
-# wheel0 の拒否のうち、所属と契約の判定によらないもの
+MODEL_CHANGES, OWN_CHANGES, WRITTEN_CHANGES = map(many, (2500, 700, 2500))
+# 渡したコンパイラの拒否のうち、所属と契約の判定によらないもの
 SHAPE_RULES = {"syntax", "type", "name", "arguments", "absence", "visibility", "duplicate", "implementation", "signature"}
 
 HEADER = """entity P
@@ -86,7 +88,7 @@ fn gone(n: ℤ): S or none
     failed ⇔ false
 { ret none }
 """
-# wheel0 が読める範囲のもの
+# 集まりを使わない小さなもの
 PLAIN_HEADER = """type S ≔ Box(ℕ, ℤ) | Row(Seq[S]) | Dot
 type Only ≔ Only(ℤ)
 type Small ≔ { n ∈ ℕ | n < 10 }
@@ -117,7 +119,7 @@ fn gone(n: ℤ): S or none
     failed ⇔ false
 { if n > 0 then Dot else ret none }
 """
-# 無作為に変える元。wheel0 も型を調べ終える。
+# 無作為に変える元。どれも型を調べ終える。
 PLAIN = """
 (n: ℤ, s: Text): ℤ | let a: ℤ ≔ n + 1; let b: ℕ ≔ len(s); a × b − n
 (n: ℤ, s: Text): Bool | n < 1 ∧ ¬(s = "a") ∨ len(s) ≥ 2
@@ -542,7 +544,7 @@ def write(base, files, roots):
 def wheel1(program, base, files, roots):
     (base / "paths").write_text("\n".join(sorted(files)))
     (base / "roots").write_text("\n".join(roots))
-    done = subprocess.run([program, "host.typing", "@paths", "@paths", "@roots"], cwd=base, stdout=subprocess.PIPE,
+    done = amount.run([program, "host.typing", "@paths", "@paths", "@roots"], cwd=base, stdout=subprocess.PIPE,
                           stderr=subprocess.PIPE)
     text = done.stdout.decode()
     if not text.startswith("ret ") or text == "ret none\n":
@@ -556,11 +558,11 @@ def wheel1(program, base, files, roots):
             f"{value['what']} {at['file']}:{at['at']['line']}:{at['at']['column']}")
 
 
-def wheel0(compiler, base, roots):
+def given(compiler, base, roots):
     (base / "paths").unlink()
     (base / "roots").unlink()
     options = [x for r in roots if not r.endswith(".spec.wh") for x in ("--root", r)]
-    done = subprocess.run([compiler, "check", *options, base], stdout=subprocess.PIPE, stderr=subprocess.PIPE)
+    done = amount.run([compiler, "check", *options, base], stdout=subprocess.PIPE, stderr=subprocess.PIPE)
     return done.stdout.decode().split("\n")[-2] if done.stdout else done.stderr.decode()
 
 
@@ -576,8 +578,8 @@ def compare(item):
             chosen = [t for _, _, t in a[1]]
             same = chosen == [c for calls in b[1].values() for c in calls]
         kind = b[0]
-    elif way == "wheel0":
-        b = wheel0(compiler, base, roots)
+    elif way == "given":
+        b = given(compiler, base, roots)
         rule = b.split(" ")[1] if b.startswith("reject") else ""
         kind = "accept" if b == "accept" else "reject" if rule in SHAPE_RULES else "other"
         # wheel1 が未対応で止まるのは、拒否と食い違わない。
@@ -634,20 +636,21 @@ def inputs():
         files, roots = choose.choice(known)
         out += [(f, roots, "model") for f in mutate(choose, files, roots[0], 1)]
     own = {p.name: p.read_text() for p in HERE.glob("*.wh")}
-    out.append((own, (), "ok"))
-    out.append((own, (), "wheel0"))
+    # 短い版では、wheel1 全体は自己ビルドで確かめる。
+    if not QUICK:
+        out += [(own, (), "ok"), (own, (), "given")]
     parts = [(closure(own, p), (p,)) for p in sorted(own) if not p.endswith(".spec.wh") and len(own[p]) < 25000]
     for _ in range(OWN_CHANGES):
         files, roots = choose.choice(parts)
-        out += [(f, roots, "wheel0") for f in mutate(choose, files, roots[0], 1)]
+        out += [(f, roots, "given") for f in mutate(choose, files, roots[0], 1)]
     answers = written()
-    out += answers + [(files, roots, "wheel0") for files, roots, _ in answers if roots == ("m.wh",)]
+    out += answers + [(files, roots, "given") for files, roots, _ in answers if roots == ("m.wh",)]
     bodies = [x for x in answers if x[1] == ("m.wh",)]
     simple = list(plain())
-    out += [(files, roots, "wheel0") for files, roots in simple]
+    out += [(files, roots, "given") for files, roots in simple]
     for i in range(WRITTEN_CHANGES * 2):
-        way = "model" if i % 2 else "wheel0"
-        files, roots, *_ = choose.choice(simple if way == "wheel0" else bodies)
+        way = "model" if i % 2 else "given"
+        files, roots, *_ = choose.choice(simple if way == "given" else bodies)
         head, tail = files["m.wh"].split("\n}\n", 1)
         for f in mutate(choose, {"m.wh": head + "\n}"}, "m.wh", 1):
             out.append(({**files, "m.wh": f["m.wh"] + "\n" + tail}, roots, way))
@@ -667,12 +670,9 @@ def main():
     every = inputs()
     compiler = Path(sys.argv[1]).resolve()
     with tempfile.TemporaryDirectory(prefix="wheel1-") as folder:
-        source, program = Path(folder, "wheel1.c"), Path(folder, "wheel1")
-        source.write_bytes(subprocess.run([compiler, "emit", HERE], stdout=subprocess.PIPE, check=True).stdout)
-        subprocess.run([os.environ.get("CC", "clang"), "-std=c23", "-Wall", "-Wextra", "-Werror", *sys.argv[2:],
-                        "-o", program, source], check=True)
-        with ProcessPoolExecutor(6) as pool:
-            results = list(pool.map(compare, [(compiler, program, folder, i, *x) for i, x in enumerate(every)], chunksize=20))
+        program = module(sys.argv[1], sys.argv[2:])
+        with ProcessPoolExecutor(CORES) as pool:
+            results = list(pool.map(compare, [(compiler, program, folder, i, *x) for i, x in enumerate(every)], chunksize=4))
     different = [(x, r) for x, r in zip(every, results) if not r[0]]
     limit = int(os.environ.get("SHOW", "5"))
     for (files, roots, way), (_, _, _, a, b) in different[:limit]:
@@ -681,7 +681,7 @@ def main():
         print("wheel1:", a, "\nother: ", b)
     if different:
         sys.exit(f"{len(different)} of {len(every)} inputs differ")
-    for way in ("model", "wheel0"):
+    for way in ("model", "given"):
         counts = Counter((r[1], r[2]) for x, r in zip(every, results) if x[2] == way)
         print(f"{way}:", ", ".join(f"{a}/{b} {n}" for (a, b), n in sorted(counts.items())))
     print("unsupported:", dict(Counter(eval(r[3])[2].rsplit(" ", 1)[0] for r in results if r[2] == "unsupported")))

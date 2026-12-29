@@ -1,4 +1,6 @@
-# wheel0 の実装順と完成条件
+# 処理系の実装順と完成条件
+
+**batt で書いた wheel0 は、セルフホストした後に役目を終えたので削除した。** 手順 1〜3 の wheel0 についての記述と `tmp/wheel0` を使う例は、当時の記録である。ソースは `git show 5ada817:wheel/wheel0/main.p.bt` のように取り出せる。今の開発は [wheel/Makefile](../Makefile) が保存した種から作る wheel1 だけで行う。
 
 [wheel/design/roadmap.md](../design/roadmap.md#初版の完成条件) に沿い、手順 2 までが試作、3 で wheel1 をビルドし、4 でセルフホストする。その後の実装先は wheel1 である。**初版には [手順 7 の通常の effect](#7-通常の-effect-を-c-に接続する) を含め、`tx` は初版後に扱う。** 日常は変更に関係する小さな例だけを使い、全件照合と性能測定はリリース前に行う。
 
@@ -23,7 +25,7 @@
 ```sh
 tmp/batt test wheel/wheel0
 tmp/batt build -o tmp/wheel0 wheel/wheel0
-python3 -B wheel/design/check_conformance.py --case integerHeader --case naturalHeader --adapter python3 -B wheel/wheel0/adapter.py tmp/wheel0
+python3 -B wheel/design/check_conformance.py --case integerHeader --case naturalHeader --adapter python3 -B wheel/wheel1/adapter.py tmp/wheel0
 ```
 
 `check` は単独でも使える。`--root` を省くと、フォルダの全ファイルをパッケージとして検査し、公開関数の実装がそろっていることも求める。
@@ -58,7 +60,7 @@ check client.narrow let ℕ client.wh 323
 `emit` はパッケージを検査し、公開関数を一つ呼び出す C23 のプログラムを標準出力に書く。アダプターはこれを Clang でビルドし、呼び出しごとに起動する。実行ファイルの後の引数は Clang に渡す。
 
 ```sh
-python3 -B wheel/design/check_conformance.py --case integerHeader --case naturalHeader --case fourExits --adapter python3 -B wheel/wheel0/adapter.py tmp/wheel0 -O2
+python3 -B wheel/design/check_conformance.py --case integerHeader --case naturalHeader --case fourExits --adapter python3 -B wheel/wheel1/adapter.py tmp/wheel0 -O2
 ```
 
 ```text
@@ -70,7 +72,7 @@ $ ./program client.narrow -1 true true
 violation ℕ client.wh 323
 ```
 
-- [check.bt](check.bt) は残す検査を [code.h.bt](code.h.bt) の命令列に置き、[emit.bt](emit.bt) はその命令列だけから C を作る。`check` が表示する検査と実行する検査は同じものになる。最適化はまだない。
+- check.bt は残す検査を code.h.bt の命令列に置き、emit.bt はその命令列だけから C を作る。`check` が表示する検査と実行する検査は同じものになる。最適化はまだない。
 - `ℤ` は `int64_t` に収まる間はその値で持ち、溢れたら多倍長に切り替える（[runtime.c](runtime.c)）。確保したメモリは解放しない。
 - 戻った後に検査が残らない自己末尾再帰は、C のループにする。Clang の最適化に頼らず、`-O0` でもスタックを消費しない。それ以外の末尾の呼び出しは C の呼び出しになり、深い再帰ではスタックを使い切ることがある。
 - `ℚ` を持つ関数の生成は未対応である。
@@ -101,14 +103,14 @@ python3 -B wheel/design/check_conformance.py --case integerHeader --case natural
 最初の部分は [source.wh](../wheel1/source.wh)（UTF-8 の復号と位置）と [lexer.wh](../wheel1/lexer.wh)（仕様 01 の字句）である。wheel0 は両方を受理し、実行時の検査を一つも残さない。次のコマンドは生成した C をビルドし、約 3,160 件の入力で字句、位置、誤りの理由を[設計側のモデル](../design/check_lexical.py)と比べる。入力には wheel/ 以下のすべての `.wh` を含む。
 
 ```sh
-python3 -B wheel/wheel1/check_lexer.py tmp/wheel0 -O0
+python3 -B wheel/wheel1/check_lexer.py tmp/wheel/wheel -O0
 ```
 
 ```text
 $ tmp/wheel0 emit wheel/wheel1 > wheel1.c
 $ clang -std=c23 -o wheel1 wheel1.c
 $ ./wheel1 lexer.lex @source.wh
-ret Tokens([Token { kind ≔ Keyword, spelling ≔ "let", …
+ret Tokens(Token { kind ≔ Keyword, spelling ≔ "let", …
 ```
 
 このソースのために wheel0 に加えたものは次のとおり。どれもソースの名前には依存しない。
@@ -118,7 +120,7 @@ ret Tokens([Token { kind ≔ Keyword, spelling ≔ "let", …
 | データ宣言 | 直和型（再帰を含む）、レコード、`{ x ∈ T \| P }`。型引数と計算項目は未対応 |
 | 式 | 文字列、列、添字、項目、レコード、`++`、`Code`、`indices` と集合リテラルへの `∈`、式の中の `if`、`failed ⇔ false` を宣言した関数の直接の呼び出し |
 | 本体 | `match`（一段のパターン）、`if let`、`let Code(n) ≔ c` |
-| 根拠 | 整数の一次式と論理結合。[types.bt](types.bt) が型、[values.bt](values.bt) が等式と一次式を扱う |
+| 根拠 | 整数の一次式と論理結合。[types.bt が型、values.bt が等式と一次式を扱う |
 
 - 添字、`Code`、レコードの項目の条件は、枝と短絡の条件、部分型、呼び出し先の公開契約から示す。例えば `has(src, i, s)` の `post result ⇒ i ∈ indices(src)` により、呼び出し側は真の枝で `src[i]` を読める。示せない添字と `Code` は、検査を残せる場合でもまだ `unsupported` にする。
 - 整数の判定は変数を順に消去する。成立を示せた場合だけ使い、示せない場合を反例とはみなさない。
@@ -133,7 +135,7 @@ ret Tokens([Token { kind ≔ Keyword, spelling ≔ "let", …
 wheel0 は全ソースを受理し、実行時の検査を一つも残さない。次のコマンドは生成した C をビルドし、約 5,800 件の入力で木を[設計側のモデル](../design/check_declarations.py)と比べる。入力は wheel/ 以下のすべての `.wh`、モデル自身の検査が読む入力、それらの字句を無作為に変えたものである。
 
 ```sh
-python3 -B wheel/wheel1/check_parser.py tmp/wheel0 -O0
+python3 -B wheel/wheel1/check_parser.py tmp/wheel/wheel -O0
 ```
 
 ```text
@@ -169,7 +171,7 @@ ret File(Unit { platform ≔ [], imports ≔ [], …
 wheel0 は全ソースを受理し、実行時の検査を一つも残さない。次のコマンドは約 3,000 のパッケージで[設計側のモデル](../design/names.py)と比べる。受理なら対応と、解決したシグネチャの木を比べる。拒否なら理由の種類を比べる。無作為に変えて問題が二つ以上になった入力だけは、先に見つける問題の違いを認める。
 
 ```sh
-python3 -B wheel/wheel1/check_pairing.py tmp/wheel0 -O0
+python3 -B wheel/wheel1/check_pairing.py tmp/wheel/wheel -O0
 ```
 
 パッケージのフォルダで論理パスを一行ずつ書いたファイルを渡す。三つ目は調べるファイルの指定で、空なら全部を調べる。
@@ -199,7 +201,7 @@ ret Matched([Pair { public ≔ Place { file ≔ "grid.spec.wh", …
 候補は実引数の形だけで選び、期待する型は選んだ後に合わせる。型変数は、束縛の右辺、条件、返す式をそれぞれ調べ終えた時点で決まっていなければならない。`match` は全ケースを扱うか、`?` に伝える不在か別のケースがあるか、契約の節が `defined`、`failed`、`result` を参照できる位置かも調べる。
 
 ```sh
-python3 -B wheel/wheel1/check_types.py tmp/wheel0 -O0
+python3 -B wheel/wheel1/check_types.py tmp/wheel/wheel -O0
 ```
 
 一回に約 3,000 件を次の三つと比べる。環境変数 `SEED` で無作為な変形を変えられる。
@@ -241,7 +243,7 @@ python3 -B wheel/wheel1/check_types.py tmp/wheel0 -O0
 判定の手順は wheel0 と同じである。残した検査は命令列の中に置くので、報告する検査と実行する検査は一致する。整数のリテラルは値で持つため、桁数の上限はない。
 
 ```sh
-python3 -B wheel/wheel1/check_meaning.py tmp/wheel0 -O0
+python3 -B wheel/wheel1/check_meaning.py tmp/wheel/wheel -O0
 ```
 
 一回に約 3,300 件を次のものと比べる。環境変数 `SEED` で無作為な入力を変えられる。
@@ -289,7 +291,7 @@ wheel1 自身の全ソースは、残る検査なしで受理する。`-O0` で�
 | [report](../wheel1/report.wh) | `check` の出力行、拒否の規則名、説明 |
 | [host](../wheel1/host.wh) | `host.report` と `host.emit`。終了コードと、標準出力と標準エラーに書く文字列を返す |
 | [host.c](../wheel1/host.c) | フォルダを読み、上の二つを呼び、答えを書く |
-| [runtime.c](../wheel1/runtime.c) | どのプログラムにも共通の C。wheel0 は[自分の写し](runtime.c)を使う |
+| [runtime.c](../wheel1/runtime.c) | どのプログラムにも共通の C。wheel0 は自分の写しを使っていた |
 
 `host.c` は字句解析、検査、コード生成を行わない。`emit` の出力は `runtime.c` の後に `host.emit` の答えを続けたものである。生成した C を `-DWHEEL_HOST` で読むと `main` が外れ、公開関数を `wheel_<モジュール>_<関数>` の名前で呼べる。これはコンパイラを動かすための接続で、アプリのプラットフォームとの接続は手順 7 で決める。
 
@@ -297,13 +299,13 @@ wheel1 自身の全ソースは、残る検査なしで受理する。`-O0` で�
 tmp/wheel0 emit wheel/wheel1 > tmp/wheel1.c
 clang -std=c23 -O2 -DWHEEL_HOST -include tmp/wheel1.c -o tmp/wheel1 wheel/wheel1/host.c
 tmp/wheel1 check wheel/wheel1
-python3 -B wheel/design/check_conformance.py --case integerHeader --case naturalHeader --case fourExits --case signature --adapter python3 -B wheel/wheel0/adapter.py tmp/wheel1
+python3 -B wheel/design/check_conformance.py --case integerHeader --case naturalHeader --case fourExits --case signature --adapter python3 -B wheel/wheel1/adapter.py tmp/wheel1
 ```
 
 コマンド、出力行、終了コードは wheel0 と同じなので、同じ `adapter.py` をつなげる。**手順 3 の合格条件である上の四例は、`-O0`、`-O2`、サニタイザのどれでも一致する。** 本体を調べるほかの六例も一致する。
 
 ```sh
-python3 -B wheel/wheel1/check_emit.py tmp/wheel0 -O0
+python3 -B wheel/wheel1/check_emit.py tmp/wheel/wheel -O0
 ```
 
 | 確かめること | 方法 |
@@ -343,7 +345,7 @@ python3 -B wheel/wheel1/check_emit.py tmp/wheel0 -O0
 make -C wheel                    # 種から今のソースのコンパイラを作る。tmp/wheel/wheel
 make -C wheel selfhost           # 作り直しても同じ C が出ることを確かめる
 make -C wheel update-bootstrap   # selfhost を通った今のコンパイラを次の種にする
-python3 -B wheel/wheel1/check_selfhost.py tmp/wheel0
+python3 -B wheel/wheel1/check_selfhost.py tmp/wheel/wheel
 ```
 
 [wheel/bootstrap](../bootstrap/) に、生成した C（`wheel1.c`）、ホスト（`host.c`、`runtime.c`）、それを作ったソースのハッシュ（`sources.txt`）を保存した。C 一式は `wheel1.c` の一ファイルで、パスは論理パスだけを含む。種は、今のソースを読めれば古くてよい。種では読めない構文をソースで使い始める前に更新する。
@@ -367,7 +369,7 @@ Apple Silicon の Mac で、ほかの項目と並べて動かしたときの時�
 
 どの変更でも全ファイルを検査し直す。検査と C 出力は `-O2` で約 0.4 秒なので、時間の大半は一つの大きな C に対する Clang の `-O2` である（一回約 5 秒）。間の世代は `-O0` で作る。先に改善するなら、生成する C の分割と、解放しないメモリである。
 
-`wheel0` は、`check_*.py` が比べる相手として残す。コンパイラを作る経路では使わない。
+`check_*.py` は、渡したコンパイラで wheel1 をビルドし、その出力とも比べる。前の世代を渡せば、変更の影響が分かる。
 
 [batt の Makefile](../../Makefile#L30) と [CHANGELOG.md](../../CHANGELOG.md#L335) には、自己再ビルドの確認と、その後の分割コンパイル・キャッシュの導入が記録されている。wheel でも初回ビルド、実装一箇所だけの変更、公開宣言の変更を分け、再検査したファイル、経過時間、ピークメモリを記録する。開発を妨げる処理から改善する。日々の変更で三世代すべてを作り直す必要はない。
 
@@ -377,17 +379,17 @@ Apple Silicon の Mac で、ほかの項目と並べて動かしたときの時�
 
 1. まず直接評価する経路で、同じ相手への二発、死亡を含む更新、旧版保持、機械語の幅を超える値を照合する。
 2. [wheel/design/ir.md](../design/ir.md#セルフホスト後の到達点) の五層を通し、等価変形の根拠、走査の選択、二つの呼び出し元での寿命の違い、生成した C をたどれるようにする。
-3. **合格条件**　[wheel/wheel0/optimization.md](optimization.md#命中処理の合格条件) の結果と生成手順の両方を満たす。既存の [check_ir.py](../design/check_ir.py) は配置と寿命を与えた設計実験。ここで求める推論は処理系が行う。
+3. **合格条件**　[wheel/wheel1/optimization.md](optimization.md#命中処理の合格条件) の結果と生成手順の両方を満たす。既存の [check_ir.py](../design/check_ir.py) は配置と寿命を与えた設計実験。ここで求める推論は処理系が行う。
 
 ### 直接評価の結果
 
 手順 5 の 1 は通った。
 
-命中処理を名前で見分ける処理はない。集合、写像、内包表記、∑ ∏、∀ ∃、計算で決まる項目、`with`、組、型引数の具体化を、一般の機能として wheel1 に加えた。ソースは wheel0 でもビルドできる。
+命中処理を名前で見分ける処理はない。集合、写像、内包表記、∑ ∏、∀ ∃、計算で決まる項目、`with`、組、型引数の具体化を、一般の機能として wheel1 に加えた。
 
 ```sh
 make -C wheel
-python3 -B wheel/design/check_impact.py --adapter python3 -B wheel/wheel0/adapter.py tmp/wheel/wheel -O2
+python3 -B wheel/design/check_impact.py --adapter python3 -B wheel/wheel1/adapter.py tmp/wheel/wheel -O2
 python3 -B wheel/wheel1/check_collections.py tmp/wheel/wheel -O1
 ```
 
@@ -488,7 +490,7 @@ wheel1 自身には集計がないので、選ぶ手順は変わらない。ソ�
 
 ```sh
 make -C wheel
-python3 -B wheel/design/check_conformance.py --case length --case emptySequence --case allowedRead --case missingPermission --case allButtons --case someButtons --adapter python3 -B wheel/wheel0/adapter.py tmp/wheel/wheel -O2
+python3 -B wheel/design/check_conformance.py --case length --case emptySequence --case allowedRead --case missingPermission --case allButtons --case someButtons --adapter python3 -B wheel/wheel1/adapter.py tmp/wheel/wheel -O2
 python3 -B wheel/wheel1/check_proofs.py tmp/wheel/wheel
 python3 -B wheel/wheel1/check_search.py tmp/wheel/wheel
 ```
@@ -553,7 +555,7 @@ python3 -B wheel/wheel1/search.py --record tmp/damage.json --inputs 8 tmp/wheel/
 python3.12 -B wheel/design/proposals/effects/check.py --prepare tmp/wheel-effects/inputs
 tmp/wheel/wheel check tmp/wheel-effects/inputs/read
 tmp/wheel/wheel check tmp/wheel-effects/inputs/second
-python3.12 -B wheel/design/check_conformance.py --case allowedRead --case missingPermission --adapter python3.12 -B wheel/wheel0/adapter.py tmp/wheel/wheel
+python3.12 -B wheel/design/check_conformance.py --case allowedRead --case missingPermission --adapter python3.12 -B wheel/wheel1/adapter.py tmp/wheel/wheel
 ```
 
 `read` の `openFile` は実体番号 0、`second` の `openFile` は 1 を使う。呼び出される `source.load` はどちらも自身の 0 番を使う。番号は関数ごとに付く。手順 6 終了時点でこの判定まで通り、`emit` と `emit --direct` は外部操作を含むため未対応で止まる。
@@ -689,7 +691,7 @@ C との境目を越える型:
 
 ## 8 実用性能を判定する
 
-手順 5 と 7 の各対象で手書き C の比較実装を用意し、同じ入力で結果と検査責任が一致することを先に確認する。[wheel/wheel0/optimization.md](optimization.md#実用性能の測定手順) に従い、各条件で実行時間とピークメモリを別々に判定する。未測定、差を判定できない条件、再現する劣化が残ればその対象の性能目標は未達となる。
+手順 5 と 7 の各対象で手書き C の比較実装を用意し、同じ入力で結果と検査責任が一致することを先に確認する。[wheel/wheel1/optimization.md](optimization.md#実用性能の測定手順) に従い、各条件で実行時間とピークメモリを別々に判定する。未測定、差を判定できない条件、再現する劣化が残ればその対象の性能目標は未達となる。
 
 ### 命中の測定結果
 

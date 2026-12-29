@@ -1,15 +1,15 @@
 """セルフホストの合格条件を確かめる。
 
-    python3 -B wheel/wheel1/check_selfhost.py <wheel0 の実行ファイル>
+    python3 -B wheel/wheel1/check_selfhost.py <コンパイラの実行ファイル>
 
-- 三世代: wheel0 が作った C1 から S1、S1 が作った C2 から S2、S2 が作った C3 から S3 を作る。C2 と C3 が
+- 三世代: 渡したコンパイラが作った C1 から S1、S1 が作った C2 から S2、S2 が作った C3 から S3 を作る。C2 と C3 が
   同じで、S1、S2、S3 が適合例の期待値を満たすこと。
 - 復元: 種、ソース、Makefile だけを空のフォルダに写し、Clang のほかに処理系のない PATH で作り直す。
   できる C は C2 と同じで、種のソースから変わっていなければ種とも同じになること。
 - 変更: 復元した写しの実装一箇所と公開宣言一つをそれぞれ変えて作り直し、変更が効き、また不動点に達すること。
   誤りのある変更では、位置を示して止まり、前のコンパイラが残ること。
 
-検査に使う Python と wheel0 は、世代 2 以降のコンパイルには関わらない。
+検査に使う Python と渡したコンパイラは、世代 2 以降のコンパイルには関わらない。
 """
 from concurrent.futures import ThreadPoolExecutor
 import hashlib
@@ -64,15 +64,15 @@ def emitted(compiler, target):
 
 def conforms(program):
     cases = {k: c for k, c in read_json(DIRECTORY / "cases.json").items() if c["inspect"] == "functions"}
-    observed = run_adapter([sys.executable, "-B", WHEEL / "wheel0" / "adapter.py", program, "-O2"],
+    observed = run_adapter([sys.executable, "-B", HERE / "adapter.py", program, "-O2"],
                            {k: package(c) for k, c in cases.items()})
     problems = compare({k: c["expect"] for k, c in cases.items()}, observed)
     need(not problems, f"{program.name}: " + "\n".join(problems))
     return len(cases)
 
 
-def generations(folder, wheel0):
-    s1 = built(emitted(wheel0, folder / "c1.c"), folder / "s1")
+def generations(folder, given):
+    s1 = built(emitted(given, folder / "c1.c"), folder / "s1")
     c2 = emitted(s1, folder / "c2.c")
     s2 = built(c2, folder / "s2")
     c3 = emitted(s2, folder / "c3.c")
@@ -180,12 +180,12 @@ def declaration(folder):
 def main():
     if len(sys.argv) != 2:
         sys.exit(__doc__)
-    wheel0 = Path(sys.argv[1]).resolve()
+    given = Path(sys.argv[1]).resolve()
     with tempfile.TemporaryDirectory(prefix="wheel-") as folder, ThreadPoolExecutor(4) as pool:
         parts = [pool.submit(work, Path(folder, work.__name__), *more)
                  for work, *more in ((restored,), (implementation,), (declaration,))]
         Path(folder, "generations").mkdir()
-        c2, line = generations(Path(folder, "generations"), wheel0)
+        c2, line = generations(Path(folder, "generations"), given)
         results = [p.result() for p in parts]
         need(results[0][0] == c2, "the C made from the seed differs from C2")
         print(line, *(text for _, text in results), sep="\n")

@@ -10,6 +10,8 @@
 
 環境変数 SEED で無作為な入力を変える。
 """
+import amount
+from amount import CORES, many
 from collections import Counter
 from concurrent.futures import ProcessPoolExecutor
 import itertools
@@ -27,7 +29,7 @@ import random_programs  # noqa: E402
 
 GAME = HERE.parent / "design" / "examples" / "game"
 FLAGS = ["-std=c23", "-Wall", "-Wextra", "-Werror", "-O0"]
-PROGRAMS = 600
+PROGRAMS = many(600)
 DUEL = {name: (GAME / name).read_text() for name in ("port.spec.wh", "duel.spec.wh", "duel.wh")}
 
 
@@ -39,7 +41,7 @@ def write(folder, files):
 
 
 def made(compiler, folder, target, direct=False):
-    done = subprocess.run([compiler, "search", *(["--direct"] if direct else []), target, folder], capture_output=True, text=True)
+    done = amount.run([compiler, "search", *(["--direct"] if direct else []), target, folder], capture_output=True, text=True)
     return done.returncode, done.stdout if done.returncode == 0 else done.stderr
 
 
@@ -190,7 +192,7 @@ def interpreted(item):
 # 再開
 
 def resumed(item):
-    compiler, _ = item
+    compiler, part = item
     problems = []
     with tempfile.TemporaryDirectory(prefix="wheel-search-") as base:
         record = Path(base, "record")
@@ -204,33 +206,42 @@ def resumed(item):
             if not line.startswith(want):
                 problems.append(f"expected {want}, got {line}")
 
-        run(DUEL, "duel.damage", 8, "incomplete new 8 reused 0")
-        run(DUEL, "duel.damage", 100, "exhaustive new 8 reused 8")
-        run(DUEL, "duel.damage", 100, "exhaustive new 0 reused 16")
-        # 依存先の本体、契約、型の変更
-        same = altered(DUEL, "duel.wh", "then 0 else hp − loss", "then 0 else hp − loss + 0")
-        run(same, "duel.damage", 8, "incomplete new 8 reused 0")
-        run(WEAK, "duel.damage", 100, "counterexample new")
-        # 直した後は、前の反例を先に試してから最初から調べる。
-        run(DUEL, "duel.damage", 100, "exhaustive new 16 reused 0")
-        run(WEAK, "duel.damage", 100, "counterexample new")
-        run(WEAK, "duel.damage", 100, "counterexample new 0")
-        run(DUEL, "duel.damage", 100, "exhaustive new 16 reused 0")
-        strict = altered(DUEL, "duel.spec.wh", "port.A ↦ if defense = port.C then 2 else 8", "port.A ↦ if defense = port.C then 2 else 7")
-        run(strict, "duel.damage", 100, "counterexample new")
-        run(DUEL, "duel.damage", 100, "exhaustive new 16 reused 0")
-        # 記録を直接書き換えたもの
-        for change in ({"next": 12}, {"key": ""}, {"checked": -1, "next": -1}, {"next": "x"}):
-            record.write_text(json.dumps({**json.loads(record.read_text()), **change}))
+        if part == "kept":
+            run(DUEL, "duel.damage", 8, "incomplete new 8 reused 0")
+            run(DUEL, "duel.damage", 100, "exhaustive new 8 reused 8")
+            run(DUEL, "duel.damage", 100, "exhaustive new 0 reused 16")
+            # 依存先の本体、契約、型の変更
+            same = altered(DUEL, "duel.wh", "then 0 else hp − loss", "then 0 else hp − loss + 0")
+            run(same, "duel.damage", 8, "incomplete new 8 reused 0")
+            run(WEAK, "duel.damage", 100, "counterexample new")
+        elif part == "fixed":
+            # 直した後は、前の反例を先に試してから最初から調べる。
             run(DUEL, "duel.damage", 100, "exhaustive new 16 reused 0")
-        record.write_text("{")
-        run(DUEL, "duel.damage", 100, "exhaustive new 16 reused 0")
-        # 終わらない入力は、完了した件数に含めない。
-        loop = {"m.spec.wh": "fn f(n: Bool): ℤ\n    failed ⇔ false\n", "m.wh": "impl fn f(n: Bool): ℤ { if n then f(n) else 0 }\n"}
-        write(folder, loop)
-        done = subprocess.run([sys.executable, "-B", HERE / "search.py", "--seconds", "1", compiler, "m.f", folder], capture_output=True, text=True)
-        if not done.stdout.startswith("incomplete new 0"):
-            problems.append(f"a function without an end: {done.stdout}{done.stderr}")
+            run(WEAK, "duel.damage", 100, "counterexample new")
+            run(WEAK, "duel.damage", 100, "counterexample new 0")
+            run(DUEL, "duel.damage", 100, "exhaustive new 16 reused 0")
+        elif part == "strict":
+            run(DUEL, "duel.damage", 100, "exhaustive new 16 reused 0")
+            strict = altered(DUEL, "duel.spec.wh", "port.A ↦ if defense = port.C then 2 else 8", "port.A ↦ if defense = port.C then 2 else 7")
+            run(strict, "duel.damage", 100, "counterexample new")
+            run(DUEL, "duel.damage", 100, "exhaustive new 16 reused 0")
+        elif part == "endless":
+            # 終わらない入力は、完了した件数に含めない。
+            loop = {"m.spec.wh": "fn f(n: Bool): ℤ\n    failed ⇔ false\n", "m.wh": "impl fn f(n: Bool): ℤ { if n then f(n) else 0 }\n"}
+            write(folder, loop)
+            done = subprocess.run([sys.executable, "-B", HERE / "search.py", "--seconds", "1", compiler, "m.f", folder], capture_output=True, text=True)
+            if not done.stdout.startswith("incomplete new 0"):
+                problems.append(f"a function without an end: {done.stdout}{done.stderr}")
+        else:
+            run(DUEL, "duel.damage", 100, "exhaustive new 16 reused 0")
+            changes = [part] if part else []
+            # 記録を直接書き換えたもの
+            for change in changes:
+                record.write_text(json.dumps({**json.loads(record.read_text()), **change}))
+                run(DUEL, "duel.damage", 100, "exhaustive new 16 reused 0")
+            if not part:
+                record.write_text("{")
+                run(DUEL, "duel.damage", 100, "exhaustive new 16 reused 0")
     return "resumed", "\n".join(problems) or None
 
 
@@ -242,11 +253,11 @@ def main():
     if len(sys.argv) != 2:
         sys.exit(__doc__)
     compiler, seed = os.path.abspath(sys.argv[1]), int(os.environ.get("SEED", "1"))
-    items = [("resumed", (compiler, None))]
+    items = [("resumed", (compiler, x)) for x in ("kept", "fixed", "strict", "endless", None, {"next": 12}, {"key": ""}, {"checked": -1, "next": -1}, {"next": "x"})]
     items += [("by_hand", (compiler, x, d)) for x in GIVEN for d in (False, True)]
     items += [("enumerated", (compiler, x)) for x in ENUMERATED]
     items += [("interpreted", (compiler, i)) for i in range(seed * 100000, seed * 100000 + PROGRAMS)]
-    with ProcessPoolExecutor() as pool:
+    with ProcessPoolExecutor(CORES) as pool:
         results = list(pool.map(call, items))
     problems = [p for _, p in results if p]
     for p in problems[:12]:

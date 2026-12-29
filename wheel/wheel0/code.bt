@@ -1,5 +1,0 @@
-use report
-
-impl fn routine_id(file: text, pos: report.Pos) -> text {
-    return "#{file}:#{pos.byte}"
-}

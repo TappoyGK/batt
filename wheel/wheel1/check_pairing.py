@@ -6,6 +6,8 @@
 名前と宣言を無作為に変えたもの。受理なら対応と解決したシグネチャを、拒否なら理由の種類を比べる。
 tx のあるものの食い違いと、モデルが tx の型の誤りとしたものは、数だけを示す。
 """
+import amount
+from amount import CORES, QUICK, many, module
 from collections import Counter
 from concurrent.futures import ProcessPoolExecutor
 import contextlib
@@ -28,7 +30,7 @@ from check_lexical import Invalid, scan  # noqa: E402
 from check_modules import InvalidModule  # noqa: E402
 from check_parser import Shown  # noqa: E402
 
-CHANGES = 4000
+CHANGES = many(4000)
 # 理由の種類と、モデルの文の始まり
 REASONS = {
     "Syntax": ("",),
@@ -241,7 +243,8 @@ def collected():
                         check()
     finally:
         names.Package.__init__ = build
-    found.append(({p.name: p.read_text() for p in HERE.glob("*.wh")}, None))
+    if not QUICK:  # wheel1 全体は Python のモデルでは遅い。短い版では自己ビルドで確かめる。
+        found.append(({p.name: p.read_text() for p in HERE.glob("*.wh")}, None))
     return found
 
 
@@ -288,7 +291,7 @@ def compare(item):
         (base / path).write_text(files[path], encoding="utf-8")
     (base / "paths").write_text("\n".join(paths))
     (base / "roots").write_text("\n".join(roots or ()))
-    done = subprocess.run([program, "host.check", "@paths", "@paths", "@roots"], cwd=base, stdout=subprocess.PIPE)
+    done = amount.run([program, "host.check", "@paths", "@paths", "@roots"], cwd=base, stdout=subprocess.PIPE)
     text = done.stdout.decode()
     a, b = got(text) if text else ("crash", done.returncode), expected(files, roots)
     if a == ("reject", "NotPublic"):
@@ -310,12 +313,9 @@ def main():
             seen.add(key)
             inputs.append((files, roots))
     with tempfile.TemporaryDirectory(prefix="wheel1-") as folder:
-        source, program = Path(folder, "wheel1.c"), Path(folder, "wheel1")
-        source.write_bytes(subprocess.run([sys.argv[1], "emit", HERE], stdout=subprocess.PIPE, check=True).stdout)
-        subprocess.run([os.environ.get("CC", "clang"), "-std=c23", "-Wall", "-Wextra", "-Werror", *sys.argv[2:],
-                        "-o", program, source], check=True)
-        with ProcessPoolExecutor(4) as pool:
-            results = list(pool.map(compare, [(program, folder, i, *x) for i, x in enumerate(inputs)], chunksize=20))
+        program = module(sys.argv[1], sys.argv[2:])
+        with ProcessPoolExecutor(CORES) as pool:
+            results = list(pool.map(compare, [(program, folder, i, *x) for i, x in enumerate(inputs)], chunksize=4))
     skipped = sum(b[0] == "model" for _, _, b in results)
     later = sum(b[0] == "tx" for _, _, b in results)
     different = [(i, a, b) for i, (equal, a, b) in zip(inputs, results) if not equal and b[0] not in ("model", "tx")]

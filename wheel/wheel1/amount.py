@@ -1,0 +1,78 @@
+"""検査の量と、使い回すビルド。
+
+環境変数 QUICK があれば、自動で作る入力を 1/20 にし、C の設定違いの繰り返しを -O0 だけにする。
+手で書いた例の数は変えない。
+"""
+import fcntl
+import hashlib
+import os
+import multiprocessing
+from pathlib import Path
+import struct
+import subprocess
+import threading
+
+HERE = Path(__file__).resolve().parent
+QUICK = "QUICK" in os.environ
+CORES = 5 if QUICK else os.cpu_count()  # 短い版は、ほかの検査と同時に流れる。
+# 働き手ごとにモジュールを読み直さない。どの検査も、スレッドを作る前に働き手を作る。
+multiprocessing.set_start_method("fork", force=True)
+
+
+def many(n):
+    return max(1, n // 20) if QUICK else n
+
+
+def ways(full):
+    return [([], ["-O0"]), (["--direct"], ["-O0"])] if QUICK else full
+
+
+def module(compiler, flags):
+    """wheel1 の公開関数を一つずつ呼べるプログラム。同じコンパイラ、ソース、設定なら前のものを使う。"""
+    flags = ["-O0"] if QUICK else list(flags)
+    key = hashlib.sha256(" ".join(flags).encode() + Path(compiler).read_bytes())
+    for path in [*sorted(HERE.glob("*.wh")), HERE / "runtime.c"]:
+        key.update(path.name.encode() + path.read_bytes())
+    folder = HERE.parents[1] / "tmp" / "wheel" / "checks"
+    folder.mkdir(parents=True, exist_ok=True)
+    program = folder / key.hexdigest()[:24]
+    with open(folder / "lock", "w") as lock:
+        fcntl.flock(lock, fcntl.LOCK_EX)
+        if not program.exists():
+            for old in sorted(folder.glob("?" * 24), key=lambda p: p.stat().st_mtime)[:-6]:
+                old.unlink()
+            source, made = folder / "wheel1.c", folder / "made"
+            source.write_bytes(subprocess.run([compiler, "emit", HERE], stdout=subprocess.PIPE, check=True).stdout)
+            subprocess.run([os.environ.get("CC", "clang"), "-std=c23", "-Wall", "-Wextra", "-Werror", *flags, "-o", made, source], check=True)
+            made.rename(program)
+    return program
+
+
+# 短い版では、起動したプログラムを続けて使う（quick/serve.c）。プロセスとスレッドごとに一つずつ持つ。
+SERVED = {}
+
+
+def served(program):
+    key = os.getpid(), threading.get_ident(), str(program)
+    if key not in SERVED:
+        SERVED[key] = subprocess.Popen([program], stdin=subprocess.PIPE, stdout=subprocess.PIPE,
+                                       env=os.environ | {"WH_SERVE": "1", "DYLD_INSERT_LIBRARIES": os.environ["WH_SERVER"]})
+    return SERVED[key]
+
+
+def run(command, cwd=None, stdout=None, stderr=None, capture_output=False, text=False, check=False):
+    """subprocess.run と同じ。短い版では、同じプログラムを起動し直さない。"""
+    if "WH_SERVER" not in os.environ:
+        return subprocess.run(command, cwd=cwd, stdout=stdout, stderr=stderr, capture_output=capture_output, text=text, check=check)
+    server = served(command[0])
+    request = b"\0".join(os.fsencode(x) for x in (cwd or os.getcwd(), *command)) + b"\0"
+    server.stdin.write(struct.pack("=I", len(request)) + request)
+    server.stdin.flush()
+    code, *sizes = struct.unpack("=3i", server.stdout.read(12))
+    out, err = (server.stdout.read(n) for n in sizes)
+    if text:
+        out, err = out.decode(), err.decode()
+    done = subprocess.CompletedProcess(command, code, out, err)
+    if check:
+        done.check_returncode()
+    return done

@@ -34,7 +34,7 @@ static const char usage[] =
     "                                  given as <module>.<name>, one after another\n"
     "  explain <dir>                   print the way of computing that emit chooses, and the reasons\n"
     "  help                            print this help\n\n"
-    "The output and the exit codes are those of wheel0: 0 accept, 1 reject, 2 usage, 3 unsupported,\n"
+    "The exit codes are 0 accept, 1 reject, 2 usage, 3 unsupported,\n"
     "4 for a file that cannot be read.\n";
 
 typedef struct {

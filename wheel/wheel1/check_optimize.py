@@ -3,7 +3,7 @@
     python3 -B wheel/wheel1/check_optimize.py <wheel1 の実行ファイル>
 
 - 命中処理の 3 パッケージ 26 呼び出し（check_impact.py）を、最適化の有無と Clang の設定ごとに照合する。
-- wheel/wheel0/optimization.md の 8 条件を計数用のビルドで一度ずつ動かし、走査、途中の集合と表、写像の複製、確保を数える。
+- wheel/wheel1/optimization.md の 8 条件を計数用のビルドで一度ずつ動かし、走査、途中の集合と表、写像の複製、確保を数える。
 - 下の CASES: 選んだ手順と複製の回数が手で決めたものと同じで、結果が Python で計算した答えと同じこと。
 - 無作為な更新の式: 選んだ手順によらず、結果が Python で計算した答えと同じこと。
 - SCANS: 走査を省くか、まとめて調べる絞り込みと条件の答えが、大きい数や違う並びでも正しいこと。
@@ -12,6 +12,8 @@
 
 環境変数 SEED で無作為な入力を変え、COUNTS に 1 を渡すと 8 条件の計数を表で示す。
 """
+import amount
+from amount import QUICK
 from collections import defaultdict
 from concurrent.futures import ThreadPoolExecutor
 import os
@@ -23,16 +25,16 @@ import sys
 import tempfile
 
 HERE = Path(__file__).resolve().parent
-sys.path[:0] = [str(HERE), str(HERE.parent / "design"), str(HERE.parent / "wheel0")]
+sys.path[:0] = [str(HERE), str(HERE.parent / "design")]
 import adapter  # noqa: E402
 import check_impact  # noqa: E402
 from check_collections import Read  # noqa: E402
 from check_conformance import compare  # noqa: E402
 
 CC = [os.environ.get("CC", "clang"), "-std=c23", "-Wall", "-Wextra", "-Werror"]
-SAFE = ["-O1", "-fsanitize=address,undefined", "-fno-sanitize-recover=all"]
+SAFE = ["-O0"] if QUICK else ["-O1", "-fsanitize=address,undefined", "-fno-sanitize-recover=all"]
 ROW, SUMS, SEARCH = "update by row", "sums by key", "search for each target"
-INPUTS, RANDOM, EACH = 40, 120, 12
+INPUTS, RANDOM, EACH = (40, 120, 12) if not QUICK else (8, 24, 3)
 
 # 命中処理の書き方を変えたもの。関数の本体、選ぶ手順、更新での写像の複製の回数、答え。
 # 答えは (hp, 弾の列 [(相手, 威力)], n) から返す値で、World は HP の辞書で書く。
@@ -258,7 +260,7 @@ EXPECTED = {name: (choice, copies, answer, "World", 0) for name, (_, _, choice, 
 
 
 def run(*command, **options):
-    done = subprocess.run([str(x) for x in command], capture_output=True, **options)
+    done = amount.run([str(x) for x in command], capture_output=True, **options)
     return done.returncode, done.stdout.decode(), done.stderr.decode()
 
 
@@ -296,7 +298,7 @@ def impact_calls(compiler, folder):
     direct = Path(folder, "direct")
     direct.write_text(f'#!/bin/sh\nif [ "$1" = emit ]; then shift; exec "{compiler}" emit --direct "$@"; fi\nexec "{compiler}" "$@"\n')
     direct.chmod(0o755)
-    jobs = [(way, flags, key) for way in (compiler, direct) for flags in (["-O0"], ["-O2"], SAFE) for key in requests]
+    jobs = [(way, flags, key) for way in (compiler, direct) for flags in ([SAFE] if QUICK else (["-O0"], ["-O2"], SAFE)) for key in requests]
     with ThreadPoolExecutor(6) as pool:
         got = list(pool.map(lambda job: adapter.observe(str(job[0]), job[1], requests[job[2]]), jobs))
     problems = []
@@ -398,7 +400,7 @@ def variants(compiler, folder):
             choices[name.removeprefix("m.").removesuffix(":")].add(line.split(": ")[1])
         marks |= set(re.findall(r'"(plan f\w+\.v\d+)" in the C', line))
     with ThreadPoolExecutor(3) as pool:
-        jobs = [("optimized", [], SAFE), ("plain", ["--direct"], SAFE), ("work", [], ["-O1", "-DWH_COUNT"])]
+        jobs = [("optimized", [], SAFE), ("plain", ["--direct"], SAFE), ("work", [], ["-O0" if QUICK else "-O1", "-DWH_COUNT"])]
         built = list(pool.map(lambda x: build(compiler, folder, "v-" + x[0], package_, x[1], x[2]), jobs))
     text = built[0][1]
     problems += [f"explain names {m}, which is not in the C" for m in marks if f"// {m}\n" not in text]

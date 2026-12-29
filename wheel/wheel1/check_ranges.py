@@ -9,6 +9,7 @@
 
 環境変数 SEED で無作為な例を変える。
 """
+from amount import ways
 from concurrent.futures import ThreadPoolExecutor
 import os
 from pathlib import Path
@@ -18,7 +19,7 @@ import tempfile
 
 from check_effects import CC, HERE, SAFE, asked, need, write
 
-WAYS = [([], ["-O2"]), (["--direct"], ["-O0"]), ([], SAFE)]
+WAYS = ways([([], ["-O2"]), (["--direct"], ["-O0"]), ([], SAFE)])
 LEAST, MOST = -9223090561878065152, 2**63 - 1
 WIDTHS = [
     ("uint8", 0, 2**8 - 1), ("uint16", 0, 2**16 - 1), ("uint32", 0, 2**32 - 1), ("int8", -2**7, 2**7 - 1),

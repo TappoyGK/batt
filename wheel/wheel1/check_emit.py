@@ -1,15 +1,17 @@
 """wheel1 をコマンドとしてビルドし、出力する判定行と C を確かめる。
 
-    python3 -B wheel/wheel1/check_emit.py <wheel0 の実行ファイル> [<clang の引数>...]
+    python3 -B wheel/wheel1/check_emit.py <コンパイラの実行ファイル> [<clang の引数>...]
 
-- 自己再ビルド: wheel0 が出した C から作った wheel1 と、それが出した C から作った wheel1 が、同じ C を出す。
+- 自己再ビルド: 渡したコンパイラが出した C から作った wheel1 と、それが出した C から作った wheel1 が、同じ C を出す。
 - 適合例: 二つの wheel1 を adapter.py につなぎ、本体を調べる例を期待値と比べる。
-- 無作為なプログラムと check_meaning.py の RUNS: wheel0 と wheel1 が出した C を Clang でビルドして動かし、
+- 無作為なプログラムと check_meaning.py の RUNS: 渡したコンパイラと、作った wheel1 が出した C を Clang でビルドして動かし、
   解釈器の結果と手で決めた答えに比べる。受理する例をまとめ、一例を一モジュールとして一度にビルドする。
-- check の出力: 上の入力と WRITTEN で、wheel0 と終了コード、判定、残る検査を比べる。
+- check の出力: 上の入力と WRITTEN で、渡したコンパイラと終了コード、判定、残る検査を比べる。
 
 環境変数 SEED で無作為な入力を、SHOW で表示する食い違いの数を変える。
 """
+import amount
+from amount import QUICK, many
 from concurrent.futures import ThreadPoolExecutor
 import os
 from pathlib import Path
@@ -21,11 +23,11 @@ import tempfile
 HERE = Path(__file__).resolve().parent
 sys.path[:0] = [str(HERE.parent / "design"), str(HERE)]
 from check_conformance import DIRECTORY, compare, package, read_json, run_adapter  # noqa: E402
-from check_meaning import runs, same_rows, wheel0 as checked, written  # noqa: E402
+from check_meaning import runs, same_rows, given as checked, written  # noqa: E402
 from check_types import write  # noqa: E402
 import random_programs  # noqa: E402
 
-PROGRAMS, GROUP, CALLS = 1200, 60, 6
+PROGRAMS, GROUP, CALLS = many(1200), 60, 6
 CC = [os.environ.get("CC", "clang"), "-std=c23", "-Wall", "-Wextra", "-Werror"]
 
 
@@ -85,7 +87,7 @@ def run_group(compilers, folder, index, group, flags):
         subprocess.run([*CC, *flags, "-o", base / which, base / f"{which}.c"], check=True)
         for i, (files, calls) in enumerate(group):
             for function, args, want in calls:
-                done = subprocess.run([base / which, f"m{i}.{function}", *args], stdout=subprocess.PIPE, stderr=subprocess.PIPE)
+                done = amount.run([base / which, f"m{i}.{function}", *args], stdout=subprocess.PIPE, stderr=subprocess.PIPE)
                 count += 1
                 if not matches(done, want, f"m{i}"):
                     problems.append(f"{which}: {function}({', '.join(args)}) should be {want}, and is {done.returncode} "
@@ -108,15 +110,15 @@ def verdicts(old, new, folder, index, files, seed):
         (base / extra).unlink(missing_ok=True)
     a, b = checked(new, base, ()), checked(old, base, ())
     same = a[0] == b[0] and (same_rows(a[1], b[1]) if a[0] == "accept" else a[0] == "unsupported" or a[1][0] == b[1][0])
-    # wheel0 が読まない刻みの型と ∈ ℕ は、wheel1 だけが判定する。
+    # 前の世代が読まない刻みの型と ∈ ℕ は、作った wheel1 だけが判定する。
     if not same and b[0] == "unsupported" and "does not support" in b[1] and ("this type" in b[1] or "in an expression" in b[1]):
         same = True
-    # 積の符号と、同じ積が等しいことは、wheel1 だけが使う。受理なら、wheel1 の C を動かした結果をモデルと比べる。
+    # 積の符号と、同じ積が等しいことは、前の世代にはないことがある。受理なら、作った wheel1 の C を動かした結果をモデルと比べる。
     # その先の誤りまで進んで拒否したなら、モデルで違反する引数を探す。
     if not same and b[0] == "unsupported" and "×" in files["m.spec.wh"] + files["m.wh"] and \
             "deciding whether" in b[1] and ("this value is in ℕ" in b[1] or "keeps this" in b[1]):
         same = a[0] == "accept" or isinstance(seed, int) and witnessed(seed, a)
-    return a[0], b[0] == "accept", None if same else f"wheel1: {a}\nwheel0: {b}\n{files['m.spec.wh'][-600:]}{files['m.wh'][:900]}"
+    return a[0], b[0] == "accept", None if same else f"wheel1: {a}\ngiven: {b}\n{files['m.spec.wh'][-600:]}{files['m.wh'][:900]}"
 
 
 def main():
@@ -128,13 +130,16 @@ def main():
     with tempfile.TemporaryDirectory(prefix="wheel1-") as folder, ThreadPoolExecutor(6) as pool:
         first, second, third = (Path(folder, f"c{i}.c") for i in (1, 2, 3))
         one, two = Path(folder, "one"), Path(folder, "two")
-        emit(old, HERE, first)
-        command(first, one, flags)
-        emit(one, HERE, second)
-        command(second, two, flags)
-        emit(two, HERE, third)
-        if second.read_bytes() != third.read_bytes():
-            sys.exit("the C that wheel1 emits for itself changes when it is built from that C")
+        if QUICK:
+            one = two = old
+        else:
+            emit(old, HERE, first)
+            command(first, one, flags)
+            emit(one, HERE, second)
+            command(second, two, flags)
+            emit(two, HERE, third)
+            if second.read_bytes() != third.read_bytes():
+                sys.exit("the C that wheel1 emits for itself changes when it is built from that C")
 
         # 公開関数のないパッケージと、分割したモジュール
         for name, files, call, want in (
@@ -148,15 +153,15 @@ def main():
                 (base / extra).unlink(missing_ok=True)
             emit(two, base, Path(folder, f"{name}.c"))
             subprocess.run([*CC, *flags, "-o", Path(folder, f"{name}.x"), Path(folder, f"{name}.c")], check=True)
-            done = subprocess.run([Path(folder, f"{name}.x"), call, "4"], stdout=subprocess.PIPE, stderr=subprocess.PIPE)
+            done = amount.run([Path(folder, f"{name}.x"), call, "4"], stdout=subprocess.PIPE, stderr=subprocess.PIPE)
             if done.returncode != (4 if want is None else 0) or done.stdout != (want or b""):
                 sys.exit(f"{name}: {done}")
 
         def conform(program):
-            adapter = [sys.executable, "-B", HERE.parent / "wheel0" / "adapter.py", program, *flags]
+            adapter = [sys.executable, "-B", HERE / "adapter.py", program, *flags]
             return compare({k: c["expect"] for k, c in cases.items()}, run_adapter(adapter, {k: package(c) for k, c in cases.items()}))
 
-        problems = [p for found in pool.map(conform, (one, two)) for p in found]
+        problems = [p for found in pool.map(conform, {one, two}) for p in found]
 
         inputs = [(random_programs.Program(i).files, i) for i in range(seed, seed + PROGRAMS)]
         inputs += [(files, calls) for files, _, calls in runs()]
@@ -166,13 +171,13 @@ def main():
         def grouped(both):
             some = [(files, list(random_calls(extra) if isinstance(extra, int) else hand_calls(extra)))
                     for (files, extra), (kind, too, _) in zip(inputs, results) if kind == "accept" and too == both and extra is not None]
-            return [({"wheel0": old, "wheel1": two} if both else {"wheel1": two}, some[i:i + GROUP]) for i in range(0, len(some), GROUP)]
+            return [({"given": old, "wheel1": two} if both and old != two else {"wheel1": two}, some[i:i + GROUP]) for i in range(0, len(some), GROUP)]
         groups = grouped(True) + grouped(False)
         accepted = sum(len(group) for _, group in groups)
         alone = sum(len(group) for compilers, group in groups if len(compilers) == 1)
         done = list(pool.map(lambda x: run_group(x[1][0], folder, x[0], x[1][1], flags), enumerate(groups)))
         problems += [p for _, found in done for p in found]
-        size = second.stat().st_size
+        size = 0 if QUICK else second.stat().st_size
     for p in problems[:int(os.environ.get("SHOW", "5"))]:
         print("---", p, sep="\n")
     if problems:

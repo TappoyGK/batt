@@ -4,7 +4,7 @@
 
 ## wheel1 の成果物を照合する
 
-実装の順序と判定は [wheel/wheel0/implementation.md の手順 7](../../../wheel0/implementation.md#7-通常の-effect-を-c-に接続する) を参照。以下ではリポジトリのルートから、[check.py](check.py) を入力の準備と実行結果の照合に使う。
+実装の順序と判定は [wheel/wheel1/implementation.md の手順 7](../../../wheel1/implementation.md#7-通常の-effect-を-c-に接続する) を参照。以下ではリポジトリのルートから、[check.py](check.py) を入力の準備と実行結果の照合に使う。
 
 1. 次のコマンドで `read`、`second`、`write`、`exits` の四つの入力を作る。各ディレクトリに入るのは Wheel の五ファイルだけである。手元で変更した入力があるときは新しい出力先を使う。
 

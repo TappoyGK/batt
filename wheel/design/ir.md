@@ -254,7 +254,7 @@ a × x[i] − 16777216
 
 ## どこまで確かめたか
 
-[設計実験](ir.py)は Python の既存の構文解析と名前解決で、[公開宣言](fixtures/impact/scene.spec.wh)、[二つの呼び出し元](fixtures/impact/scene.wh/frames.wh)、[命中処理](fixtures/impact/scene.wh/impact.wh) を読む。命中処理の宣言と式の形に限って適用条件を調べ、`Update`、`Sum` から `Group`、`Scatter`、`Loop` を導き、C を生成する。第11章の法則はこの演算について実装済みの変換規則として使う。配置と寿命の事実は実験側から与える。対応しない形では変換を見送る。[wheel/wheel0/optimization.md](../wheel0/optimization.md#命中処理の合格条件) に、同じ入力から処理系自身が判断する範囲を定めた。
+[設計実験](ir.py)は Python の既存の構文解析と名前解決で、[公開宣言](fixtures/impact/scene.spec.wh)、[二つの呼び出し元](fixtures/impact/scene.wh/frames.wh)、[命中処理](fixtures/impact/scene.wh/impact.wh) を読む。命中処理の宣言と式の形に限って適用条件を調べ、`Update`、`Sum` から `Group`、`Scatter`、`Loop` を導き、C を生成する。第11章の法則はこの演算について実装済みの変換規則として使う。配置と寿命の事実は実験側から与える。対応しない形では変換を見送る。[wheel/wheel1/optimization.md](../wheel1/optimization.md#命中処理の合格条件) に、同じ入力から処理系自身が判断する範囲を定めた。
 
 リポジトリ直下で Python と Clang を使って再現できる。
 

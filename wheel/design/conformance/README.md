@@ -92,4 +92,4 @@ python3 -B wheel/design/check_conformance.py --compare results.json
 
 ### 今回の範囲
 
-18 件は仕様 01〜10 から選んだ判定例である。各 `inspect` が求める観測に範囲を限定している。例えば `length` の成功は列の長さの証明を扱えたことを示す。任意の証明やすべての関数本体を検査できたことまでは示さない。[wheel/wheel0/implementation.md](../../wheel0/implementation.md) の案では試作で先頭に説明した三例、次の処理系の起動確認では `signature` を加えた四例を使う。初版の `allowedRead` と `missingPermission` は作用の検査を対象とする。外部実装への呼び出しは [wheel/design/proposals/effects/README.md](../proposals/effects/README.md) の例で別途確認する。取引を含む 18 件すべてを最適化の有無を変えて照合するのは、[wheel/design/roadmap.md](../roadmap.md#実用性の完成条件) の実用性の判定時である。
+18 件は仕様 01〜10 から選んだ判定例である。各 `inspect` が求める観測に範囲を限定している。例えば `length` の成功は列の長さの証明を扱えたことを示す。任意の証明やすべての関数本体を検査できたことまでは示さない。[wheel/wheel1/implementation.md](../../wheel1/implementation.md) の案では試作で先頭に説明した三例、次の処理系の起動確認では `signature` を加えた四例を使う。初版の `allowedRead` と `missingPermission` は作用の検査を対象とする。外部実装への呼び出しは [wheel/design/proposals/effects/README.md](../proposals/effects/README.md) の例で別途確認する。取引を含む 18 件すべてを最適化の有無を変えて照合するのは、[wheel/design/roadmap.md](../roadmap.md#実用性の完成条件) の実用性の判定時である。

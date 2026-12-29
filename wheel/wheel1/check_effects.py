@@ -10,6 +10,7 @@
 
 どれも最適化の有無と、Clang の設定を変えて試す。環境変数 SEED で無作為な入口を変える。
 """
+from amount import many, ways
 from collections import Counter
 from concurrent.futures import ThreadPoolExecutor
 import os
@@ -23,8 +24,8 @@ HERE = Path(__file__).resolve().parent
 DESIGN = HERE.parent / "design" / "proposals" / "effects"
 CC = ["clang", "-std=c23", "-Wall", "-Wextra", "-Werror"]
 SAFE = ["-O1", "-g", "-fsanitize=address,undefined", "-fno-sanitize-recover=all"]
-WAYS = [([], ["-O2"]), (["--direct"], ["-O0"]), ([], SAFE)]
-PACKAGES, ENTRIES, SCRIPTS = 6, 40, 12
+WAYS = ways([([], ["-O2"]), (["--direct"], ["-O0"]), ([], SAFE)])
+PACKAGES, ENTRIES, SCRIPTS = max(2, many(6)), 40, 12
 
 IO = """effect Io
 type Reply ≔ Done | Bad(Text) | Many(Seq[Text])

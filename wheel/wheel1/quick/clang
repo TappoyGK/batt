@@ -1,0 +1,43 @@
+#!/bin/sh
+# 短い版の検査で使う clang。前処理した C と引数が前と同じなら、前に作ったものを使う。
+# macOS は新しい実行ファイルの初回起動を一つずつ調べるので、作り直すたびに待たされる。
+# WH_CLANG は本物の clang、WH_BUILT は作ったものを置くフォルダー。
+out= options= inputs= last=
+for x; do
+    case $last in
+        -o) out=$x ;;
+        -I | -include) ;;
+        *) case $x in
+            -o | -I* | -include) ;;
+            *.o | *.a | *.dylib) inputs="$inputs $x" ;;
+            *.c) options="$options .c" ;;
+            /*) exec "$WH_CLANG" "$@" ;;
+            -M* | -E | -) exec "$WH_CLANG" "$@" ;;
+            *) options="$options $x" ;;
+        esac ;;
+    esac
+    last=$x
+done
+[ -n "$out" ] && [ -z "$inputs" ] || exec "$WH_CLANG" "$@"
+text=$(mktemp "$WH_BUILT/text.XXXXXX") || exit 1
+trap 'rm -f "$text"' EXIT
+# -o、-c、-shared を除いて前処理する。
+(
+    n=$# i=0 drop=
+    while [ $i -lt $n ]; do
+        x=$1; shift; i=$((i + 1))
+        if [ -n "$drop" ]; then drop=; continue; fi
+        case $x in -o) drop=1 ;; -c | -shared) ;; *) set -- "$@" "$x" ;; esac
+    done
+    exec "$WH_CLANG" -E -P "$@"
+) >"$text" 2>/dev/null || exec "$WH_CLANG" "$@"
+key=$({ "$WH_CLANG" --version; echo "$options"; cat "$text"; } | sha256sum | cut -c1-40)
+made=$WH_BUILT/$key
+if [ ! -f "$made" ]; then
+    "$WH_CLANG" "$@" || exit
+    ln "$out" "$made" 2>/dev/null
+    exit 0
+fi
+touch "$made"
+rm -f "$out"
+ln "$made" "$out"

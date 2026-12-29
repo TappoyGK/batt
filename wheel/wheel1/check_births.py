@@ -5,6 +5,7 @@
 検査の答え（0 受理、1 拒否、3 未対応）と、受理した例を動かした出力を比べる。動かす例は、最適化の有無と
 Clang の設定を変えて試す。個体の番号は比べず、同じか違うかを真偽値で返す関数だけを使う。
 """
+from amount import ways
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 import sys
@@ -12,7 +13,7 @@ import tempfile
 
 from check_effects import CC, SAFE, asked, need, write
 
-WAYS = [([], ["-O2"]), (["--direct"], ["-O0"]), ([], SAFE)]
+WAYS = ways([([], ["-O2"]), (["--direct"], ["-O0"]), ([], SAFE)])
 HEAD = """entity P
 entity Q
 record Pair {

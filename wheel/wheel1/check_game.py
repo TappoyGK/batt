@@ -11,6 +11,7 @@
 
 最適化の有無と、Clang の設定を変えて試す。環境変数 SEED で無作為な列を変える。
 """
+from amount import many, ways
 from concurrent.futures import ThreadPoolExecutor
 import ctypes
 from itertools import product
@@ -28,9 +29,9 @@ sys.path.insert(0, str(GAME))
 import model
 import play
 
-WAYS = [([], ["-O2"]), (["--direct"], ["-O0"]), ([], SAFE), (["--direct"], SAFE)]
+WAYS = ways([([], ["-O2"]), (["--direct"], ["-O0"]), ([], SAFE), (["--direct"], SAFE)])
 BUTTONS = ("Idle", "A", "B", "C")
-SCRIPTS = 60
+SCRIPTS = many(60)
 
 # 標準入力の一行が一つの操作。同じ領域の値を使う者を数え、いなくなれば捨てる。
 HOST = r"""
@@ -779,12 +780,11 @@ def main():
     scripts = [*schedules(), *delayed(), *random_scripts(random.Random(seed))]
     with tempfile.TemporaryDirectory() as folder:
         home = Path(folder)
-        check_play(wheel, home, scripts)
-        check_rules(wheel, home)
-        check_entries(wheel, home)
-        check_lists(wheel, home)
-        check_threads(wheel, home)
-        check_sdl(wheel, home)
+        with ThreadPoolExecutor() as pool:
+            jobs = [pool.submit(check_play, wheel, home, scripts)]
+            jobs += [pool.submit(f, wheel, home) for f in (check_rules, check_entries, check_lists, check_threads, check_sdl)]
+            for job in jobs:
+                job.result()
     print(f"seed {seed}: the game agrees")
 
 

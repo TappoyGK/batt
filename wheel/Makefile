@@ -1,4 +1,4 @@
-# wheel のコンパイラを、保存した種から作る。使うのは Clang だけで、batt、wheel0、Python は要らない。
+# wheel のコンパイラを、保存した種から作る。使うのは Clang だけで、batt と Python は要らない。
 #
 #   make             種から今のソースのコンパイラを作る。tmp/wheel/wheel
 #   make selfhost    自分で作り直しても同じ C が出ることを確かめる

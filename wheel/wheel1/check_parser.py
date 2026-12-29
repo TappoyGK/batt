@@ -6,7 +6,10 @@
 消す、重ねる、入れ替える、置き換える変形。木に残る字句は、綴りと位置をソースとも比べる。
 wheel1 がまだ読まない .tx.wh は除き、tx のあるファイルの食い違いは数だけを示す。
 """
-from concurrent.futures import ThreadPoolExecutor
+import amount
+from amount import CORES, QUICK, many, module
+from concurrent.futures import ProcessPoolExecutor
+import copyreg
 import contextlib
 from dataclasses import replace
 import io
@@ -20,6 +23,7 @@ import tempfile
 
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE.parent / "design"))
+from check_expressions import Located  # noqa: E402
 import check_declarations as declarations  # noqa: E402
 import check_expressions as expressions  # noqa: E402
 from check_lexical import Invalid, scan  # noqa: E402
@@ -30,7 +34,7 @@ HEADS = {"Fn": "fn", "ImplFn": "impl fn", "Proof": "proof", "ImplProof": "impl p
          "OperationFn": "operation"}
 WORD = re.compile(r'\s*("(?:[^"\\]|\\.)*"|[^\W\d]\w*|\d+|[()\[\]{},≔])')
 ESCAPES = {"n": "\n", "r": "\r", "t": "\t", "0": "\0"}
-CHANGES = 4000
+CHANGES = many(4000)
 
 
 # 生成したプログラムが表示する値
@@ -79,6 +83,9 @@ class Shown:
 
 
 # wheel1 の木からモデルの木へ
+
+# 位置の付いた綴りを、働き手から受け取れるようにする。
+copyreg.pickle(Located, lambda x: (Located, (str(x), x.byte)))
 
 def spelling(token):
     return token["spelling"]
@@ -344,29 +351,29 @@ def changed(sources):
         yield role, (b"on viewer\n" if role == ".entry.wh" and not text.startswith(b"on ") else b"") + text
 
 
+def compare(item):
+    program, folder, index, role, raw = item
+    sys.setrecursionlimit(20000)
+    path = Path(folder, f"{index}.wh")
+    path.write_bytes(raw)
+    done = amount.run([program, "parser.parse", ROLES[role], f"@{path}"], stdout=subprocess.PIPE)
+    return got(done.stdout.decode(), raw), expected(role, raw)
+
+
 def main():
     if len(sys.argv) < 2:
         sys.exit(__doc__)
     sys.setrecursionlimit(20000)
-    sources = [(declarations.role_of(p), p.read_bytes()) for p in sorted(HERE.parent.rglob("*.wh")) if p.is_file()]
+    sources = [(declarations.role_of(p), p.read_bytes()) for p in sorted(HERE.parent.rglob("*.wh"))
+               if p.is_file() and not (QUICK and p.parent == HERE)]  # 短い版では、自分のソースは自己ビルドで読む。
     sources += collected()
     sources = [x for x in dict.fromkeys(sources) if x[0] in ROLES]
     inputs = list(dict.fromkeys(sources + list(changed(sources))))
     with tempfile.TemporaryDirectory(prefix="wheel1-") as folder:
-        source, program = Path(folder, "wheel1.c"), Path(folder, "wheel1")
-        source.write_bytes(subprocess.run([sys.argv[1], "emit", HERE], stdout=subprocess.PIPE, check=True).stdout)
-        subprocess.run([os.environ.get("CC", "clang"), "-std=c23", "-Wall", "-Wextra", "-Werror", *sys.argv[2:],
-                        "-o", program, source], check=True)
+        program = module(sys.argv[1], sys.argv[2:])
 
-        def compare(item):
-            index, (role, raw) = item
-            path = Path(folder, f"{index}.wh")
-            path.write_bytes(raw)
-            done = subprocess.run([program, "parser.parse", ROLES[role], f"@{path}"], stdout=subprocess.PIPE)
-            return got(done.stdout.decode(), raw), expected(role, raw)
-
-        with ThreadPoolExecutor(4) as pool:
-            results = list(pool.map(compare, enumerate(inputs)))
+        with ProcessPoolExecutor(CORES) as pool:
+            results = list(pool.map(compare, [(program, folder, i, *x) for i, x in enumerate(inputs)], chunksize=8))
     different = [(i, a, b) for i, (a, b) in zip(inputs, results) if a != b]
     moved = [x for x in different if x[1][0] == x[2][0] == "error" and same_error(*x[0], x[1][1])]
     different = [x for x in different if x not in moved]

@@ -8,8 +8,10 @@
   破られる入力があること。
 - どちらも、命令列を machine.py で動かした結果と、最適化した C と最適化しない C の結果を、同じ答えに比べる。
 
-wheel0 はこれらの式を読まないので、比べる相手にしない。環境変数 SEED で無作為な入力を、SHOW で表示する食い違いの数を変える。
+環境変数 SEED で無作為な入力を、SHOW で表示する食い違いの数を変える。
 """
+import amount
+from amount import CORES, many, module
 from collections import Counter
 from concurrent.futures import ProcessPoolExecutor, ThreadPoolExecutor
 import itertools
@@ -27,7 +29,7 @@ from check_meaning import meant  # noqa: E402
 from check_types import write  # noqa: E402
 from machine import Group, Machine, Record, Stopped  # noqa: E402
 
-PROGRAMS, GROUP, CALLS = 1500, 50, 6
+PROGRAMS, GROUP, CALLS = many(1500), 50, 6
 CC = [os.environ.get("CC", "clang"), "-std=c23", "-Wall", "-Wextra", "-Werror"]
 
 # 公開ヘッダー、--- の後に実装、=== の後に判定、残る検査、呼び出しと結果。違反は型か節の名前だけを書く。
@@ -708,7 +710,7 @@ def run_group(x):
     problems, count = [], 0
     for i, (files, calls) in enumerate(group):
         for name, args, want in calls:
-            done = subprocess.run([built, f"m{i}.{name}", *args], capture_output=True)
+            done = amount.run([built, f"m{i}.{name}", *args], capture_output=True)
             out, count = done.stdout.decode().rstrip("\n"), count + 1
             got = out.split(" ")[1].replace(f"m{i}.", "m.") if done.returncode == 1 and out.startswith("violation ") else \
                 answer(out) if done.returncode == 0 else f"exit {done.returncode}: {done.stderr.decode()[:500]}"
@@ -725,19 +727,16 @@ def main():
     flags, seed = sys.argv[2:], int(os.environ.get("SEED", "1")) * 100000
     with tempfile.TemporaryDirectory(prefix="wheel1-") as folder:
         # 命令列を表示させるため、コマンドの入口ではなく公開関数を呼べる形でもビルドする。
-        source, program = Path(folder, "wheel1.c"), Path(folder, "wheel1")
-        with open(source, "wb") as out:
-            subprocess.run([compiler, "emit", HERE], stdout=out, check=True)
-        subprocess.run([*CC, "-O1", "-o", program, source], check=True)
+        program = module(compiler, ["-O1"])
         every = list(cases())
-        with ProcessPoolExecutor(6) as pool:
+        with ProcessPoolExecutor(CORES) as pool:
             hands = list(pool.map(hand, [(program, folder, i, x) for i, x in enumerate(every)]))
-            guesses = list(pool.map(guess, [(program, folder, i) for i in range(seed, seed + PROGRAMS)], chunksize=20))
+            guesses = list(pool.map(guess, [(program, folder, i) for i in range(seed, seed + PROGRAMS)], chunksize=4))
         problems = [p for _, found in hands for p in found] + [p for *_, found in guesses for p in found]
         ready = [(files, calls) for (files, want, _, calls), (_, found) in zip(every, hands) if want == "accept" and not found]
         ready += [(files, calls) for _, files, calls, found in guesses if calls and not found]
         groups = [(compiler, folder, i // GROUP, ready[i:i + GROUP], flags, *way) for i in range(0, len(ready), GROUP) for way in ([], ["--direct"])]
-        with ThreadPoolExecutor(6) as pool:
+        with ThreadPoolExecutor(CORES) as pool:
             done = list(pool.map(run_group, groups))
         problems += [p for _, found in done for p in found]
     counts = Counter(kind for kind, *_ in guesses)

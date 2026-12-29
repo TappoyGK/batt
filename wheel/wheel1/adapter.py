@@ -1,6 +1,6 @@
 """適合例の JSON と wheel コンパイラのコマンドを仲介する。
 
-    python3 -B wheel/wheel0/adapter.py <コンパイラの実行ファイル> [<clang に足す引数>...]
+    python3 -B wheel/wheel1/adapter.py <コンパイラの実行ファイル> [<clang に足す引数>...]
 
 標準入力の各ケースについて、ソースを一時フォルダに書き出し、コンパイラの check を起動し、
 行単位の出力を JSON に詰め替える。calls があれば、emit が出した C を Clang でビルドし、呼び出し

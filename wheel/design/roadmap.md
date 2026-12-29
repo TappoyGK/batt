@@ -8,7 +8,7 @@
 
 ## 5 段階の進め方
 
-第4段階の作業は [wheel/wheel0/README.md](../wheel0/README.md) から始める。[wheel/wheel0/implementation.md](../wheel0/implementation.md) に初版、セルフホスト、その後の開発の順序を、[wheel/wheel0/optimization.md](../wheel0/optimization.md) に生成物と性能の判定方法をまとめた。
+第4段階の作業は [wheel/wheel1/README.md](../wheel1/README.md) から始める。[wheel/wheel1/implementation.md](../wheel1/implementation.md) に初版、セルフホスト、その後の開発の順序を、[wheel/wheel1/optimization.md](../wheel1/optimization.md) に生成物と性能の判定方法をまとめた。
 
 | 段階 | 作るもの | 何を確かめたら次へ進めるか |
 | --- | --- | --- |
@@ -75,7 +75,7 @@
 
 ### 第4段階の最初の対象
 
-**提案　wheel の初代コンパイラを batt で書く。** 置き場所は [`wheel/wheel0`](../wheel0/main.p.bt) とする。wheel は batt から[公開宣言と実装の照合](14-modules.md)、[不在を値にしない戻り方](06-errors.md)、[プラットフォームとエフェクト](16-effects.md)の考え方を引き継いでいる。コンパイラを実際に書く中で、batt 自体をどう育てると役立つかも分かる。
+**提案　wheel の初代コンパイラを batt で書く。** 置き場所は `wheel/wheel0` とする。wheel は batt から[公開宣言と実装の照合](14-modules.md)、[不在を値にしない戻り方](06-errors.md)、[プラットフォームとエフェクト](16-effects.md)の考え方を引き継いでいる。コンパイラを実際に書く中で、batt 自体をどう育てると役立つかも分かる。
 
 **最初の試作は、三つの適合例を wheel0 で通したところで区切る。** 公開宣言から検査を決めて、実装のある例で実行結果を確かめる。次に wheel1 のソースを入力に使う。
 

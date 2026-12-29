@@ -1,4 +1,4 @@
-"""wheel1 の意味層をビルドし、独立な解釈器、仕様 05 の照合モデル、wheel0、手で決めた答えと比べる。
+"""wheel1 の意味層をビルドし、独立な解釈器、仕様 05 の照合モデル、渡したコンパイラ、手で決めた答えと比べる。
 
     python3 -B wheel/wheel1/check_meaning.py <コンパイラの実行ファイル> [<clang の引数>...]
 
@@ -7,12 +7,14 @@
 - 引数と束縛の所属: 受理、拒否、残る検査の位置をモデルと比べる。
 - 下の RUNS: 命令列を動かした結果を、手で決めた答えと比べる。
 - 上の三つ、下の WRITTEN とその字句を入れ替えたもの、wheel1 のソースの字句を入れ替えたもの:
-  受理、拒否、未対応の別と、残る検査を wheel0 と比べる。
+  受理、拒否、未対応の別と、残る検査を、渡したコンパイラと比べる。
 - 本体を調べる適合例: 状態、残る検査、呼び出しの結果を期待値と比べる。
 - wheel1 の命令列を machine.py で動かし、生成 C の出力と比べる。
 
 環境変数 SEED で無作為な入力を、SHOW で表示する食い違いの数を変える。
 """
+import amount
+from amount import CORES, QUICK, many, module
 from collections import Counter
 from concurrent.futures import ProcessPoolExecutor
 import os
@@ -34,7 +36,7 @@ from check_types import closure, mutate, plain as typed_bodies, write  # noqa: E
 from machine import Machine, Stopped, plain, same_form, shown  # noqa: E402
 import random_programs  # noqa: E402
 
-PROGRAMS, BINDINGS, WRITTEN_CHANGES, TYPED_CHANGES, OWN_CHANGES = 1500, 800, 1500, 800, 300
+PROGRAMS, BINDINGS, WRITTEN_CHANGES, TYPED_CHANGES, OWN_CHANGES = map(many, (1500, 800, 1500, 800, 300))
 
 HEADER = """type S ≔ Box(ℕ, ℤ) | Row(Seq[S]) | Dot
 type Only ≔ Only(ℤ)
@@ -173,7 +175,7 @@ RUNS = """
 def text_of(signature, clauses, body):
     lines = body.replace("; ", "\n")
     kept = "".join(f"\n    {c}" for c in clauses.split("; ") if c)
-    # wheel0 は刻みの型を読まないので、使う例だけに入れる。
+    # 刻みの型は、使う例だけに入れる。
     steps = "type Even ≔ 2 × ℤ\n" if "Even" in signature else ""
     return {"m.spec.wh": f"{HEADER}{steps}fn probe{signature}{kept}\n",
             "m.wh": f"impl fn probe{signature} {{\n{lines}\n}}\n{SUPPLIED}"}
@@ -211,12 +213,12 @@ def written():
 # 実行
 
 def fails_typing(program, base):
-    done = subprocess.run([program, "host.typing", "@paths", "@paths", "@roots"], cwd=base, stdout=subprocess.PIPE)
+    done = amount.run([program, "host.typing", "@paths", "@paths", "@roots"], cwd=base, stdout=subprocess.PIPE)
     return not done.stdout.startswith(b"ret Accepted")
 
 
 def meant(program, base):
-    done = subprocess.run([program, "host.program", "@paths", "@paths", "@roots"], cwd=base, stdout=subprocess.PIPE,
+    done = amount.run([program, "host.program", "@paths", "@paths", "@roots"], cwd=base, stdout=subprocess.PIPE,
                           stderr=subprocess.PIPE)
     out = done.stdout.decode()
     if not out.startswith("ret ") or out == "ret none\n":
@@ -238,9 +240,9 @@ def name_of(c):
     return f"{c['module'].removesuffix('.spec.wh').removesuffix('.wh')}.{c['name']}"
 
 
-def wheel0(compiler, base, roots):
+def given(compiler, base, roots):
     options = [x for r in roots if not r.endswith(".spec.wh") for x in ("--root", r)]
-    done = subprocess.run([compiler, "check", *options, "."], cwd=base, stdout=subprocess.PIPE, stderr=subprocess.PIPE)
+    done = amount.run([compiler, "check", *options, "."], cwd=base, stdout=subprocess.PIPE, stderr=subprocess.PIPE)
     lines = [x.split(" ") for x in done.stdout.decode().splitlines()]
     if not lines:
         return "crash", done.stderr.decode()
@@ -250,7 +252,7 @@ def wheel0(compiler, base, roots):
 
 
 def near(kind, mine, other):
-    """引数と項目の位置は、wheel1 が式の先頭、wheel0 が演算子などを指す。"""
+    """引数と項目の位置は、前の世代と違うことがある。"""
     return mine == other or kind in ("argument", "field") and mine < other
 
 
@@ -260,7 +262,7 @@ def same_rows(a, b):
     return len(a) == len(b) and all(x[:-1] == y[:-1] and near(x[2], x[-1], y[-1]) for x, y in zip(a, b))
 
 
-def against_wheel0(a, b):
+def against_given(a, b):
     """食い違いがなければ、数えるための分類"""
     (mine, detail, _), (other, place) = a, b
     if "crash" in (mine, other):
@@ -334,13 +336,13 @@ def compare(item):
     (base / "paths").write_text("\n".join(sorted(files)))
     (base / "roots").write_text("\n".join(roots))
     a = meant(program, base)
-    b = wheel0(compiler, base, roots)
-    kind, problem = against_wheel0(a, b), None
+    b = given(compiler, base, roots)
+    kind, problem = against_given(a, b), None
     if kind is None and a[0] == "unsupported" and b[0] in ("membership", "contract") and fails_typing(program, base):
         kind = "types first"
     shutil.rmtree(base)
     if kind is None:
-        problem = f"wheel0: {b}"
+        problem = f"given: {b}"
     elif way == "random":
         problem = by_interpreter(extra, a)
     elif way == "bindings":
@@ -418,7 +420,7 @@ def run_own(program):
                 ("host", "typing", ["@small", "@small", "@roots"], [data["small"], many, data["roots"]]),
                 ("host", "program", ["@small", "@small", "@roots"], [data["small"], many, data["roots"]])]
         for module, name, written_args, args in runs:
-            done = subprocess.run([program, f"{module}.{name}", *written_args], cwd=base, stdout=subprocess.PIPE, check=True)
+            done = amount.run([program, f"{module}.{name}", *written_args], cwd=base, stdout=subprocess.PIPE, check=True)
             failed, has, v = machine.call(module, name, args)
             if failed or not has or same_form(Shown(done.stdout.decode()[4:]).value()) != plain(v):
                 sys.exit(f"wheel1's own steps give another value for {module}.{name}")
@@ -469,12 +471,9 @@ def main():
     every = inputs()
     compiler = Path(sys.argv[1]).resolve()
     with tempfile.TemporaryDirectory(prefix="wheel1-") as folder:
-        source, program = Path(folder, "wheel1.c"), Path(folder, "wheel1")
-        source.write_bytes(subprocess.run([compiler, "emit", HERE], stdout=subprocess.PIPE, check=True).stdout)
-        subprocess.run([os.environ.get("CC", "clang"), "-std=c23", "-Wall", "-Wextra", "-Werror", *sys.argv[2:],
-                        "-o", program, source], check=True)
-        with ProcessPoolExecutor(6) as pool:
-            results = list(pool.map(compare, [(compiler, program, folder, i, *x) for i, x in enumerate(every)], chunksize=20))
+        program = module(sys.argv[1], sys.argv[2:])
+        with ProcessPoolExecutor(CORES) as pool:
+            results = list(pool.map(compare, [(compiler, program, folder, i, *x) for i, x in enumerate(every)], chunksize=4))
         different = [(x, r) for x, r in zip(every, results) if r[2]]
         for (way, files, roots, _), (_, _, problem, a) in different[:int(os.environ.get("SHOW", "5"))]:
             body = files[roots[0]].replace(SUPPLIED, "")
@@ -482,7 +481,7 @@ def main():
             print(f"--- {way}\n{spec if len(spec) < 3000 else ''}{body[:1500]}\nwheel1: {a}\n{problem}")
         if different:
             sys.exit(f"{len(different)} of {len(every)} inputs differ: {dict(Counter(x[0] for x, _ in different))}")
-        own, cases = run_own(program), run_cases(program)
+        own, cases = (0, 0) if QUICK else run_own(program), run_cases(program)
     for way in dict.fromkeys(r[0] for r in results):
         counts = Counter(r[1] for r in results if r[0] == way)
         print(f"{way}:", ", ".join(f"{k} {n}" for k, n in sorted(counts.items())))

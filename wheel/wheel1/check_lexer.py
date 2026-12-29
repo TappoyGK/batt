@@ -4,7 +4,9 @@
 
 入力は、すべての予約語と記号、字句の断片を無作為に並べた 3,000 件、wheel/ 以下の全 .wh ファイル。
 """
-from concurrent.futures import ThreadPoolExecutor
+import amount
+from amount import CORES, QUICK, many, module
+from concurrent.futures import ProcessPoolExecutor
 import os
 from pathlib import Path
 import random
@@ -35,7 +37,7 @@ def inputs():
     for word in sorted(KEYWORDS | SYMBOLS):
         yield word.encode()
     choose = random.Random(1)
-    for _ in range(3000):
+    for _ in range(many(3000)):
         parts = COMMON if choose.random() < 0.6 else COMMON + RARE
         yield b"".join(choose.choice(parts) for _ in range(choose.choice((1, 2, 3, 5, 9))))
     for path in sorted(HERE.parent.rglob("*.wh")):
@@ -63,25 +65,23 @@ def expected(raw):
     return f"ret Tokens([{', '.join(shown)}])\n"
 
 
+def compare(item):
+    program, folder, index, raw = item
+    path = Path(folder, f"{index}.wh")
+    path.write_bytes(raw)
+    done = amount.run([program, "lexer.lex", f"@{path}"], stdout=subprocess.PIPE)
+    assert done.stdout.decode() == expected(raw), (raw[:200], done.stdout.decode()[:400], expected(raw)[:400])
+    return done.stdout.startswith(b"ret Tokens")
+
+
 def main():
     if len(sys.argv) < 2:
         sys.exit(__doc__)
     with tempfile.TemporaryDirectory(prefix="wheel1-") as folder:
-        source, program = Path(folder, "wheel1.c"), Path(folder, "wheel1")
-        source.write_bytes(subprocess.run([sys.argv[1], "emit", HERE], stdout=subprocess.PIPE, check=True).stdout)
-        subprocess.run([os.environ.get("CC", "clang"), "-std=c23", "-Wall", "-Wextra", "-Werror", *sys.argv[2:],
-                        "-o", program, source], check=True)
+        program = module(sys.argv[1], sys.argv[2:])
 
-        def compare(item):
-            index, raw = item
-            path = Path(folder, f"{index}.wh")
-            path.write_bytes(raw)
-            done = subprocess.run([program, "lexer.lex", f"@{path}"], stdout=subprocess.PIPE)
-            assert done.stdout.decode() == expected(raw), (raw[:200], done.stdout.decode()[:400], expected(raw)[:400])
-            return done.stdout.startswith(b"ret Tokens")
-
-        with ThreadPoolExecutor(4) as pool:
-            accepted = list(pool.map(compare, enumerate(inputs())))
+        with ProcessPoolExecutor(CORES) as pool:
+            accepted = list(pool.map(compare, [(program, folder, i, raw) for i, raw in enumerate(inputs())], chunksize=8))
     print(f"wheel1 lexer: {len(accepted)} inputs matched, {sum(accepted)} without an error")
 
 
