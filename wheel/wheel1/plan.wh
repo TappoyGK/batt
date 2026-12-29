@@ -217,12 +217,12 @@ fn stepsFrom(w: Work, start: algebra.Env, env: algebra.Env, b: code.Block, i: �
                     let x: Work ≔ noted(w, Meaning, at, "keeps the membership test: " ++ algebra.shown(algebra.termOf(w.base, env, a)))
                     stepsFrom(x, past, env, b, i + 1)
             code.Loop(slot, kind, _, _, item, inner, xs) ↦
-                if let g: algebra.Gathering ≔ gatheringOf(env, slot.id) then
-                    if g.kind = "→" ∧ isImage(g.range) then
-                        // 命令の数が変わっても、残りの命令の式は元と同じ番号を持つ。
-                        let x: Chosen ≔ chosen(w, start, env, b, i, Entries { slot ≔ slot, item ≔ item, inner ≔ inner, values ≔ xs, whole ≔ g })
-                        stepsFrom(x.work, past, env, x.block, x.at)
-                    else stepsFrom(w, past, env, b, i + 1)
+                let g: algebra.Gathering ≔ if let g: algebra.Gathering ≔ gatheringOf(env, slot.id) then g else
+                    ret stepsFrom(w, past, env, b, i + 1)
+                if g.kind = "→" ∧ isImage(g.range) then
+                    // 命令の数が変わっても、残りの命令の式は元と同じ番号を持つ。
+                    let x: Chosen ≔ chosen(w, start, env, b, i, Entries { slot ≔ slot, item ≔ item, inner ≔ inner, values ≔ xs, whole ≔ g })
+                    stepsFrom(x.work, past, env, x.block, x.at)
                 else stepsFrom(w, past, env, b, i + 1)
             _ ↦ stepsFrom(w, past, env, b, i + 1)
         }
@@ -234,7 +234,7 @@ fn gatheringOf(env: algebra.Env, id: ℕ): algebra.Gathering or none
     let t: algebra.Term ≔ algebra.known(env, id)?
     match t {
         algebra.Each(g) ↦ g
-        _ ↦ ret none
+        _ ↦ none
     }
 }
 
@@ -365,7 +365,10 @@ fn chosen(w: Work, start: algebra.Env, env: algebra.Env, b: code.Block, i: ℕ, 
                 Candidate { name ≔ "update by row", products ≔ 0, scans ≔ 1, tables ≔ 0, copies ≔ 1, refused ≔ whyNot(direct) }
             ]
             let best: Candidate ≔ cheapest(all, 0, all[0])
-            let done: Chosen ≔ taken(if best.name = "update by row" then direct else if best.name = "sums by key" then tally else Fails(""), w2, b, i)
+            let done: Chosen ≔ match if best.name = "update by row" then direct else if best.name = "sums by key" then tally else Fails("") {
+                Works(y) ↦ y
+                Fails(_) ↦ Chosen { work ≔ w2, block ≔ b, at ≔ i + 1 }
+            }
             Chosen { work ≔ candidatesNoted(done.work, at, all, 0, best.name), block ≔ done.block, at ≔ done.at }
     }
 }
@@ -393,42 +396,32 @@ fn whyNot(x: Attempt): Text
     }
 }
 
-fn taken(x: Attempt, w: Work, b: code.Block, i: ℕ): Chosen
-    failed ⇔ false
-{
-    match x {
-        Works(y) ↦ y
-        Fails(_) ↦ Chosen { work ≔ w, block ≔ b, at ≔ i + 1 }
-    }
-}
-
 // 元の写像を行ごとに直す。j は、集計の結果で写像を置き換える命令の番号。
 fn spreading(w: Work, env: algebra.Env, b: code.Block, i: ℕ, j: ℕ, e: Entries, x: algebra.Grouping, at: names.Place): Attempt
     failed ⇔ false
 {
     let tail: code.Block ≔ code.Block { steps ≔ part(b.steps, j, stepCount(b.steps, 0), []), end ≔ b.end }
-    if let r: code.Value ≔ walk.replacing(tail, 0, e.slot.id) then
-        match r {
-            code.Replaced(ty, map, _) ↦
-                match algebra.acting(w.base, e.whole, x, algebra.termOf(w.base, env, map)) {
-                    algebra.Stays(why) ↦ Fails(why)
-                    algebra.Acts(op) ↦
-                        let id: ℕ ≔ w.next
-                        let y: Built ≔ rowsOf(x, id + 1)
-                        let rest: code.Block ≔ walk.swapBlock(tail, r, code.Variable(id))
-                        let new: Seq[code.Step] ≔ y.steps ++ [code.Here(id, at), code.Spread(code.Slot { id ≔ id, ty ≔ ty }, map, false, op, y.rows)]
-                        let whole: code.Block ≔ code.Block {
-                            steps ≔ part(b.steps, 0, i, []) ++ part(b.steps, i + 1, j, []) ++ new ++ rest.steps, end ≔ rest.end
-                        }
-                        if walk.laterUses(whole, i, e.slot.id) then Fails("the new values are also used elsewhere")
-                        else Works(Chosen {
-                            work ≔ noted(numbered(w, y.next), Algebra, at, "(h " ++ op ++ " a) " ++ op ++ " b = h " ++ op ++ " (a + b) for these amounts, and every target has a row, so each row can act on its own")
-                            block ≔ whole, at ≔ i
-                        })
-                }
-            _ ↦ Fails("the new values do not replace those of a map")
-        }
-    else Fails("the new values do not replace those of a map")
+    let r: code.Value ≔ walk.replacing(tail, 0, e.slot.id) or code.Truth(false)
+    match r {
+        code.Replaced(ty, map, _) ↦
+            let op: Text ≔ match algebra.acting(w.base, e.whole, x, algebra.termOf(w.base, env, map)) {
+                algebra.Acts(op) ↦ op
+                algebra.Stays(why) ↦ ret Fails(why)
+            }
+            let id: ℕ ≔ w.next
+            let y: Built ≔ rowsOf(x, id + 1)
+            let rest: code.Block ≔ walk.swapBlock(tail, r, code.Variable(id))
+            let new: Seq[code.Step] ≔ y.steps ++ [code.Here(id, at), code.Spread(code.Slot { id ≔ id, ty ≔ ty }, map, false, op, y.rows)]
+            let whole: code.Block ≔ code.Block {
+                steps ≔ part(b.steps, 0, i, []) ++ part(b.steps, i + 1, j, []) ++ new ++ rest.steps, end ≔ rest.end
+            }
+            if walk.laterUses(whole, i, e.slot.id) then Fails("the new values are also used elsewhere")
+            else Works(Chosen {
+                work ≔ noted(numbered(w, y.next), Algebra, at, "(h " ++ op ++ " a) " ++ op ++ " b = h " ++ op ++ " (a + b) for these amounts, and every target has a row, so each row can act on its own")
+                block ≔ whole, at ≔ i
+            })
+        _ ↦ Fails("the new values do not replace those of a map")
+    }
 }
 
 // 総和をキー別の表から読む。
@@ -521,7 +514,11 @@ fn lowered(t: algebra.Term, next: ℕ): Lowered
     match t {
         algebra.Leaf(x) ↦ Lowered { steps ≔ [], value ≔ x, next ≔ next }
         algebra.Made(x, xs) ↦
-            if isConjunction(x) ∧ 0 ∈ indices(xs) ∧ 1 ∈ indices(xs) then
+            let joins: Bool ≔ match x {
+                code.Operation(w, _, _, _) ↦ w = "∧"
+                _ ↦ false
+            }
+            if joins ∧ 0 ∈ indices(xs) ∧ 1 ∈ indices(xs) then
                 let a: Lowered ≔ lowered(xs[0], next)
                 let b: Lowered ≔ lowered(xs[1], a.next)
                 if 0 ∉ indices(b.steps) then Lowered { steps ≔ a.steps, value ≔ walk.rebuilt(x, [a.value, b.value]), next ≔ b.next }
@@ -579,15 +576,6 @@ fn loweredFrom(xs: Seq[algebra.Term], i: ℕ, out: Many): Many
     else
         let x: Lowered ≔ lowered(xs[i], out.next)
         loweredFrom(xs, i + 1, Many { steps ≔ out.steps ++ x.steps, values ≔ out.values ++ [x.value], next ≔ x.next })
-}
-
-fn isConjunction(x: code.Value): Bool
-    failed ⇔ false
-{
-    match x {
-        code.Operation(w, _, _, _) ↦ w = "∧"
-        _ ↦ false
-    }
 }
 
 // 使わない命令
@@ -734,22 +722,14 @@ fn spreads(b: code.Block): Bool
     }
 }
 
-fn isSpread(x: code.Step): Bool
-    failed ⇔ false
-{
-    match x {
-        code.Spread(_, _, _, _, _) ↦ true
-        _ ↦ false
-    }
-}
-
 fn spreadsIn(xs: Seq[code.Step], i: ℕ): Bool
     failed ⇔ false
 {
     if i ∉ indices(xs) then false
-    else
-        let one: Bool ≔ isSpread(xs[i])
-        if one then true else spreadsIn(xs, i + 1)
+    else match xs[i] {
+        code.Spread(_, _, _, _, _) ↦ true
+        _ ↦ spreadsIn(xs, i + 1)
+    }
 }
 
 // used は、領域を引き継いだ引数の変数の番号
@@ -1058,11 +1038,8 @@ fn separate(x: Placing, a: code.Value, i: ℕ, out: Seq[code.Value]): Seq[code.V
     failed ⇔ false
 {
     match a {
-        code.FieldAt(ty, base, label) ↦
-            match base {
-                code.Variable(_) ↦ separateFrom(x.definitions, ty, base, label, 0, [])
-                _ ↦ separate(x, base, i, out)
-            }
+        code.FieldAt(ty, code.Variable(n), label) ↦ separateFrom(x.definitions, ty, code.Variable(n), label, 0, [])
+        code.FieldAt(_, base, _) ↦ separate(x, base, i, out)
         _ ↦ out
     }
 }

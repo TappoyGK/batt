@@ -34,24 +34,19 @@ impl fn either(a: Span, b: Span): Span {
 fn looser(a: End, b: End, down: Bool): End
     failed ⇔ false
 {
-    match a {
-        Open ↦ Open
-        At(m) ↦ match b {
-            Open ↦ Open
-            At(n) ↦ At(if down then lower(m, n) else higher(m, n))
-        }
+    match (a, b) {
+        (At(m), At(n)) ↦ At(if down then lower(m, n) else higher(m, n))
+        _ ↦ Open
     }
 }
 
 fn tighter(a: End, b: End, up: Bool): End
     failed ⇔ false
 {
-    match a {
-        Open ↦ b
-        At(m) ↦ match b {
-            Open ↦ a
-            At(n) ↦ At(if up then higher(m, n) else lower(m, n))
-        }
+    match (a, b) {
+        (At(m), At(n)) ↦ At(if up then higher(m, n) else lower(m, n))
+        (At(_), _) ↦ a
+        _ ↦ b
     }
 }
 
@@ -60,24 +55,18 @@ impl fn isFinite(a: Span): Bool {
 }
 
 impl fn isWithin(a: Span, low: ℤ, high: ℤ): Bool {
-    match a.low {
-        Open ↦ false
-        At(m) ↦ match a.high {
-            Open ↦ false
-            At(n) ↦ low ≤ m ∧ n ≤ high
-        }
+    match (a.low, a.high) {
+        (At(m), At(n)) ↦ low ≤ m ∧ n ≤ high
+        _ ↦ false
     }
 }
 
 fn added(a: End, b: End, times: ℤ): End
     failed ⇔ false
 {
-    match a {
-        Open ↦ Open
-        At(m) ↦ match b {
-            Open ↦ Open
-            At(n) ↦ At(m + times × n)
-        }
+    match (a, b) {
+        (At(m), At(n)) ↦ At(m + times × n)
+        _ ↦ Open
     }
 }
 
@@ -105,18 +94,10 @@ fn endTimes(a: End, times: ℤ): End
 }
 
 impl fn product(a: Span, b: Span): Span {
-    match a.low {
-        Open ↦ all()
-        At(m) ↦ match a.high {
-            Open ↦ all()
-            At(n) ↦ match b.low {
-                Open ↦ all()
-                At(s) ↦ match b.high {
-                    Open ↦ all()
-                    At(t) ↦ between(lower(lower(m × s, m × t), lower(n × s, n × t)), higher(higher(m × s, m × t), higher(n × s, n × t)))
-                }
-            }
-        }
+    match (a.low, a.high, b.low, b.high) {
+        (At(m), At(n), At(s), At(t)) ↦
+            between(lower(lower(m × s, m × t), lower(n × s, n × t)), higher(higher(m × s, m × t), higher(n × s, n × t)))
+        _ ↦ all()
     }
 }
 
@@ -222,17 +203,8 @@ fn literal(x: names.Term): End
 {
     match x {
         names.Word(w) ↦ if areDigits(w, 0) then At(ofDigits(w)) else Open
-        names.Node(tag, xs) ↦ if tag = "−" ∧ 0 ∈ indices(xs) ∧ 1 ∉ indices(xs) then negated(literal(xs[0])) else Open
+        names.Node(tag, xs) ↦ if tag = "−" ∧ 0 ∈ indices(xs) ∧ 1 ∉ indices(xs) then endTimes(literal(xs[0]), −1) else Open
         _ ↦ Open
-    }
-}
-
-fn negated(x: End): End
-    failed ⇔ false
-{
-    match x {
-        Open ↦ Open
-        At(n) ↦ At(−n)
     }
 }
 

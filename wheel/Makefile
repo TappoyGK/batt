@@ -21,21 +21,25 @@ $(OUT)/seed: bootstrap/wheel1.c bootstrap/host.c bootstrap/runtime.c
 	$(CC) $(CFLAGS) -DWHEEL_HOST -include bootstrap/wheel1.c -o $@ bootstrap/host.c
 
 # 種が今のソースから作った C には種の C 出力と runtime.c が使われるので、もう一世代作って日常に使う。
+# C は書き終えてから名前を付け、途中で止められても半端なものを残さない。
 # 間の世代は一度しか動かさないので、最適化しない。
 $(OUT)/first.c: $(OUT)/seed $(SOURCES)
-	$(OUT)/seed emit wheel1 > $@
+	$(OUT)/seed emit wheel1 > $@.new
+	mv -f $@.new $@
 
 $(OUT)/first: $(OUT)/first.c $(HOST)
 	$(CC) $(CFLAGS) -O0 -DWHEEL_HOST -include $< -o $@ wheel1/host.c
 
 $(OUT)/wheel.c: $(OUT)/first
-	$(OUT)/first emit wheel1 > $@
+	$(OUT)/first emit wheel1 > $@.new
+	mv -f $@.new $@
 
 $(OUT)/wheel: $(OUT)/wheel.c
 	$(CC) $(CFLAGS) -DWHEEL_HOST -include $< -o $@ wheel1/host.c
 
 $(OUT)/next.c: $(OUT)/wheel
-	$(OUT)/wheel emit wheel1 > $@
+	$(OUT)/wheel emit wheel1 > $@.new
+	mv -f $@.new $@
 
 selfhost: $(OUT)/next.c
 	cmp $(OUT)/wheel.c $(OUT)/next.c

@@ -17,7 +17,7 @@ fn knownAll(s: Solved, xs: Seq[names.Term], i: ℕ, out: Seq[names.Term]): Seq[n
 fn valueOf(all: Seq[Solution], var: ℕ, i: ℕ): names.Term or none
     failed ⇔ false
 {
-    if i ∉ indices(all) then ret none
+    if i ∉ indices(all) then none
     else if all[i].var = var then all[i].value
     else valueOf(all, var, i + 1)
 }
@@ -46,28 +46,11 @@ fn unifyKnown(s: Solved, a: names.Term, b: names.Term): Solved or none
     failed ⇔ false
 {
     if names.same(a, b) then s
-    else match a {
-        names.Var(i) ↦ assign(s, i, b)
-        names.Node(tag, xs) ↦ unifyNode(s, a, tag, xs, b)
-        _ ↦ unifyRight(s, a, b)
-    }
-}
-
-fn unifyRight(s: Solved, a: names.Term, b: names.Term): Solved or none
-    failed ⇔ false
-{
-    match b {
-        names.Var(i) ↦ assign(s, i, a)
-        _ ↦ ret none
-    }
-}
-
-fn unifyNode(s: Solved, a: names.Term, tag: Text, xs: Seq[names.Term], b: names.Term): Solved or none
-    failed ⇔ false
-{
-    match b {
-        names.Node(other, ys) ↦ if tag = other then unifyParts(s, xs, ys, 0) else ret none
-        _ ↦ unifyRight(s, a, b)
+    else match (a, b) {
+        (names.Var(i), _) ↦ assign(s, i, b)
+        (_, names.Var(i)) ↦ assign(s, i, a)
+        (names.Node(tag, xs), names.Node(other, ys)) ↦ if tag = other then unifyParts(s, xs, ys, 0) else none
+        _ ↦ none
     }
 }
 
@@ -75,7 +58,7 @@ fn unifyParts(s: Solved, xs: Seq[names.Term], ys: Seq[names.Term], i: ℕ): Solv
     failed ⇔ false
 {
     if i ∉ indices(xs) ∧ i ∉ indices(ys) then s
-    else if i ∉ indices(xs) ∨ i ∉ indices(ys) then ret none
+    else if i ∉ indices(xs) ∨ i ∉ indices(ys) then none
     else
         let more: Solved ≔ unify(s, xs[i], ys[i])?
         unifyParts(more, xs, ys, i + 1)
@@ -85,7 +68,7 @@ fn unifyParts(s: Solved, xs: Seq[names.Term], ys: Seq[names.Term], i: ℕ): Solv
 fn assign(s: Solved, var: ℕ, t: names.Term): Solved or none
     failed ⇔ false
 {
-    if mentions(t, var) then ret none
+    if mentions(t, var) then none
     else Solved { all ≔ s.all ++ [Solution { var ≔ var, value ≔ t }], next ≔ s.next }
 }
 

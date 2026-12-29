@@ -92,7 +92,7 @@ fn needs(roots: Seq[Text], i: ℕ, out: Seq[Need]): Seq[Need]
 fn fileAt(files: Seq[File], path: Text, i: ℕ): File or none
     failed ⇔ false
 {
-    if i ∉ indices(files) then ret none
+    if i ∉ indices(files) then none
     else if files[i].path = path then files[i]
     else fileAt(files, path, i + 1)
 }
@@ -100,7 +100,7 @@ fn fileAt(files: Seq[File], path: Text, i: ℕ): File or none
 fn loadedAt(files: Seq[Loaded], path: Text, i: ℕ): Loaded or none
     failed ⇔ false
 {
-    if i ∉ indices(files) then ret none
+    if i ∉ indices(files) then none
     else if files[i].path = path then files[i]
     else loadedAt(files, path, i + 1)
 }
@@ -200,7 +200,7 @@ fn imports(files: Seq[File], path: Text, role: parser.Role, uses: Seq[parser.Imp
 fn targetIn(aliases: Seq[Alias], name: Text, i: ℕ): Text or none
     failed ⇔ false
 {
-    if i ∉ indices(aliases) then ret none
+    if i ∉ indices(aliases) then none
     else if aliases[i].name = name then aliases[i].target
     else targetIn(aliases, name, i + 1)
 }
@@ -286,8 +286,15 @@ fn introduced(f: Loaded, d: tree.Tree, out: Seq[Symbol]): Opened
         tree.Entity(name) ↦ joined(out, symbol(f, names.TypeName, name, Data))
         tree.RecordType(name, _, _) ↦ joined(out, symbol(f, names.TypeName, name, Data))
         tree.Effect(name, _) ↦ joined(out, symbol(f, names.TypeName, name, EffectType))
-        tree.DataType(name, _, x) ↦ withCases(f, x, joined(out, symbol(f, names.TypeName, name, Data)))
-        tree.Routine(head, name, _, _, _) ↦ routine(f, head, name, out)
+        tree.DataType(name, _, tree.Variants(cases)) ↦
+            let Symbols(more) ≔ joined(out, symbol(f, names.TypeName, name, Data))?
+            casesFrom(f, cases, 0, more)
+        tree.DataType(name, _, _) ↦ joined(out, symbol(f, names.TypeName, name, Data))
+        // impl と入口は新しい名前を作らない。
+        tree.Routine(head, tree.Leaf(t), _, _, _) ↦
+            if head = tree.Fn then joined(out, symbol(f, names.ValueName, t, Function))
+            else if head = tree.Proof then joined(out, symbol(f, names.ProofName, t, Proof))
+            else Symbols(out)
         _ ↦ Symbols(out)
     }
 }
@@ -311,20 +318,10 @@ fn joined(out: Seq[Symbol], x: Symbol): Opened
 fn rival(all: Seq[Symbol], x: Symbol, i: ℕ): Symbol or none
     failed ⇔ false
 {
-    if i ∉ indices(all) then ret none
+    if i ∉ indices(all) then none
     else if all[i].name = x.name ∧ all[i].space = x.space ∧ all[i].module = x.module
         ∧ ¬(all[i].category = x.category ∧ x.category ∈ {Function, Proof}) then all[i]
     else rival(all, x, i + 1)
-}
-
-fn withCases(f: Loaded, x: tree.Tree, given: Opened): Opened
-    failed ⇔ false
-{
-    let Symbols(out) ≔ given?
-    match x {
-        tree.Variants(cases) ↦ casesFrom(f, cases, 0, out)
-        _ ↦ Symbols(out)
-    }
 }
 
 fn casesFrom(f: Loaded, cases: Seq[tree.Tree], i: ℕ, out: Seq[Symbol]): Opened
@@ -342,19 +339,6 @@ fn caseOf(f: Loaded, x: tree.Tree, out: Seq[Symbol]): Opened
     match x {
         tree.Case(name, _) ↦ caseOf(f, name, out)
         tree.Leaf(name) ↦ joined(out, symbol(f, names.ValueName, name, CaseName))
-        _ ↦ Symbols(out)
-    }
-}
-
-// impl と入口は新しい名前を作らない。
-fn routine(f: Loaded, head: tree.Head, name: tree.Tree, out: Seq[Symbol]): Opened
-    failed ⇔ false
-{
-    match name {
-        tree.Leaf(t) ↦
-            if head = tree.Fn then joined(out, symbol(f, names.ValueName, t, Function))
-            else if head = tree.Proof then joined(out, symbol(f, names.ProofName, t, Proof))
-            else Symbols(out)
         _ ↦ Symbols(out)
     }
 }
@@ -383,25 +367,7 @@ fn operation(f: Loaded, symbols: Seq[Symbol], d: tree.Tree, out: Seq[Operation])
     failed ⇔ false
 {
     match d {
-        tree.Routine(_, name, _, _, _) ↦ operationNamed(f, symbols, name, out)
-        _ ↦ Operations(out)
-    }
-}
-
-fn operationNamed(f: Loaded, symbols: Seq[Symbol], x: tree.Tree, out: Seq[Operation]): Opened
-    failed ⇔ false
-{
-    match x {
-        tree.Operation(receiver, name) ↦ operationOn(f, symbols, receiver, name, out)
-        _ ↦ Operations(out)
-    }
-}
-
-fn operationOn(f: Loaded, symbols: Seq[Symbol], x: tree.Tree, name: lexer.Token, out: Seq[Operation]): Opened
-    failed ⇔ false
-{
-    match x {
-        tree.Leaf(receiver) ↦
+        tree.Routine(_, tree.Operation(tree.Leaf(receiver), name), _, _, _) ↦
             let o: Operation ≔ Operation {
                 module ≔ f.module, receiver ≔ receiver.spelling, name ≔ name.spelling, at ≔ place(f.path, name.start)
             }
@@ -424,7 +390,7 @@ fn isEffect(symbols: Seq[Symbol], module: Text, name: Text, i: ℕ): Bool
 fn operationAt(all: Seq[Operation], module: Text, receiver: Text, name: Text, i: ℕ): Operation or none
     failed ⇔ false
 {
-    if i ∉ indices(all) then ret none
+    if i ∉ indices(all) then none
     else if all[i].name = name ∧ all[i].receiver = receiver ∧ all[i].module = module then all[i]
     else operationAt(all, module, receiver, name, i + 1)
 }

@@ -805,17 +805,8 @@ fn isPlainCall(x: tree.Tree): Bool
     failed ⇔ false
 {
     match x {
-        tree.Call(f, _) ↦ isLeaf(f)
-        tree.EffectCall(f, _, _) ↦ isLeaf(f)
-        _ ↦ false
-    }
-}
-
-fn isLeaf(x: tree.Tree): Bool
-    failed ⇔ false
-{
-    match x {
-        tree.Leaf(_) ↦ true
+        tree.Call(tree.Leaf(_), _) ↦ true
+        tree.EffectCall(tree.Leaf(_), _, _) ↦ true
         _ ↦ false
     }
 }
@@ -825,25 +816,8 @@ fn isIndexing(x: tree.Tree): Bool
     failed ⇔ false
 {
     match x {
-        tree.Binary(op, a, b) ↦ op.spelling = "∈" ∧ isLeaf(a) ∧ isIndices(b)
-        _ ↦ false
-    }
-}
-
-fn isIndices(x: tree.Tree): Bool
-    failed ⇔ false
-{
-    match x {
-        tree.Call(f, args) ↦ isWord(f, "indices") ∧ 0 ∈ indices(args) ∧ 1 ∉ indices(args)
-        _ ↦ false
-    }
-}
-
-fn isWord(x: tree.Tree, word: Text): Bool
-    failed ⇔ false
-{
-    match x {
-        tree.Leaf(t) ↦ t.spelling = word
+        tree.Binary(op, tree.Leaf(_), tree.Call(tree.Leaf(f), args)) ↦
+            op.spelling = "∈" ∧ f.spelling = "indices" ∧ 0 ∈ indices(args) ∧ 1 ∉ indices(args)
         _ ↦ false
     }
 }

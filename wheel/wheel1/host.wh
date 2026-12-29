@@ -24,41 +24,41 @@ impl fn report(paths: Seq[source.Byte], contents: Seq[Seq[source.Byte]], roots: 
 impl fn emit(paths: Seq[source.Byte], contents: Seq[Seq[source.Byte]], roots: Seq[source.Byte]): Answer or none {
     let some: Seq[Text] ≔ lines(roots)?
     let files: Seq[package.File] ≔ filesOf(paths, contents)?
-    match meaning.program(files, some) {
-        meaning.Sound(p) ↦
-            let x: plan.Improved ≔ plan.improve(p)
-            written(emit.program(x.program))
-        meaning.Unsound(problem) ↦ stopped(problem)
+    let p: meaning.Program ≔ match meaning.program(files, some) {
+        meaning.Sound(p) ↦ p
+        meaning.Unsound(problem) ↦ ret stopped(problem)
     }
+    written(emit.program(plan.improve(p).program))
 }
 
 impl fn direct(paths: Seq[source.Byte], contents: Seq[Seq[source.Byte]], roots: Seq[source.Byte]): Answer or none {
     let some: Seq[Text] ≔ lines(roots)?
     let files: Seq[package.File] ≔ filesOf(paths, contents)?
-    match meaning.program(files, some) {
-        meaning.Sound(p) ↦ written(emit.program(p))
-        meaning.Unsound(problem) ↦ stopped(problem)
+    let p: meaning.Program ≔ match meaning.program(files, some) {
+        meaning.Sound(p) ↦ p
+        meaning.Unsound(problem) ↦ ret stopped(problem)
     }
+    written(emit.program(p))
 }
 
 impl fn app(paths: Seq[source.Byte], contents: Seq[Seq[source.Byte]], roots: Seq[source.Byte]): Answer or none {
     let some: Seq[Text] ≔ lines(roots)?
     let files: Seq[package.File] ≔ filesOf(paths, contents)?
-    match meaning.program(files, some) {
-        meaning.Sound(p) ↦
-            let x: plan.Improved ≔ plan.improve(p)
-            linked(x.program)
-        meaning.Unsound(problem) ↦ stopped(problem)
+    let p: meaning.Program ≔ match meaning.program(files, some) {
+        meaning.Sound(p) ↦ p
+        meaning.Unsound(problem) ↦ ret stopped(problem)
     }
+    linked(plan.improve(p).program)
 }
 
 impl fn appDirect(paths: Seq[source.Byte], contents: Seq[Seq[source.Byte]], roots: Seq[source.Byte]): Answer or none {
     let some: Seq[Text] ≔ lines(roots)?
     let files: Seq[package.File] ≔ filesOf(paths, contents)?
-    match meaning.program(files, some) {
-        meaning.Sound(p) ↦ linked(p)
-        meaning.Unsound(problem) ↦ stopped(problem)
+    let p: meaning.Program ≔ match meaning.program(files, some) {
+        meaning.Sound(p) ↦ p
+        meaning.Unsound(problem) ↦ ret stopped(problem)
     }
+    linked(p)
 }
 
 fn linked(p: meaning.Program): Answer
@@ -72,23 +72,25 @@ impl fn header(paths: Seq[source.Byte], contents: Seq[Seq[source.Byte]], roots: 
     let some: Seq[Text] ≔ lines(roots)?
     let files: Seq[package.File] ≔ filesOf(paths, contents)?
     if 0 ∉ indices(some) then Answer { status ≔ 2, out ≔ "", err ≔ "error: no file\n" }
-    else match meaning.program(files, some) {
-        meaning.Sound(p) ↦
-            match border.header(p, some[0]) {
-                border.Made(out) ↦ Answer { status ≔ 0, out ≔ out, err ≔ "" }
-                border.Unmade(problem) ↦ stopped(problem)
-            }
-        meaning.Unsound(problem) ↦ stopped(problem)
-    }
+    else
+        let p: meaning.Program ≔ match meaning.program(files, some) {
+            meaning.Sound(p) ↦ p
+            meaning.Unsound(problem) ↦ ret stopped(problem)
+        }
+        match border.header(p, some[0]) {
+            border.Made(out) ↦ Answer { status ≔ 0, out ≔ out, err ≔ "" }
+            border.Unmade(problem) ↦ stopped(problem)
+        }
 }
 
 impl fn explain(paths: Seq[source.Byte], contents: Seq[Seq[source.Byte]], roots: Seq[source.Byte]): Answer or none {
     let some: Seq[Text] ≔ lines(roots)?
     let files: Seq[package.File] ≔ filesOf(paths, contents)?
-    match meaning.program(files, some) {
-        meaning.Sound(p) ↦ Answer { status ≔ 0, out ≔ plan.report(plan.improve(p)), err ≔ "" }
-        meaning.Unsound(problem) ↦ stopped(problem)
+    let p: meaning.Program ≔ match meaning.program(files, some) {
+        meaning.Sound(p) ↦ p
+        meaning.Unsound(problem) ↦ ret stopped(problem)
     }
+    Answer { status ≔ 0, out ≔ plan.report(plan.improve(p)), err ≔ "" }
 }
 
 impl fn search(paths: Seq[source.Byte], contents: Seq[Seq[source.Byte]], target: Seq[source.Byte]): Answer or none {
@@ -97,8 +99,7 @@ impl fn search(paths: Seq[source.Byte], contents: Seq[Seq[source.Byte]], target:
     if 0 ∉ indices(some) then unnamed("")
     else match meaning.seek(files, some[0]) {
         meaning.Found(p, at) ↦
-            let x: plan.Improved ≔ plan.improve(p)
-            written(emit.search(x.program, at))
+            written(emit.search(plan.improve(p).program, at))
         meaning.Lost(problem) ↦ stopped(problem)
         meaning.Unnamed ↦ unnamed(some[0])
     }
@@ -172,7 +173,7 @@ fn lines(bytes: Seq[source.Byte]): Seq[Text] or none
 {
     match source.decode(bytes) {
         source.Valid(src) ↦ linesFrom(src, 0, "", [])
-        source.Broken(_) ↦ ret none
+        source.Broken(_) ↦ none
     }
 }
 
@@ -189,6 +190,6 @@ fn filesFrom(all: Seq[Text], contents: Seq[Seq[source.Byte]], i: ℕ, out: Seq[p
 {
     if i ∈ indices(all) ∧ i ∈ indices(contents) then
         filesFrom(all, contents, i + 1, out ++ [package.File { path ≔ all[i], bytes ≔ contents[i] }])
-    else if i ∈ indices(all) ∨ i ∈ indices(contents) then ret none
+    else if i ∈ indices(all) ∨ i ∈ indices(contents) then none
     else out
 }

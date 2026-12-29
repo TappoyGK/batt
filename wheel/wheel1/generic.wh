@@ -28,7 +28,7 @@ fn solved(s: solve.Solved, vars: Seq[names.Term], i: ℕ, out: Seq[names.Term]):
     if i ∉ indices(vars) then out
     else
         let t: names.Term ≔ solve.known(s, vars[i])
-        if solve.isOpen(t) then ret none else solved(s, vars, i + 1, out ++ [t])
+        if solve.isOpen(t) then none else solved(s, vars, i + 1, out ++ [t])
 }
 
 impl fn routineWith(r: typing.Routine, args: Seq[names.Term]): typing.Routine {

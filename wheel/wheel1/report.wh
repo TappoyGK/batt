@@ -99,6 +99,7 @@ fn detailOf(x: names.Problem): Text
     failed ⇔ false
 {
     if x.reason = names.Unsupported then "wheel1 does not support " ++ (if x.what = "" then "this" else x.what) ++ " yet"
+    else if x.reason = names.NeedType then ruleOf(x) ++ ": nothing here determines it" ++ (if x.what = "" then "" else ": " ++ x.what)
     else if x.what = "" ∨ x.what = ruleOf(x) then ruleOf(x)
     else ruleOf(x) ++ ": " ++ x.what
 }
@@ -127,6 +128,8 @@ fn ruleOf(x: names.Problem): Text
         names.EntryArguments ↦ "arguments"
         names.NeedValue ↦ "valueRequired"
         names.NoAbsence ↦ "absence"
+        names.MayFail ↦ "failure in a value"
+        names.MayLeave ↦ "leaving from a value"
         names.Membership ↦ "membership"
         names.Contract ↦ "contract"
         names.Assertion ↦ "assert"

@@ -53,35 +53,20 @@ fn derived(f: Facts, form: Linear): Valued
 
 impl fn constant(f: Facts, x: Constant): Valued {
     if let i: ℕ ≔ constantFrom(f.classes, x, 0) then Valued { value ≔ i, facts ≔ f }
-    else pushed(f, Class {
-        natural ≔ isAtLeastZero(x), negative ≔ isBelowZero(x), computed ≔ false, derived ≔ false, constant ≔ x, types ≔ []
-    }, noForm())
+    else
+        let (natural: Bool, negative: Bool) ≔ match x {
+            Number(n) ↦ (n ≥ 0, n < 0)
+            _ ↦ (false, false)
+        }
+        pushed(f, Class { natural ≔ natural, negative ≔ negative, computed ≔ false, derived ≔ false, constant ≔ x, types ≔ [] }, noForm())
 }
 
 fn constantFrom(all: Seq[Class], x: Constant, i: ℕ): ℕ or none
     failed ⇔ false
 {
-    if i ∉ indices(all) then ret none
+    if i ∉ indices(all) then none
     else if all[i].constant = x then i
     else constantFrom(all, x, i + 1)
-}
-
-fn isAtLeastZero(x: Constant): Bool
-    failed ⇔ false
-{
-    match x {
-        Number(n) ↦ n ≥ 0
-        _ ↦ false
-    }
-}
-
-fn isBelowZero(x: Constant): Bool
-    failed ⇔ false
-{
-    match x {
-        Number(n) ↦ n < 0
-        _ ↦ false
-    }
 }
 
 // 同じ値のまとまり
@@ -200,7 +185,7 @@ fn closed(f: Facts, a: ℕ): Facts
 fn twinFrom(f: Facts, a: ℕ, i: ℕ): ℕ or none
     failed ⇔ false
 {
-    if i ∉ indices(f.made) then ret none
+    if i ∉ indices(f.made) then none
     else if touches(f, f.made[i].args, find(f, a), 0) ∧ twinOf(f, i, 0) ∈ indices(f.made) then i
     else twinFrom(f, a, i + 1)
 }
@@ -244,7 +229,7 @@ impl fn knownAs(f: Facts, how: How, args: Seq[ℕ]): ℕ or none {
 fn knownFrom(f: Facts, how: How, args: Seq[ℕ], i: ℕ): ℕ or none
     failed ⇔ false
 {
-    if i ∉ indices(f.made) then ret none
+    if i ∉ indices(f.made) then none
     else if isMade(f, f.made[i], how, args) then f.made[i].value
     else knownFrom(f, how, args, i + 1)
 }
@@ -275,7 +260,7 @@ impl fn ownPartsOf(f: Facts, v: ℕ, how: How): Seq[ℕ] or none {
 fn ownFrom(f: Facts, v: ℕ, how: How, i: ℕ): Seq[ℕ] or none
     failed ⇔ false
 {
-    if i ∉ indices(f.made) then ret none
+    if i ∉ indices(f.made) then none
     else if f.made[i].value = v ∧ f.made[i].how = how then f.made[i].args
     else ownFrom(f, v, how, i + 1)
 }
@@ -283,7 +268,7 @@ fn ownFrom(f: Facts, v: ℕ, how: How, i: ℕ): Seq[ℕ] or none
 fn partsFrom(f: Facts, root: ℕ, how: How, i: ℕ): Seq[ℕ] or none
     failed ⇔ false
 {
-    if i ∉ indices(f.made) then ret none
+    if i ∉ indices(f.made) then none
     else if find(f, f.made[i].value) = root ∧ f.made[i].how = how then f.made[i].args
     else partsFrom(f, root, how, i + 1)
 }
@@ -565,7 +550,7 @@ fn ofForm(f: Facts, x: Linear): Valued
 fn valueWithForm(f: Facts, x: Linear, i: ℕ): ℕ or none
     failed ⇔ false
 {
-    if i ∉ indices(f.forms) then ret none
+    if i ∉ indices(f.forms) then none
     else if f.forms[i] = x then i
     else valueWithForm(f, x, i + 1)
 }

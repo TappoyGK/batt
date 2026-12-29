@@ -532,7 +532,7 @@ PLACES = [
     ("let v: Text ≔ if x = y then a!copy(b; x) else y\nv", "Text", 0),
     ("let v: Text ≔ match a!put(x, y) {\nio.Bad(t) ↦ t\n_ ↦ y\n}\nv", "Text", 0),
     ("ret if x = y then a!copy(b; x) else y", "Text", 0),
-    ("let io.Bad(t) ≔ (if x = y then a!put(x, y) else io.Done)?\nio.Bad(t)", "io.Reply", 3),
+    ("let io.Bad(t) ≔ (if x = y then a!put(x, y) else io.Done)?\nio.Bad(t)", "io.Reply", 0),
     ("a!copy(b; a!copy(b; x))", "Text", "effect"),
     ("a!copy(b; x) ++ y", "Text", "effect"),
     ("a!copy(b; if x = y then a!copy(b; x) else y)", "Text", "effect"),
@@ -540,8 +540,11 @@ PLACES = [
     ("io.Bad(a!copy(b; x))", "io.Reply", "effect"),
     ("let v: Text ≔ a!get(x)\nv", "Text or none", "valueRequired"),
     ("a!get(x)", "Text", "valueRequired"),
-    ("a!get(x) or b!get(y)", "Text or none", 3),
-    ("a!get(x) or y", "Text", 3),
+    ("a!get(x) or b!get(y)", "Text or none", 0),
+    ("a!get(x) or y", "Text", 0),
+    ("a!copy(b; a!get(x) or y)", "Text", "effect"),
+    ("let v: Text ≔ a!get(x) fail { none ↦ y } or x\nv", "Text", 0),
+    ("let v: Text ≔ a!get(x) fail { none ↦ a!copy(b; x) } or x\nv", "Text", "effect"),
 ]
 
 

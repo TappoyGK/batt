@@ -178,17 +178,17 @@ fn opened(functions: Seq[code.Function], b: code.Block, i: ℕ, depth: ℕ): cod
             else
                 let f: code.Function ≔ functions[k]
                 let inner: code.Block ≔ opened(functions, if anyGiven(xs, 0) ∧ 0 ∈ indices(f.owned) then f.owned[0].body else f.body, 0, depth − 1)
-                match inner.end {
-                    code.Return(n) ↦
-                        if ¬isStraight(inner) then opened(functions, b, i + 1, depth)
-                        else
-                            let r: walk.Renaming ≔ walk.Renaming { kept ≔ 0, shift ≔ higher(walk.topOfBlock(b), topOfValues(xs, 0, 0)), from ≔ n, to ≔ slot.id }
-                            let body: code.Block ≔ bound(walk.renamed(inner, r), f.params, xs, r.shift, 0)
-                            let count: ℕ ≔ countOf(body.steps, 0)
-                            let more: code.Block ≔ code.Block { steps ≔ part(b.steps, 0, i, []) ++ body.steps ++ part(b.steps, i + 1, countOf(b.steps, 0), []), end ≔ b.end }
-                            opened(functions, more, i + count, depth)
-                    _ ↦ opened(functions, b, i + 1, depth)
+                let n: ℕ ≔ match inner.end {
+                    code.Return(n) ↦ n
+                    _ ↦ ret opened(functions, b, i + 1, depth)
                 }
+                if ¬isStraight(inner) then opened(functions, b, i + 1, depth)
+                else
+                    let r: walk.Renaming ≔ walk.Renaming { kept ≔ 0, shift ≔ higher(walk.topOfBlock(b), topOfValues(xs, 0, 0)), from ≔ n, to ≔ slot.id }
+                    let body: code.Block ≔ bound(walk.renamed(inner, r), f.params, xs, r.shift, 0)
+                    let count: ℕ ≔ countOf(body.steps, 0)
+                    let more: code.Block ≔ code.Block { steps ≔ part(b.steps, 0, i, []) ++ body.steps ++ part(b.steps, i + 1, countOf(b.steps, 0), []), end ≔ b.end }
+                    opened(functions, more, i + count, depth)
         _ ↦ opened(functions, b, i + 1, depth)
     }
 }
@@ -247,16 +247,16 @@ fn part(xs: Seq[code.Step], from: ℕ, to: ℕ, out: Seq[code.Step]): Seq[code.S
 impl fn joined(definitions: Seq[scope.Definition], functions: Seq[code.Function], f: code.Function): code.Block or none {
     let s: code.Side ≔ acceptOf(f)
     let first: code.Block ≔ opened(functions, if 0 ∈ indices(f.owned) then f.owned[0].body else f.body, 0, 4)
-    if ¬isStraight(first) ∨ ¬allDefine(s.steps, 0) then ret none
+    if ¬isStraight(first) ∨ ¬allDefine(s.steps, 0) then none
     else
         let b: code.Block ≔ walk.renamed(first, walk.Renaming { kept ≔ topOfSlots(f.params, 0, 0), shift ≔ walk.topOf(s.steps), from ≔ 0, to ≔ 0 })
         let k: ℕ ≔ updateAt(b.steps, 0)
-        if k ∉ indices(b.steps) then ret none
+        if k ∉ indices(b.steps) then none
         else match b.steps[k] {
             code.Spread(slot, a, own, op, r) ↦
                 let all: Seq[code.Value] ≔ conditionsOf(s.value)
                 let j: ℕ ≔ movedFrom(Checks { definitions ≔ definitions, steps ≔ s.steps, all ≔ all, range ≔ r.range, root ≔ if own then rootOf(a) else 0 }, valueCount(all, 0))
-                if j ∉ indices(all) then ret none
+                if j ∉ indices(all) then none
                 else
                     let start: Moved ≔ Moved { ahead ≔ stagesFrom(s.steps, values(all, 0, j, []), 0, [], []), within ≔ [], done ≔ stagedBy(s.steps, all, j, 0, []) }
                     let m: Moved ≔ moving(s.steps, all, r, j, start)
@@ -267,7 +267,7 @@ impl fn joined(definitions: Seq[scope.Definition], functions: Seq[code.Function]
                         steps ≔ m.ahead ++ part(b.steps, 0, k, []) ++ [code.Spread(slot, a, own, op, rows)] ++ part(b.steps, k + 1, countOf(b.steps, 0), [])
                         end ≔ b.end
                     }
-            _ ↦ ret none
+            _ ↦ none
         }
 }
 

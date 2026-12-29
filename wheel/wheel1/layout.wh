@@ -130,7 +130,8 @@ fn shapeOf(l: Layout, ty: names.Term): names.Term
 fn add(l: Layout, ty: names.Term): Layout
     failed ⇔ false
 {
-    if positionOf(l.kinds, ty, 0) ∈ indices(l.kinds) then l
+    if let inner: names.Term ≔ exitOf(ty) then add(l, inner)
+    else if positionOf(l.kinds, ty, 0) ∈ indices(l.kinds) then l
     else
         let base: names.Term ≔ shapeOf(l, ty)
         if names.same(base, ty) then
@@ -141,6 +142,13 @@ fn add(l: Layout, ty: names.Term): Layout
             let more: Layout ≔ add(l, base)
             let x: Kind ≔ kindOf(more, base)
             withKind(more, Kind { ty ≔ ty, key ≔ x.key, form ≔ x.form, own ≔ false })
+}
+
+impl fn exitOf(ty: names.Term): names.Term or none {
+    match ty {
+        names.Node(tag, xs) ↦ if tag = "exit" ∧ 0 ∈ indices(xs) then xs[0] else none
+        _ ↦ none
+    }
 }
 
 // 項目とケースの型。置いた後で加えるので、再帰する型でも終わる。
@@ -222,8 +230,8 @@ fn fieldShape(all: Seq[scope.Definition], d: scope.Definition): names.Term
 
 impl fn itemOf(ty: names.Term): names.Term or none {
     match ty {
-        names.Node(tag, xs) ↦ if tag = "apply" ∧ 1 ∈ indices(xs) ∧ xs[0] = names.Word("Seq") then xs[1] else ret none
-        _ ↦ ret none
+        names.Node(tag, xs) ↦ if tag = "apply" ∧ 1 ∈ indices(xs) ∧ xs[0] = names.Word("Seq") then xs[1] else none
+        _ ↦ none
     }
 }
 

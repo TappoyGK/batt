@@ -74,7 +74,7 @@ fn declaredFrom(xs: Seq[code.Claim], i: ℕ, out: Seq[Declared]): Seq[Declared]
 fn typeIn(xs: Seq[Declared], x: code.Value, i: ℕ): names.Term or none
     failed ⇔ false
 {
-    if i ∉ indices(xs) then ret none
+    if i ∉ indices(xs) then none
     else if xs[i].value = x then xs[i].ty
     else typeIn(xs, x, i + 1)
 }
@@ -83,23 +83,25 @@ fn typeIn(xs: Seq[Declared], x: code.Value, i: ℕ): names.Term or none
 fn typeOf(env: Env, x: code.Value): names.Term or none
     failed ⇔ false
 {
-    if let ty: names.Term ≔ typeIn(env.declared, x, 0) then ty
-    else match x {
+    typeIn(env.declared, x, 0) or match x {
         code.FieldAt(ty, _, label) ↦ fieldType(env, ty, label)
-        code.IndexAt(_, a, _) ↦ if let ty: names.Term ≔ typeOf(env, a) then itemOf(env, ty, 0) else ret none
+        code.IndexAt(_, a, _) ↦
+            let ty: names.Term ≔ typeOf(env, a)?
+            itemOf(env, ty, 0)
         code.Given(a) ↦ typeOf(env, a)
-        _ ↦ ret none
+        _ ↦ none
     }
 }
 
 fn itemOf(env: Env, ty: names.Term, depth: ℕ): names.Term or none
     failed ⇔ false
 {
-    if depth > 100 then ret none
+    if depth > 100 then none
     else match ty {
         names.Named(_, module, name) ↦
-            if let x: names.Term ≔ shape.definitionOf(env.definitions, module, name, "", scope.Alias, 0) then itemOf(env, x, depth + 1) else ret none
-        _ ↦ if let item: names.Term ≔ layout.itemOf(ty) then item else ret none
+            let x: names.Term ≔ shape.definitionOf(env.definitions, module, name, "", scope.Alias, 0)?
+            itemOf(env, x, depth + 1)
+        _ ↦ layout.itemOf(ty)
     }
 }
 
@@ -153,8 +155,8 @@ fn fieldType(env: Env, ty: names.Term, label: Text): names.Term or none
 {
     match ty {
         names.Named(_, module, name) ↦
-            if let x: names.Term ≔ shape.definitionOf(env.definitions, module, name, label, scope.Stored, 0) then x else ret none
-        _ ↦ ret none
+            shape.definitionOf(env.definitions, module, name, label, scope.Stored, 0)
+        _ ↦ none
     }
 }
 

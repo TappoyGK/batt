@@ -41,6 +41,7 @@ type Kind ≔
     | Choose                              // 条件、二つの本体
     | ChooseValue(Pattern)                // if let の右辺、二つの本体
     | MatchOf(Seq[Pattern])               // 対象、各枝の本体
+    | Converts(Seq[Pattern], Seq[Pattern])    // 呼び出し、値のある失敗の各枝、値のない失敗の枝。枝の本体は fail の出口
     | BodyOf                              // LetOf の並びと ExitOf
     | LetOf(Pattern, Bool)                // Bool は ? の有無
     | ExitOf(tree.Way)                    // none なら parts は空
@@ -52,9 +53,13 @@ type Kind ≔
 
 type Way ≔ Whole | OneKey | EachKey
 
-// named は、その位置に名前があって束縛の番号を一つ使うかどうか。
+// 名前は、書いた順に束縛の番号を一つずつ使う。
 type Pattern ≔
     Anything
-    | Declared(Seq[names.Term], Seq[Bool])            // 書いた型。二つ以上なら組
-    | OfCase(Text, Text, Text, Seq[Bool])
-    | OfCode(Seq[Bool])
+    | Named                                           // ほかのパターンの中の名前
+    | Declared(Seq[names.Term], Seq[Bool])            // 書いた型と、名前があるか。二つ以上なら組
+    | OfCase(Text, Text, Text, Seq[Pattern])
+    | OfCode(Seq[Pattern])
+    | OfTuple(Seq[Pattern])
+    | NoValue                                         // fail { none ↦ … } の none
+    | Excluded(Pattern)                               // 書いた枝が扱わない値。届かないことを契約から示す

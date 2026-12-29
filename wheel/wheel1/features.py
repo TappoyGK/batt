@@ -30,6 +30,9 @@ HALF = "fn g(n: ℤ): ℤ or none\n    failed ⇔ false\n{\n    if n > 0 then n 
 FALL = "fn g(n: ℤ): ℤ\n    failed ⇔ n < 0\n{\n    if n < 0 then fail n else n\n}\n"
 UP = "fn g(n: ℤ): ℤ\n    failed ⇔ false\n    post result = n + 1\n≔ n + 1\n"
 HEALTH = "type Health ≔ Hp(ℕ)\ntype Damage ≔ Power(ℕ)\n"
+OUT = "type Reply ≔ Ok | Err(ℤ)\ntype Out ≔ Paid | Declined(ℤ)\n"
+SETTLE = "fn g(n: ℤ): Reply\n    post failed ⇔ result ≠ Ok\n{\n    if n < 0 then fail Err(n) else Ok\n}\n"
+FOUR = "fn g(n: ℤ): ℤ or none\n{\n    if n = 0 then fail none else if n = 1 then none else if n = 2 then fail n else n\n}\n"
 TREE = "type Tree ≔ Leaf | Fork(Tree, ℤ, Tree)\n"
 OUTSIDE = {"port_effect": "effect Io\n\nfn Io!get(n: ℤ): ℤ\n    failed ⇔ false\nfn Io!put(n: ℤ): ℤ\n    failed ⇔ false\n",
            "sys_platform": "use port\n\nentry fn main(io: port.Io; n: ℤ): ℤ !{io!get, io!put}\n"}
@@ -65,7 +68,9 @@ FEATURES = [
     ("02§3", "組", [
         f("n: ℤ", "(ℤ, Bool)", "(n, n > 0)", ("2", "ret (2, true)")),
         f("n: ℤ", "ℤ", "{\n    let (x: ℤ, y: ℤ) ≔ (n, n + 1)\n    x × y\n}", ("2", "ret 6")),
-        f("n: ℤ", "ℤ", "{\n    let p: (ℤ, ℤ) ≔ (n, 1)\n    let (x: ℤ, _: ℤ) ≔ p\n    x\n}", ("2", "ret 2"))]),
+        f("n: ℤ", "ℤ", "{\n    let p: (ℤ, ℤ) ≔ (n, 1)\n    let (x: ℤ, _: ℤ) ≔ p\n    x\n}", ("2", "ret 2")),
+        f("n: ℤ", "ℤ", "{\n    let (x: ℕ, _: ℤ) ≔ (n, 1)\n    x\n}", want="reject"),
+        f("n: ℤ", "ℤ", "{\n    let (x: ℤ, y: ℤ) ≔ if n > 0 then (n, 1) else (1, n)\n    x − y\n}", ("3", "ret 2"), ("-3", "ret 4"))]),
     ("02§3", "match", [
         f("h: Health", "ℕ", "match h { Hp(n) ↦ n }", ("Hp(3)", "ret 3"), types=HEALTH),
         f("t: Tree", "ℤ", "match t {\n    Fork(_, n, _) ↦ n\n    _ ↦ 0\n}", ("Fork(Leaf, 4, Leaf)", "ret 4"), types=TREE),
@@ -76,12 +81,20 @@ FEATURES = [
     ("02§4", "組に対する match", [
         f("h: Health, d: Damage", "ℤ", "match (h, d) { (Hp(n), Power(x)) ↦ n − x }", ("Hp(5), Power(2)", "ret 3"), types=HEALTH)]),
     ("02§3", "失敗の詰め替え fail { … }", [
-        f("n: ℤ", "ℕ", "{\n    let x: ℤ ≔ g(n) fail { _ ↦ 7 }\n    if x < 0 then 0 else x\n}", ("3", "ret 3"), ("-1", "fail 7"), more=FALL, contract="")]),
+        f("n: ℤ", "ℕ", "{\n    let x: ℤ ≔ g(n) fail { _ ↦ 7 }\n    if x < 0 then 0 else x\n}", ("3", "ret 3"), ("-1", "fail 7"), more=FALL, contract=""),
+        f("n: ℤ", "Out", "{\n    let _: Reply ≔ g(n) fail { Err(e) ↦ Declined(e) }\n    ret Paid\n}", ("3", "ret Paid"), ("-1", "fail Declined(-1)"), types=OUT, more=SETTLE, contract="post failed ⇔ result ≠ Paid"),
+        f("n: ℤ", "Out", "{\n    let _: Reply ≔ g(n) fail { Err(e) ↦ Declined(e) }\n    ret Paid\n}", types=OUT, more=SETTLE.replace("    post failed ⇔ result ≠ Ok\n", ""), contract="", want="reject"),
+        f("n: ℤ", "ℤ", "g(n) fail { none ↦ 5 } or 6", ("0", "fail 5"), ("1", "ret 6"), ("2", "fail 2"), ("3", "ret 3"), more=FOUR, contract=""),
+        f("n: ℤ", "ℤ", "g(n) or 6", ("0", "ret 6"), ("1", "ret 6"), ("2", "fail 2"), more=FOUR, contract=""),
+        f("n: ℤ", "ℤ", "g(n) fail { _ ↦ 1 }", more=FOUR, contract="", want="reject")]),
     ("02§3", "or", [
         f("n: ℤ", "ℤ", "g(n) or 0", ("3", "ret 3"), ("-1", "ret 0"), more=HALF),
         f("n: ℤ", "ℤ", "{\n    let v: ℤ ≔ g(n) or 0\n    v\n}", ("-1", "ret 0"), more=HALF),
         f("n: ℤ", "ℤ", "(g(n) or 0) + 1", ("-1", "ret 1"), more=HALF),
-        f("n: ℤ", "ℤ or none", "g(n) or g(−n)", ("-2", "ret 2"), ("0", "ret none"), more=HALF)]),
+        f("n: ℤ", "ℤ or none", "g(n) or g(−n)", ("-2", "ret 2"), ("0", "ret none"), more=HALF),
+        f("n: ℤ", "ℕ", "{\n    let xs: Seq[ℕ] ≔ g(n) or []\n    if 0 ∈ indices(xs) then xs[0] else 7\n}", ("3", "ret 3"), ("-1", "ret 7"),
+            more="fn g(n: ℤ): Seq[ℕ] or none\n    failed ⇔ false\n{\n    if n ≥ 0 then [n] else none\n}\n"),
+        f("n: ℤ", "ℤ", "n or 0", want="reject")]),
 
     # 03 ファイルと宣言
     ("03§2", "モジュールの分割", [({"m.spec.wh": f"fn f(n: ℤ): ℤ\n    {FAILS}\n", "m.wh/a.wh": "impl fn f(n: ℤ): ℤ ≔ g(n)\n", "m.wh/b.wh": UP}, (("1", "ret 2"),), "accept")]),
@@ -139,7 +152,10 @@ FEATURES = [
         f("n: ℤ", "ℤ", "g([])", more="fn g[T](xs: Seq[T]): ℤ\n    failed ⇔ false\n≔ ∑(i ∈ indices(xs)) 1\n", want="reject")]),
     ("05§3", "引数や演算の中で直接使う呼び出し", [
         f("n: ℤ", "ℤ", "g(n) + 1", ("1", "ret 2"), more="fn g(n: ℤ): ℤ\n    post ¬failed\n≔ n\n"),
-        f("n: ℤ", "ℤ", "g(n) + 1", more=FALL, want="reject")]),
+        f("n: ℤ", "ℤ", "g(n) + 1", more=FALL, want="reject"),
+        f("n: ℤ", "ℤ", "{\n    let x: ℤ ≔ (if n > 0 then ret 1 else 2) + 1\n    x\n}", want="reject"),
+        f("n: ℤ", "ℤ", "(g(n) or 0) + 1", ("1", "ret 2"), ("0", "ret 1"), more=HALF.replace("failed ⇔ false", "post ¬failed")),
+        f("n: ℤ", "ℤ", "(g(n) or 0) + 1", more=HALF.replace("    failed ⇔ false\n", ""), want="reject")]),
     ("05§2", "Eq を要求する型引数", [
         f("n: ℤ", "Bool", "same(n, 3)", ("3", "ret true"), more="fn same[T: Eq](a: T, b: T): Bool\n    failed ⇔ false\n≔ a = b\n")]),
     ("05§4", "ℕ の所属", [f("n: ℤ", "ℕ", "g(n)", ("3", "ret 3"), more="fn g(n: ℤ): ℤ\n    failed ⇔ false\n≔ n\n")]),

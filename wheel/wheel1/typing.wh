@@ -34,15 +34,17 @@ record Wait {
     at: source.Pos
 }
 
+// held は、外側の式に、まだ決まっていない型があること。
 record State {
     solved: solve.Solved
     waits: Seq[Wait]
+    held: Bool
 }
 
 type Step ≔ One(typed.Expr, State) | Many(Seq[typed.Expr], State) | Next(State) | Bound(typed.Expr, Locals, State)
-    | Received(typed.Expr, typed.Pattern, Locals, State) | Taken(typed.Pattern, Locals, Text) | Shape(names.Term) | Chosen(pairing.Declared, State)
+    | Received(typed.Expr, typed.Pattern, Locals, State) | Taken(typed.Pattern, Locals) | Inside(Seq[typed.Pattern], Locals) | Shape(names.Term) | Chosen(pairing.Declared, State)
     | Annotated(Seq[names.Term], Seq[names.Term]) | Clauses(Seq[Clause]) | Routines(Seq[Routine]) | Conditions(Seq[Condition])
-    | Finished(typed.Expr) | Computed(Seq[Derived]) | Entities(Seq[ℕ], Seq[names.Term]) | Needed(Seq[Access]) | Wrong(names.Problem)
+    | Finished(typed.Expr) | Converted(Seq[typed.Pattern], Seq[typed.Pattern], Seq[typed.Expr], State) | Computed(Seq[Derived]) | Entities(Seq[ℕ], Seq[names.Term]) | Needed(Seq[Access]) | Wrong(names.Problem)
 
 fn wrong(c: Context, reason: names.Reason, what: Text, at: source.Pos): Step
     failed ⇔ false
@@ -61,7 +63,7 @@ fn unsupported(c: Context, what: Text, at: source.Pos): Step
 fn begin(): State
     failed ⇔ false
 {
-    State { solved ≔ solve.Solved { all ≔ [], next ≔ 0 }, waits ≔ [] }
+    State { solved ≔ solve.Solved { all ≔ [], next ≔ 0 }, waits ≔ [], held ≔ false }
 }
 
 fn word(name: Text): names.Term
@@ -91,7 +93,7 @@ fn simple(at: source.Pos, kind: typed.Kind, ty: names.Term, parts: Seq[typed.Exp
 fn waiting(st: State, ty: names.Term, need: Need, at: source.Pos): State
     failed ⇔ false
 {
-    State { solved ≔ st.solved, waits ≔ st.waits ++ [Wait { ty ≔ ty, need ≔ need, at ≔ at }] }
+    State { solved ≔ st.solved, waits ≔ st.waits ++ [Wait { ty ≔ ty, need ≔ need, at ≔ at }], held ≔ st.held }
 }
 
 // 新しい型変数 n 個。式を調べ終えるまでに型が決まらなければならない。
@@ -99,7 +101,7 @@ fn unknowns(st: State, n: ℕ, at: source.Pos): State
     failed ⇔ false
 {
     let vars: Seq[names.Term] ≔ solve.variables(st.solved, n)
-    State { solved ≔ solve.advance(st.solved, n), waits ≔ st.waits ++ determined(vars, at, 0, []) }
+    State { solved ≔ solve.advance(st.solved, n), waits ≔ st.waits ++ determined(vars, at, 0, []), held ≔ st.held }
 }
 
 fn determined(vars: Seq[names.Term], at: source.Pos, i: ℕ, out: Seq[Wait]): Seq[Wait]
@@ -112,7 +114,7 @@ fn determined(vars: Seq[names.Term], at: source.Pos, i: ℕ, out: Seq[Wait]): Se
 fn meet(c: Context, st: State, got: names.Term, want: names.Term, at: source.Pos): Step
     failed ⇔ false
 {
-    if let more: solve.Solved ≔ solve.unify(st.solved, got, want) then Next(State { solved ≔ more, waits ≔ st.waits })
+    if let more: solve.Solved ≔ solve.unify(st.solved, got, want) then Next(State { solved ≔ more, waits ≔ st.waits, held ≔ st.held })
     else wrong(c, names.TypeMismatch, "", at)
 }
 
@@ -238,13 +240,7 @@ fn regularFrom(c: Context, xs: Seq[names.Term], i: ℕ, at: source.Pos): Step
 fn parameters(c: Context, module: Text, name: Text): ℕ
     failed ⇔ false
 {
-    if let x: names.Term ≔ shape.definitionOf(c.linked.definitions, module, name, "", scope.Parameters, 0) then counted(x) else 0
-}
-
-fn counted(x: names.Term): ℕ
-    failed ⇔ false
-{
-    match x {
+    match shape.definitionOf(c.linked.definitions, module, name, "", scope.Parameters, 0) or names.Count(0) {
         names.Count(n) ↦ n
         _ ↦ 0
     }
@@ -452,7 +448,7 @@ fn infer(c: Context, x: tree.Tree, l: Locals, st: State, omit: Bool): Step
         tree.Index(a, b) ↦ index(c, at, a, b, l, st)
         tree.Call(f, args) ↦ call(c, at, f, args, l, st, omit)
         tree.Unary(op, y) ↦ unary(c, op, y, l, st)
-        tree.Binary(op, a, b) ↦ binary(c, at, op, a, b, l, st)
+        tree.Binary(op, a, b) ↦ if op.spelling = "or" then orElse(c, at, a, b, l, st, omit) else binary(c, at, op, a, b, l, st)
         tree.Returned(y) ↦
             let One(z, more) ≔ infer(c, y, l, st, true)?
             simple(at, typed.Returns, word("Bool"), [z], more)
@@ -470,7 +466,7 @@ fn infer(c: Context, x: tree.Tree, l: Locals, st: State, omit: Bool): Step
         tree.Chosen(whole, condition) ↦ comprehension(c, at, whole, condition, l, st)
         tree.EffectCall(f, effects, args) ↦ performed(c, at, f, effects, args, l, st, omit)
         tree.Operation(_, _) ↦ wrong(c, names.Effects, "", at)
-        tree.Convert(_, _) ↦ unsupported(c, "a failure conversion", at)
+        tree.Convert(y, arms) ↦ converted(c, at, y, arms, l, st, omit)
         tree.By(_, _) ↦ unsupported(c, "by", at)
         tree.With(y, fields) ↦ updated(c, at, y, fields, l, st)
         tree.Lambda(_, _) ↦ unsupported(c, "a function as a value", at)
@@ -604,8 +600,8 @@ fn field(c: Context, x: typed.Expr, name: Text, at: source.Pos, st: State): Step
 fn hasPart(c: Context, module: Text, name: Text, part: Text): Bool
     failed ⇔ false
 {
-    if let _: names.Term ≔ shape.definitionOf(c.linked.definitions, module, name, part, scope.Stored, 0) then true
-    else if let _: names.Term ≔ shape.definitionOf(c.linked.definitions, module, name, part, scope.Computed, 0) then true
+    let all: Seq[scope.Definition] ≔ c.linked.definitions
+    if let _: names.Term ≔ shape.definitionOf(all, module, name, part, scope.Stored, 0) or shape.definitionOf(all, module, name, part, scope.Computed, 0) then true
     else false
 }
 
@@ -645,8 +641,8 @@ fn itemOf(t: names.Term, kind: Text): names.Term or none
     failed ⇔ false
 {
     match t {
-        names.Node(tag, xs) ↦ if tag = "apply" ∧ 1 ∈ indices(xs) ∧ xs[0] = names.Word(kind) then xs[1] else ret none
-        _ ↦ ret none
+        names.Node(tag, xs) ↦ if tag = "apply" ∧ 1 ∈ indices(xs) ∧ xs[0] = names.Word(kind) then xs[1] else none
+        _ ↦ none
     }
 }
 
@@ -766,7 +762,6 @@ fn binary(c: Context, at: source.Pos, op: lexer.Token, a: tree.Tree, b: tree.Tre
         let One(x, st1) ≔ given(c, a, l, st, bool, false)?
         let One(y, st2) ≔ given(c, b, l, st1, bool, false)?
         simple(at, kind, bool, [x, y], st2)
-    else if w = "or" then orElse(c, at, a, b, l, st)
     else if w ∈ {"∈", "∉"} ∧ scope.isRangeType(c.within, b, l.env) then
         let One(x, st1) ≔ value(c, a, l, st)?
         let Shape(t) ≔ resolved(c, scope.domain(c.within, b, l.env))?
@@ -779,14 +774,94 @@ fn binary(c: Context, at: source.Pos, op: lexer.Token, a: tree.Tree, b: tree.Tre
         operate(c, at, op, x, y, st2)
 }
 
-fn orElse(c: Context, at: source.Pos, a: tree.Tree, b: tree.Tree, l: Locals, st: State): Step
+// 左辺に値がないときだけ右辺を使う。右辺に値がなければ、全体にも値がない。
+fn orElse(c: Context, at: source.Pos, a: tree.Tree, b: tree.Tree, l: Locals, st: State, omit: Bool): Step
     failed ⇔ false
 {
     let One(x, st1) ≔ infer(c, a, l, st, true)?
-    let One(y, st2) ≔ infer(c, b, l, st1, true)?
+    let One(y, st2) ≔ infer(c, b, l, st1, omit)?
     let Next(st3) ≔ meet(c, st2, y.ty, x.ty, y.at)?
-    if y.absent then wrong(c, names.Unsupported, "or whose right side may give no value", y.at)
-    else simple(at, typed.OrElse, x.ty, [x, y], st3)
+    if ¬x.absent then wrong(c, names.NoAbsence, "or", x.at) else One(branching(at, typed.OrElse, x.ty, [x, y], y.absent), st3)
+}
+
+// 呼び出し先の失敗を詰め替え、この関数からも失敗で出る。枝のない失敗は、返す先と型が同じならそのまま渡す。
+fn converted(c: Context, at: source.Pos, y: tree.Tree, arms: Seq[tree.Tree], l: Locals, st: State, omit: Bool): Step
+    failed ⇔ false
+{
+    if c.clause ≠ "" ∨ 0 ∉ indices(c.returned) then wrong(c, names.WrongKind, "fail", at)
+    else
+        let One(x, st1) ≔ infer(c, y, l, st, omit)?
+        let ty: names.Term ≔ known(st1, x.ty)
+        if isVar(ty) then wrong(c, names.NeedType, "", x.at)
+        else
+            let Converted(ps, gone, bodies, st2) ≔ conversions(c, x, ty, arms, 0, l, st1, Conversions { patterns ≔ [], bodies ≔ [], gone ≔ [], last ≔ [] })?
+            One(branching(at, typed.Converts(ps, gone), x.ty, [x] ++ bodies, x.absent), st2)
+}
+
+// last は、値のない失敗の枝の本体
+record Conversions {
+    patterns: Seq[typed.Pattern]
+    bodies: Seq[typed.Expr]
+    gone: Seq[typed.Pattern]
+    last: Seq[typed.Expr]
+}
+
+fn conversions(c: Context, x: typed.Expr, ty: names.Term, arms: Seq[tree.Tree], i: ℕ, l: Locals, st: State, out: Conversions): Step
+    failed ⇔ false
+{
+    if i ∉ indices(arms) then
+        let all: Conversions ≔ withAbsence(c, x, passing(c, x, ty, l, out))
+        Converted(all.patterns, all.gone, all.bodies ++ all.last, st)
+    else
+        let p: tree.Tree ≔ armPattern(arms[i])
+        if isNone(p) then
+            if ¬x.absent ∨ 0 ∈ indices(out.gone) then wrong(c, names.BadPattern, "none", place(c, p))
+            else
+                let One(y, more) ≔ conversion(c, armBody(arms[i]), l, st)?
+                conversions(c, x, ty, arms, i + 1, l, more, Conversions { patterns ≔ out.patterns, bodies ≔ out.bodies, gone ≔ [typed.NoValue], last ≔ [y] })
+        else
+            let Taken(q, local) ≔ patternIn(c, p, ty, l, true)?
+            if isCovered(c, out.patterns, q, ty) then wrong(c, names.BadPattern, patternText(q), place(c, p))
+            else
+                let One(y, more) ≔ conversion(c, armBody(arms[i]), local, st)?
+                conversions(c, x, ty, arms, i + 1, l, more, Conversions { patterns ≔ out.patterns ++ [q], bodies ≔ out.bodies ++ [y], gone ≔ out.gone, last ≔ out.last })
+}
+
+// 詰め替えの右辺。返すものを fail で渡す出口にする。
+fn conversion(c: Context, y: tree.Tree, l: Locals, st: State): Step
+    failed ⇔ false
+{
+    leaving(c, tree.Exit(place(c, y), tree.Fail, y), l, st, word(""), false)
+}
+
+// 書いた枝が扱わない値。同じ型ならそのまま渡し、違えば届かないことを後で示す。
+fn passing(c: Context, x: typed.Expr, ty: names.Term, l: Locals, out: Conversions): Conversions
+    failed ⇔ false
+{
+    if let p: typed.Pattern ≔ uncovered(c, out.patterns, ty) then
+        if 0 ∈ indices(c.returned) ∧ names.same(ty, c.returned[0]) then Conversions {
+            patterns ≔ out.patterns ++ [typed.Named], gone ≔ out.gone, last ≔ out.last
+            bodies ≔ out.bodies ++ [branching(x.at, typed.ExitOf(tree.Fail), ty, [expr(x.at, typed.LocalValue(l.env.next), ty, [])], false)]
+        }
+        else passing(c, x, ty, l, Conversions {
+            patterns ≔ out.patterns ++ [typed.Excluded(p)], bodies ≔ out.bodies ++ [failing(x)], gone ≔ out.gone, last ≔ out.last
+        })
+    else out
+}
+
+fn withAbsence(c: Context, x: typed.Expr, out: Conversions): Conversions
+    failed ⇔ false
+{
+    if ¬x.absent ∨ 0 ∈ indices(out.gone) then out
+    else Conversions {
+        patterns ≔ out.patterns, bodies ≔ out.bodies, gone ≔ [if c.optional then typed.NoValue else typed.Excluded(typed.NoValue)], last ≔ [failing(x)]
+    }
+}
+
+fn failing(x: typed.Expr): typed.Expr
+    failed ⇔ false
+{
+    branching(x.at, typed.ExitOf(tree.Fail), x.ty, [], true)
 }
 
 fn operate(c: Context, at: source.Pos, op: lexer.Token, x: typed.Expr, y: typed.Expr, st: State): Step
@@ -847,16 +922,7 @@ fn call(c: Context, at: source.Pos, f: tree.Tree, args: Seq[tree.Tree], l: Local
                 if 0 ∈ indices(limitOf(d)) then wrong(c, names.Effects, name, at) else called(c, at, d, typed.CallOf(d.at), xs, st2, omit)
         _ ↦
             let One(x, more) ≔ value(c, f, l, st)?
-            notFunction(c, at, known(more, x.ty))
-    }
-}
-
-fn notFunction(c: Context, at: source.Pos, t: names.Term): Step
-    failed ⇔ false
-{
-    match t {
-        names.Node(tag, _) ↦ if tag = "fn" then unsupported(c, "a function as a value", at) else wrong(c, names.TypeMismatch, "", at)
-        _ ↦ wrong(c, names.TypeMismatch, "", at)
+            if isNode(known(more, x.ty), "fn") then unsupported(c, "a function as a value", at) else wrong(c, names.TypeMismatch, "", at)
     }
 }
 
@@ -915,19 +981,13 @@ fn entities(c: Context, xs: Seq[tree.Tree], i: ℕ, l: Locals, out: Seq[ℕ], ty
     if i ∉ indices(xs) then Entities(out, types)
     else
         let Shape(t) ≔ resolved(c, scope.term(c.within, xs[i], l.env, names.ValueName))?
-        let k: ℕ ≔ localIn(t)
-        if ¬isLocal(t) ∨ k ∉ indices(l.shapes) then wrong(c, names.Effects, "", place(c, xs[i]))
+        let k: ℕ ≔ match t {
+            names.Local(n) ↦ n
+            _ ↦ ret wrong(c, names.Effects, "", place(c, xs[i]))
+        }
+        if k ∉ indices(l.shapes) then wrong(c, names.Effects, "", place(c, xs[i]))
         else if ¬isEffect(c, l.shapes[k]) then wrong(c, names.Effects, "", place(c, xs[i]))
         else entities(c, xs, i + 1, l, out ++ [k], types ++ [l.shapes[k]])
-}
-
-fn isLocal(t: names.Term): Bool
-    failed ⇔ false
-{
-    match t {
-        names.Local(_) ↦ true
-        _ ↦ false
-    }
 }
 
 fn localIn(t: names.Term): ℕ
@@ -1167,7 +1227,7 @@ fn present(t: names.Term): names.Term
 fn caseOf(all: Seq[scope.Definition], module: Text, name: Text, i: ℕ): scope.Definition or none
     failed ⇔ false
 {
-    if i ∉ indices(all) then ret none
+    if i ∉ indices(all) then none
     else if all[i].field = name ∧ all[i].meaning = scope.CaseOf ∧ all[i].module = module then all[i]
     else caseOf(all, module, name, i + 1)
 }
@@ -1320,10 +1380,13 @@ fn changesFrom(c: Context, fields: Seq[tree.Tree], i: ℕ, ty: names.Term, seen:
     if i ∉ indices(fields) then Many(out, st)
     else
         let target: tree.Tree ≔ fieldTarget(fields[i])
-        let name: Text ≔ changedName(target)
+        let name: Text ≔ fieldName(match target {
+            tree.Index(y, _) ↦ y
+            _ ↦ target
+        })
         let at: source.Pos ≔ place(c, target)
         if hasText(seen, name, 0) then
-            (if isIndexed(target) then unsupported(c, "two updates of one field", at) else wrong(c, names.Arguments, name, at))
+            wrong(c, names.Arguments, name, at)
         else if let _: names.Term ≔ shape.definitionOf(c.linked.definitions, moduleOf(ty), nameOf(ty), name, scope.Stored, 0) then
             let Shape(s) ≔ checkedShape(c, shape.ofField(c.linked.definitions, moduleOf(ty), nameOf(ty), name))?
             let One(x, more) ≔ change(c, fields[i], name, solve.instantiate(s, argsOf(ty)), at, l, st)?
@@ -1331,35 +1394,14 @@ fn changesFrom(c: Context, fields: Seq[tree.Tree], i: ℕ, ty: names.Term, seen:
         else wrong(c, names.TypeMismatch, name, at)
 }
 
-fn isIndexed(target: tree.Tree): Bool
-    failed ⇔ false
-{
-    match target {
-        tree.Index(_, _) ↦ true
-        _ ↦ false
-    }
-}
-
-fn changedName(target: tree.Tree): Text
-    failed ⇔ false
-{
-    match target {
-        tree.Index(y, _) ↦ fieldName(y)
-        _ ↦ fieldName(target)
-    }
-}
-
 fn change(c: Context, x: tree.Tree, name: Text, ty: names.Term, at: source.Pos, l: Locals, st: State): Step
     failed ⇔ false
 {
     match x {
-        tree.Field(target, y) ↦
-            match target {
-                tree.Index(_, key) ↦ changeAt(c, key, y, name, ty, at, l, st)
-                _ ↦
-                    let One(z, more) ≔ given(c, y, l, st, ty, false)?
-                    simple(at, typed.Change(name, typed.Whole), ty, [z], more)
-            }
+        tree.Field(tree.Index(_, key), y) ↦ changeAt(c, key, y, name, ty, at, l, st)
+        tree.Field(_, y) ↦
+            let One(z, more) ≔ given(c, y, l, st, ty, false)?
+            simple(at, typed.Change(name, typed.Whole), ty, [z], more)
         _ ↦ wrong(c, names.WrongKind, "", at)
     }
 }
@@ -1556,14 +1598,18 @@ fn branching(at: source.Pos, kind: typed.Kind, ty: names.Term, parts: Seq[typed.
 fn isolated(st: State): State
     failed ⇔ false
 {
-    State { solved ≔ st.solved, waits ≔ [] }
+    State { solved ≔ st.solved, waits ≔ [], held ≔ isHolding(st) }
 }
 
 fn restored(outer: State, inner: State): State
     failed ⇔ false
 {
-    if 0 ∈ indices(outer.waits) then State { solved ≔ inner.solved, waits ≔ outer.waits } else begin()
+    if isHolding(outer) then State { solved ≔ inner.solved, waits ≔ outer.waits, held ≔ outer.held } else begin()
 }
+
+fn isHolding(st: State): Bool
+    failed ⇔ false
+≔ st.held ∨ 0 ∈ indices(st.waits)
 
 fn body(c: Context, x: tree.Tree, l: Locals, st: State, want: names.Term, omit: Bool): Step
     failed ⇔ false
@@ -1610,7 +1656,7 @@ fn leaving(c: Context, x: tree.Tree, l: Locals, st: State, want: names.Term, omi
                     if 0 ∈ indices(st.waits) then One(branching(at, kind, want, [z], z.absent), more)
                     else
                         let Finished(v) ≔ finish(c, z, more)?
-                        One(branching(at, kind, want, [v], v.absent), begin())
+                        One(branching(at, kind, want, [v], v.absent), restored(st, more))
             else if c.clause ≠ "" ∨ 0 ∉ indices(c.returned) then wrong(c, names.WrongKind, "", at)
             else if isNone(y) then absence(c, at, kind, c.returned[0], c.optional, false, st)
             else
@@ -1644,8 +1690,7 @@ fn receive(c: Context, at: source.Pos, pattern: tree.Tree, x: tree.Tree, l: Loca
     match pattern {
         tree.Typed(_, _) ↦ receiveTyped(c, at, [pattern], x, l, st, omit, passes)
         tree.Tuple(xs) ↦ receiveTyped(c, at, xs, x, l, st, omit, passes)
-        tree.Case(f, parts) ↦ receiveCase(c, at, f, parts, x, l, st, omit, passes)
-        _ ↦ receiveCase(c, at, pattern, [], x, l, st, omit, passes)
+        _ ↦ receiveCase(c, at, pattern, x, l, st, omit, passes)
     }
 }
 
@@ -1664,18 +1709,12 @@ fn annotations(c: Context, patterns: Seq[tree.Tree], i: ℕ, l: Locals, types: S
 {
     if i ∉ indices(patterns) then Annotated(types, shapes)
     else
-        let Shape(t) ≔ annotationOf(c, patterns[i], l)?
+        let Shape(t) ≔ (match patterns[i] {
+            tree.Typed(_, ty) ↦ annotation(c, ty, l)
+            _ ↦ wrong(c, names.WrongKind, "", place(c, patterns[i]))
+        })?
         let Shape(s) ≔ shapeOf(c, l, t, place(c, patterns[i]))?
         annotations(c, patterns, i + 1, l, types ++ [t], shapes ++ [s])
-}
-
-fn annotationOf(c: Context, x: tree.Tree, l: Locals): Step
-    failed ⇔ false
-{
-    match x {
-        tree.Typed(_, ty) ↦ annotation(c, ty, l)
-        _ ↦ wrong(c, names.WrongKind, "", place(c, x))
-    }
 }
 
 fn boundName(x: tree.Tree): Text
@@ -1702,35 +1741,23 @@ fn introduceTyped(l: Locals, xs: Seq[tree.Tree], types: Seq[names.Term], shapes:
     else introduceTyped(introduce(l, boundName(xs[i]), [shapes[i]], if i ∈ indices(types) then [types[i]] else []), xs, types, shapes, i + 1)
 }
 
-fn constructor(c: Context, f: tree.Tree, l: Locals): Step
+fn receiveCase(c: Context, at: source.Pos, pattern: tree.Tree, x: tree.Tree, l: Locals, st: State, omit: Bool, passes: Bool): Step
     failed ⇔ false
 {
-    resolved(c, scope.term(c.within, f, l.env, names.ValueName))
-}
-
-fn receiveCase(c: Context, at: source.Pos, f: tree.Tree, parts: Seq[tree.Tree], x: tree.Tree, l: Locals, st: State, omit: Bool, passes: Bool): Step
-    failed ⇔ false
-{
-    let Shape(g) ≔ constructor(c, f, l)?
     let One(y, st1) ≔ infer(c, x, l, st, omit)?
     let ty: names.Term ≔ known(st1, y.ty)
     if passes ∧ y.absent ∧ ¬c.optional then wrong(c, names.NoAbsence, "?", at)
-    else if g = names.Word("Code") then
-        let Next(st2) ≔ meet(c, st1, ty, word("Char"), place(c, f))?
-        let Taken(p, local, _) ≔ payload(c, f, names.Node("", [word("ℤ")]), parts, l, typed.Anything)?
-        if passes ∧ ¬y.absent then wrong(c, names.NoAbsence, "?", at) else Received(y, p, local, st2)
     else if isVar(ty) then wrong(c, names.NeedType, "", y.at)
     else
-        let Taken(p, local, name) ≔ taken(c, f, g, parts, ty, l)?
-        let several: Bool ≔ leavesOut(c.linked.definitions, moduleOf(ty), nameOf(ty), [name], 0) ≠ ""
-        if several ∧ ¬passes then wrong(c, names.LeavesOut, leavesOut(c.linked.definitions, moduleOf(ty), nameOf(ty), [name], 0), at)
-        else if ¬several ∧ passes ∧ ¬y.absent then wrong(c, names.NoAbsence, "?", at)
-        else if several ∧ (c.clause ≠ "" ∨ 0 ∉ indices(c.returned)) then wrong(c, names.WrongKind, "?", at)
-        else if several ∧ 0 ∈ indices(c.returned) then
-            if isUnlike(ty, c.returned[0]) then unsupported(c, "passing on a case with other type arguments", at)
+        let Taken(p, local) ≔ patternIn(c, pattern, ty, l, true)?
+        if let other: typed.Pattern ≔ uncovered(c, [p], ty) then
+            if ¬passes then wrong(c, names.LeavesOut, patternText(other), at)
+            else if c.clause ≠ "" ∨ 0 ∉ indices(c.returned) then wrong(c, names.WrongKind, "?", at)
+            else if isUnlike(ty, c.returned[0]) then unsupported(c, "passing on a case with other type arguments", at)
             else
                 let Next(st2) ≔ meet(c, st1, ty, c.returned[0], at)?
                 Received(y, p, local, st2)
+        else if passes ∧ ¬y.absent then wrong(c, names.NoAbsence, "?", at)
         else Received(y, p, local, st1)
 }
 
@@ -1741,35 +1768,258 @@ fn isUnlike(a: names.Term, b: names.Term): Bool
     moduleOf(a) = moduleOf(b) ∧ nameOf(a) = nameOf(b) ∧ ¬names.same(a, b)
 }
 
-// 型 ty の値に合わせるケース。中身の名前を加える。
-fn taken(c: Context, f: tree.Tree, g: names.Term, parts: Seq[tree.Tree], ty: names.Term, l: Locals): Step
+// 型 ty の値に合わせるパターン。導入する名前を加える。root なら、単独の名前はケースを指す。
+fn patternIn(c: Context, x: tree.Tree, ty: names.Term, l: Locals, root: Bool): Step
     failed ⇔ false
 {
+    match x {
+        tree.Leaf(t) ↦
+            if t.kind = lexer.Discard then Taken(typed.Anything, l)
+            else if ¬root ∧ t.kind = lexer.Name then Taken(typed.Named, introduce(l, t.spelling, [ty], []))
+            else caseIn(c, x, [], ty, l)
+        tree.Case(f, parts) ↦ caseIn(c, f, parts, ty, l)
+        tree.Tuple(parts) ↦
+            if ¬isNode(ty, "tuple") then wrong(c, names.TypeMismatch, "", place(c, x))
+            else
+                let Inside(ps, local) ≔ patternsIn(c, x, parts, shape.partsOf(ty), l)?
+                Taken(typed.OfTuple(ps), local)
+        _ ↦ caseIn(c, x, [], ty, l)
+    }
+}
+
+fn caseIn(c: Context, f: tree.Tree, parts: Seq[tree.Tree], ty: names.Term, l: Locals): Step
+    failed ⇔ false
+{
+    let Shape(g) ≔ resolved(c, scope.term(c.within, f, l.env, names.ValueName))?
     match g {
         names.Named(_, module, name) ↦
             if let d: scope.Definition ≔ caseOf(c.linked.definitions, module, name, 0) then
                 if module ≠ moduleOf(ty) ∨ d.name ≠ nameOf(ty) then wrong(c, names.TypeMismatch, name, place(c, f))
                 else
-                    let Shape(s) ≔ shapeOf(c, Locals { env ≔ l.env, shapes ≔ [] }, d.body, place(c, f))?
-                    payload(c, f, solve.instantiate(s, argsOf(ty)), parts, l, typed.OfCase(module, d.name, name, []))
+                    let Inside(ps, local) ≔ patternsIn(c, f, parts, instances(c, d, argsOf(ty)), l)?
+                    Taken(typed.OfCase(module, d.name, name, ps), local)
             else wrong(c, names.BadPattern, name, place(c, f))
-        _ ↦ wrong(c, names.BadPattern, "", place(c, f))
+        _ ↦
+            if g ≠ names.Word("Code") then wrong(c, names.BadPattern, "", place(c, f))
+            else if ty ≠ word("Char") then wrong(c, names.TypeMismatch, "Code", place(c, f))
+            else
+                let Inside(ps, local) ≔ patternsIn(c, f, parts, [word("ℤ")], l)?
+                Taken(typed.OfCode(ps), local)
     }
 }
 
-fn payload(c: Context, f: tree.Tree, types: names.Term, parts: Seq[tree.Tree], l: Locals, kind: typed.Pattern): Step
+// f は、中身を並べたケースか組
+fn patternsIn(c: Context, f: tree.Tree, parts: Seq[tree.Tree], types: Seq[names.Term], l: Locals): Step
     failed ⇔ false
 {
-    let shapes: Seq[names.Term] ≔ shape.partsOf(types)
-    if ¬sameLength(parts, shapes, 0) then wrong(c, names.Arguments, "", place(c, f))
-    else if ¬areFlat(parts, 0) then unsupported(c, "a pattern inside another", place(c, f))
+    if ¬sameLength(parts, types, 0) then wrong(c, names.Arguments, "", place(c, f)) else patternsFrom(c, parts, types, 0, l, [])
+}
+
+fn patternsFrom(c: Context, parts: Seq[tree.Tree], types: Seq[names.Term], i: ℕ, l: Locals, out: Seq[typed.Pattern]): Step
+    failed ⇔ false
+{
+    if i ∉ indices(parts) ∨ i ∉ indices(types) then Inside(out, l)
     else
-        let local: Locals ≔ introduceTyped(l, parts, [], shapes, 0)
-        let flags: Seq[Bool] ≔ namesIn(parts, 0, [])
-        match kind {
-            typed.OfCase(module, name, one, _) ↦ Taken(typed.OfCase(module, name, one, flags), local, one)
-            _ ↦ Taken(typed.OfCode(flags), local, "Code")
-        }
+        let Taken(p, local) ≔ patternIn(c, parts[i], types[i], l, false)?
+        patternsFrom(c, parts, types, i + 1, local, out ++ [p])
+}
+
+fn isNode(t: names.Term, tag: Text): Bool
+    failed ⇔ false
+{
+    match t {
+        names.Node(other, _) ↦ other = tag
+        _ ↦ false
+    }
+}
+
+// パターンの網羅
+
+// 値の作り方の一つ。make に中身を入れたパターンが、この作り方の値に合う。
+record Making {
+    make: typed.Pattern
+    types: Seq[names.Term]
+}
+
+// 型 ty の値の作り方のすべて。数や列のように、パターンで分けられない型なら空。
+fn makings(c: Context, ty: names.Term): Seq[Making]
+    failed ⇔ false
+{
+    if isNode(ty, "tuple") then [Making { make ≔ typed.OfTuple([]), types ≔ shape.partsOf(ty) }]
+    else if ty = word("Char") then [Making { make ≔ typed.OfCode([]), types ≔ [word("ℤ")] }]
+    else if moduleOf(ty) = "" then []
+    else makingsFrom(c, ty, 0, [])
+}
+
+fn makingsFrom(c: Context, ty: names.Term, i: ℕ, out: Seq[Making]): Seq[Making]
+    failed ⇔ false
+{
+    if i ∉ indices(c.linked.definitions) then out
+    else
+        let d: scope.Definition ≔ c.linked.definitions[i]
+        if d.name ≠ nameOf(ty) ∨ d.module ≠ moduleOf(ty) ∨ d.meaning ≠ scope.CaseOf then makingsFrom(c, ty, i + 1, out)
+        else makingsFrom(c, ty, i + 1, out ++ [Making { make ≔ typed.OfCase(d.module, d.name, d.field, []), types ≔ instances(c, d, argsOf(ty)) }])
+}
+
+fn withParts(p: typed.Pattern, xs: Seq[typed.Pattern]): typed.Pattern
+    failed ⇔ false
+{
+    match p {
+        typed.OfCase(module, ty, name, _) ↦ typed.OfCase(module, ty, name, xs)
+        typed.OfCode(_) ↦ typed.OfCode(xs)
+        typed.OfTuple(_) ↦ typed.OfTuple(xs)
+        _ ↦ p
+    }
+}
+
+fn partsIn(p: typed.Pattern): Seq[typed.Pattern]
+    failed ⇔ false
+{
+    match p {
+        typed.OfCase(_, _, _, xs) ↦ xs
+        typed.OfCode(xs) ↦ xs
+        typed.OfTuple(xs) ↦ xs
+        _ ↦ []
+    }
+}
+
+fn isBlank(p: typed.Pattern): Bool
+    failed ⇔ false
+{
+    p = typed.Anything ∨ p = typed.Named
+}
+
+fn blanks(types: Seq[names.Term]): Seq[typed.Pattern]
+    failed ⇔ false
+≔ [typed.Anything | i ∈ indices(types)]
+
+// 先頭から n 個を除いた残りと、その前
+fn dropping(xs: Seq[typed.Pattern], n: ℕ): Seq[typed.Pattern]
+    failed ⇔ false
+≔ [xs[i] | i ∈ indices(xs) ∧ i ≥ n]
+
+fn taking(xs: Seq[typed.Pattern], n: ℕ): Seq[typed.Pattern]
+    failed ⇔ false
+≔ [xs[i] | i ∈ indices(xs) ∧ i < n]
+
+record Row {
+    patterns: Seq[typed.Pattern]
+}
+
+// 先頭が作り方 m に合う行を、中身を先頭に並べた行に直す。
+fn rowsAs(rows: Seq[Row], m: Making, i: ℕ, out: Seq[Row]): Seq[Row]
+    failed ⇔ false
+{
+    if i ∉ indices(rows) then out
+    else
+        let xs: Seq[typed.Pattern] ≔ rows[i].patterns
+        if 0 ∉ indices(xs) then rowsAs(rows, m, i + 1, out)
+        else if isBlank(xs[0]) then rowsAs(rows, m, i + 1, out ++ [Row { patterns ≔ blanks(m.types) ++ dropping(xs, 1) }])
+        else if withParts(xs[0], []) = m.make then rowsAs(rows, m, i + 1, out ++ [Row { patterns ≔ partsIn(xs[0]) ++ dropping(xs, 1) }])
+        else rowsAs(rows, m, i + 1, out)
+}
+
+fn blankRows(rows: Seq[Row], i: ℕ, out: Seq[Row]): Seq[Row]
+    failed ⇔ false
+{
+    if i ∉ indices(rows) then out
+    else
+        let xs: Seq[typed.Pattern] ≔ rows[i].patterns
+        blankRows(rows, i + 1, if 0 ∈ indices(xs) ∧ isBlank(xs[0]) then out ++ [Row { patterns ≔ dropping(xs, 1) }] else out)
+}
+
+fn isMadeIn(rows: Seq[Row], make: typed.Pattern, i: ℕ): Bool
+    failed ⇔ false
+{
+    if i ∉ indices(rows) then false
+    else
+        let xs: Seq[typed.Pattern] ≔ rows[i].patterns
+        if 0 ∈ indices(xs) ∧ withParts(xs[0], []) = make then true else isMadeIn(rows, make, i + 1)
+}
+
+// 行に現れない最初の作り方。すべて現れるなら、作り方の数。
+fn unmade(rows: Seq[Row], ms: Seq[Making], i: ℕ): ℕ
+    failed ⇔ false
+{
+    if i ∈ indices(ms) ∧ isMadeIn(rows, ms[i].make, 0) then unmade(rows, ms, i + 1) else i
+}
+
+// q に合い、どの行にも合わない値の形。なければ none。
+fn left(c: Context, rows: Seq[Row], q: Seq[typed.Pattern], types: Seq[names.Term]): Seq[typed.Pattern] or none
+    failed ⇔ false
+{
+    if 0 ∉ indices(q) ∨ 0 ∉ indices(types) then if 0 ∈ indices(rows) then none else []
+    else
+        let ms: Seq[Making] ≔ makings(c, types[0])
+        let k: ℕ ≔ unmade(rows, ms, 0)
+        if ¬isBlank(q[0]) then leftMade(c, rows, q, types, ms, 0, withParts(q[0], []))
+        else if 0 ∈ indices(ms) ∧ k ∉ indices(ms) then leftMade(c, rows, q, types, ms, 0, typed.Anything)
+        else
+            let xs: Seq[typed.Pattern] ≔ left(c, blankRows(rows, 0, []), dropping(q, 1), rest(types, 1, []))?
+            [if k ∈ indices(ms) then withParts(ms[k].make, blanks(ms[k].types)) else typed.Anything] ++ xs
+}
+
+// 作り方ごとに調べる。make が Anything でなければ、その作り方だけを調べる。
+fn leftMade(c: Context, rows: Seq[Row], q: Seq[typed.Pattern], types: Seq[names.Term], ms: Seq[Making], i: ℕ, make: typed.Pattern): Seq[typed.Pattern] or none
+    failed ⇔ false
+{
+    if i ∉ indices(ms) ∨ 0 ∉ indices(q) then none
+    else if make ≠ typed.Anything ∧ make ≠ ms[i].make then leftMade(c, rows, q, types, ms, i + 1, make)
+    else
+        let n: ℕ ≔ ∑(k ∈ indices(ms[i].types)) 1
+        let inner: Seq[typed.Pattern] ≔ if isBlank(q[0]) then blanks(ms[i].types) else partsIn(q[0])
+        if let xs: Seq[typed.Pattern] ≔ left(c, rowsAs(rows, ms[i], 0, []), inner ++ dropping(q, 1), ms[i].types ++ rest(types, 1, [])) then
+            [withParts(ms[i].make, taking(xs, n))] ++ dropping(xs, n)
+        else leftMade(c, rows, q, types, ms, i + 1, make)
+}
+
+fn rowsOf(ps: Seq[typed.Pattern]): Seq[Row]
+    failed ⇔ false
+≔ [Row { patterns ≔ [ps[i]] } | i ∈ indices(ps)]
+
+// どの枝にも合わない値の形
+fn uncovered(c: Context, ps: Seq[typed.Pattern], ty: names.Term): typed.Pattern or none
+    failed ⇔ false
+{
+    let xs: Seq[typed.Pattern] ≔ left(c, [Row { patterns ≔ [released(ps[i])] } | i ∈ indices(ps)], [typed.Anything], [ty])?
+    if 0 ∈ indices(xs) then xs[0] else none
+}
+
+// q に合う値を、前の枝がすべて受け取ること
+fn isCovered(c: Context, ps: Seq[typed.Pattern], q: typed.Pattern, ty: names.Term): Bool
+    failed ⇔ false
+{
+    if let _: Seq[typed.Pattern] ≔ left(c, rowsOf(ps), [q], [ty]) then false else true
+}
+
+fn released(p: typed.Pattern): typed.Pattern
+    failed ⇔ false
+{
+    match p {
+        typed.Excluded(q) ↦ q
+        _ ↦ p
+    }
+}
+
+fn patternText(p: typed.Pattern): Text
+    failed ⇔ false
+{
+    match p {
+        typed.OfCase(_, _, name, xs) ↦ if areBlank(xs) then name else name ++ "(" ++ patternTexts(xs, 0, "") ++ ")"
+        typed.OfCode(_) ↦ "Code"
+        typed.OfTuple(xs) ↦ "(" ++ patternTexts(xs, 0, "") ++ ")"
+        _ ↦ "_"
+    }
+}
+
+fn areBlank(xs: Seq[typed.Pattern]): Bool
+    failed ⇔ false
+≔ ∀i ∈ indices(xs). isBlank(xs[i])
+
+fn patternTexts(xs: Seq[typed.Pattern], i: ℕ, out: Text): Text
+    failed ⇔ false
+{
+    if i ∉ indices(xs) then out else patternTexts(xs, i + 1, out ++ (if i = 0 then "" else ", ") ++ patternText(xs[i]))
 }
 
 fn sameLength(xs: Seq[tree.Tree], ys: Seq[names.Term], i: ℕ): Bool
@@ -1780,56 +2030,24 @@ fn sameLength(xs: Seq[tree.Tree], ys: Seq[names.Term], i: ℕ): Bool
     else sameLength(xs, ys, i + 1)
 }
 
-fn areFlat(xs: Seq[tree.Tree], i: ℕ): Bool
-    failed ⇔ false
-{
-    if i ∉ indices(xs) then true
-    else if isLeaf(xs[i]) then areFlat(xs, i + 1)
-    else false
-}
-
-fn isLeaf(x: tree.Tree): Bool
-    failed ⇔ false
-{
-    match x {
-        tree.Leaf(_) ↦ true
-        _ ↦ false
-    }
-}
-
-// 残っているケースの一つ。なければ空。
-fn leavesOut(all: Seq[scope.Definition], module: Text, name: Text, seen: Seq[Text], i: ℕ): Text
-    failed ⇔ false
-{
-    if i ∉ indices(all) then ""
-    else if all[i].name = name ∧ all[i].module = module ∧ all[i].meaning = scope.CaseOf ∧ ¬hasText(seen, all[i].field, 0)
-        then all[i].field
-    else leavesOut(all, module, name, seen, i + 1)
-}
-
 fn cases(c: Context, at: source.Pos, subject: tree.Tree, arms: Seq[tree.Tree], l: Locals, st: State, want: names.Term, omit: Bool): Step
     failed ⇔ false
 {
     let One(x, more) ≔ value(c, subject, l, isolated(st))?
     let Finished(y) ≔ finish(c, x, more)?
-    if leavesOut(c.linked.definitions, moduleOf(y.ty), nameOf(y.ty), [], 0) = "" then unsupported(c, "match on this type", at)
-    else armsFrom(c, at, y, arms, 0, l, restored(st, more), want, omit, [], [], [])
+    armsFrom(c, at, y, arms, 0, l, restored(st, more), want, omit, [], [])
 }
 
-fn armsFrom(c: Context, at: source.Pos, x: typed.Expr, arms: Seq[tree.Tree], i: ℕ, l: Locals, st: State, want: names.Term, omit: Bool, seen: Seq[Text], patterns: Seq[typed.Pattern], out: Seq[typed.Expr]): Step
+fn armsFrom(c: Context, at: source.Pos, x: typed.Expr, arms: Seq[tree.Tree], i: ℕ, l: Locals, st: State, want: names.Term, omit: Bool, patterns: Seq[typed.Pattern], out: Seq[typed.Expr]): Step
     failed ⇔ false
 {
-    let missing: Text ≔ leavesOut(c.linked.definitions, moduleOf(x.ty), nameOf(x.ty), seen, 0)
-    let others: Bool ≔ hasText(seen, "_", 0)
     if i ∉ indices(arms) then
-        if missing ≠ "" ∧ ¬others then wrong(c, names.LeavesOut, missing, at)
+        if let p: typed.Pattern ≔ uncovered(c, patterns, x.ty) then wrong(c, names.LeavesOut, patternText(p), at)
         else One(branching(at, typed.MatchOf(patterns), want, [x] ++ out, anyAbsent(out, 0)), st)
     else
-        let Taken(p, local, name) ≔ arm(c, arms[i], x.ty, l)?
-        if others ∨ hasText(seen, name, 0) then wrong(c, names.BadPattern, name, place(c, armPattern(arms[i])))
-        else
-            let One(y, more) ≔ body(c, armBody(arms[i]), local, st, want, omit)?
-            armsFrom(c, at, x, arms, i + 1, l, more, want, omit, seen ++ [name], patterns ++ [p], out ++ [y])
+        let Taken(p, local) ≔ arm(c, arms[i], x.ty, l, patterns)?
+        let One(y, more) ≔ body(c, armBody(arms[i]), local, st, want, omit)?
+        armsFrom(c, at, x, arms, i + 1, l, more, want, omit, patterns ++ [p], out ++ [y])
 }
 
 fn anyAbsent(xs: Seq[typed.Expr], i: ℕ): Bool
@@ -1858,22 +2076,12 @@ fn armBody(x: tree.Tree): tree.Tree
     }
 }
 
-fn arm(c: Context, x: tree.Tree, ty: names.Term, l: Locals): Step
+// 前の枝がすべて受け取っていれば、この枝には届かない。
+fn arm(c: Context, x: tree.Tree, ty: names.Term, l: Locals, seen: Seq[typed.Pattern]): Step
     failed ⇔ false
 {
-    match armPattern(x) {
-        tree.Leaf(t) ↦ if t.kind = lexer.Discard then Taken(typed.Anything, l, "_") else armCase(c, armPattern(x), [], ty, l)
-        tree.Case(f, parts) ↦ armCase(c, f, parts, ty, l)
-        tree.Tuple(_) ↦ wrong(c, names.TypeMismatch, "", place(c, armPattern(x)))
-        _ ↦ armCase(c, armPattern(x), [], ty, l)
-    }
-}
-
-fn armCase(c: Context, f: tree.Tree, parts: Seq[tree.Tree], ty: names.Term, l: Locals): Step
-    failed ⇔ false
-{
-    let Shape(g) ≔ constructor(c, f, l)?
-    taken(c, f, g, parts, ty, l)
+    let Taken(p, local) ≔ patternIn(c, armPattern(x), ty, l, true)?
+    if isCovered(c, seen, p, ty) then wrong(c, names.BadPattern, patternText(p), place(c, armPattern(x))) else Taken(p, local)
 }
 
 // 宣言
@@ -1902,30 +2110,21 @@ impl fn partial(files: Seq[package.File]): Typed {
 fn declared(linked: pairing.Linked, part: Bool, stage: Step): Typed
     failed ⇔ false
 {
-    match stage {
-        Conditions(conditions) ↦ computed(linked, part, conditions, derivedFrom(linked, 0, []))
-        Wrong(problem) ↦ Unfit(problem)
-        _ ↦ Whole(Program { linked ≔ linked, routines ≔ [], derived ≔ [], conditions ≔ [], sought ≔ [] })
+    let start: Program ≔ Program { linked ≔ linked, routines ≔ [], derived ≔ [], conditions ≔ [], sought ≔ [] }
+    let conditions: Seq[Condition] ≔ match stage {
+        Conditions(xs) ↦ xs
+        Wrong(problem) ↦ ret Unfit(problem)
+        _ ↦ ret Whole(start)
     }
-}
-
-fn computed(linked: pairing.Linked, part: Bool, conditions: Seq[Condition], stage: Step): Typed
-    failed ⇔ false
-{
-    match stage {
-        Computed(all) ↦ assembled(linked, conditions, all, routinesFrom(linked, part, 0, []))
-        Wrong(problem) ↦ Unfit(problem)
-        _ ↦ Whole(Program { linked ≔ linked, routines ≔ [], derived ≔ [], conditions ≔ conditions, sought ≔ [] })
+    let derived: Seq[Derived] ≔ match derivedFrom(linked, 0, []) {
+        Computed(xs) ↦ xs
+        Wrong(problem) ↦ ret Unfit(problem)
+        _ ↦ ret Whole(start with { conditions ≔ conditions })
     }
-}
-
-fn assembled(linked: pairing.Linked, conditions: Seq[Condition], all: Seq[Derived], stage: Step): Typed
-    failed ⇔ false
-{
-    match stage {
-        Routines(routines) ↦ Whole(Program { linked ≔ linked, routines ≔ routines, derived ≔ all, conditions ≔ conditions, sought ≔ [] })
+    match routinesFrom(linked, part, 0, []) {
+        Routines(xs) ↦ Whole(start with { conditions ≔ conditions, derived ≔ derived, routines ≔ xs })
         Wrong(problem) ↦ Unfit(problem)
-        _ ↦ Whole(Program { linked ≔ linked, routines ≔ [], derived ≔ all, conditions ≔ conditions, sought ≔ [] })
+        _ ↦ Whole(start with { conditions ≔ conditions, derived ≔ derived })
     }
 }
 
@@ -2212,7 +2411,8 @@ fn isBare(x: tree.Tree): Bool
         tree.Binary(_, a, b) ↦ isBare(a) ∧ isBare(b)
         tree.FunctionType(f, clauses) ↦ 0 ∉ indices(clauses) ∧ isBare(f)
         tree.Signature(_, effects, xs, returns) ↦ 0 ∉ indices(effects) ∧ areBare(xs, 0) ∧ areBare(returns, 0)
-        tree.Gives(y, _, limit) ↦ isBare(y) ∧ isPure(limit)
+        tree.Gives(y, _, tree.Limit(xs)) ↦ isBare(y) ∧ 0 ∉ indices(xs)
+        tree.Gives(_, _, _) ↦ false
         _ ↦ true
     }
 }
@@ -2225,15 +2425,6 @@ fn areBare(xs: Seq[tree.Tree], i: ℕ): Bool
     else false
 }
 
-fn isPure(limit: tree.Tree): Bool
-    failed ⇔ false
-{
-    match limit {
-        tree.Limit(xs) ↦ 0 ∉ indices(xs)
-        _ ↦ false
-    }
-}
-
 // 関数
 
 fn routinesFrom(linked: pairing.Linked, part: Bool, i: ℕ, out: Seq[Routine]): Step
@@ -2242,19 +2433,15 @@ fn routinesFrom(linked: pairing.Linked, part: Bool, i: ℕ, out: Seq[Routine]): 
     if i ∉ indices(linked.routines) then Routines(out)
     else
         let one: Step ≔ routine(linked, linked.routines[i], out)
-        let Routines(more) ≔ (if part then orGap(linked.routines[i], one, out) else one)?
+        let r: pairing.Routine ≔ linked.routines[i]
+        let more: Seq[Routine] ≔ match one {
+            Routines(xs) ↦ xs
+            Wrong(problem) ↦
+                if ¬part ∨ problem.reason ≠ names.Unsupported then ret one
+                else out ++ [Routine { about ≔ r.about, proves ≔ r.proves, clauses ≔ [], body ≔ [], needs ≔ [], gaps ≔ [problem] }]
+            _ ↦ ret one
+        }
         routinesFrom(linked, part, i + 1, more)
-}
-
-fn orGap(r: pairing.Routine, x: Step, out: Seq[Routine]): Step
-    failed ⇔ false
-{
-    match x {
-        Wrong(problem) ↦
-            if problem.reason ≠ names.Unsupported then x
-            else Routines(out ++ [Routine { about ≔ r.about, proves ≔ r.proves, clauses ≔ [], body ≔ [], needs ≔ [], gaps ≔ [problem] }])
-        _ ↦ x
-    }
 }
 
 fn routine(linked: pairing.Linked, r: pairing.Routine, out: Seq[Routine]): Step
@@ -2478,8 +2665,7 @@ fn proofStep(c: Context, x: tree.Tree, l: Locals): Step
         tree.Match(at, y, arms) ↦
             let One(z, st) ≔ value(c, y, l, begin())?
             let Finished(v) ≔ finish(c, z, st)?
-            if leavesOut(c.linked.definitions, moduleOf(v.ty), nameOf(v.ty), [], 0) = "" then unsupported(c, "match on this type", at)
-            else proofArms(c, at, v, arms, 0, l, [], [], [])
+            proofArms(c, at, v, arms, 0, l, [], [])
         tree.Call(f, args) ↦
             let Shape(g) ≔ resolved(c, scope.term(c.within, f, l.env, names.ProofName))?
             let Many(xs, st1) ≔ values(c, args, 0, l, begin(), [])?
@@ -2490,20 +2676,16 @@ fn proofStep(c: Context, x: tree.Tree, l: Locals): Step
     }
 }
 
-fn proofArms(c: Context, at: source.Pos, x: typed.Expr, arms: Seq[tree.Tree], i: ℕ, l: Locals, seen: Seq[Text], patterns: Seq[typed.Pattern], out: Seq[typed.Expr]): Step
+fn proofArms(c: Context, at: source.Pos, x: typed.Expr, arms: Seq[tree.Tree], i: ℕ, l: Locals, patterns: Seq[typed.Pattern], out: Seq[typed.Expr]): Step
     failed ⇔ false
 {
-    let missing: Text ≔ leavesOut(c.linked.definitions, moduleOf(x.ty), nameOf(x.ty), seen, 0)
-    let others: Bool ≔ hasText(seen, "_", 0)
     if i ∉ indices(arms) then
-        if missing ≠ "" ∧ ¬others then wrong(c, names.LeavesOut, missing, at)
+        if let p: typed.Pattern ≔ uncovered(c, patterns, x.ty) then wrong(c, names.LeavesOut, patternText(p), at)
         else Finished(expr(at, typed.MatchOf(patterns), word(""), [x] ++ out))
     else
-        let Taken(p, local, name) ≔ arm(c, arms[i], x.ty, l)?
-        if others ∨ hasText(seen, name, 0) then wrong(c, names.BadPattern, name, place(c, armPattern(arms[i])))
-        else
-            let Finished(y) ≔ proofStep(c, armBody(arms[i]), local)?
-            proofArms(c, at, x, arms, i + 1, l, seen ++ [name], patterns ++ [p], out ++ [y])
+        let Taken(p, local) ≔ arm(c, arms[i], x.ty, l, patterns)?
+        let Finished(y) ≔ proofStep(c, armBody(arms[i]), local)?
+        proofArms(c, at, x, arms, i + 1, l, patterns ++ [p], out ++ [y])
 }
 
 fn signatureConditions(c: Context, x: tree.Tree, l: Locals): Step

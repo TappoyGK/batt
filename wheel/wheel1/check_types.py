@@ -274,9 +274,9 @@ WRITTEN = """
 (s: S): ℤ | match s { pick(_) ↦ 1; _ ↦ 2 } | BadPattern
 (s: S): ℤ | match s { Row(xs) ↦ len(xs); _ ↦ 2 } | ok
 (s: S): ℤ | match s { Row(xs, _) ↦ 1; _ ↦ 2 } | Arguments
-(s: Tree[Only]): ℤ | match s { Fork(Only(n), _, _) ↦ n; _ ↦ 2 } | Unsupported
+(s: Tree[Only]): ℤ | match s { Fork(Only(n), _, _) ↦ n; _ ↦ 2 } | ok
 (Dot: ℤ, s: S): ℤ | match s { Dot ↦ 1; _ ↦ 2 } | BadPattern
-(n: ℤ): ℤ | match n { _ ↦ 2 } | Unsupported
+(n: ℤ): ℤ | match n { _ ↦ 2 } | ok
 (s: S): ℤ or none | match s { Dot ↦ none; _ ↦ 2 } | ok
 (s: S): ℤ | (match s { Dot ↦ 1; _ ↦ 2 }) + 1 | ok
 (s: S): ℤ | len(match s { Dot ↦ [1]; _ ↦ [] }) | ok

@@ -87,7 +87,7 @@ fn seenIn(xs: Seq[names.Term], x: names.Term, i: ℕ): Bool
 }
 
 impl fn definitionOf(all: Seq[scope.Definition], module: Text, name: Text, field: Text, meaning: scope.Meaning, i: ℕ): names.Term or none {
-    if i ∉ indices(all) then ret none
+    if i ∉ indices(all) then none
     else if all[i].name = name ∧ all[i].field = field ∧ all[i].module = module ∧ all[i].meaning = meaning then all[i].body
     else definitionOf(all, module, name, field, meaning, i + 1)
 }

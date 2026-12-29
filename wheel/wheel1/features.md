@@ -13,7 +13,7 @@ python3 -B wheel/wheel1/check_features.py tmp/wheel/wheel --write    # 表を書
 - 表の後には、処理系が未対応と答える理由のうち、例が触れていないものを並べる。推論で示せないだけのものと、通常は出ないものを含む。
 
 <!-- ここから check_features.py が書く -->
-規則 94 件のうち、済み 40、一部 20、未実装 34。例は 168 個のうち 88 個が通る。
+規則 94 件のうち、済み 53、一部 14、未実装 27。例は 180 個のうち 121 個が通る。
 
 | 仕様 | 規則 | 状態 | 通る例 | 足りないもの |
 | --- | --- | --- | --- | --- |
@@ -23,15 +23,15 @@ python3 -B wheel/wheel1/check_features.py tmp/wheel/wheel --write    # 表を書
 | [02§1](../design/spec/02-expressions.md) | 改行をまたぐ式 | 済み | 1/1 |  |
 | [02§2](../design/spec/02-expressions.md) | 演算子の優先順位 | 済み | 1/1 |  |
 | [02§3](../design/spec/02-expressions.md) | 式の中の if | 済み | 1/1 |  |
-| [02§3](../design/spec/02-expressions.md) | 枝の中の let | 一部 | 1/2 | `a branch in an expression with more than a value` |
-| [02§3](../design/spec/02-expressions.md) | if let | 一部 | 1/3 | `if let in an expression`、`or whose right side may give no value` |
+| [02§3](../design/spec/02-expressions.md) | 枝の中の let | 済み | 2/2 |  |
+| [02§3](../design/spec/02-expressions.md) | if let | 済み | 3/3 |  |
 | [02§3](../design/spec/02-expressions.md) | 匿名関数 | 未実装 | 0/2 | `a function type` |
-| [02§3](../design/spec/02-expressions.md) | 組 | 一部 | 1/3 | `a tuple` |
+| [02§3](../design/spec/02-expressions.md) | 組 | 済み | 5/5 |  |
 | [02§3](../design/spec/02-expressions.md) | match | 済み | 3/3 |  |
-| [02§4](../design/spec/02-expressions.md) | 入れ子のパターン | 未実装 | 0/2 | `a pattern inside another` |
-| [02§4](../design/spec/02-expressions.md) | 組に対する match | 未実装 | 0/1 | `match on this type` |
-| [02§3](../design/spec/02-expressions.md) | 失敗の詰め替え fail { … } | 未実装 | 0/1 | `a failure conversion` |
-| [02§3](../design/spec/02-expressions.md) | or | 未実装 | 0/4 | `or in an expression`、`or whose right side may give no value` |
+| [02§4](../design/spec/02-expressions.md) | 入れ子のパターン | 済み | 2/2 |  |
+| [02§4](../design/spec/02-expressions.md) | 組に対する match | 済み | 1/1 |  |
+| [02§3](../design/spec/02-expressions.md) | 失敗の詰め替え fail { … } | 済み | 6/6 |  |
+| [02§3](../design/spec/02-expressions.md) | or | 済み | 6/6 |  |
 | [03§2](../design/spec/03-declarations.md) | モジュールの分割 | 済み | 1/1 |  |
 | [03§2](../design/spec/03-declarations.md) | use と as | 済み | 1/1 |  |
 | [03§4](../design/spec/03-declarations.md) | 関数型の仮引数 | 未実装 | 0/2 | `a function type`、`a function as a value` |
@@ -49,9 +49,9 @@ python3 -B wheel/wheel1/check_features.py tmp/wheel/wheel --write    # 表を書
 | [04§4](../design/spec/04-names.md) | 同名の証明 | 済み | 1/1 |  |
 | [04§4](../design/spec/04-names.md) | 同名の関数を値として選ぶ | 未実装 | 0/1 | `a function type` |
 | [04§4](../design/spec/04-names.md) | 同名の入口 | 未実装 | 0/1 | `two functions with one name shared with C`（C の出力） |
-| [05§2](../design/spec/05-types.md) | 期待型から決まる型引数 | 一部 | 1/2 | `or in an expression` |
+| [05§2](../design/spec/05-types.md) | 期待型から決まる型引数 | 済み | 2/2 |  |
 | [05§2](../design/spec/05-types.md) | 決まらない型引数を拒否する | 済み | 1/1 |  |
-| [05§3](../design/spec/05-types.md) | 引数や演算の中で直接使う呼び出し | 一部 | 1/2 | `a call in an expression, of a function not declared with failed ⇔ false` |
+| [05§3](../design/spec/05-types.md) | 引数や演算の中で直接使う呼び出し | 済み | 5/5 |  |
 | [05§2](../design/spec/05-types.md) | Eq を要求する型引数 | 済み | 1/1 |  |
 | [05§4](../design/spec/05-types.md) | ℕ の所属 | 済み | 1/1 |  |
 | [05§4](../design/spec/05-types.md) | 刻み d × ℤ の所属 | 未実装 | 0/4 | `a condition of this type`、`a rational number`、`ℚ in a generated program`（C の出力） |
@@ -79,12 +79,12 @@ python3 -B wheel/wheel1/check_features.py tmp/wheel/wheel --write    # 表を書
 | [06§5](../design/spec/06-operations.md) | ⋃ と ⋂ | 未実装 | 0/2 | `⋃`、`⋂` |
 | [06§6](../design/spec/06-operations.md) | 利用者の + と − | 済み | 1/1 |  |
 | [07§2](../design/spec/07-evaluation.md) | ret、fail、none の四つの出口 | 済み | 1/1 |  |
-| [07§2](../design/spec/07-evaluation.md) | 束縛の枝から関数を出る | 未実装 | 0/2 | `a branch in an expression with more than a value` |
+| [07§2](../design/spec/07-evaluation.md) | 束縛の枝から関数を出る | 済み | 2/2 |  |
 | [07§4](../design/spec/07-evaluation.md) | ? による返却 | 済み | 2/2 |  |
 | [07§4](../design/spec/07-evaluation.md) | 失敗した値を let で受ける | 済み | 1/1 |  |
 | [07§5](../design/spec/07-evaluation.md) | with による同時更新 | 済み | 3/3 |  |
-| [07§5](../design/spec/07-evaluation.md) | with で一つの項目に二つの定義を書けば拒否する | 未実装 | 0/1 | `two updates of one field` |
-| [07§4](../design/spec/07-evaluation.md) | 呼び出し以外を受ける if let | 未実装 | 0/1 | `if let of anything but a call` |
+| [07§5](../design/spec/07-evaluation.md) | with で一つの項目に二つの定義を書けば拒否する | 済み | 1/1 |  |
+| [07§4](../design/spec/07-evaluation.md) | 呼び出し以外を受ける if let | 済み | 1/1 |  |
 | [08§2](../design/spec/08-contracts.md) | pre | 済み | 2/2 |  |
 | [08§2](../design/spec/08-contracts.md) | defined ⇔ と failed ⇔ | 済み | 1/1 |  |
 | [08§2](../design/spec/08-contracts.md) | 契約の中の呼び出し | 済み | 2/2 |  |
@@ -99,7 +99,7 @@ python3 -B wheel/wheel1/check_features.py tmp/wheel/wheel --write    # 表を書
 | [08§5](../design/spec/08-contracts.md) | 関数の trace | 未実装 | 0/1 | `this limit of effects` |
 | [09§2](../design/spec/09-effects.md) | 実体の受け渡しと操作 | 済み | 1/1 |  |
 | [09§3](../design/spec/09-effects.md) | 許可の上限の検査 | 済み | 1/1 |  |
-| [09§2](../design/spec/09-effects.md) | 作用を伴う or、if let、fail { … } | 一部 | 1/3 | `or in an expression`、`a failure conversion` |
+| [09§2](../design/spec/09-effects.md) | 作用を伴う or、if let、fail { … } | 済み | 3/3 |  |
 | [09§3](../design/spec/09-effects.md) | 個体の生成 fresh | 済み | 2/2 |  |
 | [09§3](../design/spec/09-effects.md) | 作用変数 !E | 未実装 | 0/1 | `this limit of effects` |
 | [09§3](../design/spec/09-effects.md) | 実体を受け取る関数値 | 未実装 | 0/1 | `a function type` |
@@ -125,8 +125,6 @@ python3 -B wheel/wheel1/check_features.py tmp/wheel/wheel --write    # 表を書
 - `a call in a proof that no public proof of its module gives a value`
 - `a call in a proof that no public proof of its module shows to end`
 - `a call that does not determine a type parameter`
-- `a call that may fail in a branch before ?`
-- `a call without a value in a branch of an expression`
 - `a check of a type that contains itself`
 - `a computed field that uses a later one`
 - `a condition inside a type`
@@ -136,11 +134,13 @@ python3 -B wheel/wheel1/check_features.py tmp/wheel/wheel --write    # 表を書
 - `a proof whose steps are not given`
 - `a proof without steps`
 - `a search of a function that calls one whose body is not given`
+- `a value that may be absent in a contract`
 - `an update of a sequence`
 - `created`
 - `deciding whether a call keeps the pre of the function`
 - `deciding whether the function keeps this`
-- `if let of a function that always gives a value`
+- `leaving a function in a proof`
+- `match on this type`
 - `result`
 - `so many types for one function`
 - `this body`

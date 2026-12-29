@@ -76,6 +76,7 @@ fn isOwn(x: code.Value, id: ℕ): Bool
         code.ExitValue(n) ↦ n = id
         code.ExitDefined(n) ↦ n = id
         code.ExitFailed(n) ↦ n = id
+        code.ExitWhole(n) ↦ n = id
         _ ↦ false
     }
 }
@@ -306,10 +307,10 @@ impl fn topOfBlock(b: code.Block): ℕ {
 
 impl fn replacing(b: code.Block, from: ℕ, id: ℕ): code.Value or none {
     if from ∈ indices(b.steps) then
-        if let x: code.Value ≔ replacingIn(valuesOf(b.steps[from]), 0, id) then x else replacing(b, from + 1, id)
+        replacingIn(valuesOf(b.steps[from]), 0, id) or replacing(b, from + 1, id)
     else match b.end {
         code.Again(_, xs) ↦ replacingIn(xs, 0, id)
-        _ ↦ ret none
+        _ ↦ none
     }
 }
 
@@ -328,23 +329,16 @@ fn valuesOf(x: code.Step): Seq[code.Value]
 fn replacingIn(xs: Seq[code.Value], i: ℕ, id: ℕ): code.Value or none
     failed ⇔ false
 {
-    if i ∉ indices(xs) then ret none
-    else if let x: code.Value ≔ replacingAt(xs[i], id) then x
-    else replacingIn(xs, i + 1, id)
+    if i ∉ indices(xs) then none
+    else replacingAt(xs[i], id) or replacingIn(xs, i + 1, id)
 }
 
 fn replacingAt(x: code.Value, id: ℕ): code.Value or none
     failed ⇔ false
 {
-    if isReplacing(x, id) then x else replacingIn(childrenOf(x), 0, id)
-}
-
-fn isReplacing(x: code.Value, id: ℕ): Bool
-    failed ⇔ false
-{
     match x {
-        code.Replaced(_, _, b) ↦ b = code.Variable(id)
-        _ ↦ false
+        code.Replaced(_, _, code.Variable(n)) ↦ if n = id then x else replacingIn(childrenOf(x), 0, id)
+        _ ↦ replacingIn(childrenOf(x), 0, id)
     }
 }
 
@@ -372,6 +366,7 @@ fn valueOf(r: Renaming, x: code.Value): code.Value
         code.ExitValue(n) ↦ code.ExitValue(moved(r, n))
         code.ExitDefined(n) ↦ code.ExitDefined(moved(r, n))
         code.ExitFailed(n) ↦ code.ExitFailed(moved(r, n))
+        code.ExitWhole(n) ↦ code.ExitWhole(moved(r, n))
         _ ↦
             let xs: Seq[code.Value] ≔ childrenOf(x)
             if 0 ∈ indices(xs) then rebuilt(x, valuesFrom(r, xs, 0, [])) else x

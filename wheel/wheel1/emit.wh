@@ -246,10 +246,10 @@ fn value(c: Context, x: code.Value): Text
             else "wh_text_" ++ spelling.decimal(layout.literalAt(c.plan, word))
         code.Minus(a) ↦ "wh_sub(wh_small(0), " ++ value(c, a) ++ ")"
         code.Not(a) ↦ "(!" ++ value(c, a) ++ ")"
-        code.Operation(w, ty, a, b) ↦ if let s: Text ≔ covering(c, w, a, b) then s
-            else if ty = names.Word("int64") then direct(w, value(c, a), value(c, b))
+        code.Operation(w, ty, a, b) ↦ covering(c, w, a, b) or (
+            if ty = names.Word("int64") then direct(w, value(c, a), value(c, b))
             else if c.quick ∧ keyOf(c, ty) = "int" then quickOperation(c.flat, w, value(c, a), value(c, b))
-            else operation(w, keyOf(c, ty), value(c, a), value(c, b))
+            else operation(w, keyOf(c, ty), value(c, a), value(c, b)))
         code.AsMany(a, b) ↦ "(" ++ value(c, a) ++ ".len == " ++ value(c, b) ++ ".len)"
         code.Items(ty, xs) ↦ items(c, ty, xs)
         code.Fields(ty, xs) ↦ "(" ++ typeOf(c, ty) ++ "){ " ++ valuesFrom(c, xs, 0, "") ++ " }"
@@ -284,6 +284,7 @@ fn value(c: Context, x: code.Value): Text
         code.ExitValue(n) ↦ exit(n) ++ ".value"
         code.ExitDefined(n) ↦ exit(n) ++ ".defined"
         code.ExitFailed(n) ↦ exit(n) ++ ".failed"
+        code.ExitWhole(n) ↦ exit(n)
     }
 }
 
@@ -338,13 +339,11 @@ fn foundAt(xs: Seq[Found], a: code.Value, b: code.Value, i: ℕ): ℕ
 fn covering(c: Context, w: Text, a: code.Value, b: code.Value): Text or none
     failed ⇔ false
 {
-    if w ∉ {"=", "≠"} then ret none
-    else match a {
-        code.KeysOf(map, m) ↦ covered(c, w, map, m, b)
-        _ ↦ match b {
-            code.KeysOf(map, m) ↦ covered(c, w, map, m, a)
-            _ ↦ ret none
-        }
+    if w ∉ {"=", "≠"} then none
+    else match (a, b) {
+        (code.KeysOf(map, m), _) ↦ covered(c, w, map, m, b)
+        (_, code.KeysOf(map, m)) ↦ covered(c, w, map, m, a)
+        _ ↦ none
     }
 }
 
@@ -538,8 +537,9 @@ fn step(c: Context, x: code.Step, d: ℕ, out: Text): Text
         code.Bear(slot) ↦ line(out, d, declared(c, slot) ++ " = wh_bear();")
         code.Pick(slot, a, yes, no) ↦
             let head: Text ≔ line(line(out, d, declared(c, slot) ++ ";"), d, "if (" ++ value(c, a) ++ ") {")
-            let first: Text ≔ line(side(c, yes, slot.id, d + 1, head), d, "} else {")
-            line(side(c, no, slot.id, d + 1, first), d, "}")
+            let to: Text ≔ if let _: names.Term ≔ layout.exitOf(slot.ty) then exit(slot.id) else variable(slot.id)
+            let first: Text ≔ line(side(c, yes, to, d + 1, head), d, "} else {")
+            line(side(c, no, to, d + 1, first), d, "}")
         code.Leave(a, b) ↦ line(block(c, b, d + 1, line(out, d, "if (!" ++ value(c, a) ++ ") {")), d, "}")
         code.Take(n, slot, absent) ↦
             line(absentFrom(c, n, absent, d, 0, out), d, declared(c, slot) ++ " = " ++ exit(n) ++ ".value;")
@@ -550,11 +550,8 @@ fn step(c: Context, x: code.Step, d: ℕ, out: Text): Text
             let broken: Text ≔ "!" ++ value(c, a)
             let head: Text ≔ if 0 ∈ indices(exits) then exit(exits[0]) ++ ".defined && " ++ broken else broken
             line(out, d, "if (" ++ head ++ ") " ++ violation(report.shown(ty), at))
-        code.Loop(slot, kind, ty, a, item, inner, xs) ↦
-            match a {
-                code.KeysOf(map, m) ↦ loop(c, slot, kind, map, m, ".key", item, inner, xs, d, out)
-                _ ↦ loop(c, slot, kind, ty, a, "", item, inner, xs, d, out)
-            }
+        code.Loop(slot, kind, _, code.KeysOf(map, m), item, inner, xs) ↦ loop(c, slot, kind, map, m, ".key", item, inner, xs, d, out)
+        code.Loop(slot, kind, ty, a, item, inner, xs) ↦ loop(c, slot, kind, ty, a, "", item, inner, xs, d, out)
         code.Here(_, _) ↦ out
         code.Refuse(a) ↦ line(out, d, "if (!" ++ value(c, a) ++ ") return false;")
         code.Tally(slot, r) ↦
@@ -576,22 +573,14 @@ fn step(c: Context, x: code.Step, d: ℕ, out: Text): Text
     }
 }
 
-fn isGiven(x: code.Value): Bool
-    failed ⇔ false
-{
-    match x {
-        code.Given(_) ↦ true
-        _ ↦ false
-    }
-}
-
 fn isHanded(xs: Seq[code.Value], i: ℕ): Bool
     failed ⇔ false
 {
     if i ∉ indices(xs) then false
-    else
-        let one: Bool ≔ isGiven(xs[i])
-        if one then true else isHanded(xs, i + 1)
+    else match xs[i] {
+        code.Given(_) ↦ true
+        _ ↦ isHanded(xs, i + 1)
+    }
 }
 
 fn planned(c: Context, id: ℕ, d: ℕ, out: Text): Text
@@ -635,10 +624,8 @@ fn lookedAt(c: Context, inside: Seq[ℕ], x: code.Value, out: Seq[Look]): Seq[Lo
 {
     match x {
         code.ValueAt(ty, a, b) ↦ withLook(c, inside, Look { ty ≔ ty, all ≔ a, key ≔ b }, out)
-        code.HasItem(ty, a, b) ↦ match a {
-            code.KeysOf(map, m) ↦ withLook(c, inside, Look { ty ≔ map, all ≔ m, key ≔ b }, out)
-            _ ↦ withLook(c, inside, Look { ty ≔ ty, all ≔ a, key ≔ b }, out)
-        }
+        code.HasItem(_, code.KeysOf(map, m), b) ↦ withLook(c, inside, Look { ty ≔ map, all ≔ m, key ≔ b }, out)
+        code.HasItem(ty, a, b) ↦ withLook(c, inside, Look { ty ≔ ty, all ≔ a, key ≔ b }, out)
         _ ↦ out
     }
 }
@@ -894,7 +881,10 @@ fn loop(whole: Context, slot: code.Slot, kind: Text, ty: names.Term, range: code
     let start: Text ≔ if kind = "∑" then "wh_small(0)" else if kind = "∏" then "wh_small(1)" else if kind = "∀" then "true"
         else if kind = "∃" then "false" else "{ .len = 0 }"
     // 列の位置は、集合を作らずに数える。
-    let positions: Text ≔ if kind = "filter" then "" else lengthOf(whole, range)
+    let positions: Text ≔ match range {
+        code.IndicesOf(_, a) ↦ if kind = "filter" then "" else value(whole, a) ++ ".len"
+        _ ↦ ""
+    }
     let over: Text ≔ if positions = "" then "const " ++ typeOf(c, ty) ++ " r" ++ n ++ " = " ++ value(whole, range) ++ ";"
         else "const struct { size_t len; } r" ++ n ++ " = { " ++ positions ++ " };"
     let first: Text ≔ line(line(out, d, declared(c, slot) ++ " = " ++ start ++ ";"), d, over)
@@ -944,16 +934,6 @@ fn loop(whole: Context, slot: code.Slot, kind: Text, ty: names.Term, range: code
                 else "((wh_table *)m" ++ n ++ ")->run = r" ++ n ++ ".len;"))
         line(told, d, to ++ " = (" ++ typeOf(c, slot.ty) ++ "){ r" ++ n ++ ".len, w" ++ n ++ ", m" ++ n ++ " };")
     else line(line(body, d + 1, gathered(key, kind, to, variable(item.id), x)), d, "}")
-}
-
-// 列の位置の集合なら、その個数。ほかの範囲では空。
-fn lengthOf(c: Context, range: code.Value): Text
-    failed ⇔ false
-{
-    match range {
-        code.IndicesOf(_, a) ↦ value(c, a) ++ ".len"
-        _ ↦ ""
-    }
 }
 
 fn startsWith(xs: Seq[code.Value], x: code.Value): Bool
@@ -1104,7 +1084,8 @@ fn gathered(key: Text, kind: Text, to: Text, item: Text, x: Text): Text
 fn declared(c: Context, slot: code.Slot): Text
     failed ⇔ false
 {
-    "[[maybe_unused]] " ++ typeOf(c, slot.ty) ++ " " ++ variable(slot.id)
+    if let ty: names.Term ≔ layout.exitOf(slot.ty) then "[[maybe_unused]] " ++ exitOf(c, ty) ++ " " ++ exit(slot.id)
+    else "[[maybe_unused]] " ++ typeOf(c, slot.ty) ++ " " ++ variable(slot.id)
 }
 
 fn absentFrom(c: Context, n: ℕ, xs: Seq[code.Block], d: ℕ, i: ℕ, out: Text): Text
@@ -1114,10 +1095,10 @@ fn absentFrom(c: Context, n: ℕ, xs: Seq[code.Block], d: ℕ, i: ℕ, out: Text
     else absentFrom(c, n, xs, d, i + 1, line(block(c, xs[i], d + 1, line(out, d, "if (!" ++ exit(n) ++ ".defined) {")), d, "}"))
 }
 
-fn side(c: Context, x: code.Side, to: ℕ, d: ℕ, out: Text): Text
+fn side(c: Context, x: code.Side, to: Text, d: ℕ, out: Text): Text
     failed ⇔ false
 {
-    line(stepsFrom(c, x.steps, d, 0, out), d, variable(to) ++ " = " ++ value(c, x.value) ++ ";")
+    line(stepsFrom(c, x.steps, d, 0, out), d, to ++ " = " ++ value(c, x.value) ++ ";")
 }
 
 fn block(c: Context, b: code.Block, d: ℕ, out: Text): Text
@@ -1532,7 +1513,12 @@ fn entriesFrom(c: Context, xs: Seq[code.Function], entries: Seq[names.Place], i:
         let start: Text ≔ line(out ++ "\n", 0, "[[maybe_unused]] static inline bool h" ++ spelling.decimal(i) ++ "([[maybe_unused]] bool raw"
             ++ holdersAfter(xs[i].entities) ++ (if 0 ∈ indices(xs[i].params) then ", " else "") ++ paramsFrom(c, xs[i].params, 0, "") ++ ", " ++ exitOf(c, xs[i].returns) ++ " *out) {")
         let body: Text ≔ stepsFrom(fromOutside(labelled(c, "h" ++ spelling.decimal(i))), b.steps, 1, 0, start)
-        entriesFrom(c, xs, entries, i + 1, line(line(line(body, 1, "*out = " ++ exit(returnedBy(b.end)) ++ ";"), 1, "return true;"), 0, "}"))
+        // 正常に終わる出口。なければ 0。
+        let last: ℕ ≔ match b.end {
+            code.Return(n) ↦ n
+            _ ↦ 0
+        }
+        entriesFrom(c, xs, entries, i + 1, line(line(line(body, 1, "*out = " ++ exit(last) ++ ";"), 1, "return true;"), 0, "}"))
 }
 
 fn holdersAfter(xs: Seq[names.Term]): Text
@@ -1555,16 +1541,6 @@ fn isPlaced(xs: Seq[names.Place], at: names.Place, i: ℕ): Bool
     if i ∉ indices(xs) then false
     else if xs[i] = at then true
     else isPlaced(xs, at, i + 1)
-}
-
-// 正常に終わる出口。なければ 0。
-fn returnedBy(x: code.End): ℕ
-    failed ⇔ false
-{
-    match x {
-        code.Return(n) ↦ n
-        _ ↦ 0
-    }
 }
 
 fn prototypesFrom(c: Context, xs: Seq[layout.Kind], i: ℕ, out: Text): Text
@@ -2238,10 +2214,11 @@ fn productOf(c: Context, xs: Seq[names.Term], i: ℕ, within: Seq[names.Term], o
     if i ∉ indices(xs) then out
     else match extentOf(c, xs[i], within) {
         Finite(n) ↦
-            match out {
-                Finite(m) ↦ productOf(c, xs, i + 1, within, Finite(times(m, n)))
-                _ ↦ productOf(c, xs, i + 1, within, out)
+            let more: Extent ≔ match out {
+                Finite(m) ↦ Finite(times(m, n))
+                _ ↦ out
             }
+            productOf(c, xs, i + 1, within, more)
         Endless ↦ productOf(c, xs, i + 1, within, if out = Uncounted then out else Endless)
         Uncounted ↦ Uncounted
     }
@@ -2260,10 +2237,11 @@ fn sumOf(c: Context, xs: Seq[layout.Variant], i: ℕ, within: Seq[names.Term], o
     if i ∉ indices(xs) then out
     else match productOf(c, xs[i].parts, 0, within, Finite(1)) {
         Finite(n) ↦
-            match out {
-                Finite(m) ↦ sumOf(c, xs, i + 1, within, Finite(m + n))
-                _ ↦ sumOf(c, xs, i + 1, within, out)
+            let more: Extent ≔ match out {
+                Finite(m) ↦ Finite(m + n)
+                _ ↦ out
             }
+            sumOf(c, xs, i + 1, within, more)
         Endless ↦ sumOf(c, xs, i + 1, within, if out = Uncounted then out else Endless)
         Uncounted ↦ Uncounted
     }

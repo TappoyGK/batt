@@ -32,12 +32,13 @@ type Reason ≔
     Syntax | MissingFile | AmbiguousUse | PlatformMismatch | PlatformRequired
     | Duplicate | Unknown | NotPublic | Arity | WrongKind | Binder | ZeroDivisor | BadStep
     | Domain | EntryArguments | Operator
-    | NoMatch | Ambiguous | TypeMismatch | NeedType | NeedEq | NeedValue | NoAbsence
+    | NoMatch | Ambiguous | TypeMismatch | NeedType | NeedEq | NeedValue | NoAbsence | MayFail | MayLeave
     | Arguments | BadPattern | LeavesOut | Unsupported
     | Membership | Contract | Assertion | Circular
     | Permission | Effects
     | MissingImpl | MissingMarker | UndeclaredImpl | Mismatch
 
+// MayFail と MayLeave は、値を直接使う位置の式が、異常終了するか途中で関数から出ること。
 // NotPublic は、修飾したファイルがその名前を公開していないこと。
 // what は問題の名前。other は比べた相手の位置で、なければ空。given は反例の入力を一つずつ書いたもの。
 record Problem {

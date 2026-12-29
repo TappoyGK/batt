@@ -4,17 +4,8 @@ use tree
 impl fn read(size: tree.Tree): Step {
     match size {
         tree.Leaf(t) ↦ literal(t, 1)
-        tree.Unary(_, x) ↦ negative(x)
+        tree.Unary(_, tree.Leaf(t)) ↦ literal(t, −1)
         tree.Binary(_, a, b) ↦ ratio(whole(a, 1), whole(b, 1))
-        _ ↦ NotPositive
-    }
-}
-
-fn negative(x: tree.Tree): Step
-    failed ⇔ false
-{
-    match x {
-        tree.Leaf(t) ↦ literal(t, −1)
         _ ↦ NotPositive
     }
 }

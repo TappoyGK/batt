@@ -177,12 +177,12 @@ def main():
         alone = sum(len(group) for compilers, group in groups if len(compilers) == 1)
         done = list(pool.map(lambda x: run_group(x[1][0], folder, x[0], x[1][1], flags), enumerate(groups)))
         problems += [p for _, found in done for p in found]
-        size = 0 if QUICK else second.stat().st_size
+        fixed = "" if QUICK else f"C of itself is a fixed point ({second.stat().st_size} bytes), "
     for p in problems[:int(os.environ.get("SHOW", "5"))]:
         print("---", p, sep="\n")
     if problems:
         sys.exit(f"{len(problems)} problems")
-    print(f"wheel1 emit: C of itself is a fixed point ({size} bytes), {len(cases)} conformance cases twice, {len(inputs)} verdicts, "
+    print(f"wheel1 emit: {fixed}{len(cases)} conformance cases twice, {len(inputs)} verdicts, "
           f"{accepted} programs in C, {alone} of them only by wheel1, {sum(n for n, _ in done)} calls")
 
 

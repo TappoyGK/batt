@@ -52,17 +52,20 @@ def tried(compiler, folder, example, searched):
             return "ok", "", ""
         code, out, err = run(compiler, "app" if any(".platform." in x for x in sources) else "emit", folder / "in")
         return ("ok", "", "") if code == 0 else ("unsupported" if code == 3 else "wrong", "C", why(err, out))
-    code, out, err = run(compiler, "emit", folder / "in")
-    if code:
-        return "unsupported" if code == 3 else "wrong", "C", why(err, out)
-    (folder / "p.c").write_text(out)
-    code, _, err = run("clang", "-std=c23", "-O0", "-o", folder / "p", folder / "p.c")
-    if code:
-        return "wrong", "C", err[:200]
-    for args, answer, *name in calls:
-        code, out, err = run(folder / "p", f"m.{(name or ['f'])[0]}", *split(args))
-        if out.strip() != answer:
-            return "wrong", "run", f"f({args}) should be {answer}: {out.strip()} {err.strip()[:200]}"
+    for way in ([], ["--direct"]):
+        code, out, err = run(compiler, "emit", *way, folder / "in")
+        if code:
+            return "unsupported" if code == 3 else "wrong", "C", why(err, out)
+        if way and out == (folder / "p.c").read_text():
+            break  # 同じ C なら、答えも同じ。
+        (folder / "p.c").write_text(out)
+        code, _, err = run("clang", "-std=c23", "-O0", "-o", folder / "p", folder / "p.c")
+        if code:
+            return "wrong", "C", err[:200]
+        for args, answer, *name in calls:
+            code, out, err = run(folder / "p", f"m.{(name or ['f'])[0]}", *split(args))
+            if out.strip() != answer:
+                return "wrong", "run", f"f({args}) should be {answer}: {out.strip()} {err.strip()[:200]} {' '.join(way)}"
     return "ok", "", ""
 
 

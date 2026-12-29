@@ -4,6 +4,7 @@
 
 名前の一部を渡すと、それを含む検査だけを流す。一つの検査も中で並列に動くので、同時に流す数はコア数の半分にする。
 --quick は日常の変更用。自動で作る入力を 1/20 にし、C が前と同じなら前の実行ファイルを使い、サニタイザなど設定違いの繰り返しを省く。
+ソースや種を変えた後は、先に make -C wheel で組み立てておく。
 長いものから始め、終わった順に所要時間と最後の一行を出す。一つでも失敗すれば、その出力の終わりを示して 1 で終わる。
 設計側の検査は wheel/design を使う。
 """
@@ -33,6 +34,7 @@ def checks(wheel):
     out = {
         "collections": one("collections", wheel),
         "features": one("features", wheel),
+        "exits": one("exits", wheel, "-O1", seed=1), "exits -O2": one("exits", wheel, "-O2", seed=2),
         "emit": one("emit", wheel, seed=1), "emit -O0": one("emit", wheel, "-O0", seed=1),
         "emit -O2": one("emit", wheel, "-O2", seed=2), "emit safe": one("emit", wheel, *SAFE, seed=3),
         "meaning safe": one("meaning", wheel, *SAFE, seed=1), "meaning -O0": one("meaning", wheel, "-O0", seed=1),

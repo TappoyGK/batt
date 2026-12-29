@@ -35,6 +35,7 @@ type Value ≔
     | ExitValue(ℕ)
     | ExitDefined(ℕ)
     | ExitFailed(ℕ)
+    | ExitWhole(ℕ)                                // 出口そのもの。Pick で出口を選ぶときにだけ現れる
 
 record Slot {
     id: ℕ
@@ -55,7 +56,7 @@ type Step ≔
     Call(Slot, names.Place, Seq[names.Term], Seq[ℕ], Seq[Value])   // 出口、選んだ宣言、型引数、渡す実体、実引数
     | Set(Slot, Value)
     | Bear(Slot)                                  // 新しい個体。まとめても、除いても、動かしてもならない
-    | Pick(Slot, Value, Side, Side)               // どちらか一方を実行して続ける
+    | Pick(Slot, Value, Side, Side)               // どちらか一方を実行して続ける。型が Node("exit", [T]) なら、T を渡す出口を選ぶ
     | Leave(Value, Block)                         // 条件が偽ならここで終わる
     | Take(ℕ, Slot, Seq[Block])                   // 出口の値を受け取る。値がなければここで終わる
     | Make(Slot, Value, Seq[Value])               // 出口、異常かどうか、値

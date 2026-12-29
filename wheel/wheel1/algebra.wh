@@ -68,7 +68,7 @@ impl fn known(env: Env, id: ℕ): Term or none {
 fn knownFrom(xs: Seq[Bound], id: ℕ, i: ℕ): Term or none
     failed ⇔ false
 {
-    if i ∉ indices(xs) then ret none
+    if i ∉ indices(xs) then none
     else if xs[i].id = id then xs[i].term
     else knownFrom(xs, id, i + 1)
 }
@@ -77,8 +77,9 @@ fn knownFrom(xs: Seq[Bound], id: ℕ, i: ℕ): Term or none
 
 impl fn termOf(b: Base, env: Env, x: code.Value): Term {
     match x {
-        code.Variable(n) ↦ if let t: Term ≔ known(env, n) then t else Leaf(x)
-        code.ExitValue(n) ↦ if let t: Term ≔ known(env, n) then t else Leaf(x)
+        code.Variable(n) ↦ known(env, n) or Leaf(x)
+        code.ExitValue(n) ↦ known(env, n) or Leaf(x)
+        code.ExitWhole(n) ↦ known(env, n) or Leaf(x)
         _ ↦
             let xs: Seq[code.Value] ≔ walk.childrenOf(x)
             if 0 ∉ indices(xs) then Leaf(x)
@@ -132,23 +133,15 @@ fn fieldOf(b: Base, x: code.Value, xs: Seq[Term], label: Text): Term
     failed ⇔ false
 {
     match at(xs, 0) {
-        Made(y, ys) ↦
-            let i: ℕ ≔ positionIn(b, y, label)
+        // 組み立てたレコードや組から、その部分を取り出す。
+        Made(code.Fields(ty, _), ys) ↦
+            let i: ℕ ≔ labelAt(b.definitions, ty, label, 0, 0)
             if i ∈ indices(ys) then ys[i] else Made(x, xs)
         _ ↦ Made(x, xs)
     }
 }
 
-// 組み立てたレコードや組の中での位置。ほかの値なら、部分の数より大きい。
-fn positionIn(b: Base, x: code.Value, label: Text): ℕ
-    failed ⇔ false
-{
-    match x {
-        code.Fields(ty, xs) ↦ labelAt(b.definitions, ty, label, 0, 0)
-        _ ↦ 1000000
-    }
-}
-
+// レコードや組の中での位置。なければ、部分の数より大きい。
 fn labelAt(all: Seq[scope.Definition], ty: names.Term, label: Text, i: ℕ, n: ℕ): ℕ
     failed ⇔ false
 {
@@ -165,26 +158,16 @@ fn labelAt(all: Seq[scope.Definition], ty: names.Term, label: Text, i: ℕ, n: �
 fn keysOf(b: Base, x: code.Value, m: Term): Term
     failed ⇔ false
 {
-    if let s: Term ≔ domainOf(b.keyed, m, 0) then s
-    else match m {
-        Made(y, ys) ↦ if isReplaced(y) then made(b, x, [at(ys, 0)]) else Made(x, [m])
+    domainOf(b.keyed, m, 0) or match m {
+        Made(code.Replaced(_, _, _), ys) ↦ made(b, x, [at(ys, 0)])
         _ ↦ Made(x, [m])
-    }
-}
-
-fn isReplaced(x: code.Value): Bool
-    failed ⇔ false
-{
-    match x {
-        code.Replaced(_, _, _) ↦ true
-        _ ↦ false
     }
 }
 
 fn domainOf(xs: Seq[Domain], m: Term, i: ℕ): Term or none
     failed ⇔ false
 {
-    if i ∉ indices(xs) then ret none
+    if i ∉ indices(xs) then none
     else if xs[i].map = m then xs[i].keys
     else domainOf(xs, m, i + 1)
 }
@@ -192,15 +175,16 @@ fn domainOf(xs: Seq[Domain], m: Term, i: ℕ): Term or none
 // 命令から式へ
 
 impl fn following(b: Base, env: Env, x: code.Step): Env {
-    if let more: Env ≔ stepped(b, env, x, 0) then more else env
+    stepped(b, env, x, 0) or env
 }
 
 fn steppedFrom(b: Base, env: Env, xs: Seq[code.Step], i: ℕ, depth: ℕ): Env or none
     failed ⇔ false
 {
     if i ∉ indices(xs) then env
-    else if let more: Env ≔ stepped(b, env, xs[i], depth) then steppedFrom(b, more, xs, i + 1, depth)
-    else ret none
+    else
+        let more: Env ≔ stepped(b, env, xs[i], depth)?
+        steppedFrom(b, more, xs, i + 1, depth)
 }
 
 // 検査や途中の出口のように、値の計算だけではない命令は none。
@@ -212,7 +196,7 @@ fn stepped(b: Base, env: Env, x: code.Step, depth: ℕ): Env or none
         code.Pick(slot, a, yes, no) ↦
             let y: Env ≔ steppedFrom(b, env, yes.steps, 0, depth)?
             let n: Env ≔ steppedFrom(b, atNext(env, y.next), no.steps, 0, depth)?
-            bound(atNext(env, n.next), slot.id, chosen(slot.ty, termOf(b, env, a), termOf(b, y, yes.value), termOf(b, n, no.value)))
+            bound(atNext(env, n.next), slot.id, chosen(givenBy(slot.ty), termOf(b, env, a), termOf(b, y, yes.value), termOf(b, n, no.value)))
         code.Loop(slot, kind, ty, a, item, inner, xs) ↦
             let own: code.Slot ≔ code.Slot { id ≔ env.next, ty ≔ item.ty }
             let start: Env ≔ bound(atNext(env, env.next + 1), item.id, leafOf(own.id))
@@ -220,14 +204,15 @@ fn stepped(b: Base, env: Env, x: code.Step, depth: ℕ): Env or none
             bound(atNext(env, y.next), slot.id, gathered(b, kind, ty, slot.ty, own, termOf(b, env, a), termsOf(b, y, xs, 0, [])))
         code.Call(slot, target, types, _, xs) ↦
             let i: ℕ ≔ functionAt(b.functions, target, types, 0)
-            if depth > 6 ∨ i ∉ indices(b.functions) then ret none
+            if depth > 6 ∨ i ∉ indices(b.functions) then none
             else called(b, env, slot.id, b.functions[i], termsOf(b, env, xs, 0, []), depth + 1)
         code.Take(n, slot, _) ↦
-            if let t: Term ≔ known(env, n) then bound(env, slot.id, t) else ret none
+            let t: Term ≔ known(env, n)?
+            bound(env, slot.id, t)
         code.Make(slot, a, given) ↦
-            if a = code.Truth(false) ∧ 0 ∈ indices(given) then bound(env, slot.id, termOf(b, env, given[0])) else ret none
+            if a = code.Truth(false) ∧ 0 ∈ indices(given) then bound(env, slot.id, termOf(b, env, given[0])) else none
         code.Here(_, _) ↦ env
-        _ ↦ ret none
+        _ ↦ none
     }
 }
 
@@ -254,8 +239,10 @@ fn ended(b: Base, env: Env, x: code.Block, ty: names.Term, depth: ℕ): Ended or
 {
     let y: Env ≔ steppedFrom(b, env, x.steps, 0, depth)?
     match x.end {
-        code.Return(n) ↦ if let t: Term ≔ known(y, n) then Ended { term ≔ t, next ≔ y.next } else ret none
-        code.Again(_, _) ↦ ret none
+        code.Return(n) ↦
+            let t: Term ≔ known(y, n)?
+            Ended { term ≔ t, next ≔ y.next }
+        code.Again(_, _) ↦ none
         code.Branch(c, yes, no) ↦
             let p: Ended ≔ ended(b, y, yes, ty, depth)?
             let q: Ended ≔ ended(b, atNext(y, p.next), no, ty, depth)?
@@ -321,8 +308,8 @@ fn comparisonOf(c: Term): Comparison or none
             let w: Text ≔ operatorOf(x)
             if w ∈ {"≥", ">"} then Comparison { more ≔ at(xs, 0), less ≔ at(xs, 1) }
             else if w ∈ {"≤", "<"} then Comparison { more ≔ at(xs, 1), less ≔ at(xs, 0) }
-            else ret none
-        _ ↦ ret none
+            else none
+        _ ↦ none
     }
 }
 
@@ -339,6 +326,16 @@ fn zero(): Term
     failed ⇔ false
 {
     Leaf(code.Integer(false, "0"))
+}
+
+// 出口を選ぶなら、その値の型
+fn givenBy(ty: names.Term): names.Term
+    failed ⇔ false
+{
+    match ty {
+        names.Node(tag, xs) ↦ if tag = "exit" ∧ 0 ∈ indices(xs) then xs[0] else ty
+        _ ↦ ty
+    }
 }
 
 fn chosen(ty: names.Term, c: Term, yes: Term, no: Term): Term
@@ -386,26 +383,17 @@ fn isAmong(xs: Seq[Term], t: Term, i: ℕ): Bool
     else isAmong(xs, t, i + 1)
 }
 
-fn isPositive(x: code.Value): Bool
-    failed ⇔ false
-{
-    match x {
-        code.Integer(negative, _) ↦ ¬negative
-        _ ↦ false
-    }
-}
-
 impl fn isNatural(b: Base, t: Term): Bool {
     if isAmong(b.natural, t, 0) then true
     else match t {
-        Leaf(x) ↦ isPositive(x)
+        Leaf(code.Integer(negative, _)) ↦ ¬negative
+        Leaf(_) ↦ false
         Choose(_, c, yes, no) ↦ (isNatural(b, yes) ∨ isTested(c, yes)) ∧ (isNatural(b, no) ∨ isTestedNot(c, no))
         Each(g) ↦ g.kind ∈ {"∑", "∏"} ∧ isNatural(b, at(g.values, 0))
+        Made(code.ValueAt(_, _, _), xs) ↦ areNatural(b, at(xs, 0))
         Made(x, xs) ↦
             let w: Text ≔ operatorOf(x)
-            if w = "∸" then true
-            else if w ∈ {"+", "×"} then isNatural(b, at(xs, 0)) ∧ isNatural(b, at(xs, 1))
-            else isLookup(x) ∧ areNatural(b, at(xs, 0))
+            w = "∸" ∨ (w ∈ {"+", "×"} ∧ isNatural(b, at(xs, 0)) ∧ isNatural(b, at(xs, 1)))
     }
 }
 
@@ -422,22 +410,13 @@ fn isTestedNot(c: Term, t: Term): Bool
     if let x: Comparison ≔ comparisonOf(c) then x.less = t ∧ x.more = zero() else false
 }
 
-fn isLookup(x: code.Value): Bool
-    failed ⇔ false
-{
-    match x {
-        code.ValueAt(_, _, _) ↦ true
-        _ ↦ false
-    }
-}
-
 // 写像の値がすべて非負
 fn areNatural(b: Base, m: Term): Bool
     failed ⇔ false
 {
     if isAmong(b.counted, m, 0) then true
     else match m {
-        Made(x, xs) ↦ isReplaced(x) ∧ areNatural(b, at(xs, 0)) ∧ areNatural(b, at(xs, 1))
+        Made(code.Replaced(_, _, _), xs) ↦ areNatural(b, at(xs, 0)) ∧ areNatural(b, at(xs, 1))
         Each(g) ↦ g.kind = "→" ∧ isNatural(b, at(g.values, 1))
         _ ↦ false
     }
@@ -447,26 +426,14 @@ fn areNatural(b: Base, m: Term): Bool
 
 impl fn alike(a: Term, b: Term): Bool {
     if a = b then true
-    else match a {
-        Leaf(_) ↦ false
-        Made(x, xs) ↦
-            match b {
-                Made(y, ys) ↦ x = y ∧ allAlike(xs, ys, 0)
-                _ ↦ false
-            }
-        Choose(ty, c, yes, no) ↦
-            match b {
-                Choose(tz, d, p, q) ↦ ty = tz ∧ alike(c, d) ∧ alike(yes, p) ∧ alike(no, q)
-                _ ↦ false
-            }
-        Each(g) ↦
-            match b {
-                Each(h) ↦
-                    g.kind = h.kind ∧ g.ty = h.ty ∧ g.out = h.out ∧ g.item.ty = h.item.ty ∧ alike(g.range, h.range)
-                        ∧ alike(g.test, swapped(h.test, leafOf(h.item.id), leafOf(g.item.id)))
-                        ∧ allAlike(g.values, swappedAll(h.values, leafOf(h.item.id), leafOf(g.item.id), 0, []), 0)
-                _ ↦ false
-            }
+    else match (a, b) {
+        (Made(x, xs), Made(y, ys)) ↦ x = y ∧ allAlike(xs, ys, 0)
+        (Choose(ty, c, yes, no), Choose(tz, d, p, q)) ↦ ty = tz ∧ alike(c, d) ∧ alike(yes, p) ∧ alike(no, q)
+        (Each(g), Each(h)) ↦
+            g.kind = h.kind ∧ g.ty = h.ty ∧ g.out = h.out ∧ g.item.ty = h.item.ty ∧ alike(g.range, h.range)
+                ∧ alike(g.test, swapped(h.test, leafOf(h.item.id), leafOf(g.item.id)))
+                ∧ allAlike(g.values, swappedAll(h.values, leafOf(h.item.id), leafOf(g.item.id), 0, []), 0)
+        _ ↦ false
     }
 }
 
@@ -531,19 +498,18 @@ impl fn grouped(b: Base, g: Gathering): Grouped {
 fn sumIn(xs: Seq[Term], i: ℕ, id: ℕ): Term or none
     failed ⇔ false
 {
-    if i ∉ indices(xs) then ret none
-    else if let s: Term ≔ sumAt(xs[i], id) then s
-    else sumIn(xs, i + 1, id)
+    if i ∉ indices(xs) then none
+    else sumAt(xs[i], id) or sumIn(xs, i + 1, id)
 }
 
 fn sumAt(t: Term, id: ℕ): Term or none
     failed ⇔ false
 {
     match t {
-        Each(g) ↦ if g.kind = "∑" ∧ mentions(t, id) then t else ret none
+        Each(g) ↦ if g.kind = "∑" ∧ mentions(t, id) then t else none
         Made(_, xs) ↦ sumIn(xs, 0, id)
         Choose(_, c, yes, no) ↦ sumIn([c, yes, no], 0, id)
-        Leaf(_) ↦ ret none
+        Leaf(_) ↦ none
     }
 }
 
@@ -579,10 +545,14 @@ fn without(t: Term, key: Term, p: Term): Rest
 {
     match t {
         Made(x, xs) ↦
-            if isEquality(x) then
+            let w: Text ≔ match x {
+                code.Operation(op, _, _, _) ↦ op
+                _ ↦ ""
+            }
+            if w = "=" then
                 let same: Bool ≔ (alike(at(xs, 0), key) ∧ at(xs, 1) = p) ∨ (at(xs, 0) = p ∧ alike(at(xs, 1), key))
                 Rest { found ≔ same, test ≔ if same then truth(true) else t }
-            else if isConjunction(x) then
+            else if w = "∧" then
                 let a: Rest ≔ without(at(xs, 0), key, p)
                 let c: Rest ≔ without(at(xs, 1), key, p)
                 if a.found then Rest { found ≔ true, test ≔ conjunction(x, a.test, at(xs, 1)) }
@@ -590,24 +560,6 @@ fn without(t: Term, key: Term, p: Term): Rest
                 else Rest { found ≔ false, test ≔ t }
             else Rest { found ≔ false, test ≔ t }
         _ ↦ Rest { found ≔ false, test ≔ t }
-    }
-}
-
-fn isEquality(x: code.Value): Bool
-    failed ⇔ false
-{
-    match x {
-        code.Operation(w, _, _, _) ↦ w = "="
-        _ ↦ false
-    }
-}
-
-fn isConjunction(x: code.Value): Bool
-    failed ⇔ false
-{
-    match x {
-        code.Operation(w, _, _, _) ↦ w = "∧"
-        _ ↦ false
     }
 }
 
@@ -631,7 +583,7 @@ fn isEntry(t: Term, map: Term, id: ℕ): Bool
     failed ⇔ false
 {
     match t {
-        Made(x, xs) ↦ isLookup(x) ∧ alike(at(xs, 0), map) ∧ at(xs, 1) = leafOf(id)
+        Made(code.ValueAt(_, _, _), xs) ↦ alike(at(xs, 0), map) ∧ at(xs, 1) = leafOf(id)
         _ ↦ false
     }
 }

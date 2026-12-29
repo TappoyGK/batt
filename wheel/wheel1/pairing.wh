@@ -334,7 +334,7 @@ fn added(r: Routine, out: Seq[Routine]): Stage
 fn partner(all: Seq[Routine], r: Routine, way: Way, i: ℕ): Routine or none
     failed ⇔ false
 {
-    if i ∉ indices(all) then ret none
+    if i ∉ indices(all) then none
     else if all[i].way = way ∧ all[i].about.name = r.about.name ∧ all[i].proves = r.proves
         ∧ all[i].about.module = r.about.module ∧ names.same(all[i].about.inputs, r.about.inputs) then all[i]
     else partner(all, r, way, i + 1)
@@ -387,17 +387,8 @@ fn excludesFailure(c: tree.Tree): Bool
     failed ⇔ false
 {
     match c {
-        tree.Clause(word, x) ↦
-            (word.spelling = "failed" ∧ nameOf(x) = "false") ∨ (word.spelling = "post" ∧ isNotFailed(x))
-        _ ↦ false
-    }
-}
-
-fn isNotFailed(x: tree.Tree): Bool
-    failed ⇔ false
-{
-    match x {
-        tree.Unary(op, y) ↦ op.spelling = "¬" ∧ nameOf(y) = "failed"
+        tree.Clause(word, tree.Unary(op, y)) ↦ word.spelling = "post" ∧ op.spelling = "¬" ∧ nameOf(y) = "failed"
+        tree.Clause(word, x) ↦ word.spelling = "failed" ∧ nameOf(x) = "false"
         _ ↦ false
     }
 }
