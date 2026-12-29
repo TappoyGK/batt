@@ -38,7 +38,7 @@ record Class {
 
 // 値の作り方。Called のほかは全域の計算で、同じ部分からは常に同じ値ができる。
 type How ≔
-    LengthOf | JoinOf | ListOf | ItemAt | NumberOf | CharOf
+    LengthOf | BeforeLast | Occurrences | Excludes | EachExcludes | JoinOf | ListOf | ItemAt | NumberOf | CharOf
     | Spelled(Text)
     | FieldOf(Text)
     | RecordOf(Text, Text)
@@ -64,6 +64,7 @@ type How ≔
     | SubsetsOf                    // すべての部分集合の集合
     | Replaced                     // 写像と、置き換える対応の写像
     | TotalOf                      // 写像の値の合計
+    | FoldedAt(names.Place, Seq[names.Term])    // この場所の反復の結果。使う束縛、初期値、列
     | Gathered(ℕ)                  // 番号ごとに別の計算
 
 record Made {

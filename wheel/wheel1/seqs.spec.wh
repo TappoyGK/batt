@@ -24,5 +24,5 @@ fn map[A, B](xs: Seq[A], f: fn(x: A): B
 fn keep[A](xs: Seq[A], test: fn(x: A): Bool
 ): Seq[A]
 
-fn fold[A, B](xs: Seq[A], start: B, f: fn(out: B, x: A): B
+fn reduce[A, B](xs: Seq[A], start: B, f: fn(out: B, x: A): B
 ): B

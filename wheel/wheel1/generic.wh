@@ -14,7 +14,7 @@ impl fn argumentsOf(d: pairing.Declared, given: Seq[names.Term], returned: names
     let groups: Seq[names.Term] ≔ shape.partsOf(d.inputs)
     let inputs: names.Term ≔ if 1 ∈ indices(groups) then groups[1] else names.Node("", [])
     let some: solve.Solved ≔ solve.unify(solve.advance(start, n), names.Node("", given), solve.instantiate(inputs, vars))?
-    if let all: Seq[names.Term] ≔ solved(some, d.signature, vars, 0, []) then all
+    if let all: Seq[names.Term] ≔ solved(some, d.signature, vars, []) then all
     else if 0 ∉ indices(d.signature.returned) ∨ returned = names.Word("") then none
     else
         // 実引数から決まらない型引数は、受け取る型から決める。
@@ -25,7 +25,7 @@ impl fn argumentsOf(d: pairing.Declared, given: Seq[names.Term], returned: names
             _ ↦ t
         }
         let more: solve.Solved ≔ solve.unify(some, returned, solve.instantiate(held, vars))?
-        solved(more, d.signature, vars, 0, [])
+        solved(more, d.signature, vars, [])
 }
 
 fn count(xs: Seq[Bool], i: ℕ): ℕ
@@ -33,14 +33,14 @@ fn count(xs: Seq[Bool], i: ℕ): ℕ
     if i ∈ indices(xs) then count(xs, i + 1) else i
 }
 
-fn solved(s: solve.Solved, x: scope.Signature, vars: Seq[names.Term], i: ℕ, out: Seq[names.Term]): Seq[names.Term] or none
+fn solved(s: solve.Solved, x: scope.Signature, vars: Seq[names.Term], out: Seq[names.Term]): Seq[names.Term] or none
 {
-    if i ∉ indices(vars) then out
-    else
+    fold (out: Seq[names.Term] ≔ out) (i ∈ indices(vars)) {
         let t: names.Term ≔ solve.known(s, vars[i])
-        if ¬solve.isOpen(t) then solved(s, x, vars, i + 1, out ++ [t])
-        else if shape.isLimit(x, i) then solved(s, x, vars, i + 1, out ++ [names.Word("!")])
-        else none
+        if ¬solve.isOpen(t) then out ++ [t]
+        else if shape.isLimit(x, i) then out ++ [names.Word("!")]
+        else ret none
+    }
 }
 
 impl fn routineWith(r: typing.Routine, args: Seq[names.Term]): typing.Routine {
@@ -62,16 +62,16 @@ impl fn matched(ty: names.Term, t: names.Term): Seq[names.Term] or none {
     let start: solve.Solved ≔ solve.Solved { all ≔ [], next ≔ 0 }
     let vars: Seq[names.Term] ≔ solve.variables(start, n)
     let some: solve.Solved ≔ solve.unify(solve.advance(start, n), solve.instantiate(ty, vars), t)?
-    matchedFrom(some, vars, 0, [])
+    matchedFrom(some, vars, [])
 }
 
 // 使っていない型引数には、使われない型を置く。
-fn matchedFrom(s: solve.Solved, vars: Seq[names.Term], i: ℕ, out: Seq[names.Term]): Seq[names.Term]
+fn matchedFrom(s: solve.Solved, vars: Seq[names.Term], out: Seq[names.Term]): Seq[names.Term]
 {
-    if i ∉ indices(vars) then out
-    else
+    fold (out: Seq[names.Term] ≔ out) (i ∈ indices(vars)) {
         let t: names.Term ≔ solve.known(s, vars[i])
-        matchedFrom(s, vars, i + 1, out ++ [if solve.isOpen(t) then names.Word("!") else t])
+        out ++ [if solve.isOpen(t) then names.Word("!") else t]
+    }
 }
 
 // 型の中の型引数の番号の限り
@@ -114,6 +114,7 @@ fn kindWith(x: typed.Kind, args: Seq[names.Term]): typed.Kind
         typed.TypeRange(t) ↦ typed.TypeRange(solve.instantiate(t, args))
         typed.ChooseValue(p) ↦ typed.ChooseValue(patternWith(p, args))
         typed.LetOf(p, passes) ↦ typed.LetOf(patternWith(p, args), passes)
+        typed.FoldOf(p) ↦ typed.FoldOf(patternWith(p, args))
         typed.MatchOf(ps) ↦ typed.MatchOf(patternsWith(ps, args))
         _ ↦ x
     }

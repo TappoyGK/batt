@@ -21,10 +21,11 @@ impl fn arrange(definitions: Seq[scope.Definition], subsets: Seq[code.Subset], d
 // 使うレコードの項目だけを見る。
 fn derivedFrom(xs: Seq[code.Derived], l: Layout): Layout
 {
-    seqs.fold(xs, l, (l, x) ↦
+    fold (l: Layout ≔ l) (i ∈ indices(xs)) {
+        let x: code.Derived ≔ xs[i]
         if positionOf(l.kinds, x.ty) ∉ indices(l.kinds) then l
         else side(add(l, x.returns), x.value)
-    )
+    }
 }
 
 fn builtin(name: Text, key: Text): Kind
@@ -33,14 +34,18 @@ fn builtin(name: Text, key: Text): Kind
 }
 
 fn subsetsFrom(xs: Seq[code.Subset], l: Layout): Layout
-≔ seqs.fold(xs, l, (l, x) ↦ side(tested(add(add(l, x.ty), x.base), x.base), x.condition))
+≔ fold (l: Layout ≔ l) (k ∈ indices(xs)) {
+    let x: code.Subset ≔ xs[k]
+    side(tested(add(add(l, x.ty), x.base), x.base), x.condition)
+}
 
 fn functionsFrom(xs: Seq[code.Function], l: Layout): Layout
 {
-    seqs.fold(xs, l, (l, x) ↦
+    fold (l: Layout ≔ l) (i ∈ indices(xs)) {
+        let x: code.Function ≔ xs[i]
         let more: Layout ≔ block(add(slotsFrom(x.params, l), x.returns), x.body)
         sidesFrom(more, x.accepts)
-    )
+    }
 }
 
 // 表し方のない型があれば、それを使う最初の関数を示す。
@@ -59,13 +64,13 @@ fn missingIn(xs: Seq[code.Function], i: ℕ, l: Layout): Arranged
 }
 
 fn sidesFrom(l: Layout, xs: Seq[code.Side]): Layout
-≔ seqs.fold(xs, l, (l, x) ↦ side(l, x))
+≔ fold (l: Layout ≔ l) (j ∈ indices(xs)) { side(l, xs[j]) }
 
 fn missingFrom(xs: Seq[Kind]): ℕ
 ≔ seqs.position(xs, x ↦ x.form = Missing)
 
 fn slotsFrom(xs: Seq[code.Slot], l: Layout): Layout
-≔ seqs.fold(xs, l, (l, x) ↦ add(l, x.ty))
+≔ fold (l: Layout ≔ l) (k ∈ indices(xs)) { add(l, xs[k].ty) }
 
 // 型
 
@@ -149,13 +154,13 @@ fn parts(l: Layout, form: Form): Layout
 }
 
 fn membersFrom(l: Layout, xs: Seq[Member]): Layout
-≔ seqs.fold(xs, l, (l, x) ↦ add(l, x.ty))
+≔ fold (l: Layout ≔ l) (j ∈ indices(xs)) { add(l, xs[j].ty) }
 
 fn variantsFrom(l: Layout, xs: Seq[Variant]): Layout
-≔ seqs.fold(xs, l, (l, x) ↦ typesFrom(l, x.parts))
+≔ fold (l: Layout ≔ l) (k ∈ indices(xs)) { typesFrom(l, xs[k].parts) }
 
 fn typesFrom(l: Layout, xs: Seq[names.Term]): Layout
-≔ seqs.fold(xs, l, (l, x) ↦ add(l, x))
+≔ fold (l: Layout ≔ l) (i ∈ indices(xs)) { add(l, xs[i]) }
 
 fn formOf(l: Layout, ty: names.Term): Form
 {
@@ -165,7 +170,7 @@ fn formOf(l: Layout, ty: names.Term): Form
             // 定義のない型は個体の種類
             if isDefined(l.definitions, module, name) then declared(l.definitions, shape.argumentsOf(ty), module, name, 0, [], []) else Plain
         names.Node(tag, xs) ↦
-            if tag = "tuple" then Members(positioned(xs, 0, []))
+            if tag = "tuple" then Members(positioned(xs, []))
             else if tag = "⇀" ∧ 0 ∈ indices(xs) ∧ 1 ∈ indices(xs) then Pairs(xs[0], xs[1])
             else if tag = "apply" ∧ 1 ∈ indices(xs) ∧ xs[0] = names.Word("Set") then Elements(xs[1])
             else if tag = "fn" then Function
@@ -177,10 +182,11 @@ fn formOf(l: Layout, ty: names.Term): Form
 fn isDefined(all: Seq[scope.Definition], module: Text, name: Text): Bool
 ≔ seqs.any(all, x ↦ x.name = name ∧ x.module = module)
 
-fn positioned(xs: Seq[names.Term], i: ℕ, out: Seq[Member]): Seq[Member]
+fn positioned(xs: Seq[names.Term], out: Seq[Member]): Seq[Member]
 {
-    if i ∉ indices(xs) then out
-    else positioned(xs, i + 1, out ++ [Member { label ≔ spelling.decimal(i), ty ≔ xs[i] }])
+    fold (out: Seq[Member] ≔ out) (i ∈ indices(xs)) {
+        out ++ [Member { label ≔ spelling.decimal(i), ty ≔ xs[i] }]
+    }
 }
 
 impl fn setOf(item: names.Term): names.Term {
@@ -296,7 +302,9 @@ fn withRecast(l: Layout, from: names.Term, to: names.Term): Layout
             (Elements(x), Elements(y)) ↦ withRecast(next, x, y)
             (Pairs(k, x), Pairs(m, y)) ↦ withRecast(withRecast(next, k, m), x, y)
             (Members(xs), Members(ys)) ↦ withRecasts(next, seqs.map(xs, x ↦ x.ty), seqs.map(ys, y ↦ y.ty))
-            (Variants(xs), Variants(ys)) ↦ seqs.fold([i | i ∈ indices(xs)], next, (l, i) ↦ if i ∈ indices(xs) ∧ i ∈ indices(ys) then withRecasts(l, xs[i].parts, ys[i].parts) else l)
+            (Variants(xs), Variants(ys)) ↦ fold (l: Layout ≔ next) (i ∈ indices(xs)) {
+                if i ∈ indices(xs) ∧ i ∈ indices(ys) then withRecasts(l, xs[i].parts, ys[i].parts) else l
+            }
             (Function, Function) ↦
                 // 引数は逆の向きに変換する。
                 let x: Shape ≔ functionOf(a.ty)
@@ -307,7 +315,7 @@ fn withRecast(l: Layout, from: names.Term, to: names.Term): Layout
 }
 
 fn withRecasts(l: Layout, from: Seq[names.Term], to: Seq[names.Term]): Layout
-≔ seqs.fold([i | i ∈ indices(from)], l, (l, i) ↦ if i ∈ indices(from) ∧ i ∈ indices(to) then withRecast(l, from[i], to[i]) else l)
+≔ fold (l: Layout ≔ l) (i ∈ indices(from)) { if i ∈ indices(from) ∧ i ∈ indices(to) then withRecast(l, from[i], to[i]) else l }
 
 fn boxed(l: Layout, ty: names.Term): Layout
 {
@@ -375,7 +383,7 @@ fn sequenceOf(item: Text): names.Term
 }
 
 fn visitAll(l: Layout, xs: Seq[code.Value]): Layout
-≔ seqs.fold(xs, l, (l, x) ↦ visit(l, x))
+≔ fold (l: Layout ≔ l) (i ∈ indices(xs)) { visit(l, xs[i]) }
 
 fn block(l: Layout, b: code.Block): Layout
 {
@@ -384,14 +392,15 @@ fn block(l: Layout, b: code.Block): Layout
         code.Return(_) ↦ more
         code.Again(_, xs) ↦ visitAll(more, xs)
         code.Branch(x, yes, no) ↦ block(block(visit(more, x), yes), no)
+        code.Next(xs) ↦ visitAll(more, xs)
     }
 }
 
 fn blocksFrom(l: Layout, xs: Seq[code.Block]): Layout
-≔ seqs.fold(xs, l, (l, x) ↦ block(l, x))
+≔ fold (l: Layout ≔ l) (j ∈ indices(xs)) { block(l, xs[j]) }
 
 fn stepsFrom(l: Layout, xs: Seq[code.Step]): Layout
-≔ seqs.fold(xs, l, (l, x) ↦ step(l, x))
+≔ fold (l: Layout ≔ l) (k ∈ indices(xs)) { step(l, xs[k]) }
 
 fn step(l: Layout, x: code.Step): Layout
 {
@@ -406,6 +415,9 @@ fn step(l: Layout, x: code.Step): Layout
         code.Require(_, a, _, _) ↦ visit(l, a)
         code.Loop(slot, _, ty, a, item, inner, xs) ↦
             visitAll(stepsFrom(add(add(visit(add(l, ty), a), slot.ty), item.ty), inner), xs)
+        code.Fold(slot, states, starts, ty, a, item, b) ↦
+            let more: Layout ≔ fold (l: Layout ≔ add(add(add(l, ty), slot.ty), item.ty)) (i ∈ indices(states)) { add(l, states[i].ty) }
+            block(visit(visitAll(more, starts), a), b)
         code.Refuse(a) ↦ visit(l, a)
         code.Keep(_, _, a, _) ↦ visit(l, a)
         code.Here(_, _) ↦ l

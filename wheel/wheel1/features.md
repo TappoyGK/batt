@@ -13,7 +13,7 @@ python3 -B wheel/wheel1/check_features.py tmp/wheel/wheel --write    # 表を書
 - 表の後には、処理系が未対応と答える理由のうち、例が触れていないものを並べる。推論で示せないだけのものと、通常は出ないものを含む。
 
 <!-- ここから check_features.py が書く -->
-規則 122 件のうち、通らない例がある未完成の規則は 0 件。残る 122 件は置いた例が通るだけで、完成とは限らない。例は 408 個のうち 408 個が通る。
+規則 125 件のうち、通らない例がある未完成の規則は 0 件。残る 125 件は置いた例が通るだけで、完成とは限らない。例は 423 個のうち 423 個が通る。
 
 | 仕様 | 規則 | 状態 | 通る例 | 足りないもの |
 | --- | --- | --- | --- | --- |
@@ -101,6 +101,9 @@ python3 -B wheel/wheel1/check_features.py tmp/wheel/wheel --write    # 表を書
 | [08§3](../design/spec/08-contracts.md) | 証明 proof と assert | 例は通る | 1/1 |  |
 | [08§3](../design/spec/08-contracts.md) | 証明の let、if、match | 例は通る | 1/1 |  |
 | [08§3](../design/spec/08-contracts.md) | 型のすべての値についての前提 | 例は通る | 4/4 |  |
+| [02§3](../design/spec/02-expressions.md) | 反復 fold（提案） | 例は通る | 9/9 |  |
+| [08§2](../design/spec/08-contracts.md) | 反復 fold の途中で保つ条件（提案） | 例は通る | 4/4 |  |
+| [08§3](../design/spec/08-contracts.md) | 反復 fold の値についての証明（提案） | 例は通る | 2/2 |  |
 | [05§4](../design/spec/05-types.md) | 別の値の同じ計算項目を使う計算項目 | 例は通る | 4/4 |  |
 | [08§4](../design/spec/08-contracts.md) | 項目、要素、組をたどる再帰の停止 | 例は通る | 4/4 |  |
 | [08§5](../design/spec/08-contracts.md) | 再帰関数の値についての等式の証明 | 例は通る | 2/2 |  |

@@ -13,7 +13,7 @@ def f(params, returns, body, *calls, types="", more="", contract=FAILS, public="
     body = body if body.startswith("{\n") else "≔ " + body
     # 列、文字、直和型はコマンドの引数で渡せないので、引数を書き込んだ公開関数を通して呼ぶ。
     if calls and any(x in params for x in ("Seq", "Text", "Char", "Tree", "Health", "Door", "Event", "Full")):
-        ended = f"    {FAILS}\n" if FAILS in contract else ""
+        ended = f"    {FAILS}\n" if FAILS in contract else "    may fail\n" if "may fail" in contract else ""
         for i, (args, answer) in enumerate(calls):
             public += f"fn run{i}(): {returns}\n{ended}"
             more += f"impl fn run{i}(): {returns} ≔ f({args})\n"
@@ -494,6 +494,28 @@ FEATURES = [
         fold("s + power[b]", "accept", ("1", "ret 9")),
         fold("power[b]", "reject"),
         fold("s × 2 + power[b]", "reject")]),
+    # 設計の提案（design/proposals/declarative-control.md）。正式な仕様にはまだない。
+    ("02§3", "反復 fold（提案）", [
+        f("xs: Seq[ℤ]", "ℤ", "fold (s: ℤ ≔ 0) (i ∈ indices(xs)) { s + xs[i] }", ("[1, 2, 3]", "ret 6"), ("[]", "ret 0")),
+        f("xs: Seq[ℤ]", "(ℤ, ℤ)", "fold (a: ℤ ≔ 0, b: ℤ ≔ 1) (i ∈ indices(xs)) { (b, a + b) }", ("[7, 7, 7]", "ret (2, 3)")),
+        f("xs: Seq[Seq[ℤ]]", "ℤ", "{\n    fold (s: ℤ ≔ 0) (i ∈ indices(xs)) {\n        fold (t: ℤ ≔ s) (j ∈ indices(xs[i])) {\n            if xs[i][j] < 0 then ret −1 else t + xs[i][j]\n        }\n    }\n}", ("[[1, 2], [], [3]]", "ret 6"), ("[[1], [2, −1]]", "ret -1")),
+        f("xs: Seq[ℤ]", "Set[ℤ]", "fold (s: Set[ℤ] ≔ ∅) (i ∈ indices(xs)) { s ∪ {xs[i]} }", ("[2, 2, 5]", "ret {2, 5}")),
+        # 途中の出口は囲む関数を抜け、反復の後の計算を通らない。
+        f("xs: Seq[ℤ]", "ℕ", "{\n    let n: ℕ ≔ fold (n: ℕ ≔ 0) (i ∈ indices(xs)) {\n        if xs[i] > 0 then ret n else if xs[i] < 0 then fail n else n + 1\n    }\n    n + 10\n}", ("[0, 3]", "ret 1"), ("[0, 0, −1]", "fail 2"), ("[0]", "ret 11"), contract="may fail"),
+        f("xs: Seq[ℤ]", "ℤ or none", "{\n    fold (s: ℤ ≔ 0) (i ∈ indices(xs)) {\n        let x: ℤ ≔ g(xs[i])?\n        s + x\n    }\n}", ("[1, 2]", "ret 3"), ("[1, 0, 2]", "ret none"), more=HALF),
+        f("xs: Seq[ℤ]", "ℤ", "fold (s: ℕ ≔ −1) (i ∈ indices(xs)) { 3 }", want="reject"),
+        f("xs: Set[ℤ]", "ℤ", "fold (s: ℤ ≔ 0) (i ∈ xs) { s + i }", want="reject"),
+        f("xs: Seq[ℤ]", "ℤ", "fold (s: ℤ ≔ 0) (i ∈ indices(xs)) { if xs[i] < 0 then fail s else s }", want="reject")]),
+    ("08§2", "反復 fold の途中で保つ条件（提案）", [
+        f("xs: Seq[ℤ]", "ℕ", "fold (n: ℕ ≔ 8) (k ∈ indices(xs)) { n + 2 }", ("[0, 0]", "ret 12"), contract=FAILS + "; post result = 8 + 2 × (∑(j ∈ indices(xs)) 1)"),
+        f("xs: Seq[ℤ]", "ℕ", "fold (n: ℕ ≔ 8) (k ∈ indices(xs)) { n + 3 }", contract=FAILS + "; post result = 8 + 2 × (∑(j ∈ indices(xs)) 1)", want="reject"),
+        f("xs: Seq[ℤ]", "ℕ", "fold (n: ℕ ≔ 0) (k ∈ indices(xs)) { if n = k ∧ xs[k] = 0 then n + 1 else n }", ("[0, 7, 0]", "ret 1"),
+          contract=FAILS + "; post ∀j ∈ indices(xs). j < result ⇒ xs[j] = 0; post result ∈ indices(xs) ⇒ xs[result] ≠ 0"),
+        f("xs: Seq[ℤ]", "ℕ", "{\n    let (a: ℕ, _: ℕ) ≔ fold (l: ℕ ≔ 0, r: ℕ ≔ 0) (i ∈ indices(xs)) { (r + 1, l) }\n    a\n}", ("[5, 5, 5]", "ret 2"),
+          contract=FAILS + "; post (∑(j ∈ indices(xs)) 1) ≤ 2 × result; post 2 × result ≤ (∑(j ∈ indices(xs)) 1) + 1")]),
+    ("08§3", "反復 fold の値についての証明（提案）", [
+        f("n: ℤ", "ℤ", "n", more="fn all(rows: Seq[Text]): Text\n    failed ⇔ false\n≔ fold (t: Text ≔ \"\") (i ∈ indices(rows)) { t ++ rows[i] ++ \";\" }\nproof p(rows: Seq[Text], c: Text)\n    post all([]) = \"\"\n    post all(rows ++ [c]) = all(rows) ++ c ++ \";\"\n{\n    assert true\n}\n"),
+        f("n: ℤ", "ℤ", "n", more="fn all(rows: Seq[Text]): Text\n    failed ⇔ false\n≔ fold (t: Text ≔ \"\") (i ∈ indices(rows)) { t ++ rows[i] ++ \";\" }\nproof p(rows: Seq[Text], c: Text)\n    post all(rows ++ [c]) = c ++ all(rows)\n{\n    assert true\n}\n", want="reject")]),
     # 見つけた不足。通るまで未完成と表示される。
     ("05§4", "別の値の同じ計算項目を使う計算項目", [
         f("n: ℤ", "ℤ", "R { t ≔ N(R { t ≔ N(R { t ≔ L }) }) }.size", ("1", "ret 2"), types="type T ≔ L | N(R)\nrecord R {\n    t: T\n    size ≔ count(t)\n}\n",
@@ -665,7 +687,7 @@ FEATURES = [
         ({'m.spec.wh': 'fn f(n: ℤ): ℤ\n    failed ⇔ false\n', 'm.wh': 'type K ≔ A | B(fn(x: ℤ): ℤ\n    failed ⇔ false)\nimpl fn f(n: ℤ): ℤ {\n    let k: K ≔ if n > 2 then B(x ↦ x + n) else A\n    match k {\n        A ↦ 0\n        B(g) ↦ g(n)\n    }\n}\n'}, (('3', 'ret 6'), ('1', 'ret 0')), 'accept'),
         ({'m.spec.wh': 'fn f(n: ℤ): ℤ\n    failed ⇔ false\n', 'm.wh': 'type K[T] ≔ A | B(T)\nimpl fn f(n: ℤ): ℤ {\n    let k: K[fn(x: ℤ): ℤ\n    failed ⇔ false] ≔ if n > 2 then B(x ↦ x + n) else A\n    match k {\n        A ↦ 0\n        B(g) ↦ g(n)\n    }\n}\n'}, (('3', 'ret 6'), ('1', 'ret 0')), 'accept'),
         ({'m.spec.wh': 'fn f(n: ℤ): ℤ\n    failed ⇔ false\n', 'm.wh': 'record R[T] {\n    v: T\n    n: ℤ\n}\nimpl fn f(n: ℤ): ℤ {\n    let r: R[fn(x: ℤ): ℤ\n        failed ⇔ false] ≔ R { v ≔ x ↦ x + n, n ≔ 2 }\n    r.v(r.n)\n}\n'}, (('3', 'ret 5'),), 'accept'),
-        ({'m.spec.wh': 'fn f(n: ℤ): ℤ\n    failed ⇔ false\n', 'm.wh': 'impl fn f(n: ℤ): ℤ ≔ all([x ↦ x + 1, up, x ↦ x × n], n)\nfn up(n: ℤ): ℤ\n    failed ⇔ false\n≔ n + 1\nfn all(gs: Seq[fn(x: ℤ): ℤ\n    failed ⇔ false], n: ℤ): ℤ\n    failed ⇔ false\n≔ fold(gs, n, (a, g) ↦ g(a))\nfn fold[A, B](xs: Seq[A], z: B, k: fn(x: B, y: A): B\n    failed ⇔ false): B\n    failed ⇔ false\n≔ fold2(xs, 0, z, k)\nfn fold2[A, B](xs: Seq[A], i: ℕ, z: B, k: fn(x: B, y: A): B\n    failed ⇔ false): B\n    failed ⇔ false\n≔ if i ∈ indices(xs) then fold2(xs, i + 1, k(z, xs[i]), k) else z\n'}, (('3', 'ret 15'),), 'accept'),
+        ({'m.spec.wh': 'fn f(n: ℤ): ℤ\n    failed ⇔ false\n', 'm.wh': 'impl fn f(n: ℤ): ℤ ≔ all([x ↦ x + 1, up, x ↦ x × n], n)\nfn up(n: ℤ): ℤ\n    failed ⇔ false\n≔ n + 1\nfn all(gs: Seq[fn(x: ℤ): ℤ\n    failed ⇔ false], n: ℤ): ℤ\n    failed ⇔ false\n≔ foldl(gs, n, (a, g) ↦ g(a))\nfn foldl[A, B](xs: Seq[A], z: B, k: fn(x: B, y: A): B\n    failed ⇔ false): B\n    failed ⇔ false\n≔ fold2(xs, 0, z, k)\nfn fold2[A, B](xs: Seq[A], i: ℕ, z: B, k: fn(x: B, y: A): B\n    failed ⇔ false): B\n    failed ⇔ false\n≔ if i ∈ indices(xs) then fold2(xs, i + 1, k(z, xs[i]), k) else z\n'}, (('3', 'ret 15'),), 'accept'),
         ({'m.spec.wh': 'fn f(n: ℤ): ℤ\n    failed ⇔ false\n', 'm.wh': 'impl fn f(n: ℤ): ℤ {\n    let (a: ℤ, g: fn(x: ℤ): ℤ\n    failed ⇔ false) ≔ if n > 0 then (1, x ↦ x + n) else (2, x ↦ x − n)\n    g(a)\n}\n'}, (('3', 'ret 4'), ('-3', 'ret 5')), 'accept'),
         ({'m.spec.wh': 'fn f(n: ℤ): ℤ\n    failed ⇔ false\n', 'm.wh': 'impl fn f(n: ℤ): ℤ {\n    let (a: ℤ, g: fn(x: ℤ): ℤ\n    failed ⇔ false) ≔ mk(n)\n    g(a)\n}\nfn mk(n: ℤ): (ℤ, fn(x: ℤ): ℤ\n    failed ⇔ false)\n    failed ⇔ false\n≔ (n, x ↦ x + n)\n'}, (('3', 'ret 6'), ('-3', 'ret -6')), 'accept'),
         ({'m.spec.wh': 'fn f(n: ℤ): ℤ\n    failed ⇔ false\n', 'm.wh': 'record P {\n    k: fn(x: ℤ): ℤ\n        failed ⇔ false\n    ks: Seq[fn(x: ℤ): ℤ\n        failed ⇔ false]\n    ms: ℤ ⇀ (fn(x: ℤ): ℤ\n        failed ⇔ false)\n}\nimpl fn f(n: ℤ): ℤ {\n    let p: P ≔ P { k ≔ x ↦ x + 1, ks ≔ [x ↦ x + 2, x ↦ x + 3], ms ≔ {1 ↦ (x ↦ x)} }\n    let q: P ≔ p with { k ≔ x ↦ x × n, ks[1] ≔ x ↦ x − n, ms[1] ≔ x ↦ x + 100 }\n    q.k(2) + q.ks[0](0) + q.ks[1](0) + q.ms[1](5)\n}\n'}, (('3', 'ret 110'),), 'accept'),

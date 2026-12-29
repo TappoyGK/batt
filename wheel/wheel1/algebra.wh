@@ -22,7 +22,7 @@ impl fn baseOf(definitions: Seq[scope.Definition], functions: Seq[code.Function]
 }
 
 fn claimed(xs: Seq[code.Claim], b: Base): Base
-≔ seqs.fold(xs, b, (b, x) ↦ withClaim(b, x))
+≔ fold (b: Base ≔ b) (i ∈ indices(xs)) { withClaim(b, xs[i]) }
 
 fn withClaim(b: Base, x: code.Claim): Base
 {
@@ -149,12 +149,12 @@ impl fn following(b: Base, env: Env, x: code.Step): Env {
     stepped(b, env, x, 0) or env
 }
 
-fn steppedFrom(b: Base, env: Env, xs: Seq[code.Step], i: ℕ, depth: ℕ): Env or none
+fn steppedFrom(b: Base, env: Env, xs: Seq[code.Step], depth: ℕ): Env or none
 {
-    if i ∉ indices(xs) then env
-    else
+    fold (env: Env ≔ env) (i ∈ indices(xs)) {
         let more: Env ≔ stepped(b, env, xs[i], depth)?
-        steppedFrom(b, more, xs, i + 1, depth)
+        more
+    }
 }
 
 // 検査や途中の出口のように、値の計算だけではない命令は none。
@@ -163,13 +163,13 @@ fn stepped(b: Base, env: Env, x: code.Step, depth: ℕ): Env or none
     match x {
         code.Set(slot, a) ↦ bound(env, slot.id, termOf(b, env, a))
         code.Pick(slot, a, yes, no) ↦
-            let y: Env ≔ steppedFrom(b, env, yes.steps, 0, depth)?
-            let n: Env ≔ steppedFrom(b, atNext(env, y.next), no.steps, 0, depth)?
+            let y: Env ≔ steppedFrom(b, env, yes.steps, depth)?
+            let n: Env ≔ steppedFrom(b, atNext(env, y.next), no.steps, depth)?
             bound(atNext(env, n.next), slot.id, chosen(givenBy(slot.ty), termOf(b, env, a), termOf(b, y, yes.value), termOf(b, n, no.value)))
         code.Loop(slot, kind, ty, a, item, inner, xs) ↦
             let own: code.Slot ≔ code.Slot { id ≔ env.next, ty ≔ item.ty }
             let start: Env ≔ bound(atNext(env, env.next + 1), item.id, leafOf(own.id))
-            let y: Env ≔ steppedFrom(b, start, inner, 0, depth)?
+            let y: Env ≔ steppedFrom(b, start, inner, depth)?
             bound(atNext(env, y.next), slot.id, gathered(b, kind, ty, slot.ty, own, termOf(b, env, a), termsOf(b, y, xs)))
         code.Call(slot, target, types, _, xs) ↦
             let i: ℕ ≔ functionAt(b.functions, target, types, 0)
@@ -203,12 +203,13 @@ record Ended {
 
 fn ended(b: Base, env: Env, x: code.Block, ty: names.Term, depth: ℕ): Ended or none
 {
-    let y: Env ≔ steppedFrom(b, env, x.steps, 0, depth)?
+    let y: Env ≔ steppedFrom(b, env, x.steps, depth)?
     match x.end {
         code.Return(n) ↦
             let t: Term ≔ known(y, n)?
             Ended { term ≔ t, next ≔ y.next }
         code.Again(_, _) ↦ none
+        code.Next(_) ↦ none
         code.Branch(c, yes, no) ↦
             let p: Ended ≔ ended(b, y, yes, ty, depth)?
             let q: Ended ≔ ended(b, atNext(y, p.next), no, ty, depth)?

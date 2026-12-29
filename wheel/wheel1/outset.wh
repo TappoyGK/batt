@@ -9,7 +9,7 @@ impl fn plain(f: code.Function): code.Block {
     let s: code.Side ≔ acceptOf(f)
     let id: ℕ ≔ higher(walk.topOf(s.steps), topOfSlots(f.params, 0)) + 1
     code.Block {
-        steps ≔ stagesOf(s) ++ [code.Call(code.Slot { id ≔ id, ty ≔ f.returns }, f.at, f.args, positions(f.entities), argumentsFrom(f.params, givenOf(f), 0, []))]
+        steps ≔ stagesOf(s) ++ [code.Call(code.Slot { id ≔ id, ty ≔ f.returns }, f.at, f.args, positions(f.entities), argumentsFrom(f.params, givenOf(f), []))]
         end ≔ code.Return(id)
     }
 }
@@ -27,10 +27,11 @@ fn acceptOf(f: code.Function): code.Side
     if 0 ∈ indices(f.accepts) then f.accepts[0] else code.Side { steps ≔ [], value ≔ code.Truth(true) }
 }
 
-fn argumentsFrom(xs: Seq[code.Slot], given: Seq[ℕ], i: ℕ, out: Seq[code.Value]): Seq[code.Value]
+fn argumentsFrom(xs: Seq[code.Slot], given: Seq[ℕ], out: Seq[code.Value]): Seq[code.Value]
 {
-    if i ∉ indices(xs) then out
-    else argumentsFrom(xs, given, i + 1, out ++ [if isIn(given, i) then code.Given(code.Variable(xs[i].id)) else code.Variable(xs[i].id)])
+    fold (out: Seq[code.Value] ≔ out) (i ∈ indices(xs)) {
+        out ++ [if isIn(given, i) then code.Given(code.Variable(xs[i].id)) else code.Variable(xs[i].id)]
+    }
 }
 
 fn isIn(xs: Seq[ℕ], n: ℕ): Bool
@@ -42,7 +43,7 @@ fn higher(a: ℕ, b: ℕ): ℕ
 }
 
 fn topOfSlots(xs: Seq[code.Slot], out: ℕ): ℕ
-≔ seqs.fold(xs, out, (out, x) ↦ higher(out, x.id))
+≔ fold (out: ℕ ≔ out) (i ∈ indices(xs)) { higher(out, xs[i].id) }
 
 // 条件
 
@@ -57,7 +58,7 @@ fn conditionsOf(x: code.Value): Seq[code.Value]
 
 fn stagesOf(s: code.Side): Seq[code.Step]
 {
-    if ¬allDefine(s.steps) then s.steps ++ [code.Refuse(s.value)] else stagesFrom(s.steps, conditionsOf(s.value), 0, [], [])
+    if ¬allDefine(s.steps) then s.steps ++ [code.Refuse(s.value)] else stagesFrom(s.steps, conditionsOf(s.value), [], [])
 }
 
 // どの命令も、一つの変数を決めるだけか
@@ -65,12 +66,13 @@ fn allDefine(xs: Seq[code.Step]): Bool
 ≔ ¬seqs.any(xs, x ↦ walk.definedBy(x) = 0)
 
 // 条件ごとに、まだ動かしていない必要な命令と、断る命令を並べる。done は動かした命令の番号。
-fn stagesFrom(steps: Seq[code.Step], all: Seq[code.Value], i: ℕ, done: Seq[ℕ], out: Seq[code.Step]): Seq[code.Step]
+fn stagesFrom(steps: Seq[code.Step], all: Seq[code.Value], done: Seq[ℕ], out: Seq[code.Step]): Seq[code.Step]
 {
-    if i ∉ indices(all) then out
-    else
+    let (_: Seq[ℕ], out: Seq[code.Step]) ≔ fold (done: Seq[ℕ] ≔ done, out: Seq[code.Step] ≔ out) (i ∈ indices(all)) {
         let some: Seq[ℕ] ≔ neededFor(steps, code.Refuse(all[i]), done)
-        stagesFrom(steps, all, i + 1, done ++ some, out ++ taken(steps, some, []) ++ [code.Refuse(all[i])])
+        (done ++ some, out ++ taken(steps, some, []) ++ [code.Refuse(all[i])])
+    }
+    out
 }
 
 fn countOf(xs: Seq[code.Step], i: ℕ): ℕ
@@ -107,10 +109,11 @@ fn anyUses(xs: Seq[code.Step], id: ℕ): Bool
 
 fn taken(steps: Seq[code.Step], at: Seq[ℕ], out: Seq[code.Step]): Seq[code.Step]
 {
-    seqs.fold(at, out, (out, x) ↦
+    fold (out: Seq[code.Step] ≔ out) (i ∈ indices(at)) {
+        let x: ℕ ≔ at[i]
         if x ∉ indices(steps) then out
         else out ++ [steps[x]]
-    )
+    }
 }
 
 // 呼び出し先を開く
@@ -128,6 +131,7 @@ fn allStraight(xs: Seq[code.Step], i: ℕ): Bool
     if i ∉ indices(xs) then true
     else match xs[i] {
         code.Leave(_, _) ↦ false
+        code.Fold(_, _, _, _, _, _, _) ↦ false
         code.Take(_, _, absent) ↦ 0 ∉ indices(absent) ∧ allStraight(xs, i + 1)
         _ ↦ allStraight(xs, i + 1)
     }
@@ -178,12 +182,13 @@ fn ungiven(x: code.Value): code.Value
 
 fn topOfValues(xs: Seq[code.Value], out: ℕ): ℕ
 {
-    seqs.fold(xs, out, (out, x) ↦
+    fold (out: ℕ ≔ out) (i ∈ indices(xs)) {
+        let x: code.Value ≔ xs[i]
         match ungiven(x) {
             code.Variable(n) ↦ higher(out, n)
             _ ↦ out
         }
-    )
+    }
 }
 
 // 仮引数を実引数で置き換える。変数でない実引数は、先に変数に入れる。
@@ -220,7 +225,7 @@ impl fn joined(definitions: Seq[scope.Definition], functions: Seq[code.Function]
                 let j: ℕ ≔ movedFrom(Checks { definitions ≔ definitions, steps ≔ s.steps, all ≔ all, range ≔ r.range, root ≔ if own then rootOf(a) else 0 }, valueCount(all, 0))
                 if j ∉ indices(all) then none
                 else
-                    let start: Moved ≔ Moved { ahead ≔ stagesFrom(s.steps, values(all, 0, j, []), 0, [], []), within ≔ [], done ≔ stagedBy(s.steps, all, j, 0, []) }
+                    let start: Moved ≔ Moved { ahead ≔ stagesFrom(s.steps, values(all, 0, j, []), [], []), within ≔ [], done ≔ stagedBy(s.steps, all, j, 0, []) }
                     let m: Moved ≔ moving(s.steps, all, r, j, start)
                     let rows: code.Rows ≔ r with { steps ≔ m.within ++ r.steps }
                     code.Block {

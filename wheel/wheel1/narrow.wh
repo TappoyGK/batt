@@ -39,11 +39,12 @@ impl fn fitted(p: meaning.Program): meaning.Program {
 // 外から受け取った引数は、調べ終わるまで型に属すると限らないので、accepts と outset は変えない。
 fn functionsFrom(all: Seq[scope.Definition], xs: Seq[code.Function], out: Seq[code.Function]): Seq[code.Function]
 {
-    seqs.fold(xs, out, (out, x) ↦
+    fold (out: Seq[code.Function] ≔ out) (i ∈ indices(xs)) {
+        let x: code.Function ≔ xs[i]
         let f: code.Function ≔ x
         let env: Env ≔ Env { definitions ≔ all, known ≔ [], declared ≔ declaredFrom(f.known, []) }
         out ++ [f with { body ≔ block(env, f.body), owned ≔ ownedFrom(env, f.owned) }]
-    )
+    }
 }
 
 fn ownedFrom(env: Env, xs: Seq[code.Owned]): Seq[code.Owned]
@@ -51,12 +52,13 @@ fn ownedFrom(env: Env, xs: Seq[code.Owned]): Seq[code.Owned]
 
 fn declaredFrom(xs: Seq[code.Claim], out: Seq[Declared]): Seq[Declared]
 {
-    seqs.fold(xs, out, (out, y) ↦
+    fold (out: Seq[Declared] ≔ out) (i ∈ indices(xs)) {
+        let y: code.Claim ≔ xs[i]
         match y {
             code.Declared(x, ty) ↦ out ++ [Declared { value ≔ x, ty ≔ ty }]
             _ ↦ out
         }
-    )
+    }
 }
 
 fn typeIn(xs: Seq[Declared], x: code.Value, i: ℕ): names.Term or none
@@ -160,7 +162,7 @@ fn valuesFrom(env: Env, xs: Seq[code.Value]): Seq[code.Value]
 
 fn block(env: Env, b: code.Block): code.Block
 {
-    let x: Stepped ≔ stepsFrom(env, b.steps, 0, [])
+    let x: Stepped ≔ stepsFrom(env, b.steps, [])
     code.Block { steps ≔ x.steps, end ≔ ending(x.env, b.end) }
 }
 
@@ -170,6 +172,7 @@ fn ending(env: Env, x: code.End): code.End
         code.Return(_) ↦ x
         code.Again(entities, xs) ↦ code.Again(entities, valuesFrom(env, xs))
         code.Branch(a, yes, no) ↦ code.Branch(value(env, a), block(env, yes), block(env, no))
+        code.Next(xs) ↦ code.Next(valuesFrom(env, xs))
     }
 }
 
@@ -178,14 +181,16 @@ fn blocksFrom(env: Env, xs: Seq[code.Block]): Seq[code.Block]
 
 fn side(env: Env, x: code.Side): code.Side
 {
-    let y: Stepped ≔ stepsFrom(env, x.steps, 0, [])
+    let y: Stepped ≔ stepsFrom(env, x.steps, [])
     code.Side { steps ≔ y.steps, value ≔ value(y.env, x.value) }
 }
 
-fn stepsFrom(env: Env, xs: Seq[code.Step], i: ℕ, out: Seq[code.Step]): Stepped
+fn stepsFrom(env: Env, xs: Seq[code.Step], out: Seq[code.Step]): Stepped
 {
-    if i ∉ indices(xs) then Stepped { env ≔ env, steps ≔ out }
-    else stepsFrom(following(env, xs[i]), xs, i + 1, out ++ [step(env, xs[i])])
+    let (env: Env, out: Seq[code.Step]) ≔ fold (env: Env ≔ env, out: Seq[code.Step] ≔ out) (i ∈ indices(xs)) {
+        (following(env, xs[i]), out ++ [step(env, xs[i])])
+    }
+    Stepped { env ≔ env, steps ≔ out }
 }
 
 fn following(env: Env, x: code.Step): Env
@@ -218,8 +223,10 @@ fn step(env: Env, x: code.Step): code.Step
         code.Loop(slot, kind, ty, a, item, inner, xs) ↦
             // 列の長さは、番地の幅を超えない。
             let more: Env ≔ if isPositions(a) then knowing(env, item.id, span.between(0, 281474976710655)) else env
-            let y: Stepped ≔ stepsFrom(more, inner, 0, [])
+            let y: Stepped ≔ stepsFrom(more, inner, [])
             code.Loop(slot, kind, ty, value(env, a), item, y.steps, valuesFrom(y.env, xs))
+        code.Fold(slot, states, starts, ty, a, item, b) ↦
+            code.Fold(slot, states, valuesFrom(env, starts), ty, value(env, a), item, block(knowing(env, item.id, span.between(0, 281474976710655)), b))
         code.Refuse(a) ↦ code.Refuse(value(env, a))
         code.Keep(n, kind, a, place) ↦ code.Keep(n, kind, value(env, a), place)
         code.Here(_, _) ↦ x

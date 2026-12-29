@@ -25,7 +25,7 @@ fn missing(p: Input, i: ℕ, expected: Text): Parse
 
 // , で区切った一つ以上の並びに置けるもの
 type Item ≔ Expression | Entry | NameOnly | PatternItem | TypedItem | Annotation
-    | Parameter | InputItem | GenericItem | Permission | Access | ActualItem
+    | Parameter | InputItem | GenericItem | Permission | Access | ActualItem | StateItem
 
 fn series(p: Input, item: Item, i: ℕ): Parse
 

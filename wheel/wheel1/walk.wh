@@ -112,6 +112,7 @@ impl fn stepUses(x: code.Step, id: ℕ): Bool {
         code.Make(_, a, given) ↦ valueUses(a, id) ∨ anyValue(given, id)
         code.Require(_, a, _, exits) ↦ valueUses(a, id) ∨ anyNumber(exits, id)
         code.Loop(_, _, _, a, _, inner, xs) ↦ valueUses(a, id) ∨ anyStep(inner, 0, id) ∨ anyValue(xs, id)
+        code.Fold(_, _, starts, _, a, _, b) ↦ anyValue(starts, id) ∨ valueUses(a, id) ∨ laterUses(b, 0, id)
         code.Refuse(a) ↦ valueUses(a, id)
         code.Keep(n, _, a, _) ↦ n = id ∨ valueUses(a, id)
         code.Here(_, _) ↦ false
@@ -149,6 +150,7 @@ impl fn laterUses(b: code.Block, from: ℕ, id: ℕ): Bool {
         code.Return(n) ↦ n = id
         code.Again(_, xs) ↦ anyValue(xs, id)
         code.Branch(a, yes, no) ↦ valueUses(a, id) ∨ laterUses(yes, 0, id) ∨ laterUses(no, 0, id)
+        code.Next(xs) ↦ anyValue(xs, id)
     }
 }
 
@@ -161,6 +163,7 @@ impl fn definedBy(x: code.Step): ℕ {
         code.Take(_, slot, _) ↦ slot.id
         code.Make(slot, _, _) ↦ slot.id
         code.Loop(slot, _, _, _, _, _, _) ↦ slot.id
+        code.Fold(slot, _, _, _, _, _, _) ↦ slot.id
         code.Here(id, _) ↦ id
         code.Tally(slot, _) ↦ slot.id
         code.Spread(slot, _, _, _, _) ↦ slot.id
@@ -201,6 +204,8 @@ fn swapStep(x: code.Step, old: code.Value, new: code.Value): code.Step
         code.Require(ty, a, place, exits) ↦ code.Require(ty, swap(a, old, new), place, exits)
         code.Loop(slot, kind, ty, a, item, inner, xs) ↦
             code.Loop(slot, kind, ty, swap(a, old, new), item, swapSteps(inner, old, new), swapValues(xs, old, new))
+        code.Fold(slot, states, starts, ty, a, item, b) ↦
+            code.Fold(slot, states, swapValues(starts, old, new), ty, swap(a, old, new), item, swapBlock(b, old, new))
         code.Refuse(a) ↦ code.Refuse(swap(a, old, new))
         code.Keep(n, kind, a, place) ↦ code.Keep(n, kind, swap(a, old, new), place)
         code.Here(_, _) ↦ x
@@ -235,6 +240,7 @@ fn swapEnd(x: code.End, old: code.Value, new: code.Value): code.End
         code.Return(n) ↦ code.Return(n)
         code.Again(entities, xs) ↦ code.Again(entities, swapValues(xs, old, new))
         code.Branch(a, yes, no) ↦ code.Branch(swap(a, old, new), swapBlock(yes, old, new), swapBlock(no, old, new))
+        code.Next(xs) ↦ code.Next(swapValues(xs, old, new))
     }
 }
 
@@ -250,7 +256,10 @@ impl fn topOf(xs: Seq[code.Step]): ℕ {
 }
 
 fn topFrom(xs: Seq[code.Step], out: ℕ): ℕ
-≔ seqs.fold(xs, out, (out, x) ↦ higher(out, higher(definedBy(x), topInside(x))))
+≔ fold (out: ℕ ≔ out) (k ∈ indices(xs)) {
+    let x: code.Step ≔ xs[k]
+    higher(out, higher(definedBy(x), topInside(x)))
+}
 
 fn topInside(x: code.Step): ℕ
 {
@@ -259,6 +268,7 @@ fn topInside(x: code.Step): ℕ
         code.Leave(_, b) ↦ topOfBlock(b)
         code.Take(_, _, absent) ↦ topBlocks(absent, 0)
         code.Loop(_, _, _, _, item, inner, _) ↦ higher(item.id, topOf(inner))
+        code.Fold(_, states, _, _, _, item, b) ↦ fold (out: ℕ ≔ higher(item.id, topOfBlock(b))) (i ∈ indices(states)) { higher(out, states[i].id) }
         code.Tally(_, r) ↦ higher(r.item.id, higher(topOf(r.steps), topOf(r.inner)))
         code.Spread(_, _, _, _, r) ↦ higher(r.item.id, higher(topOf(r.steps), topOf(r.inner)))
         _ ↦ 0
@@ -266,7 +276,7 @@ fn topInside(x: code.Step): ℕ
 }
 
 fn topBlocks(xs: Seq[code.Block], out: ℕ): ℕ
-≔ seqs.fold(xs, out, (out, x) ↦ higher(out, topOfBlock(x)))
+≔ fold (out: ℕ ≔ out) (i ∈ indices(xs)) { higher(out, topOfBlock(xs[i])) }
 
 impl fn topOfBlock(b: code.Block): ℕ {
     let n: ℕ ≔ topOf(b.steps)
@@ -346,7 +356,7 @@ fn valuesFrom(r: Renaming, xs: Seq[code.Value]): Seq[code.Value]
 fn numbersFrom(r: Renaming, xs: Seq[ℕ]): Seq[ℕ]
 {
     let start: Seq[ℕ] ≔ []
-    seqs.fold(xs, start, (out, x) ↦ out ++ [moved(r, x)])
+    fold (out: Seq[ℕ] ≔ start) (i ∈ indices(xs)) { out ++ [moved(r, xs[i])] }
 }
 
 fn stepsOf(r: Renaming, xs: Seq[code.Step]): Seq[code.Step]
@@ -365,6 +375,8 @@ fn stepOf(r: Renaming, x: code.Step): code.Step
         code.Require(ty, a, place, exits) ↦ code.Require(ty, valueOf(r, a), place, numbersFrom(r, exits))
         code.Loop(slot, kind, ty, a, item, inner, xs) ↦
             code.Loop(slotOf(r, slot), kind, ty, valueOf(r, a), slotOf(r, item), stepsOf(r, inner), valuesFrom(r, xs))
+        code.Fold(slot, states, starts, ty, a, item, b) ↦
+            code.Fold(slotOf(r, slot), seqs.map(states, y ↦ slotOf(r, y)), valuesFrom(r, starts), ty, valueOf(r, a), slotOf(r, item), renamed(b, r))
         code.Refuse(a) ↦ code.Refuse(valueOf(r, a))
         code.Keep(n, kind, a, place) ↦ code.Keep(moved(r, n), kind, valueOf(r, a), place)
         code.Here(n, place) ↦ code.Here(moved(r, n), place)
@@ -399,5 +411,6 @@ fn endOf(r: Renaming, x: code.End): code.End
         code.Return(n) ↦ code.Return(moved(r, n))
         code.Again(entities, xs) ↦ code.Again(entities, valuesFrom(r, xs))
         code.Branch(a, yes, no) ↦ code.Branch(valueOf(r, a), renamed(yes, r), renamed(no, r))
+        code.Next(xs) ↦ code.Next(valuesFrom(r, xs))
     }
 }

@@ -52,6 +52,7 @@ type Kind ≔
     | ChooseValue(Pattern)                // if let の右辺、二つの本体
     | MatchOf(Seq[Pattern])               // 対象、各枝の本体
     | Converts(Seq[Pattern], Seq[Pattern])    // 呼び出し、値のある失敗の各枝、値のない失敗の枝。枝の本体は fail の出口
+    | FoldOf(Pattern)                     // 反復。初期値、範囲、一段の本体。Declared で状態の型と名前を持ち、添字の番号がその後に続く
     | BodyOf                              // LetOf の並びと ExitOf
     | LetOf(Pattern, Bool)                // Bool は ? の有無
     | ExitOf(tree.Way)                    // none なら parts は空

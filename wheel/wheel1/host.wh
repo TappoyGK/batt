@@ -122,7 +122,9 @@ fn unsought(x: meaning.Sought): Answer
         meaning.Lost(problem) ↦ stopped(problem)
         meaning.Several(xs) ↦ Answer {
             status ≔ 2, out ≔ ""
-            err ≔ seqs.fold(xs, "error: write the type arguments and the types of the arguments of one of these functions:\n", (out, x) ↦ out ++ "  " ++ calledAs(x) ++ "\n")
+            err ≔ fold (out: Text ≔ "error: write the type arguments and the types of the arguments of one of these functions:\n") (i ∈ indices(xs)) {
+                out ++ "  " ++ calledAs(xs[i]) ++ "\n"
+            }
         }
         _ ↦ Answer { status ≔ 2, out ≔ "", err ≔ "error: no function with that name and a body\n" }
     }
@@ -135,7 +137,7 @@ fn calledAs(x: meaning.Candidate): Text
 }
 
 fn listed(xs: Seq[names.Term]): Text
-≔ seqs.fold(xs, "", (out, x) ↦ out ++ (if out = "" then "" else ", ") ++ report.shown(x))
+≔ fold (out: Text ≔ "") (i ∈ indices(xs)) { out ++ (if out = "" then "" else ", ") ++ report.shown(xs[i]) }
 
 fn written(x: emit.Emitted): Answer
 {
@@ -176,7 +178,10 @@ impl fn meaning(paths: Seq[source.Byte], contents: Seq[Seq[source.Byte]], roots:
 
 // 必要だった式と証明の結論を、書いてある行で示す。
 fn quoted(files: Seq[package.File], places: Seq[names.Place]): Text
-≔ seqs.fold(places, "", (out, x) ↦ out ++ "  " ++ x.file ++ ":" ++ spelling.decimal(x.at.line) ++ ": " ++ lineAt(files, x) ++ "\n")
+≔ fold (out: Text ≔ "") (i ∈ indices(places)) {
+    let x: names.Place ≔ places[i]
+    out ++ "  " ++ x.file ++ ":" ++ spelling.decimal(x.at.line) ++ ": " ++ lineAt(files, x) ++ "\n"
+}
 
 fn lineAt(files: Seq[package.File], x: names.Place): Text
 {

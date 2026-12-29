@@ -46,7 +46,7 @@ def checks(wheel):
     for name in ("types", "pairing", "parser", "lexer"):
         out[f"{name} safe"] = one(name, wheel, *SAFE)
         out[f"{name} -O0"] = one(name, wheel, "-O0")
-    for name in ("search", "descent", "game", "proofs", "endings", "effects", "transactions", "border", "births", "rationals", "memory"):
+    for name in ("search", "descent", "game", "proofs", "endings", "effects", "transactions", "fold", "border", "births", "rationals", "memory"):
         out[name] = one(name, wheel)
     # 呼び出しのたびにメモリを片付け、返した所を塗りつぶす
     for name in ("meaning", "types", "pairing", "parser", "lexer"):

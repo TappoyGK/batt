@@ -22,9 +22,9 @@ fn place(path: Text, at: source.Pos): names.Place
 
 impl fn open(files: Seq[File], roots: Seq[Text]): Opened {
     let Files(found) ≔ load(files, needs(roots), 0, [])?
-    let Files(linked) ≔ link(found, 0, [])?
-    let Symbols(symbols) ≔ symbolsFrom(linked, 0, [])?
-    let Operations(operations) ≔ operationsFrom(linked, symbols, 0, [])?
+    let Files(linked) ≔ link(found, [])?
+    let Symbols(symbols) ≔ symbolsFrom(linked, [])?
+    let Operations(operations) ≔ operationsFrom(linked, symbols, [])?
     Ready(Package { files ≔ linked, symbols ≔ symbols, operations ≔ operations })
 }
 
@@ -57,19 +57,20 @@ fn roleOf(path: Text): parser.Role
 }
 
 // m.wh と m.wh/part.wh の m
-fn stem(path: Text, i: ℕ, out: Text): Text
+fn stem(path: Text, out: Text): Text
 {
-    if i ∉ indices(path) then out
-    else if path[i] = "/"[0] then out
-    else if restIs(path, i, ".wh", 0) then out
-    else if i + 3 ∈ indices(path) ∧ path[i] = "."[0] ∧ path[i + 1] = "w"[0] ∧ path[i + 2] = "h"[0] ∧ path[i + 3] = "/"[0]
-        then out
-    else stem(path, i + 1, out ++ [path[i]])
+    fold (out: Text ≔ out) (i ∈ indices(path)) {
+        if path[i] = "/"[0] then ret out
+        else if restIs(path, i, ".wh", 0) then ret out
+        else if i + 3 ∈ indices(path) ∧ path[i] = "."[0] ∧ path[i + 1] = "w"[0] ∧ path[i + 2] = "h"[0] ∧ path[i + 3] = "/"[0]
+            then ret out
+        else out ++ [path[i]]
+    }
 }
 
 fn moduleOf(path: Text, role: parser.Role, platform: Text): Text
 {
-    if role = parser.Implementation then stem(path, 0, "") ++ ".spec.wh"
+    if role = parser.Implementation then stem(path, "") ++ ".spec.wh"
     else if role = parser.Entry then platform ++ ".platform.wh"
     else path
 }
@@ -128,27 +129,28 @@ fn arranged(files: Seq[File], path: Text, unit: parser.Unit): Opened
     let module: Text ≔ moduleOf(path, role, platform)
     let above: Seq[Need] ≔ if platform = "" then [] else [Need { path ≔ platform ++ ".platform.wh", source ≔ start }]
     let header: Seq[Need] ≔ if role = parser.Implementation then [Need { path ≔ module, source ≔ start }] else []
-    let Aliases(aliases, more) ≔ imports(files, path, role, unit.imports, 0, [], above ++ header)?
+    let Aliases(aliases, more) ≔ imports(files, path, role, unit.imports, [], above ++ header)?
     Read(Loaded {
         path ≔ path, role ≔ role, module ≔ module, platform ≔ platform, aliases ≔ aliases, unit ≔ unit
     }, more)
 }
 
-fn imports(files: Seq[File], path: Text, role: parser.Role, uses: Seq[parser.Import], i: ℕ, out: Seq[Alias], more: Seq[Need]): Opened
+fn imports(files: Seq[File], path: Text, role: parser.Role, uses: Seq[parser.Import], out: Seq[Alias], more: Seq[Need]): Opened
 {
-    if i ∉ indices(uses) then Aliases(out, more)
-    else
+    let (out: Seq[Alias], more: Seq[Need]) ≔ fold (out: Seq[Alias] ≔ out, more: Seq[Need] ≔ more) (i ∈ indices(uses)) {
         let name: Text ≔ uses[i].module.spelling
         let alias: Text ≔ uses[i].alias.spelling
         let at: names.Place ≔ place(path, uses[i].module.start)
         let effectful: Bool ≔ role = parser.Platform ∧ hasFile(files, name ++ ".effect.wh")
         let lasting: Bool ≔ role = parser.Platform ∧ hasFile(files, name ++ ".tx.wh")
         let target: Text ≔ name ++ (if effectful then ".effect.wh" else if lasting then ".tx.wh" else ".spec.wh")
-        if (effectful ∧ lasting) ∨ ((effectful ∨ lasting) ∧ hasFile(files, name ++ ".spec.wh")) then wrong(names.AmbiguousUse, name, at)
-        else if let _: Text ≔ targetIn(out, alias, 0) then wrong(names.Duplicate, alias, place(path, uses[i].alias.start))
-        else imports(files, path, role, uses, i + 1, out ++ [Alias { name ≔ alias, target ≔ target }], more ++ [Need {
+        if (effectful ∧ lasting) ∨ ((effectful ∨ lasting) ∧ hasFile(files, name ++ ".spec.wh")) then ret wrong(names.AmbiguousUse, name, at)
+        else if let _: Text ≔ targetIn(out, alias, 0) then ret wrong(names.Duplicate, alias, place(path, uses[i].alias.start))
+        else (out ++ [Alias { name ≔ alias, target ≔ target }], more ++ [Need {
             path ≔ target, source ≔ at
         }])
+    }
+    Aliases(out, more)
 }
 
 fn targetIn(aliases: Seq[Alias], name: Text, i: ℕ): Text or none
@@ -164,18 +166,19 @@ impl fn aliasOf(f: Loaded, name: Text): Text or none {
 
 // on と use の対応を調べ、プラットフォームが選んだエフェクトの修飾名を加える。
 
-fn link(files: Seq[Loaded], i: ℕ, out: Seq[Loaded]): Opened
+fn link(files: Seq[Loaded], out: Seq[Loaded]): Opened
 {
-    if i ∉ indices(files) then Files(out)
-    else
+    let out: Seq[Loaded] ≔ fold (out: Seq[Loaded] ≔ out) (i ∈ indices(files)) {
         let f: Loaded ≔ files[i]
         let start: names.Place ≔ place(f.path, source.start())
         if f.role = parser.Implementation ∧ f.platform ≠ "" ∧ platformOf(files, f.module) ≠ f.platform then
-            wrong(names.PlatformMismatch, f.platform, start)
-        else if ¬reaches(files, f) then wrong(names.PlatformMismatch, f.platform, start)
+            ret wrong(names.PlatformMismatch, f.platform, start)
+        else if ¬reaches(files, f) then ret wrong(names.PlatformMismatch, f.platform, start)
         else
-            let Aliases(aliases, _) ≔ effects(f.path, aliasesOf(files, f.platform), 0, f.aliases)?
-            link(files, i + 1, out ++ [f with { aliases ≔ aliases }])
+            let Aliases(aliases, _) ≔ effects(f.path, aliasesOf(files, f.platform), f.aliases)?
+            out ++ [f with { aliases ≔ aliases }]
+    }
+    Files(out)
 }
 
 fn platformOf(files: Seq[Loaded], path: Text): Text
@@ -192,31 +195,35 @@ fn aliasesOf(files: Seq[Loaded], platform: Text): Seq[Alias]
 fn reaches(files: Seq[Loaded], f: Loaded): Bool
 ≔ ¬seqs.any(f.aliases, x ↦ platformOf(files, x.target) ∉ {"", f.platform})
 
-fn effects(path: Text, given: Seq[Alias], i: ℕ, out: Seq[Alias]): Opened
+fn effects(path: Text, given: Seq[Alias], out: Seq[Alias]): Opened
 {
-    if i ∉ indices(given) then Aliases(out, [])
-    else if ¬(ends(given[i].target, ".effect.wh", 0) ∨ ends(given[i].target, ".tx.wh", 0)) then effects(path, given, i + 1, out)
-    else if let _: Text ≔ targetIn(out, given[i].name, 0) then
-        wrong(names.Duplicate, given[i].name, place(path, source.start()))
-    else effects(path, given, i + 1, out ++ [given[i]])
+    let out: Seq[Alias] ≔ fold (out: Seq[Alias] ≔ out) (i ∈ indices(given)) {
+        if ¬(ends(given[i].target, ".effect.wh", 0) ∨ ends(given[i].target, ".tx.wh", 0)) then out
+        else if let _: Text ≔ targetIn(out, given[i].name, 0) then
+            ret wrong(names.Duplicate, given[i].name, place(path, source.start()))
+        else out ++ [given[i]]
+    }
+    Aliases(out, [])
 }
 
 // 宣言した名前
 
-fn symbolsFrom(files: Seq[Loaded], i: ℕ, out: Seq[Symbol]): Opened
+fn symbolsFrom(files: Seq[Loaded], out: Seq[Symbol]): Opened
 {
-    if i ∉ indices(files) then Symbols(out)
-    else
-        let Symbols(more) ≔ declared(files[i], 0, out)?
-        symbolsFrom(files, i + 1, more)
+    let out: Seq[Symbol] ≔ fold (out: Seq[Symbol] ≔ out) (i ∈ indices(files)) {
+        let Symbols(more) ≔ declared(files[i], out)?
+        more
+    }
+    Symbols(out)
 }
 
-fn declared(f: Loaded, i: ℕ, out: Seq[Symbol]): Opened
+fn declared(f: Loaded, out: Seq[Symbol]): Opened
 {
-    if i ∉ indices(f.unit.declarations) then Symbols(out)
-    else
+    let out: Seq[Symbol] ≔ fold (out: Seq[Symbol] ≔ out) (i ∈ indices(f.unit.declarations)) {
         let Symbols(more) ≔ introduced(f, f.unit.declarations[i], out)?
-        declared(f, i + 1, more)
+        more
+    }
+    Symbols(out)
 }
 
 fn introduced(f: Loaded, d: tree.Tree, out: Seq[Symbol]): Opened
@@ -228,7 +235,7 @@ fn introduced(f: Loaded, d: tree.Tree, out: Seq[Symbol]): Opened
         tree.Lasting(name, _) ↦ joined(out, symbol(f, names.TypeName, name, LastingType))
         tree.DataType(name, _, tree.Variants(cases)) ↦
             let Symbols(more) ≔ joined(out, symbol(f, names.TypeName, name, Data))?
-            casesFrom(f, cases, 0, more)
+            casesFrom(f, cases, more)
         tree.DataType(name, _, _) ↦ joined(out, symbol(f, names.TypeName, name, Data))
         // impl と入口は新しい名前を作らない。
         tree.Routine(head, tree.Leaf(t), _, _, _) ↦
@@ -256,12 +263,13 @@ fn joined(out: Seq[Symbol], x: Symbol): Opened
 fn rival(all: Seq[Symbol], x: Symbol): Symbol or none
 ≔ seqs.first(all, y ↦ y.name = x.name ∧ y.space = x.space ∧ y.module = x.module ∧ ¬(y.category = x.category ∧ x.category ∈ {Function, Proof}))
 
-fn casesFrom(f: Loaded, cases: Seq[tree.Tree], i: ℕ, out: Seq[Symbol]): Opened
+fn casesFrom(f: Loaded, cases: Seq[tree.Tree], out: Seq[Symbol]): Opened
 {
-    if i ∉ indices(cases) then Symbols(out)
-    else
+    let out: Seq[Symbol] ≔ fold (out: Seq[Symbol] ≔ out) (i ∈ indices(cases)) {
         let Symbols(more) ≔ caseOf(f, cases[i], out)?
-        casesFrom(f, cases, i + 1, more)
+        more
+    }
+    Symbols(out)
 }
 
 fn caseOf(f: Loaded, x: tree.Tree, out: Seq[Symbol]): Opened
@@ -275,20 +283,22 @@ fn caseOf(f: Loaded, x: tree.Tree, out: Seq[Symbol]): Opened
 
 // エフェクトの操作
 
-fn operationsFrom(files: Seq[Loaded], symbols: Seq[Symbol], i: ℕ, out: Seq[Operation]): Opened
+fn operationsFrom(files: Seq[Loaded], symbols: Seq[Symbol], out: Seq[Operation]): Opened
 {
-    if i ∉ indices(files) then Operations(out)
-    else
-        let Operations(more) ≔ operationsIn(files[i], symbols, 0, out)?
-        operationsFrom(files, symbols, i + 1, more)
+    let out: Seq[Operation] ≔ fold (out: Seq[Operation] ≔ out) (i ∈ indices(files)) {
+        let Operations(more) ≔ operationsIn(files[i], symbols, out)?
+        more
+    }
+    Operations(out)
 }
 
-fn operationsIn(f: Loaded, symbols: Seq[Symbol], i: ℕ, out: Seq[Operation]): Opened
+fn operationsIn(f: Loaded, symbols: Seq[Symbol], out: Seq[Operation]): Opened
 {
-    if i ∉ indices(f.unit.declarations) then Operations(out)
-    else
+    let out: Seq[Operation] ≔ fold (out: Seq[Operation] ≔ out) (i ∈ indices(f.unit.declarations)) {
         let Operations(more) ≔ operation(f, symbols, f.unit.declarations[i], out)?
-        operationsIn(f, symbols, i + 1, more)
+        more
+    }
+    Operations(out)
 }
 
 fn operation(f: Loaded, symbols: Seq[Symbol], d: tree.Tree, out: Seq[Operation]): Opened
@@ -319,18 +329,18 @@ impl fn hasOperation(p: Package, module: Text, receiver: Text, name: Text): Bool
 // 名前を探す
 
 impl fn search(p: Package, f: Loaded, space: names.Space, module: Text, name: Text, own: Bool): Hit {
-    searchFrom(p.symbols, f, space, module, name, own ∧ f.role = parser.Implementation, 0, Absent)
+    searchFrom(p.symbols, f, space, module, name, own ∧ f.role = parser.Implementation, Absent)
 }
 
-fn searchFrom(all: Seq[Symbol], f: Loaded, space: names.Space, module: Text, name: Text, hidden: Bool, i: ℕ, last: Hit): Hit
+fn searchFrom(all: Seq[Symbol], f: Loaded, space: names.Space, module: Text, name: Text, hidden: Bool, last: Hit): Hit
 {
-    if i ∉ indices(all) then last
-    else
+    fold (last: Hit ≔ last) (i ∈ indices(all)) {
         let x: Symbol ≔ all[i]
         let found: Bool ≔ x.name = name ∧ x.space = space ∧ x.module = module ∧ (x.public ∨ hidden)
-        if ¬found then searchFrom(all, f, space, module, name, hidden, i + 1, last)
-        else if x.platform ∈ {"", f.platform} ∨ f.role = parser.Platform then Visible
-        else searchFrom(all, f, space, module, name, hidden, i + 1, Elsewhere)
+        if ¬found then last
+        else if x.platform ∈ {"", f.platform} ∨ f.role = parser.Platform then ret Visible
+        else Elsewhere
+    }
 }
 
 impl fn declares(p: Package, space: names.Space, module: Text, name: Text): Bool {

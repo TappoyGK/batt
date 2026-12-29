@@ -43,25 +43,28 @@ impl fn signed(n: ℤ): Text {
 }
 
 impl fn quoted(s: Text): Text {
-    quotedFrom(s, 0, "\"")
+    quotedFrom(s, "\"")
 }
 
-fn quotedFrom(s: Text, i: ℕ, out: Text): Text
+fn quotedFrom(s: Text, out: Text): Text
 {
-    if i ∉ indices(s) then out ++ "\""
-    else if s[i] = "\""[0] ∨ s[i] = "\\"[0] then quotedFrom(s, i + 1, out ++ "\\" ++ [s[i]])
-    else quotedFrom(s, i + 1, out ++ [s[i]])
+    let out: Text ≔ fold (out: Text ≔ out) (i ∈ indices(s)) {
+        if s[i] = "\""[0] ∨ s[i] = "\\"[0] then out ++ "\\" ++ [s[i]]
+        else out ++ [s[i]]
+    }
+    out ++ "\""
 }
 
 impl fn moduleOf(path: Text): Text {
-    stemFrom(path, 0, "")
+    stemFrom(path, "")
 }
 
-fn stemFrom(path: Text, i: ℕ, out: Text): Text
+fn stemFrom(path: Text, out: Text): Text
 {
-    if i ∉ indices(path) then out
-    else if path[i] = "."[0] then out
-    else stemFrom(path, i + 1, out ++ [path[i]])
+    fold (out: Text ≔ out) (i ∈ indices(path)) {
+        if path[i] = "."[0] then ret out
+        else out ++ [path[i]]
+    }
 }
 
 impl fn isPlain(s: Text): Bool {

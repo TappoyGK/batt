@@ -54,7 +54,7 @@ fn newline(at: source.Pos, last: source.Pos): Token
 
 // s の添字 i から最後まで読んだ位置。
 fn move(s: Text, at: source.Pos): source.Pos
-≔ seqs.fold(s, at, (at, x) ↦ source.advance(at, x))
+≔ fold (at: source.Pos ≔ at) (k ∈ indices(s)) { source.advance(at, s[k]) }
 
 // 添字 i から j の直前までを out に続ける。
 fn slice(src: Text, i: ℕ, j: ℕ, out: Text): Text
@@ -168,7 +168,7 @@ fn wordKind(kind: Kind, s: Text): Kind
 {
     if kind = Name ∧ s ∈ {
         "as", "effect", "entity", "entry", "fn", "impl", "on", "record", "type", "use",
-        "else", "fail", "false", "fresh", "if", "let", "match", "none", "or", "ret", "then", "true",
+        "else", "fail", "false", "fold", "fresh", "if", "let", "match", "none", "or", "ret", "then", "true",
         "tx", "with", "after", "before", "by", "created", "defined", "failed", "may", "post", "pre", "proof",
         "result", "trace", "assert"
     } then Keyword else kind

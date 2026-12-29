@@ -7,6 +7,8 @@ wheel1 の実装から、仕様か設計側の例だけでは決められなか�
 | 1 | レコードの項目の列をたどる再帰を、停止の自動判定に含めるか | 例の行う再帰は、証明を書かなければ拒否する |
 | 2 | `scan` の `post` に、行の番号が変わらないことを加えるか | `readValue` を根拠不足で拒否する |
 | 3 | 次の三つの診断を `coverage.md` のどこに分類するか | 設計側の `check_coverage.py` が不合格になる |
+| 4 | 列を畳む関数 `seqs.fold` の名前をどうするか | `fold` を予約語にしたので、`seqs.reduce` に変えた |
+| 5 | 状態のない反復をどう書くか | `_: Bool ≔ true` のような使わない状態を書けば通る |
 
 ## 1 レコードの項目の列をたどる再帰
 
@@ -32,3 +34,11 @@ wheel1 が新しく出すようになった診断である。どれも、示す�
 - `a map from every value of a type whose values cannot be counted`：値を数え上げられない型の、すべての値をキーに持つ写像かを決められない。
 - `that this call in a contract does not fail`：契約の中の呼び出しが異常終了しないと示せない。
 - `that this call in a contract gives a value`：契約の中の呼び出しが `none` でない値を返すと示せない。
+
+## 4 `seqs.fold` の名前
+
+[反復の提案](../design/proposals/declarative-control.md)に従って `fold` を予約語にすると、`seqs.fold` という名前は使えない。wheel1 では `seqs.reduce` に変えた。`seqs` を標準の部品にするなら、この名前でよいかを決めてほしい。
+
+## 5 状態のない反復
+
+最初に見つかった位置で `ret` するだけの反復や、操作を順に呼ぶだけの反復には、状態がない。wheel1 のソースには、このために残した末尾再帰が 84 か所ある。状態の括弧を省けるようにするか、別の書き方にするかを決めてほしい。

@@ -14,7 +14,7 @@ fn arranged(role: Role, tokens: Seq[lexer.Token]): Parsed
 {
     let start: source.Pos ≔ source.start()
     let nothing: lexer.Token ≔ lexer.Token { kind ≔ lexer.End, spelling ≔ "", start ≔ start, end ≔ 0 }
-    let joined: phrase.Input ≔ phrase.input(joinLines(tokens, 0, []), lastFrom(tokens, 0, nothing))
+    let joined: phrase.Input ≔ phrase.input(joinLines(tokens, []), lastFrom(tokens, 0, nothing))
     let all: phrase.Input ≔ phrase.input(tokens, nothing)
     let bad: ℕ ≔ badDot(all, 0)
     if bad ∈ indices(tokens) then Unexpected("a dot next to its name, or a space after it", tokens[bad])
@@ -39,11 +39,12 @@ fn badDot(p: phrase.Input, i: ℕ): ℕ
 }
 
 // 仕様 02 第1節。式が続く改行を除く。
-fn joinLines(tokens: Seq[lexer.Token], i: ℕ, out: Seq[lexer.Token]): Seq[lexer.Token]
+fn joinLines(tokens: Seq[lexer.Token], out: Seq[lexer.Token]): Seq[lexer.Token]
 {
-    if i ∉ indices(tokens) then out
-    else if tokens[i].kind = lexer.Newline ∧ goesOn(tokens, i) then joinLines(tokens, i + 1, out)
-    else joinLines(tokens, i + 1, out ++ [tokens[i]])
+    fold (out: Seq[lexer.Token] ≔ out) (i ∈ indices(tokens)) {
+        if tokens[i].kind = lexer.Newline ∧ goesOn(tokens, i) then out
+        else out ++ [tokens[i]]
+    }
 }
 
 fn goesOn(tokens: Seq[lexer.Token], i: ℕ): Bool

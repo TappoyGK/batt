@@ -69,17 +69,18 @@ fn isNamed(t: names.Term): Bool
 // 作用の列と値の列を分けて返す。
 fn arguments(k: Known, effects: Seq[names.Term], values: Seq[names.Term]): Shaped
 {
-    let Many(xs) ≔ argumentsFrom(k, effects, 0, [])?
-    let Many(ys) ≔ argumentsFrom(Known { all ≔ k.all, assigned ≔ k.assigned ++ xs }, values, 0, [])?
+    let Many(xs) ≔ argumentsFrom(k, effects, [])?
+    let Many(ys) ≔ argumentsFrom(Known { all ≔ k.all, assigned ≔ k.assigned ++ xs }, values, [])?
     Many([names.Node("", xs), names.Node("", ys)])
 }
 
-fn argumentsFrom(k: Known, items: Seq[names.Term], i: ℕ, out: Seq[names.Term]): Shaped
+fn argumentsFrom(k: Known, items: Seq[names.Term], out: Seq[names.Term]): Shaped
 {
-    if i ∉ indices(items) then Many(out)
-    else
+    let (_: Known, out: Seq[names.Term]) ≔ fold (k: Known ≔ k, out: Seq[names.Term] ≔ out) (i ∈ indices(items)) {
         let One(x) ≔ shape(k, items[i], [])?
-        argumentsFrom(Known { all ≔ k.all, assigned ≔ k.assigned ++ [x] }, items, i + 1, out ++ [x])
+        (Known { all ≔ k.all, assigned ≔ k.assigned ++ [x] }, out ++ [x])
+    }
+    Many(out)
 }
 
 fn seenIn(xs: Seq[names.Term], x: names.Term): Bool
@@ -137,7 +138,7 @@ fn nodeShape(k: Known, t: names.Term, tag: Text, xs: Seq[names.Term], seen: Seq[
     else if tag = "call" ∧ 1 ∈ indices(xs) ∧ xs[0] = names.Word("indices") then One(names.Word("ℤ"))
     else if tag = "call" ∧ 1 ∈ indices(xs) ∧ xs[0] = names.Word("dom") then keys(k, xs[1])
     else
-        let Many(ys) ≔ shapes(k, xs, 0, seen, [])?
+        let Many(ys) ≔ shapes(k, xs, seen, [])?
         One(names.Node(if tag = "→" then "⇀" else tag, ys))
 }
 
@@ -153,12 +154,13 @@ fn aliasOf(k: Known, t: names.Term): names.Term
 fn isAlias(k: Known, t: names.Term): Bool
 ≔ ¬names.same(aliasOf(k, t), t)
 
-fn shapes(k: Known, xs: Seq[names.Term], i: ℕ, seen: Seq[names.Term], out: Seq[names.Term]): Shaped
+fn shapes(k: Known, xs: Seq[names.Term], seen: Seq[names.Term], out: Seq[names.Term]): Shaped
 {
-    if i ∉ indices(xs) then Many(out)
-    else
+    let out: Seq[names.Term] ≔ fold (out: Seq[names.Term] ≔ out) (i ∈ indices(xs)) {
         let One(x) ≔ shape(k, xs[i], seen)?
-        shapes(k, xs, i + 1, seen, out ++ [x])
+        out ++ [x]
+    }
+    Many(out)
 }
 
 // 受け取る関数では、入力と結果の型を残す。or none、作用、契約は区別に使わない。
@@ -283,7 +285,7 @@ fn roomAfter(t: names.Term, left: ℕ): ℕ
 {
     if left = 0 then 0
     else match t {
-        names.Node(_, xs) ↦ seqs.fold(xs, left − 1, (n, x) ↦ roomAfter(x, n))
+        names.Node(_, xs) ↦ fold (n: ℕ ≔ left − 1) (i ∈ indices(xs)) { roomAfter(xs[i], n) }
         _ ↦ left − 1
     }
 }
