@@ -52,3 +52,17 @@ fn uses(e: Expr): Set[Use]
         Binary(_, a, b) ↦ uses(a) ∪ uses(b)
         _ ↦ ∅
     })
+
+proof usesValue(e: Expr)
+    post uses(e)↓
+    post uses(e) = (match e {
+        Ref(u) ↦ {u}
+        Binary(_, a, b) ↦ uses(a) ∪ uses(b)
+        _ ↦ ∅
+    })
+
+// 等式の両辺で Line の値が必要になる。Blank と Invalid も正常に渡す値に含む。
+proof readValue(row: ℕ, src: Text)
+    pre row > 0
+    post read(row, src)↓
+    post read(row, src) = read(row, src)

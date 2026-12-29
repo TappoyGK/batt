@@ -14,7 +14,8 @@ record Token {
     site: Site
 }
 
-type Scan ≔ Tokens(Seq[Token], Token) | Illegal(Site, Char)
+type EndToken ≔ { t ∈ Token | t.tag = End ∧ t.text = "" }
+type Scan ≔ Tokens(Seq[Token], EndToken) | Illegal(Site, Char)
 type Parse ≔ Parsed(Expr, ℕ) | ExpectedAt(Site, Text)
 
 fn digit(c: Char): Bool
@@ -33,6 +34,8 @@ fn letter(c: Char): Bool
 
 fn word(src: Text, i: ℕ, tag: Tag): Text
     failed ⇔ false
+    post i ∈ indices(src) ∧ (digit(src[i]) ∨ (tag = Name ∧ letter(src[i]))) ⇒ len(result) > 0
+    post i ≤ len(src) ⇒ i + len(result) ≤ len(src)
 {
     if i ∉ indices(src) then []
     else if digit(src[i]) ∨ (tag = Name ∧ letter(src[i]))
@@ -56,17 +59,22 @@ fn scan(row: ℕ, src: Text, i: ℕ, out: Seq[Token]): Scan
 
 record Input {
     tokens: Seq[Token]
-    end: Token
+    end: EndToken
 }
 
 fn peek(t: Input, i: ℕ): Token
     failed ⇔ false
+    post result = (if i ∈ indices(t.tokens) then t.tokens[i] else t.end)
 {
     if i ∈ indices(t.tokens) then t.tokens[i] else t.end
 }
 
 fn atom(t: Input, i: ℕ): Parse
     failed ⇔ false
+    post match result {
+        Parsed(_, j) ↦ i < j
+        ExpectedAt(_, _) ↦ true
+    }
 {
     let x: Token ≔ peek(t, i)
     if x.tag = Name then Parsed(Ref(Use { name ≔ x.text, site ≔ x.site }), i + 1)
@@ -80,6 +88,10 @@ fn atom(t: Input, i: ℕ): Parse
 
 fn chain(t: Input, left: Expr, i: ℕ, minimum: ℕ): Parse
     failed ⇔ false
+    post match result {
+        Parsed(_, j) ↦ i ≤ j
+        ExpectedAt(_, _) ↦ true
+    }
 {
     let s: Text ≔ peek(t, i).text
     let level: ℕ ≔ if s = "*" then 2 else if s ∈ {"+", "-"} then 1 else 0
@@ -92,6 +104,10 @@ fn chain(t: Input, left: Expr, i: ℕ, minimum: ℕ): Parse
 
 fn expr(t: Input, i: ℕ, minimum: ℕ): Parse
     failed ⇔ false
+    post match result {
+        Parsed(_, j) ↦ i < j
+        ExpectedAt(_, _) ↦ true
+    }
 {
     let Parsed(left, j) ≔ atom(t, i)?
     chain(t, left, j, minimum)
@@ -138,5 +154,29 @@ impl fn uses(e: Expr): Set[Use] {
         Ref(u) ↦ {u}
         Binary(_, a, b) ↦ uses(a) ∪ uses(b)
         _ ↦ ∅
+    }
+}
+
+impl proof usesValue(e: Expr) {
+    match e {
+        Binary(_, a, _) ↦ usesValue(a)
+        Ref(u) ↦ assert uses(e) = {u}
+        _ ↦ assert uses(e) = ∅
+    }
+    match e {
+        Binary(_, _, b) ↦ usesValue(b)
+        _ ↦ assert uses(e)↓
+    }
+}
+
+impl proof readValue(row: ℕ, src: Text) {
+    lenValue(src)
+    match scan(row, src, 0, []) {
+        Illegal(p, _) ↦ assert p.row = row ∧ 1 ≤ p.column ∧ p.column ≤ len(src)
+        Tokens(ts, end) ↦ match declaration(Input { tokens ≔ ts, end ≔ end }) {
+            Blank ↦ assert ∀i ∈ indices(src). src[i] ∈ {Code(9), Code(32)}
+            Invalid(p, _) ↦ assert p.row = row ∧ 1 ≤ p.column ∧ p.column ≤ len(src) + 1
+            Valid(d) ↦ usesValue(d.body)
+        }
     }
 }

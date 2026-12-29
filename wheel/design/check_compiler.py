@@ -6,6 +6,8 @@ from pathlib import Path
 
 from check_diagnostics import Problem
 from check_modules import InvalidModule, check_imports, check_module, load_module, read_entry
+from check_names import provide, public, source_files
+from contracts import resolved
 from examples.compiler.model import BODY, HEADER, ROOT, Compiler
 
 
@@ -159,6 +161,84 @@ def check_contract():
     print("contract: implementation-only input z disagrees, matching spec and shadowing OK")
 
 
+def check_syntax_proofs():
+    """仕様08の自動適用に必要な形と前提を照合する。証明の真偽は処理系が検査する。"""
+    module = "syntax.spec.wh"
+    files = source_files(ROOT)
+    header = files[module].read_text()
+
+    def claims(source):
+        # 利用側には二枚のヘッダーしか渡さない。
+        pkg = public({"compiler.spec.wh": HEADER, module: source}, "compiler.spec.wh")
+        found = {}
+        for d in pkg.units[module].declarations:
+            if d.kind != "proof":
+                continue
+            where = f"{module}:{d.line}"
+            sig = pkg.signatures[where]
+            clauses = resolved(pkg, where)
+            posts = [expr for kind, expr in clauses if kind == "post"]
+            for name in ("uses", "read"):
+                call = ("call", ("value", module, name), *(("local", i) for i in range(len(sig.values))))
+                if ("↓", call) not in posts:
+                    continue
+                fn = pkg.select(module, name, sig.values)
+                if sig.values != pkg.signatures[fn].values:
+                    continue
+                contract = resolved(pkg, fn)
+                pre = [expr for kind, expr in contract if kind == "pre"]
+                # check は i ∈ indices(rows) で i + 1 を渡す。先頭行は 1 になる。
+                if pre != ([(">", ("local", 0), "0")] if name == "read" else []):
+                    continue
+                if pre != [expr for kind, expr in clauses if kind == "pre"]:
+                    continue
+                if ("failed", "false") not in contract or pkg.signatures[fn].returns[0][0] == "or":
+                    continue
+                equations = [term[2] for term in posts if term[:2] == ("=", call)]
+                if equations:
+                    found[name] = (where, fn, equations)
+        return found
+
+    available = claims(header)
+    assert set(available) == {"uses", "read"}
+    provider = provide({module: header, "syntax.wh": files["syntax.wh"]})
+    for proof, fn, _ in available.values():
+        assert proof in provider.pairs and fn in provider.pairs
+    # uses の等式が実際に返す式と同じで、左右両方の子が帰納の対象になる。
+    proof, fn, equations = available["uses"]
+    _, (_, body) = resolved(provider, provider.pairs[fn])
+    assert body in equations and ("post", ("=", "result", body)) in resolved(provider, fn)
+    _, *steps = resolved(provider, provider.pairs[proof])
+    children = set()
+    for _, subject, *branches in steps:
+        assert subject == ("local", 0)
+        for _, pattern, action in branches:
+            if pattern[:2] == ("case", ("value", module, "Binary")):
+                assert action == ("proof", ("proof", module, "usesValue"), ("local", 1))
+                children.add(pattern[2:].index(("bind", 0)))
+    assert children == {1, 2}  # Binary(op, left, right)
+
+    def branch(tree, case):
+        tag, _, *arms = tree
+        assert tag == "match"
+        action, = (action for _, pattern, action in arms
+                   if pattern[:2] == ("case", ("value", module, case)))
+        return action
+
+    # read の有効な宣言では、その宣言の本文に対して uses の証明を使う。
+    read, _, _ = available["read"]
+    steps = resolved(provider, provider.pairs[read])
+    valid = branch(branch(steps[-1], "Tokens"), "Valid")
+    assert valid == ("proof", ("proof", module, "usesValue"), (".", ("local", 4), "body"))
+    for name, call in (("uses", "uses(e)"), ("read", "read(row, src)")):
+        # 不等号への変更なら右辺が複数行でも文法を保って等式の欠落を試せる。
+        for old, new in ((f"post {call}↓", ""), (f"post {call} =", f"post {call} ≠")):
+            assert set(claims(header.replace(old, new))) == set(available) - {name}
+    assert set(claims(header.replace("pre row > 0\n    post read", "pre row > 1\n    post read"))) == {"uses"}
+    assert set(claims(header.replace("pre row > 0", "pre row > 1"))) == {"uses"}
+    print("syntax: public uses/read value claims, both children, missing conclusions and stronger pre OK")
+
+
 def check_sources():
     for name in ("syntax", "compiler"):
         load_module(ROOT, name)
@@ -211,6 +291,7 @@ def main():
     args = parser.parse_args()
     if not args.versions:
         check_sources()
+        check_syntax_proofs()
         check_contract()
         check_examples()
         check_edits()
