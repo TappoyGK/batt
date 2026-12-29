@@ -1,6 +1,6 @@
 # 通常の effect を使う人とコンパイラの分担
 
-[wheel/design/spec/09-effects.md](../../spec/09-effects.md) のファイル読み取り例を使う。**アプリ作者が `openFile` を実装し、プラットフォーム作者が呼ぶ。エフェクト作者が `readFile` を実装し、アプリ作者が呼ぶ。** C との接続方法は初版への提案である。
+[wheel/design/spec/09-effects.md](../../spec/09-effects.md) のファイル読み取り例を使う。**アプリ作者が `openFile` を実装し、プラットフォーム作者が呼ぶ。エフェクト作者が `readFile` を実装し、アプリ作者が呼ぶ。** このページは[初版の C 境界仕様](../../spec/c-interface.md)の適用例。ここに置いたヘッダーと C ファイルは読み取り例の試作用である。
 
 ## 作者が書くもの
 

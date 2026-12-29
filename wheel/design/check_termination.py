@@ -1,10 +1,15 @@
 """第13章の停止の規則。本文の決まった形から呼び出しごとの大きさを取り出す。"""
 
+import argparse
 from collections import Counter
 from graphlib import CycleError, TopologicalSorter
 from itertools import combinations, permutations, product
+from pathlib import Path
 import re
+import subprocess
+import tempfile
 
+from check_arithmetic import negate, sub, witness as counterexample
 from check_names import EXAMPLES, provide, public
 from check_notation import BLOCK
 from check_review import document
@@ -75,7 +80,7 @@ def decreases(chosen, calls):
     return True
 
 
-def witness(params, calls, *, needed=(), known=(), bounds=None):
+def witness(params, calls, *, needed=(), known=(), bounds=None, positions=None):
     """再帰する一組の関数を受け取る。検査済みの外側の停止条件だけを仮定する。"""
     if not set(needed) <= set(known):
         return None
@@ -84,7 +89,10 @@ def witness(params, calls, *, needed=(), known=(), bounds=None):
         # Set[u] の x では、要素数 x と残りの数 (u, x) から一方だけを選ぶ。
         upper = (bounds or {}).get(fn, {})
         for names in combinations(params[fn], width):
-            yield from product(*[(x, (upper[x], x)) if x in upper else (x,) for x in names])
+            yield from product(*[
+                (x, (upper[x], x)) if x in upper else
+                (x, *(("remaining", xs, x) for xs in (positions or {}).get(fn, {}).get(x, ())))
+                for x in names])
 
     # 一対一の対応を求めるので、組の中で選ぶ引数の個数は共通。
     for width in range(1, min(map(len, params.values())) + 1):
@@ -94,6 +102,88 @@ def witness(params, calls, *, needed=(), known=(), bounds=None):
             if decreases(chosen, calls):
                 return chosen
     return None
+
+
+def entails(rows, result):
+    """整数の一次不等式。反例がない場合だけ使う。"""
+    return counterexample([*rows, negate(result)]) is None
+
+
+def integer_relation(name, entry, branch, old, new):
+    facts = [*entry, *branch]
+    if entails(entry, old) and entails(facts, new) and entails(facts, sub(old, new)):
+        return name, entails(facts, negate(sub(new, old)))
+    return None
+
+
+def position_relation(xs, name, facts, length, next_length, i, j):
+    # 残りの位置数。現在の添字だけが範囲内ならよい。
+    if not all(entails(facts, r) for r in
+               (sub(length, next_length), sub(next_length, length), sub(j, i))):
+        return None
+    strict = all(entails(facts, r) for r in (i, negate(sub(i, length)), negate(sub(i, j))))
+    return ("remaining", xs, name), strict
+
+
+def numbers():
+    chapter = document("13-proofs")
+    assert "if n = 0 then 0 else down(n − 1)" in chapter
+    assert "if i ∉ indices(xs) then i else scan(xs, i + 1)" in chapter
+    # (定数, n の係数)。入口で自然数、分岐で n ≠ 0。
+    n = (0, 1)
+    positive = (-1, 1)
+    def down(delta, entry=(n,), branch=(positive,)):
+        relation = integer_relation("n", entry, branch, n, (delta, 1))
+        return witness({"down": ("n",)}, [("down", "down", {"n": relation})])
+
+    assert down(-1) and down(-2, branch=((-2, 1),))
+    assert not down(-2) and not down(-1, branch=()) and not down(-1, entry=())
+    assert not down(0) and not down(1)
+    # (定数, i, L, 次の列の長さ)。同じ長さは両向きに調べる。
+    i, length, other = (0, 1, 0, 0), (0, 0, 1, 0), (0, 0, 0, 1)
+    inside = (i, negate(sub(i, length)))
+    equal = (sub(length, other), sub(other, length))
+    def edge(delta, facts=inside, size=length, source="scan", target="scan", origin="xs"):
+        fact = position_relation(origin, "i", facts, length, size, i, (delta, 1, 0, 0))
+        return source, target, {("remaining", "xs", "i"): fact}
+
+    def scan(*edges):
+        names = {f for e in edges for f in e[:2]}
+        return witness({f: ("xs", "ys", "i") for f in names}, edges,
+                       positions={f: {"i": ("xs", "ys")} for f in names})
+
+    assert scan(edge(1)) and scan(edge(7)) and scan(edge(1, inside + equal, other))
+    assert not scan(edge(1, size=other)) and not scan(edge(1, size=(1, 0, 1, 0)))
+    assert not scan(edge(1, facts=(i,))) and not scan(edge(0)) and not scan(edge(-1))
+    assert not scan(edge(1), edge(0)) and not scan(edge(1, origin="ys"))
+    assert scan(edge(0, target="step"), edge(1, source="step"))
+    assert not scan(edge(0, target="step"), edge(0, source="step"))
+    print("termination: natural descent, remaining positions, guards and mutual calls")
+
+
+def compare(compiler):
+    """同じ下書きから本体を取り、作者による帰納の手順を一つも置かない。"""
+    example, = (x for x in BLOCK.findall(document("13-proofs")) if x.startswith("fn down("))
+    functions = example.strip().split("\n\n")
+    assert len(functions) == 2
+    failed = 0
+    for source, args, variant in zip(functions, ("n", "xs, i"), ("down(n)", "scan(xs ++ [1], i + 1)")):
+        signature, body = source.split("\n≔\n")
+        name, params = re.match(r"fn (\w+)\((.*)\): ℕ", signature).groups()
+        decl = f"{signature}\nproof stops({params})\n    post {name}({args})↓\n"
+        for expected, expr in [(0, body), (1, body.split("else ")[0] + "else " + variant)]:
+            with tempfile.TemporaryDirectory() as folder:
+                d = Path(folder)
+                (d / "m.spec.wh").write_text(decl)
+                (d / "m.wh").write_text(f"impl fn {name}({params}): ℕ ≔ {expr.strip()}\n"
+                                         f"impl proof stops({params}) {{\n    assert true\n}}\n")
+                result = subprocess.run([compiler, "check", d], capture_output=True, text=True, timeout=10)
+                if result.returncode != expected:
+                    failed += 1
+                    print(expr.strip(), "expected", ("accept", "reject")[expected],
+                          "got", result.returncode, (result.stderr or result.stdout).strip())
+    print(f"termination: {4 - failed}/4 matched, {failed} differences")
+    return bool(failed)
 
 
 def sequences():
@@ -229,6 +319,12 @@ def mutual():
 if __name__ == "__main__":
     if not __debug__:
         raise SystemExit("Run without -O so that assertions are checked.")
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--compiler", type=Path)
+    args = parser.parse_args()
+    numbers()
     sequences()
     callbacks()
     mutual()
+    if args.compiler:
+        raise SystemExit(compare(args.compiler.resolve()))

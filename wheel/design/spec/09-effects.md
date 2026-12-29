@@ -51,7 +51,7 @@ let reply: ledger.Reply ≔ tx db as s { fees.transfer!(s; t) }
 
 [wheel/design/examples/platform/fs.effect.wh](../examples/platform/fs.effect.wh) の `readFile` には `or none` も出口の契約もない。`Data`、`NotFound`、`ReadError` のどれを渡しても、正常終了と異常終了の両方があり得る。プラットフォームは実体を初期化して入口に渡す。入口から受け取った値は、実体を破棄した後も使える。操作の許可は実体や結果の寿命を表さない。
 
-[wheel/design/proposals/effects/README.md](../proposals/effects/README.md) に、C で実体を渡す場合の各作者とコンパイラの分担案を示す。入口と外部操作で `ℚ` を渡すときは[有理数の受け渡し](../proposals/effects/README.md#有理数の受け渡し)に従う。試作による検査は [wheel/design/proposals/effects/prototype.md](../proposals/effects/prototype.md) に記録した。
+入口と通常の外部操作を C に接続するときは [wheel/design/spec/c-interface.md](c-interface.md) に従う。公開宣言から決める型、引数の順、出口、違反、結果の寿命を定める。[ファイルの読み取り例](../proposals/effects/README.md)と[試作の検査記録](../proposals/effects/prototype.md)は適用例である。
 
 ## 3　呼び出しと上限の検査
 
@@ -69,6 +69,8 @@ let reply: ledger.Reply ≔ tx db as s { fees.transfer!(s; t) }
 一つの `tx(…)` の全項は**同じ開始前の仮引数**を指す。同じ型の a と b に同じ実体を割り当てても `tx(a!debit, b!credit)` は宣言位置で拒否する。`tx(db!debit), tx(db!credit)` では、出金と入金を一つにまとめられない。`s!recordWithFee(t)` が手数料を取る根拠と金額はメソッドの契約にある。
 
 ### 呼び出せる位置
+
+取引内で関数値を呼ぶ場合も、関数型の作用上限を実引数の位置に合わせて具体化してから第5項の組を作る。例えば `!E` が `!{s!debit}` に決まればそのメソッドを数える。`!E` が未確定で、許されるすべての具体化について同じ取引への操作と `fresh` だけに収まることを示せなければ、その呼び出しを拒否する。未確定の上限を空とみなさない。
 
 開始中の引数が一つあれば取引内に限る。通常の外部操作と取引開始は取引外に限る。この二条件の両方を必要とする宣言を拒否する。関数の呼び出しを介しても別の取引を開始できない。開始中の引数がなく、上限が空または `fresh` だけなら、内外の両方で[失敗の伝播と出口](07-evaluation.md#先に伝播する失敗)が型と公開契約に合うことを要求する。
 

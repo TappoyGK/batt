@@ -52,7 +52,7 @@
 | --- | --- |
 | wheel1 の起動 | wheel0 で wheel1 一式をコンパイルし、生成した C を Clang でビルドする。できた wheel1 が[最初の三例](conformance/README.md#最初に比較する三つの書き方)を処理し、宣言の不一致も拒否する |
 | セルフホスト | 同じ wheel1 のソースを wheel1 自身で再ビルドし、世代を進めても生成した C 一式と適合結果が一致する。通常の変更と再ビルドに wheel0 を必要としない |
-| 初版の通常の作用 | wheel1 が `allowedRead` と `missingPermission` を判定し、[ファイル表示の例](examples/platform/)でプラットフォームから入口を呼び、アプリが受け取った実体で外部操作を行える。C 側との接続と寿命の判定案は [wheel/design/proposals/effects/README.md](proposals/effects/README.md) に示す |
+| 初版の通常の作用 | wheel1 が `allowedRead` と `missingPermission` を判定し、[ファイル表示の例](examples/platform/)でプラットフォームから入口を呼び、アプリが受け取った実体で外部操作を行える。型と寿命は [C 境界仕様](spec/c-interface.md)、実装と確認範囲は[照合表](coverage.md)に従って確認する |
 | 実用性 | セルフホストした処理系で[適合例、実用例と手書き版との比較](#実用性の完成条件)を通す |
 
 通常の作用の条件は wheel1 に実装する。wheel0 に同じ機能を追加する必要はない。`transactionBounds` と `transaction` は初版の後に扱う。

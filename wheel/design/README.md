@@ -16,7 +16,7 @@
 
 [第4段階の最初の対象](roadmap.md#第4段階の最初の対象)として、[中間言語と最適化の設計案](ir.md)をまとめた。下の `impact` から弾を一度ずつ読むループを導き、手書き C と比較する。公開宣言に基づく所属検査と四つの出口についても、最適化で意味が変わらないことを調べる。**実装は [wheel/wheel1/README.md](../wheel1/README.md) から始める。**
 
-初版の通常の `effect` は [wheel/design/proposals/effects/README.md](proposals/effects/README.md) で検討する。ファイルを開く入口から実際の読み取りまでを示し、操作の許可、実体と結果の寿命、出口を区別して調べる。
+初版の通常の `effect` には [C 境界仕様](spec/c-interface.md)を適用する。[ファイルの読み取り例](proposals/effects/README.md)で各作者の分担を示す。[仕様と処理系の照合表](coverage.md)で未対応の理由と判定根拠を引ける。
 
 [記法一覧](notation.md) に、草案、公開仕様、実装、証明で共通に使う記号をまとめた。定義には `≔`、等しさには `=`、必要十分条件には `⇔` を使う。
 

@@ -165,6 +165,27 @@ def updates():
     print("with: pre-state, subset check, unselected keys, invalid right-hand side")
 
 
+def sequence_updates():
+    assert "v with { data[i ∈ indices(v.data)] ≔ v.data[1 − i] }" in document("spec/07-evaluation")
+
+    def replace(xs, order, rhs):
+        if any(i not in range(len(xs)) for i in order):
+            return TRAP
+        changed = stage(order, lambda i: rhs(xs, i))
+        if changed in (TRAP, LOOP):
+            return changed
+        return tuple(changed.get(i, x) for i, x in enumerate(xs))
+
+    for xs in ((2, 7), tuple("車輪"), tuple("A😀")):
+        for order in permutations(range(2)):
+            assert replace(xs, order, lambda old, i: old[1 - i]) == xs[::-1]
+        assert replace(xs, (0,), lambda old, i: old[1]) == (xs[1], xs[1])
+        for invalid in ((-1,), (0, 2), (2, 0)):
+            assert replace(xs, invalid, lambda old, i: 1 / 0) == TRAP
+        assert replace(xs, (), lambda old, i: 1 / 0) == xs
+    print("with: fixed sequence length, scalar positions and invalid targets before RHS")
+
+
 if __name__ == "__main__":
     if not __debug__:
         raise SystemExit("Run without -O so that assertions are checked.")
@@ -172,3 +193,4 @@ if __name__ == "__main__":
     total_in_tx()
     sums()
     updates()
+    sequence_updates()
