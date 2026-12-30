@@ -4,7 +4,7 @@
 
 通るソースを一度調べて保存し、字句を一つ変える、宣言を消す、足す、入れ替える、位置をずらすなどした版を両方で調べて、
 終了コード、出力、誤りの説明を比べる。emit --parts も、前の版の C を引き継いだ結果と、新しく作った結果を比べる。
-変えた版も通れば、そこからさらに元へ戻した版も調べる。無作為では当たらない変更は、FIXED に決めておく。
+変えた版も通れば、そこからさらに元へ戻した版も調べる。無作為では当たらない変更は、changes.py に決めておく。
 短い版では、規則ごとの例を 1/5 にする。題材は、規則ごとの例と、wheel1 のモジュールを参照先ごと切り出したもの。
 """
 from collections import Counter
@@ -20,6 +20,7 @@ import tempfile
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
 import amount  # noqa: E402
+from changes import CHANGES  # noqa: E402
 from features import FEATURES  # noqa: E402
 from check_parts import SHARED  # noqa: E402
 
@@ -29,25 +30,6 @@ WORD = re.compile(r'//[^\n]*|"(?:[^"\\]|\\.)*"|[^\W\d]\w*|\d+(?:\.\d+)?|[^\s\w]'
 SWAPS = ["< ≤ > ≥ = ≠", "+ −", "∧ ∨", "∈ ∉", "∀ ∃", "true false", "ℕ ℤ", "pre post", "then else", "⇒ ⇔", "∪ ∩"]
 OTHERS = {x: [y for y in row.split() if y != x] for row in SWAPS for x in row.split()}
 HEAD = re.compile(r"^(?=(?:impl )?(?:fn|proof|record|type|entity)\b)", re.M)
-# 型引数のある関数の契約は、同じファイルの反復の本体を見て示す。その本体だけが変わると、字句の変わらない関数の検査が増減し、
-# それを写した別のファイルの C も変わる。反例は小さい入力にないので、拒否にはならず検査が残る。
-LOOPED = """fn sum(xs: Seq[ℤ], i: ℕ, out: ℤ): ℤ
-≔ if i ∈ indices(xs) then sum(xs, i + 1, %s) else out
-
-impl fn g[A](x: A, xs: Seq[ℤ]): ℤ ≔ sum(xs, 0, 0)
-impl fn h[A](x: A, xs: Seq[ℤ]): ℤ ≔ g(x, xs)
-"""
-PROVEN, KEPT = LOOPED % "out + 1", LOOPED % "(if xs[i] = 1000 then −5 else out + 1)"
-
-
-def copying(name, body):
-    return {"k.spec.wh": "fn g[A](x: A, xs: Seq[ℤ]): ℤ\n    post result ≥ 0\nfn h[A](x: A, xs: Seq[ℤ]): ℤ\n", "k.wh": body,
-            "m.spec.wh": "fn f(xs: Seq[ℤ]): ℤ\n", "m.wh": f"use k\nimpl fn f(xs: Seq[ℤ]): ℤ ≔ k.{name}(true, xs)\n"}
-
-
-# 無作為な変更ではまず当たらない変更。順に変えて、前の版から引き継ぐ。どの版も通り、C は毎回変わる。
-FIXED = [(f"契約の検査を写した C {name}", [copying(name, x) for x in (PROVEN, KEPT, PROVEN)]) for name in ("g", "h")]
-
 # 調べるのに時間のかからないモジュール
 MODULES = ["descent", "sets", "seqs", "source", "lexer", "ratio", "table", "spelling", "grid", "solve"]
 
@@ -126,7 +108,7 @@ def write(folder, texts):
 
 
 def compared(d, what, first, texts):
-    """すべてを調べた答えと、d に残した前の版から決めた答えを比べる。すべてを調べた終了コードと C を返す。"""
+    """すべてを調べた答えと、d に残した前の版から決めた答えを比べる。すべてを調べた終了コード、出力、C を返す。"""
     write(d / "in", texts)
     want, got = answer(d / "in"), answer(d / "in", "--saved", d / "s")
     if want != got:
@@ -135,16 +117,17 @@ def compared(d, what, first, texts):
     whole, part = parted(d / "in", d / "new"), parted(d / "in", d / "parts")
     if whole != part:
         WRONG.append((f"{what} の C", differing(whole, part), "", first, texts))
-    return want[0], whole[3]
+    return want[0], want[1], whole[3]
 
 
-def followed(name, versions):
-    with tempfile.TemporaryDirectory() as d:
-        before = None
-        for k, texts in enumerate(versions):
-            code, c = compared(Path(d), f"{name} {k}", versions[max(0, k - 1)], texts)
-            assert code == 0 and (before is None or before["m.c"] != c["m.c"]), f"{name} {k}: 例が調べたい形になっていない"
-            before = c
+def followed(job):
+    """決まった変更を、それぞれ元の版から始めて調べる。"""
+    name, first, versions = job
+    for k, texts in enumerate(versions):
+        with tempfile.TemporaryDirectory() as d:
+            before = compared(Path(d), f"{name} 元", first, first)
+            assert before[0] == 0, f"{name}: 元の版が通らない"
+            assert before != compared(Path(d), f"{name} {k}", first, texts), f"{name} {k}: 答えも C も変わらない"
 
 
 def tried(job):
@@ -192,10 +175,9 @@ def main():
     assert all(isinstance(x[1], dict) for x in jobs)
     jobs = jobs[::5] if amount.QUICK else jobs
     jobs = [(m, closed([m]), 1, 3 if amount.QUICK else 40) for m in MODULES] + [("モジュールをまたぐ例", SHARED[0], 1, 12 if amount.QUICK else 300)] + jobs
-    for x in FIXED:
-        followed(*x)
     seen = Counter()
     with ThreadPoolExecutor(amount.CORES) as pool:
+        list(pool.map(followed, CHANGES))
         for x in pool.map(tried, jobs):
             seen += x
     if WRONG:
@@ -207,7 +189,7 @@ def main():
             print(f"{i} {name}\n  全部: {want}\n  一部: {got}"[:900])
         sys.exit(f"違い {len(WRONG)} 件。{keep}")
     assert seen["通る"] and seen["拒否"]
-    print(f"wheel1 renewal: 題材 {len(jobs)} 件、決めた変更 {len(FIXED)} 件、変えた版 {dict(seen)}、違い 0")
+    print(f"wheel1 renewal: 題材 {len(jobs)} 件、決めた変更 {sum(len(x[2]) for x in CHANGES)} 件、変えた版 {dict(seen)}、違い 0")
 
 
 if __name__ == "__main__":
