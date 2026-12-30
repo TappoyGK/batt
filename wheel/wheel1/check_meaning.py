@@ -384,8 +384,8 @@ def inputs():
     for _ in range(TYPED_CHANGES):
         files, roots = r.choice(bodies)
         out += [("typed", f, roots, None) for f in changed(r, files, "\n}\n", 1)]
-    own = {p.name: p.read_text() for p in HERE.glob("*.wh")}
-    parts = [(closure(own, p), (p,)) for p in sorted(own) if not p.endswith(".spec.wh") and len(own[p]) < 25000]
+    own = amount.texts()
+    parts = [(closure(own, p), (p,)) for p in sorted(own) if "/" not in p and not p.endswith(".spec.wh") and len(own[p]) < 25000]
     for _ in range(OWN_CHANGES):
         files, roots = r.choice(parts)
         out += [("own", f, roots, None) for f in mutate(r, files, roots[0], 1)]
@@ -411,7 +411,7 @@ def changed(r, files, end, keep=0):
 
 def run_own(program):
     """wheel1 の命令列を動かし、生成 C と同じ値になることを確かめる。"""
-    names = sorted(p.name for p in HERE.glob("*.wh"))
+    names = sorted(amount.texts())
     small = ["code.spec.wh", "names.spec.wh", "source.spec.wh", "source.wh"]
     with tempfile.TemporaryDirectory(prefix="wheel1-") as folder:
         base = Path(folder)

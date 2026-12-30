@@ -8,7 +8,9 @@
 CC = clang
 CFLAGS = -std=c23 -O2
 OUT = ../tmp/wheel
-SOURCES := $(sort $(wildcard wheel1/*.wh wheel1/*.wh/*.wh))
+# 分割した実装は、モジュールと同じ名前のフォルダに置く。フォルダ自身は除く。
+PARTED := $(patsubst %/.,%,$(wildcard wheel1/*.wh/.))
+SOURCES := $(sort $(filter-out $(PARTED),$(wildcard wheel1/*.wh)) $(wildcard wheel1/*.wh/*.wh))
 HOST = wheel1/host.c wheel1/runtime.c wheel1/search.c wheel1/app.c
 
 .PHONY: all selfhost update-bootstrap clean

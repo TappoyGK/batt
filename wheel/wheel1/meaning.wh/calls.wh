@@ -1,0 +1,268 @@
+use code
+use facts
+use generic
+use names
+use pairing
+use seqs
+use shape
+use source
+use typed
+use typing
+use walk
+
+// 呼び出し
+
+fn routineAt(all: Seq[pairing.Routine], at: names.Place): ℕ
+≔ seqs.position(all, x ↦ x.about.at = at)
+
+fn returnsOf(d: pairing.Declared): names.Term
+{
+    if 0 ∈ indices(d.signature.returned) then valueType(d.signature.returned[0]) else names.Word("")
+}
+
+fn valueType(t: names.Term): names.Term
+{
+    let xs: Seq[names.Term] ≔ shape.partsOf(t)
+    if isNode(t, "or") ∧ 0 ∈ indices(xs) then xs[0] else t
+}
+
+fn isOptional(d: pairing.Declared): Bool
+{
+    0 ∈ indices(d.signature.returned) ∧ isNode(d.signature.returned[0], "or")
+}
+
+fn call(c: Context, x: typed.Expr, target: names.Place, p: Path): Step
+{
+    let k: ℕ ≔ routineAt(c.whole.linked.routines, target)
+    if k ∉ indices(c.whole.linked.routines) ∨ k ∉ indices(c.whole.routines) then unsupported(c, "this call", x.at)
+    else if 0 ∉ indices(c.whole.linked.routines[k].about.signature.generics) then callOf(c, x, c.whole.routines[k], [], p)
+    else if let args: Seq[names.Term] ≔ generic.argumentsOf(c.whole.linked.routines[k].about, typesOf(x.parts), x.ty)
+        then
+            let Kinds(known, q) ≔ conditioned(c, c.whole.linked.routines[k].about, x.parts, args, 0, [], p)?
+            callOf(c, x, generic.routineWith(c.whole.routines[k], known), args, q)
+    else unsupported(c, "a call that does not determine a type parameter", x.at)
+}
+
+fn typesOf(xs: Seq[typed.Expr]): Seq[names.Term]
+≔ seqs.map(xs, x ↦ x.ty)
+
+// 型引数の位置にある、実引数の型
+record Evidence {
+    generic: ℕ
+    ty: names.Term
+}
+
+// 実引数に書いた型の条件を、型引数に残す。別々の条件なら、条件を外した args の型のままにする。
+fn conditioned(c: Context, d: pairing.Declared, xs: Seq[typed.Expr], args: Seq[names.Term], i: ℕ, found: Seq[Evidence], p: Path): Step
+{
+    if i ∉ indices(xs) ∨ i ∉ indices(d.signature.values) then
+        Kinds([agreed(p.known, seqs.keep(found, x ↦ x.generic = k), args[k]) | k ∈ indices(args)], p)
+    else
+        let Typed(t, q) ≔ (match xs[i].kind {
+            typed.Written(t) ↦ settle(c, t, c.locals, [], p)
+            typed.LocalValue(j) ↦ Typed(if j ∈ indices(c.locals) ∧ 0 ∈ indices(c.locals[j].limits) then c.locals[j].limits[0] else xs[i].ty, p)
+            _ ↦ Typed(xs[i].ty, p)
+        })?
+        let empty: Bool ≔ xs[i].kind = typed.SequenceOf ∧ 0 ∉ indices(xs[i].parts)
+        conditioned(c, d, xs, args, i + 1, if empty then found else found ++ evidence(c, d.signature.values[i], t), q)
+}
+
+fn agreed(f: facts.Facts, xs: Seq[Evidence], other: names.Term): names.Term
+{
+    if 0 ∉ indices(xs) then other
+    else
+        let ty: names.Term ≔ xs[0].ty
+        if seqs.all(xs, x ↦ isSameType(f, x.ty, ty)) then ty else other
+}
+
+fn evidence(c: Context, declared: names.Term, t: names.Term): Seq[Evidence]
+{
+    match declared {
+        names.Generic(k) ↦ [Evidence { generic ≔ k, ty ≔ t }]
+        names.Node(tag, xs) ↦
+            if tag = "fn" then []
+            else if let y: names.Term ≔ aliasOf(c, t) then evidence(c, declared, y)
+            else if isNode(t, tag) then evidenceFrom(c, xs, shape.partsOf(t), 0, []) else []
+        _ ↦ []
+    }
+}
+
+fn evidenceFrom(c: Context, xs: Seq[names.Term], ys: Seq[names.Term], i: ℕ, out: Seq[Evidence]): Seq[Evidence]
+{
+    if i ∉ indices(xs) ∨ i ∉ indices(ys) then out else evidenceFrom(c, xs, ys, i + 1, out ++ evidence(c, xs[i], ys[i]))
+}
+
+fn callOf(c: Context, x: typed.Expr, r: typing.Routine, args: Seq[names.Term], p: Path): Step
+{
+    let Many(xs, q) ≔ received(c, x.parts, r.about.signature.values, "argument", p, receivers(r.about.signature.effects))?
+    callWith(c, x, r.about, Contract {
+        file ≔ r.about.at.file, clauses ≔ r.clauses, backing ≔ seqs.map(x.evidence, e ↦ Backing { call ≔ x, proves ≔ e }), states ≔ []
+    }, args, xs, q)
+}
+
+// 実体の仮引数。値を持たないが、束縛の番号を先頭から使う。
+fn receivers(types: Seq[names.Term]): Seq[Got]
+≔ seqs.map(types, x ↦ entityGot(x))
+
+// 実体は値ではないので、値の番号の代わりに、使わない番号を置く。
+fn entityGot(ty: names.Term): Got
+≔ plainGot(ty, entityValue(), code.Truth(false))
+
+fn entityValue(): ℕ
+≔ 1000000000
+
+fn afterReceivers(xs: Seq[Got], types: Seq[names.Term], i: ℕ, out: Seq[Got]): Seq[Got]
+{
+    if i ∉ indices(xs) then out else afterReceivers(xs, types, i + 1, if i ∈ indices(types) then out else out ++ [xs[i]])
+}
+
+// 同じ引数で呼んでも、同じ値を渡すとは限らない。
+fn isActing(d: pairing.Declared): Bool
+{
+    1 ∈ indices(d.signature.returned) ∧ d.signature.returned[1] ≠ names.Unordered("limit", [])
+}
+
+fn wanting(p: Path, target: names.Place, args: Seq[names.Term]): Path
+{
+    if 0 ∉ indices(args) then p
+    else p with { wanted ≔ p.wanted ++ [Instance { target ≔ target, args ≔ args, sizes ≔ [] }] }
+}
+
+// 同じ引数の呼び出しが値を返したと分かっていれば、その値
+fn returned(f: facts.Facts, how: facts.How, args: Seq[ℕ]): facts.Valued
+{
+    if let v: ℕ ≔ facts.knownAs(f, how, args) then facts.Valued { value ≔ v, facts ≔ f } else facts.any(f)
+}
+
+// 途中で失敗に出会い得る関数か。取引の中では、その失敗を値として受け取らずに渡す版が要る。
+fn meetsFailure(c: Context, target: names.Place): Bool ≔ target ∈ c.whole.failing
+
+fn anyFailure(c: Context, xs: Seq[typed.Expr]): Bool
+≔ seqs.any(xs, x ↦ anyFailure(c, x.parts) ∨ (match x.kind {
+    typed.CallOf(target) ↦ mayFail(c, x) ∨ meetsFailure(c, target)
+    typed.Invokes(_, _) ↦ c.whole.risky
+    _ ↦ false
+}))
+
+record Meeting {
+    own: Set[names.Place]
+    calls: Seq[names.Place]
+    fails: Bool
+}
+
+// 失敗に出会い得る関数を、呼び出し先から呼び出し元へ、増えなくなるまで広げる。
+fn withFailing(whole: typing.Program): typing.Program
+{
+    let risky: Bool ≔ seqs.any(whole.promises, x ↦ isNode(x.ty, "fn") ∧ ¬neverFails(x.clauses, 0))
+    let first: typing.Program ≔ whole with { failing ≔ ∅, risky ≔ risky }
+    let rows: Seq[Meeting] ≔ seqs.map(seqs.keep(whole.routines, r ↦ ¬r.proves ∧ 0 ∈ indices(r.body)), r ↦ Meeting {
+        own ≔ {r.about.at} ∪ setOfPlaces(publicOf(whole.linked.pairs, r.about.at, 0))
+        calls ≔ callees(r.body, []), fails ≔ anyFailure(nowhere(first, r.about), r.body)
+    })
+    first with { failing ≔ failingFrom(rows, ∅) }
+}
+
+fn setOfPlaces(xs: Seq[names.Place]): Set[names.Place]
+≔ { xs[i] | i ∈ indices(xs) }
+
+fn failingFrom(rows: Seq[Meeting], found: Set[names.Place]): Set[names.Place]
+{
+    let more: Set[names.Place] ≔ fold (out: Set[names.Place] ≔ found) (i ∈ indices(rows)) {
+        let r: Meeting ≔ rows[i]
+        if r.own ⊆ out then out
+        else if r.fails ∨ seqs.any(r.calls, x ↦ x ∈ out) then out ∪ r.own
+        else out
+    }
+    if more = found then found else failingFrom(rows, more)
+}
+
+// 呼び出しが終われば、その契約は守られている。
+fn callWith(c: Context, x: typed.Expr, d: pairing.Declared, contract: Contract, types: Seq[names.Term], xs: Seq[Got], p: Path): Step
+{
+    let entities: Seq[ℕ] ≔ match x.kind {
+        typed.Performs(_, given) ↦ heldBy(c, given)
+        _ ↦ []
+    }
+    let Next(noticed) ≔ noticing(c, x, d, xs, p)?
+    let joined: Bool ≔ c.within ∧ ¬c.plain ∧ x.kind = typed.CallOf(d.at) ∧ ¬isActing(d) ∧ meetsFailure(c, d.at)
+    let all: Seq[names.Term] ≔ if joined then types ++ [walk.joined()] else types
+    let q0: Path ≔ wanting(noticed, d.at, all)
+    let silent: Bool ≔ 0 ∈ indices(c.routine.traces) ∧ ¬c.plain ∧ isSilent(c, x, d, q0)
+    // 同じモジュールの補助関数の値は、実装の本体からも分かる。
+    let q: Path ≔ if ¬silent then q0 else match callIn(inMode(c, Proving(∅)), x, d.at, q0) {
+        One(_, r) ↦ quiet(q0, r)
+        _ ↦ q0
+    }
+    calling(c, x.ty, x.at, Callee {
+        traces ≔ tracesOf(c, d.at), silent ≔ silent
+        at ≔ d.at, how ≔ facts.Called(d.at), contract ≔ contract, types ≔ all, entities ≔ entities, returns ≔ returnsOf(d), optional ≔ isOptional(d)
+        // 取引の中では、同じ引数でも取引の外とは違う出口になり得る。
+        acts ≔ isActing(d) ∨ joined ∨ x.kind ≠ typed.CallOf(d.at), joins ≔ 0 ∈ indices(entities), ahead ≔ countTerms(d.signature.effects), self ≔ []
+    }, xs, q)
+}
+
+fn countTerms(xs: Seq[names.Term]): ℕ
+≔ ∑(i ∈ indices(xs)) 1
+
+// 取引の本体では、開始中の取引が、切り出した関数のただ一つの実体になる。
+fn heldBy(c: Context, given: Seq[ℕ]): Seq[ℕ]
+≔ seqs.map(given, x ↦ if 0 ∈ indices(c.session) ∧ x = c.session[0] then 0 else x)
+
+fn calling(c: Context, ty: names.Term, at: source.Pos, f: Callee, xs: Seq[Got], p: Path): Step
+{
+    if f.joins ∧ 0 ∈ indices(p.standing) then
+        // 同じ取引の次の操作は、前の操作の後の状態から始まる。
+        let Next(late) ≔ anyState(c, p.standing[0].ty, p)?
+        calledWith(c, ty, at, f with { contract ≔ f.contract with { states ≔ valuesOf(p.standing ++ late.standing) } }, xs, late)
+    else if f.acts ∧ 0 ∉ indices(f.contract.states) ∧ asksState(seqs.map(f.contract.clauses, k ↦ k.condition)) then
+        // 状態は操作のたびに新しい任意の値とする。操作の間に変わらないとは仮定しない。
+        let early: facts.Valued ≔ facts.any(p.known)
+        let late: facts.Valued ≔ facts.any(early.facts)
+        calledWith(c, ty, at, f with { contract ≔ f.contract with { states ≔ [early.value, late.value] } }, xs, knowing(p, late.facts))
+    else calledWith(c, ty, at, f, xs, p)
+}
+
+fn isPromised(c: Context, f: Callee, args: Seq[ℕ], p: Path): Bool
+≔ if let _: ℕ ≔ facts.knownAs(p.known, facts.Promised(f.at, f.types, true), args) then true
+    else if c.depth < 2 then false
+    else if let _: ℕ ≔ facts.knownAs(p.known, facts.Promised(f.at, f.types, false), args) then true else false
+
+fn calledWith(c: Context, ty: names.Term, at: source.Pos, f: Callee, xs: Seq[Got], p: Path): Step
+{
+    let Covered(done, backed) ≔ covered(c, f.contract, xs, 0, ∅, p)?
+    let Next(ready) ≔ keepPremises(c, f.contract, xs, done, at, 0, backed)?
+    let q: Path ≔ numbered(marked(ready, false, true) with { barred ≔ true })
+    let arguments: Seq[Got] ≔ f.self ++ [xs[i] | i ∈ indices(xs) ∧ i ≥ f.ahead]
+    let args: Seq[ℕ] ≔ valuesOf(if 0 ∈ indices(f.self) then arguments else xs)
+    let mark: facts.Valued ≔ facts.any(q.known)
+    // 純粋な関数は、同じ引数で呼べば、同じ出口になる。
+    let pure: Bool ≔ ¬f.acts ∧ 0 ∉ indices(f.self)
+    let has: facts.Valued ≔ if pure then facts.build(mark.facts, facts.Outcome(f.at, "has"), args) else facts.any(mark.facts)
+    let v: facts.Valued ≔ if f.acts then facts.any(has.facts)
+        else if ¬pure then returned(has.facts, f.how, args)
+        else if let known: ℕ ≔ facts.knownAs(has.facts, f.how, args) then facts.Valued { value ≔ known, facts ≔ facts.remember(has.facts, facts.Outcome(f.at, "value"), args, known) }
+        else facts.build(has.facts, facts.Outcome(f.at, "value"), args)
+    let given: Seq[code.Value] ≔ codesOf(arguments)
+    let fails: facts.Valued ≔ if pure then facts.build(v.facts, facts.Outcome(f.at, "fails"), args) else facts.any(v.facts)
+    let e: Exit ≔ Exit { id ≔ q.numbers, period ≔ Period { id ≔ q.numbers, since ≔ mark.value }, has ≔ has.value, fails ≔ fails.value, given ≔ plainGot(ty, v.value, code.ExitValue(q.numbers)), states ≔ f.contract.states, terms ≔ [] }
+    let caller: Caller ≔ if 0 ∈ indices(f.self) then OfValue else if f.at = c.routine.own then OfSelf else OfOther(f, xs)
+    let noted: Path ≔ if c.plain ∨ f.silent ∨ 0 ∉ indices(c.routine.traces) then q else q with {
+        calls ≔ q.calls ++ [Event { caller ≔ caller, args ≔ args, entities ≔ f.entities, answer ≔ v.value }]
+    }
+    let r: Path ≔ does(knowing(noted, fails.facts), code.Call(code.Slot { id ≔ q.numbers, ty ≔ ty }, f.at, f.types, f.entities, given))
+    // 同じ引数の呼び出しが前にもあれば、契約から分かることはもう加えてある。
+    let used: Bool ≔ pure ∧ isPromised(c, f, args, r)
+    let Next(absent) ≔ (if used then Next(r) else useContract(c, f.contract, xs, e, false, 0, r))?
+    let yes: facts.Valued ≔ facts.constant(absent.known, facts.Truth(true))
+    let there: facts.Facts ≔ facts.unite(yes.facts, e.has, yes.value)
+    let no: facts.Valued ≔ facts.constant(there, facts.Truth(false))
+    let present: facts.Facts ≔ if neverFails(f.contract.clauses, 0) then facts.unite(no.facts, e.fails, no.value) else there
+    let Typed(returns, s0) ≔ settle(c, f.returns, xs, [],
+        knowing(absent, if f.acts then present else facts.remember(present, f.how, args, v.value)))?
+    let Next(s) ≔ learn(c, v.value, returns, s0)?
+    let Next(t0) ≔ (if used then Next(s) else useContract(c, f.contract, xs, e, true, 0, s))?
+    let t: Path ≔ if used ∨ ¬pure then t0 else knowing(t0, facts.remember(t0.known, facts.Promised(f.at, f.types, c.depth < 2), args, v.value))
+    Called(Asked {
+        exit ≔ e, optional ≔ f.optional, never ≔ neverFails(f.contract.clauses, 0), target ≔ f.at, types ≔ f.types, entities ≔ f.entities, args ≔ given, absent ≔ absent
+    }, t)
+}

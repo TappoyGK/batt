@@ -1,0 +1,650 @@
+use code
+use facts
+use names
+use seqs
+use shape
+use solve
+use typed
+
+// 集まり
+
+fn countGots(xs: Seq[Got], i: ℕ): ℕ
+{
+    if i ∈ indices(xs) then countGots(xs, i + 1) else i
+}
+
+fn setOf(item: names.Term): names.Term
+{
+    names.Node("apply", [names.Word("Set"), item])
+}
+
+// 集合の型なら、その要素の型
+fn elementOf(t: names.Term): names.Term or none
+{
+    match t {
+        names.Node(tag, xs) ↦ if tag = "apply" ∧ 1 ∈ indices(xs) ∧ xs[0] = names.Word("Set") then xs[1] else none
+        _ ↦ none
+    }
+}
+
+fn itemType(t: names.Term): names.Term
+{
+    elementOf(t) or names.Word("")
+}
+
+fn isMap(t: names.Term): Bool
+{
+    (isNode(t, "→") ∨ isNode(t, "⇀")) ∧ 1 ∈ indices(shape.partsOf(t))
+}
+
+fn keyType(t: names.Term): names.Term
+{
+    let xs: Seq[names.Term] ≔ shape.partsOf(t)
+    if 0 ∈ indices(xs) then xs[0] else names.Word("")
+}
+
+fn isTypeRange(kind: typed.Kind): Bool
+{
+    match kind {
+        typed.TypeRange(_) ↦ true
+        _ ↦ false
+    }
+}
+
+fn isSame(p: Path, a: ℕ, b: ℕ): Bool
+{
+    facts.compare(p.known, a, b) = facts.Equal
+}
+
+fn isTrue(p: Path, v: ℕ): Bool
+{
+    let k: facts.Class ≔ facts.classOf(p.known, v)
+    k.constant = facts.Truth(true)
+}
+
+fn holding(p: Path, v: ℕ): Path
+{
+    let yes: facts.Valued ≔ facts.constant(p.known, facts.Truth(true))
+    knowing(p, facts.unite(yes.facts, v, yes.value))
+}
+
+// 推論のために計算し直した後。分かったことだけを残し、命令と検査は残さない。
+fn quiet(p: Path, q: Path): Path
+{
+    p with { known ≔ q.known, numbers ≔ q.numbers, sets ≔ q.sets, wanted ≔ q.wanted }
+}
+
+// 任意の要素について調べた後。その要素があるとは限らないので、分かったことも残さない。
+fn apart(p: Path, q: Path): Path
+{
+    // 答えは真偽だけなので、途中で作った値も要らない。
+    p with { numbers ≔ q.numbers, wanted ≔ q.wanted }
+}
+
+// 枝の中で加わった、集合の定義
+fn loosened(xs: Seq[Described], from: Seq[Described]): Seq[Described]
+≔ [xs[i] with { loose ≔ true } | i ∈ indices(xs) ∧ i ∉ indices(from) ∧ xs[i].kind ∈ {"filter", "Set", "⋃", "⋂"}]
+
+fn withSet(p: Path, x: Described): Path
+{
+    p with { sets ≔ p.sets ++ [x] }
+}
+
+fn withRegion(p: Path, x: Got): Path
+{
+    p with { regions ≔ p.regions ++ [x] }
+}
+
+// 型の中で使った値。書いた型の名前を、その場所での値の番号に置き換える。
+
+fn depends(t: names.Term): Bool
+{
+    match t {
+        names.Local(_) ↦ true
+        names.Member(_, _, _) ↦ true
+        names.Node(tag, xs) ↦ if tag ∈ {".", "call"} then true else if tag = "subset" then usesOuter(t) ∨ (0 ∈ indices(xs) ∧ depends(xs[0])) else if tag = "fn" then hasMember(t) else if tag ∈ {"in", "where", "closed"} then false else anyDependent(xs)
+        _ ↦ false
+    }
+}
+
+fn anyDependent(xs: Seq[names.Term]): Bool
+≔ seqs.any(xs, x ↦ depends(x))
+
+fn anyDepends(c: Context, ty: names.Term, fields: Seq[Text]): Bool
+≔ seqs.any(fields, x ↦ depends(fieldType(c, ty, x)))
+
+// inputs は束縛の番号の順の値、self は項目の持ち主
+fn settle(c: Context, t: names.Term, inputs: Seq[Got], self: Seq[Got], p: Path): Step
+{
+    if isNode(t, "fn") then closing(c, t, if 0 ∈ indices(self) then self else inputs, p)
+    else if ¬depends(t) then Typed(t, p)
+    else if isNode(t, "subset") then refining(c, t, inputs, self, p)
+    else match t {
+        names.Node(tag, xs) ↦ if tag ∈ {".", "call"} then region(c, t, inputs, self, p) else settleFrom(c, tag, xs, inputs, self, p, [])
+        _ ↦ region(c, t, inputs, self, p)
+    }
+}
+
+// 外側の値を使う部分型を、その値と組にする。
+fn refining(c: Context, t: names.Term, inputs: Seq[Got], self: Seq[Got], p: Path): Step
+{
+    let xs: Seq[names.Term] ≔ shape.partsOf(t)
+    let Typed(base, q) ≔ (if 0 ∈ indices(xs) then settle(c, xs[0], inputs, self, p) else Typed(t, p))?
+    let all: Seq[Got] ≔ if 0 ∈ indices(self) then self else inputs
+    let some: Seq[Got] ≔ if usesOuter(t) then [all[i] | i ∈ indices(all) ∧ i < levelOf(t)] else []
+    if usesOuter(t) ∧ countGots(some, 0) < levelOf(t) then unsupported(c, "this type", c.routine.about.at.at)
+    else Typed(names.Node("where", [base, t, valuesIn(some)]), q with { regions ≔ q.regions ++ some })
+}
+
+fn valuesIn(xs: Seq[Got]): names.Term
+≔ names.Node("", [names.Count(xs[i].value) | i ∈ indices(xs)])
+
+fn settleFrom(c: Context, tag: Text, xs: Seq[names.Term], inputs: Seq[Got], self: Seq[Got], p: Path, out: Seq[names.Term]): Step
+{
+    let (p: Path, out: Seq[names.Term]) ≔ fold (p: Path ≔ p, out: Seq[names.Term] ≔ out) (i ∈ indices(xs)) {
+        let Typed(t, q) ≔ settle(c, xs[i], inputs, self, p)?
+        (q, out ++ [t])
+    }
+    Typed(names.Node(tag, out), p)
+}
+
+fn region(c: Context, t: names.Term, inputs: Seq[Got], self: Seq[Got], p: Path): Step
+{
+    let One(x, q) ≔ regionValue(c, t, inputs, self, p)?
+    if let item: names.Term ≔ elementOf(x.ty) then Typed(names.Node("in", [names.Count(x.value), item, t]), withRegion(q, x))
+    else unsupported(c, "this type", c.routine.about.at.at)
+}
+
+fn regionValue(c: Context, t: names.Term, inputs: Seq[Got], self: Seq[Got], p: Path): Step
+{
+    match t {
+        names.Local(i) ↦ if i ∈ indices(inputs) then One(inputs[i], p) else unsupported(c, "this type", c.routine.about.at.at)
+        names.Member(_, _, name) ↦
+            if 0 ∈ indices(self) then memberValue(c, self[0], name, p) else unsupported(c, "this type", c.routine.about.at.at)
+        names.Node(tag, xs) ↦
+            if 0 ∉ indices(xs) ∨ 1 ∉ indices(xs) then unsupported(c, "this type", c.routine.about.at.at)
+            else if tag = "." then
+                let One(owner, q) ≔ regionValue(c, xs[0], inputs, self, p)?
+                memberValue(c, owner, wordIn(xs[1]), q)
+            else
+                let One(y, q) ≔ regionValue(c, xs[1], inputs, self, p)?
+                let name: Text ≔ wordIn(xs[0])
+                One(if name = "dom" then domainOf(y, q) else indicesOf(y, q), collected(y, name, q))
+        _ ↦ unsupported(c, "this type", c.routine.about.at.at)
+    }
+}
+
+fn wordIn(t: names.Term): Text
+{
+    match t {
+        names.Word(w) ↦ w
+        _ ↦ ""
+    }
+}
+
+fn memberValue(c: Context, y: Got, name: Text, p: Path): Step
+{
+    match shape.ofField(c.definitions, moduleOf(y.ty), nameOf(y.ty), name) {
+        shape.One(ty) ↦ field(c, solve.instantiate(ty, shape.argumentsOf(y.ty)), y, name, p)
+        _ ↦ unsupported(c, "this type", c.routine.about.at.at)
+    }
+}
+
+fn regionOf(t: names.Term): ℕ
+{
+    let xs: Seq[names.Term] ≔ shape.partsOf(t)
+    if 0 ∈ indices(xs) then countIn(xs[0]) else 0
+}
+
+fn countIn(t: names.Term): ℕ
+{
+    match t {
+        names.Count(n) ↦ n
+        _ ↦ 0
+    }
+}
+
+// 同じ型か。中の集合は値で比べる。
+fn isSameType(f: facts.Facts, a: names.Term, b: names.Term): Bool
+{
+    if isNode(a, "in") ∧ isNode(b, "in") then facts.compare(f, regionOf(a), regionOf(b)) = facts.Equal
+    else if isNode(a, "where") ∧ isNode(b, "where") then isSameRefined(f, shape.partsOf(a), shape.partsOf(b))
+    else match a {
+        names.Node(tag, xs) ↦ isNode(b, tag) ∧ areSameTypes(f, xs, shape.partsOf(b), 0)
+        _ ↦ names.same(a, b)
+    }
+}
+
+// 条件が同じで、条件の使う値がどれも等しいか
+fn isSameRefined(f: facts.Facts, xs: Seq[names.Term], ys: Seq[names.Term]): Bool
+{
+    if 2 ∉ indices(xs) ∨ 2 ∉ indices(ys) then false
+    else if ¬names.same(xs[1], ys[1]) ∨ ¬isSameType(f, xs[0], ys[0]) then false
+    else
+        let a: Seq[names.Term] ≔ shape.partsOf(xs[2])
+        let b: Seq[names.Term] ≔ shape.partsOf(ys[2])
+        seqs.all([i | i ∈ indices(a)], i ↦ i ∈ indices(a) ∧ i ∈ indices(b)
+            ∧ (facts.compare(f, countIn(a[i]), countIn(b[i])) = facts.Equal ∨ ¬(hasLocal(xs[1], i) ∨ hasMember(xs[1]))))
+}
+
+fn hasLocal(t: names.Term, i: ℕ): Bool
+{
+    match t {
+        names.Local(k) ↦ k = i
+        names.Node(_, xs) ↦ seqs.any(xs, x ↦ hasLocal(x, i))
+        names.Unordered(_, xs) ↦ seqs.any(xs, x ↦ hasLocal(x, i))
+        _ ↦ false
+    }
+}
+
+fn areSameTypes(f: facts.Facts, xs: Seq[names.Term], ys: Seq[names.Term], i: ℕ): Bool
+{
+    if i ∉ indices(xs) then i ∉ indices(ys)
+    else if i ∉ indices(ys) then false
+    else if isSameType(f, xs[i], ys[i]) then areSameTypes(f, xs, ys, i + 1)
+    else false
+}
+
+fn isKnownAs(f: facts.Facts, types: Seq[names.Term], t: names.Term): Bool
+≔ seqs.any(types, x ↦ isSameType(f, x, t))
+
+// 入力どうしに関係する条件を作らない型
+fn isIndependent(c: Context, ty: names.Term): Bool
+{
+    match ty {
+        names.Node(tag, xs) ↦ tag = "apply" ∧ 0 ∈ indices(xs) ∧ xs[0] = names.Word("Seq") ∧ isIndependent(c, itemIn(ty))
+        names.Named(_, _, _) ↦ ¬anyDepends(c, ty, fieldNames(c.definitions, ty, []))
+        _ ↦ true
+    }
+}
+
+fn itemIn(t: names.Term): names.Term
+{
+    itemOf(t) or names.Word("")
+}
+
+// dom と indices
+
+fn collected(x: Got, name: Text, p: Path): Path
+{
+    let v: facts.Valued ≔ facts.build(p.known, if name = "dom" then facts.DomainOf else facts.IndicesOf, [x.value])
+    knowing(p, v.facts)
+}
+
+fn domainOf(x: Got, p: Path): Got
+{
+    let v: facts.Valued ≔ facts.build(p.known, facts.DomainOf, [x.value])
+    plainGot(setOf(keyType(x.ty)), v.value, code.KeysOf(x.ty, x.term))
+}
+
+fn indicesOf(x: Got, p: Path): Got
+{
+    let v: facts.Valued ≔ facts.build(p.known, facts.IndicesOf, [x.value])
+    plainGot(setOf(names.Word("ℤ")), v.value, code.IndicesOf(x.ty, x.term))
+}
+
+// 要素 x についての i 番の式の値
+fn applied(c: Context, d: Described, i: ℕ, x: ℕ, p: Path): Step
+{
+    if i ∉ indices(d.exprs) then Next(p)
+    else
+        let item: Got ≔ plainGot(d.item, x, code.Variable(0)) with { limits ≔ drawnFrom(d.range, d.item) }
+        let One(y, q) ≔ eval(atDepth(withLocals(d.inner, [item]), c.depth + 1), d.exprs[i], marked(withSteps(p, []), false, p.asked))?
+        One(y, quiet(p, q))
+}
+
+// 証明のための計算を、これ以上広げないか。枝分かれが重なると、深さの限りだけでは止まらない。
+fn isTired(c: Context, p: Path, deepest: ℕ): Bool
+≔ c.depth > deepest ∨ (c.depth > 1 ∧ (p.numbers > p.budget ∨ p.known.count > p.room))
+
+// x は集合 s に属すると分かっている。
+fn enters(c: Context, x: ℕ, s: ℕ, p: Path): Step
+{
+    let v: facts.Valued ≔ facts.build(p.known, facts.MemberOf, [x, s])
+    let q: Path ≔ knowing(p, v.facts)
+    if isTrue(q, v.value) then Next(q)
+    else if isTired(c, q, 5) then
+        // 添字の範囲は、計算を広げずに分かる。
+        if let _: Seq[ℕ] ≔ facts.partsOf(q.known, s, facts.IndicesOf) then entersMade(c, x, s, holding(q, v.value)) else Next(holding(q, v.value))
+    else
+        let Next(r) ≔ entersFrom(c, x, s, q.sets, 0, holding(q, v.value))?
+        let Next(t) ≔ entersMade(c, x, s, r)?
+        let k: facts.Class ≔ facts.classOf(t.known, s)
+        let Next(u) ≔ entersTypes(c, x, k.types, t)?
+        entersWider(c, x, facts.relatedTo(u.known, facts.SetJoin("⊆"), 0, s), u)
+}
+
+// s を含む集合にも属する。
+fn entersWider(c: Context, x: ℕ, all: Seq[ℕ], p: Path): Step
+{
+    let p: Path ≔ fold (p: Path ≔ p) (i ∈ indices(all)) {
+        let Next(q) ≔ enters(atDepth(c, c.depth + 1), x, all[i], p)?
+        q
+    }
+    Next(p)
+}
+
+fn entersFrom(c: Context, x: ℕ, s: ℕ, all: Seq[Described], i: ℕ, p: Path): Step
+{
+    if i ∉ indices(all) then Next(p)
+    else
+        let d: Described ≔ all[i]
+        if d.kind ∉ {"filter", "Set", "⋃", "⋂"} ∨ ¬isSame(p, d.value, s) then entersFrom(c, x, s, all, i + 1, p)
+        else if d.loose then
+            match entersFrom(c, x, s, [d with { loose ≔ false }], 0, p) {
+                Next(q) ↦ entersFrom(c, x, s, all, i + 1, q)
+                _ ↦ entersFrom(c, x, s, all, i + 1, p)
+            }
+        else if d.kind = "filter" then
+            let Next(q) ≔ enters(atDepth(c, c.depth + 1), x, d.range, p)?
+            let One(y, r) ≔ applied(c, d, 0, x, q)?
+            let Next(t) ≔ follow(c, y.formula, knowing(r, facts.assume(r.known, y.formula)))?
+            entersFrom(c, x, s, all, i + 1, t)
+        else if d.kind = "⋂" then
+            // 範囲には、必ず要素がある。
+            let k: facts.Valued ≔ facts.any(p.known)
+            let Next(q) ≔ enters(atDepth(c, c.depth + 1), k.value, d.range, knowing(p, k.facts))?
+            let Next(r) ≔ entersEach(c, x, d, itemsOf(q, d.range), q)?
+            entersFrom(c, x, s, all, i + 1, r)
+        else
+            // x は、範囲のどれかの要素から作った値か、作った集合の要素
+            let k: facts.Valued ≔ facts.any(p.known)
+            let Next(q) ≔ enters(atDepth(c, c.depth + 1), k.value, d.range, knowing(p, k.facts))?
+            let One(y, r) ≔ applied(c, d, 0, k.value, q)?
+            if d.kind = "Set" then entersFrom(c, x, s, all, i + 1, knowing(r, facts.unite(r.known, y.value, x)))
+            else
+                let Next(t) ≔ enters(atDepth(c, c.depth + 1), x, y.value, r)?
+                entersFrom(c, x, s, all, i + 1, t)
+}
+
+// 集合 s に属すると分かっている値
+fn itemsOf(p: Path, s: ℕ): Seq[ℕ]
+{
+    facts.relatedTo(p.known, facts.MemberOf, 1, s) ++ (facts.partsOf(p.known, s, facts.SetOf) or [])
+}
+
+// 範囲の要素のどれから作った集合にも、x は属する。
+fn entersEach(c: Context, x: ℕ, d: Described, ks: Seq[ℕ], p: Path): Step
+{
+    let p: Path ≔ fold (p: Path ≔ p) (i ∈ indices(ks)) {
+        let One(y, q) ≔ applied(c, d, 0, ks[i], p)?
+        let Next(r) ≔ enters(atDepth(c, c.depth + 1), x, y.value, q)?
+        r
+    }
+    Next(p)
+}
+
+fn entersMade(c: Context, x: ℕ, s: ℕ, p: Path): Step
+{
+    if let xs: Seq[ℕ] ≔ facts.partsOf(p.known, s, facts.IndicesOf) then
+        let Holds(y, q) ≔ inRange(p, x, xs[0])?
+        Next(knowing(q, facts.assume(q.known, y)))
+    else if let xs: Seq[ℕ] ≔ facts.partsOf(p.known, s, facts.SetOf) then
+        if 0 ∈ indices(xs) ∧ 1 ∉ indices(xs) then Next(knowing(p, facts.unite(p.known, x, xs[0])))
+        else Next(knowing(p, facts.assume(p.known, oneOf(xs, x, facts.Always(false)))))
+    else if let xs: Seq[ℕ] ≔ facts.partsOf(p.known, s, facts.SetJoin("∩")) then
+        let Next(q) ≔ enters(atDepth(c, c.depth + 1), x, xs[0], p)?
+        enters(atDepth(c, c.depth + 1), x, xs[1], q)
+    else if let xs: Seq[ℕ] ≔ facts.partsOf(p.known, s, facts.SubsetsOf) then
+        let within: facts.Valued ≔ facts.build(p.known, facts.SetJoin("⊆"), [x, xs[0]])
+        Next(holding(knowing(p, within.facts), within.value))
+    else if let xs: Seq[ℕ] ≔ facts.partsOf(p.known, s, facts.SetJoin("∖")) then
+        let Next(q) ≔ enters(atDepth(c, c.depth + 1), x, xs[0], p)?
+        if ¬q.known.thorough then Next(q)
+        else
+            let Holds(y, r) ≔ memberOf(x, xs[1], q)?
+            Next(knowing(r, facts.assume(r.known, facts.negation(y))))
+    else Next(p)
+}
+
+fn oneOf(xs: Seq[ℕ], x: ℕ, out: facts.Formula): facts.Formula
+≔ fold (out: facts.Formula ≔ out) (k ∈ indices(xs)) { facts.either(out, facts.Same(x, xs[k], true, false)) }
+
+fn entersTypes(c: Context, x: ℕ, types: Seq[names.Term], p: Path): Step
+{
+    let p: Path ≔ fold (p: Path ≔ p) (i ∈ indices(types)) {
+        if let item: names.Term ≔ elementOf(types[i]) then
+            let Next(q) ≔ learn(c, x, item, p)?
+            q
+        else p
+    }
+    Next(p)
+}
+
+// 成り立つと決めた条件の中の所属から、さらに分かること
+fn follow(c: Context, x: facts.Formula, p: Path): Step
+{
+    match x {
+        facts.Both(a, b) ↦
+            let Next(q) ≔ follow(c, a, p)?
+            follow(c, b, q)
+        facts.Is(v, b) ↦
+            if ¬b ∨ c.depth > 5 then Next(p)
+            else if let x: facts.Asking ≔ facts.askingOf(p.known, v) then learn(c, x.value, x.ty, p)
+            else if let xs: Seq[ℕ] ≔ facts.ownPartsOf(p.known, v, facts.MemberOf) then
+                let Next(q) ≔ entersFrom(atDepth(c, c.depth + 1), xs[0], xs[1], p.sets, 0, p)?
+                let Next(r) ≔ entersMade(atDepth(c, c.depth + 1), xs[0], xs[1], q)?
+                let k: facts.Class ≔ facts.classOf(r.known, xs[1])
+                entersTypes(c, xs[0], k.types, r)
+            else Next(p)
+        _ ↦ Next(p)
+    }
+}
+
+// x が集合 s に属すると示せるか
+fn proveIn(c: Context, x: ℕ, s: ℕ, p: Path): Step
+{
+    let Proven(yes, q) ≔ provedIn(c, x, s, p)?
+    // 途中で作った値は使わないので、答えだけを残す。
+    let v: facts.Valued ≔ facts.build(p.known, facts.MemberOf, [x, s])
+    let r: Path ≔ knowing(p, v.facts) with { numbers ≔ q.numbers, wanted ≔ q.wanted }
+    Proven(yes, if yes then holding(r, v.value) else r)
+}
+
+fn provedIn(c: Context, x: ℕ, s: ℕ, p: Path): Step
+{
+    let v: facts.Valued ≔ facts.build(p.known, facts.MemberOf, [x, s])
+    let q: Path ≔ knowing(p, v.facts)
+    if isTrue(q, v.value) then Proven(true, q)
+    else if isTired(c, q, 5) then Proven(false, q)
+    else
+        let Proven(yes, r) ≔ proveFrom(c, x, s, q.sets, 0, q)?
+        if yes then Proven(true, holding(r, v.value))
+        else
+            let Proven(also, t) ≔ proveMade(c, x, s, r)?
+            if also ∨ isNear(t, x, s, 0) then Proven(true, holding(t, v.value))
+            else if c.depth > 1 then Proven(false, t)
+            else
+                // x を書いた集合について分かっていることは、x についても成り立つ。
+                let sets: Seq[ℕ] ≔ [t.known.made[i].value | i ∈ indices(t.known.made) ∧ t.known.made[i].how = facts.SetOf ∧ isListed(t, x, t.known.made[i].value)]
+                let Next(u) ≔ entersAll(atDepth(c, c.depth + 1), x, sets, t)?
+                Proven(isTrue(u, v.value), u)
+}
+
+fn entersAll(c: Context, x: ℕ, sets: Seq[ℕ], p: Path): Step
+{
+    let p: Path ≔ fold (p: Path ≔ p) (i ∈ indices(sets)) {
+        let k: facts.Class ≔ facts.classOf(p.known, sets[i])
+        let Next(q) ≔ entersTypes(c, x, k.types, p)?
+        q
+    }
+    Next(p)
+}
+
+// 要素の条件を計算せずに、x が s に属すると分かるか。s に含まれる集合を順に見る。
+fn isNear(p: Path, x: ℕ, s: ℕ, depth: ℕ): Bool
+≔ isListed(p, x, s) ∨ isMarked(p, x, s) ∨ (depth < 4 ∧ (seqs.any(facts.relatedTo(p.known, facts.SetJoin("⊆"), 1, s), y ↦ isNear(p, x, y, depth + 1))
+    ∨ seqs.any(p.sets, d ↦ d.kind = "filter" ∧ ¬isSame(p, d.value, s) ∧ isSame(p, d.range, s) ∧ isNear(p, x, d.value, depth + 1))))
+
+fn isMarked(p: Path, x: ℕ, s: ℕ): Bool
+{
+    if let v: ℕ ≔ facts.knownAs(p.known, facts.MemberOf, [x, s]) then isTrue(p, v) else false
+}
+
+fn isListed(p: Path, x: ℕ, s: ℕ): Bool
+{
+    if let xs: Seq[ℕ] ≔ facts.partsOf(p.known, s, facts.SetOf) then seqs.any(xs, y ↦ isSame(p, x, y)) else false
+}
+
+fn proveFrom(c: Context, x: ℕ, s: ℕ, all: Seq[Described], i: ℕ, p: Path): Step
+{
+    if i ∉ indices(all) then Proven(false, p)
+    else
+        let d: Described ≔ all[i]
+        if d.kind ∉ {"filter", "Set", "⋃", "⋂"} ∨ ¬isSame(p, d.value, s) then proveFrom(c, x, s, all, i + 1, p)
+        else if d.loose then
+            match proveFrom(c, x, s, [d with { loose ≔ false }], 0, p) {
+                Proven(yes, q) ↦ if yes then Proven(true, q) else proveFrom(c, x, s, all, i + 1, q)
+                _ ↦ proveFrom(c, x, s, all, i + 1, p)
+            }
+        else if d.kind ≠ "filter" then
+            let Proven(yes, q) ≔ (if d.kind = "⋂" then proveEach(c, x, d, p) else proveSome(c, x, d, p))?
+            if yes then Proven(true, q) else proveFrom(c, x, s, all, i + 1, q)
+        else
+            let Proven(yes, q) ≔ proveIn(atDepth(c, c.depth + 1), x, d.range, p)?
+            if ¬yes then proveFrom(c, x, s, all, i + 1, q)
+            else
+                let One(y, r) ≔ applied(c, d, 0, x, q)?
+                if facts.proves(r.known, y.formula) then Proven(true, r) else proveFrom(c, x, s, all, i + 1, r)
+}
+
+// 範囲の任意の要素から作った集合に、x が属すると示せるか
+fn proveEach(c: Context, x: ℕ, d: Described, p: Path): Step
+{
+    let k: facts.Valued ≔ facts.any(p.known)
+    let Next(q) ≔ enters(atDepth(c, c.depth + 1), k.value, d.range, knowing(p, k.facts))?
+    let One(y, r) ≔ applied(c, d, 0, k.value, q)?
+    let Proven(yes, t) ≔ proveIn(atDepth(c, c.depth + 1), x, y.value, r)?
+    Proven(yes, apart(p, t))
+}
+
+// 範囲に属すると分かっている値のどれかから x を作れるか、作った集合に x が属すると示せるか
+fn proveSome(c: Context, x: ℕ, d: Described, p: Path): Step
+{
+    let Proven(own, q) ≔ proveIn(atDepth(c, c.depth + 1), x, d.range, p)?
+    let ks: Seq[ℕ] ≔ itemsOf(q, d.range)
+    proveWith(c, x, d, if own then ks ++ [x] else ks, q)
+}
+
+fn proveWith(c: Context, x: ℕ, d: Described, ks: Seq[ℕ], p: Path): Step
+{
+    let p: Path ≔ fold (p: Path ≔ p) (i ∈ indices(ks)) {
+        let One(y, q) ≔ applied(c, d, 0, ks[i], p)?
+        let Proven(yes, r) ≔ (if d.kind = "Set" then Proven(isSame(q, y.value, x), q) else proveIn(atDepth(c, c.depth + 1), x, y.value, q))?
+        if yes then ret Proven(true, r) else r
+    }
+    Proven(false, p)
+}
+
+fn proveMade(c: Context, x: ℕ, s: ℕ, p: Path): Step
+{
+    if let xs: Seq[ℕ] ≔ facts.partsOf(p.known, s, facts.IndicesOf) then
+        let Holds(y, q) ≔ inRange(p, x, xs[0])?
+        Proven(facts.proves(q.known, y), q)
+    else if let xs: Seq[ℕ] ≔ facts.partsOf(p.known, s, facts.SetOf) then
+        Proven(facts.proves(p.known, oneOf(xs, x, facts.Always(false))), p)
+    else if let xs: Seq[ℕ] ≔ facts.partsOf(p.known, s, facts.SetJoin("∪")) then
+        let Proven(yes, q) ≔ proveIn(atDepth(c, c.depth + 1), x, xs[0], p)?
+        if yes then Proven(true, q) else proveIn(atDepth(c, c.depth + 1), x, xs[1], q)
+    else if let xs: Seq[ℕ] ≔ facts.partsOf(p.known, s, facts.SetJoin("∩")) then
+        let Proven(yes, q) ≔ proveIn(atDepth(c, c.depth + 1), x, xs[0], p)?
+        if yes then proveIn(atDepth(c, c.depth + 1), x, xs[1], q) else Proven(false, q)
+    else Proven(false, p)
+}
+
+// 写像 m のキー k の値。k は定義域に属すると分かっている。
+fn lookup(c: Context, ty: names.Term, m: ℕ, k: ℕ, p: Path): Step
+{
+    let i: ℕ ≔ tableAt(p, m)
+    if i ∈ indices(p.sets) then
+        let One(y, q) ≔ applied(c, p.sets[i], 0, k, p)?
+        let v: facts.Valued ≔ facts.build(q.known, facts.ValueAt, [m, k])
+        valueLearned(c, ty, m, y.value, knowing(q, facts.unite(v.facts, v.value, y.value)))
+    else if let xs: Seq[ℕ] ≔ facts.partsOf(p.known, m, facts.PairsOf) then
+        let j: ℕ ≔ pairAt(p, xs, k, 0)
+        if j ∈ indices(xs) then valueLearned(c, ty, m, xs[j], p) else unknownAt(c, ty, m, k, p)
+    else if let xs: Seq[ℕ] ≔ facts.partsOf(p.known, m, facts.Replaced) then
+        if c.depth > 5 then unknownAt(c, ty, m, k, p)
+        else replacedAt(atDepth(c, c.depth + 1), ty, m, xs[0], xs[1], k, p)
+    else if let xs: Seq[ℕ] ≔ facts.partsOf(p.known, m, facts.SetJoin("∪")) then
+        if c.depth > 5 then unknownAt(c, ty, m, k, p)
+        else unitedAt(atDepth(c, c.depth + 1), ty, m, xs[0], xs[1], k, p)
+    else unknownAt(c, ty, m, k, p)
+}
+
+// 二つの写像のどちらのキーかが分かれば、その値
+fn unitedAt(c: Context, ty: names.Term, m: ℕ, a: ℕ, b: ℕ, k: ℕ, p: Path): Step
+{
+    let da: facts.Valued ≔ facts.build(p.known, facts.DomainOf, [a])
+    let db: facts.Valued ≔ facts.build(da.facts, facts.DomainOf, [b])
+    let Proven(inA, q) ≔ proveIn(c, k, da.value, knowing(p, db.facts))?
+    let Proven(inB, r) ≔ proveIn(c, k, db.value, q)?
+    if inA ∨ isAbsent(r, k, db.value) then
+        let One(y, s) ≔ lookup(c, ty, a, k, r)?
+        valueLearned(c, ty, m, y.value, s)
+    else if inB ∨ isAbsent(r, k, da.value) then
+        let One(y, s) ≔ lookup(c, ty, b, k, r)?
+        valueLearned(c, ty, m, y.value, s)
+    else unknownAt(c, ty, m, k, r)
+}
+
+fn unknownAt(c: Context, ty: names.Term, m: ℕ, k: ℕ, p: Path): Step
+{
+    let v: facts.Valued ≔ facts.build(p.known, facts.ValueAt, [m, k])
+    valueLearned(c, ty, m, v.value, knowing(p, v.facts))
+}
+
+fn pairAt(p: Path, xs: Seq[ℕ], k: ℕ, i: ℕ): ℕ
+{
+    if i ∉ indices(xs) then i
+    else if isSame(p, xs[i], k) then i + 1
+    else pairAt(p, xs, k, i + 2)
+}
+
+// 置き換えたキーか、残ったキーかが分かれば、その値
+fn replacedAt(c: Context, ty: names.Term, m: ℕ, old: ℕ, new: ℕ, k: ℕ, p: Path): Step
+{
+    let d: facts.Valued ≔ facts.build(p.known, facts.DomainOf, [new])
+    let Proven(yes, q) ≔ proveIn(c, k, d.value, knowing(p, d.facts))?
+    if yes then
+        let One(y, r) ≔ lookup(c, ty, new, k, q)?
+        valueLearned(c, ty, m, y.value, r)
+    else if isOutside(q, k, d.value) then
+        let One(y, r) ≔ lookup(c, ty, old, k, q)?
+        valueLearned(c, ty, m, y.value, r)
+    else unknownAt(c, ty, m, k, q)
+}
+
+// 書いた要素のどれとも違うこと
+fn isOutside(p: Path, x: ℕ, s: ℕ): Bool
+{
+    if let xs: Seq[ℕ] ≔ facts.partsOf(p.known, s, facts.SetOf) then
+        facts.proves(p.known, facts.negation(oneOf(xs, x, facts.Always(false))))
+    else false
+}
+
+fn tableAt(p: Path, m: ℕ): ℕ
+≔ seqs.position(p.sets, x ↦ x.kind = "→" ∧ isSame(p, x.value, m))
+
+// キーを計算して作った写像
+fn keyedAt(p: Path, m: ℕ): ℕ
+≔ seqs.position(p.sets, x ↦ x.kind = "↦" ∧ isSame(p, x.value, m))
+
+fn valueLearned(c: Context, ty: names.Term, m: ℕ, v: ℕ, p: Path): Step
+{
+    let k: facts.Class ≔ facts.classOf(p.known, m)
+    let Next(q) ≔ learnValues(c, v, k.types, p)?
+    One(plainGot(ty, v, code.Variable(0)), q)
+}
+
+fn learnValues(c: Context, v: ℕ, types: Seq[names.Term], p: Path): Step
+{
+    let p: Path ≔ fold (p: Path ≔ p) (i ∈ indices(types)) {
+        let xs: Seq[names.Term] ≔ shape.partsOf(types[i])
+        if isMap(types[i]) ∧ 1 ∈ indices(xs) then
+            let Next(q) ≔ learn(c, v, xs[1], p)?
+            q
+        else p
+    }
+    Next(p)
+}

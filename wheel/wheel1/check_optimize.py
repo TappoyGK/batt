@@ -85,6 +85,20 @@ def turns(h, hits, n):
     return h, total
 
 
+def repeated(h, hits, n, times):
+    for _ in range(times):
+        h = each(floor)(h, hits, n)
+    return h
+
+
+def totalled(h, hits, n, times):
+    total = 0
+    for _ in range(times):
+        h = each(floor)(h, hits, n)
+        total += sum(h.values())
+    return h, total
+
+
 TURNS = f"""fn turns(seen: Seq[World], w: World, hits: Set[Bullet], target: hits → w.players, power: hits → ℕ, n: ℕ): (World, ℤ)
     failed ⇔ false
 {{
@@ -131,6 +145,14 @@ CASES = {
         "power[b]", "@").replace("@ ∈", "power[b] ∈").replace("@", "(∑(c ∈ {b} | power[c] ∈ dom(some)) some[power[b]])")).replace(
         "| b ∈ hits }", "| b ∈ hits ∧ power[b] ∈ dom(some) }") + "\n}", ROW, 0,
                 lambda h, hits, n: each(floor)(h, [(q, 1) for q, x in hits if n < x <= 2], n)),
+    # 反復の中でも同じ手順を選ぶ。一段の初めの状態は、前の段の外でも使えるので、段ごとに一度写す。
+    "folded": (W, "fold (v: { x ∈ World | x.players = w.players } ≔ w) (i ∈ indices([1, 2, 3])) { " + hp(SUM, "max(0, v.hp[p] − {})").replace("w with", "v with") + " }", ROW, 3,
+               lambda h, hits, n: repeated(h, hits, n, 3)),
+    "foldedTotal": (f"({W}, ℤ)", "fold (v: { x ∈ World | x.players = w.players } ≔ w, t: ℤ ≔ 0) (i ∈ indices([1, 2, 3])) {\n    let x: World ≔ "
+                    + hp(SUM, "max(0, v.hp[p] − {})").replace("w with", "v with") + "\n    (x, t + ∑(p ∈ x.players) x.hp[p])\n}", ROW, 3,
+                    lambda h, hits, n: totalled(h, hits, n, 3)),
+    "foldedTwice": (W, "fold (v: { x ∈ World | x.players = w.players } ≔ w) (i ∈ indices([1, 2, 3])) { " + hp(SUM, "max(0, v.hp[p] − {0} − {0})").replace("w with", "v with") + " }", SUMS, 3,
+                    lambda h, hits, n: repeated(h, [(q, 2 * x) for q, x in hits], n, 3)),
     # 二周目からは、前の周の結果を seen も持つ。
     "again": (f"({W}, ℤ)", "turns([], w, hits, target, power, n)", None, 3, lambda h, hits, n: turns(h, hits, n)),
     # 一度目の結果が w と領域を分け合わないことは、呼び出し側からは分からない。

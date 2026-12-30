@@ -42,5 +42,8 @@ fn renamed(b: code.Block, r: Renaming): code.Block
 // Replaced の置き換える対応に番号の変数を使う最初の値
 fn replacing(b: code.Block, from: ℕ, id: ℕ): code.Value or none
 
+// 取引の中で呼ぶ版の印。関数なら型引数の最後に、関数の値の呼び出しなら関数型の後に置く。
+fn joined(): names.Term
+
 // 関数の値を呼ぶ Call に置く、宣言の位置
 fn applied(): names.Place

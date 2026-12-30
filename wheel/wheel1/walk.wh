@@ -76,6 +76,8 @@ impl fn rebuilt(x: code.Value, parts: Seq[code.Value]): code.Value {
     }
 }
 
+impl fn joined(): names.Term ≔ names.Count(999999999)
+
 impl fn applied(): names.Place {
     names.Place { file ≔ "", at ≔ source.start() }
 }
@@ -293,6 +295,7 @@ impl fn replacing(b: code.Block, from: ℕ, id: ℕ): code.Value or none {
         replacingIn(valuesOf(b.steps[from]), 0, id) or replacing(b, from + 1, id)
     else match b.end {
         code.Again(_, xs) ↦ replacingIn(xs, 0, id)
+        code.Next(xs) ↦ replacingIn(xs, 0, id)
         _ ↦ none
     }
 }

@@ -1,0 +1,274 @@
+use code
+use descent
+use facts
+use names
+use pairing
+use source
+use typed
+use typing
+use uniform
+
+// 計算した値。formula は真偽値が真になる条件。
+record Got {
+    ty: names.Term
+    value: ℕ
+    term: code.Value
+    formula: facts.Formula
+    // 範囲から取った変数なら、その範囲の型
+    limits: Seq[names.Term]
+}
+
+// 個体の生まれた時期。facts.BornIn と同じ番号。
+record Period {
+    id: ℕ
+    since: ℕ
+}
+
+// 呼び出しか本体の出口。値があるかは defined が決める。period は、終わった呼び出しの時期。
+record Exit {
+    id: ℕ
+    period: Period
+    has: ℕ
+    fails: ℕ
+    given: Got
+    // 操作の前と後の、実体の状態の番号。状態を読まない契約なら空
+    states: Seq[ℕ]
+    // 匿名関数の中から読むとき、値の有無と異常かどうかを入れた変数。なければ出口を直接読む
+    terms: Seq[code.Value]
+}
+
+// by で証明を付けた呼び出しの式と、その証明
+record Backing {
+    call: typed.Expr
+    proves: typed.Expr
+}
+
+// 契約の節と、それを宣言したファイル。backing は、by で証明を付けた呼び出しでなければ空。
+record Contract {
+    file: Text
+    clauses: Seq[typed.Clause]
+    backing: Seq[Backing]
+    // 操作の契約なら、呼び出しの前と後の状態の番号
+    states: Seq[ℕ]
+}
+
+// 調べている関数。own は呼び出しがこの関数を選んだときの宣言、inputs は仮引数の値。since は、始まる前からある値の番号の限り。
+record Routine {
+    about: pairing.Declared
+    own: names.Place
+    contract: Contract
+    inputs: Seq[Got]
+    returns: names.Term
+    optional: Bool
+    args: Seq[names.Term]
+    since: ℕ
+    traces: Seq[typed.Clause]
+    // 停止を示そうとしている関数。空でなければ、呼び出しごとに引数の大きさを比べる。
+    stopping: Set[names.Place]
+}
+
+// Proving は証明の中。呼び出しは停止して値を渡すと示せるものだけを使う。中身は、展開している関数。
+// Assuming は、確かめた証明の結論を使うところ。そこに現れる呼び出しは値を渡す。
+// Stopping は、停止だけを示すところ。契約違反で止まってもよい。
+type Mode ≔ Running | Proving(Set[names.Place]) | Assuming | Stopping(Set[names.Place])
+
+// static なら証明の中で、実行時の検査を残せない。locals は束縛の番号の順。ended は契約の節から見える出口。plain は、検査を残せない場所。open は、条件を調べている途中の部分型。
+record Context {
+    mode: Mode
+    whole: typing.Program
+    file: Text
+    plain: Bool
+    locals: Seq[Got]
+    ended: Seq[Exit]
+    routine: Routine
+    // 取引の本体なら、開始中の取引の束縛の番号
+    session: Seq[ℕ]
+    // 失敗を fail { … } が受け取る位置か
+    mended: Bool
+    // 本体を調べている反復。完走した後の計算と、入力を決めて反例を確かめているか
+    folding: Seq[Folding]
+    goal: Seq[Goal]
+    sampled: Bool
+    // 取引の本体か、取引を借りる関数の中か。届いた失敗は、値を受け取る前に渡す。
+    within: Bool
+    depth: ℕ
+    open: Seq[names.Term]
+    // if や match で選んだ関数を受け取る型。枝の末尾の値を、その枝の中でこの型として受け取る。
+    awaited: Seq[names.Term]
+    // 停止を調べている本体から読んだ計算項目の中か。その中の呼び出しも、本体の呼び出しに数える。
+    counted: Bool
+    // by の根拠を使っている途中の呼び出し。同じ呼び出しへ戻る根拠は使えない。
+    leaning: Set[names.Place]
+    static ≔ mode ≠ Running
+    definitions ≔ whole.linked.definitions
+}
+
+// 部分型の元の型と条件。written は宣言か式に書いた型。ahead は、条件の中でこの型の値より前に並ぶ値。
+record Refined {
+    base: names.Term
+    written: names.Term
+    ahead: Seq[Got]
+    of: typed.Promise
+}
+
+// 要素ごとの計算で作った値。inner の束縛に要素を一つ加えて exprs を計算する。kind は code.Loop の集め方。
+record Described {
+    value: ℕ
+    kind: Text
+    range: ℕ
+    item: names.Term
+    exprs: Seq[typed.Expr]
+    inner: Context
+    // 終わった枝の中で作ったもの。枝の条件がなければ計算できないことがある。
+    loose: Bool
+}
+
+// 型引数を決めた関数か、使った証明。sizes は、証明に渡した引数の大きさ。
+record Instance {
+    target: names.Place
+    args: Seq[names.Term]
+    sizes: Seq[descent.Shrink]
+}
+
+// 受け取る関数型が決まると調べる関数の値。of は匿名関数か関数の名前。id は、匿名関数の値を入れる変数。
+record Waiting {
+    value: ℕ
+    id: ℕ
+    of: typed.Expr
+    within: Context
+    args: Seq[names.Term]
+}
+
+// 受け取る関数型の契約。ahead は、契約の中で仮引数より前に並ぶ値。
+record Promised {
+    contract: Contract
+    ahead: Seq[Got]
+    effects: Seq[names.Term]
+    values: Seq[names.Term]
+    returns: names.Term
+    optional: Bool
+    limit: Seq[names.Term]
+    traces: Seq[typed.Clause]
+}
+
+// 呼び出し先。traces は、公開した呼び出しの列。silent は、受け取った関数を使わず、必ず終わる計算だと分かっていること。ahead は、渡した値のうち実引数でない先頭の個数。self は、呼び出す関数の値。
+record Callee {
+    traces: Seq[typed.Clause]
+    silent: Bool
+    at: names.Place
+    how: facts.How
+    contract: Contract
+    types: Seq[names.Term]
+    entities: Seq[ℕ]
+    returns: names.Term
+    optional: Bool
+    acts: Bool
+    // 開始中の取引に参加する呼び出しか
+    joins: Bool
+    ahead: ℕ
+    self: Seq[Got]
+}
+
+// trace を調べる関数での一回の呼び出し。args は値の番号で、関数の値を呼んだなら先頭がその関数。
+// OfEach は、列の要素ごとに一回ずつの呼び出し。空なら trace の一項では表せない。
+type Caller ≔ OfValue | OfSelf | OfOther(Callee, Seq[Got]) | OfEach(Seq[Piece])
+
+record Event {
+    caller: Caller
+    args: Seq[ℕ]
+    entities: Seq[ℕ]
+    answer: ℕ
+}
+
+// trace の一項。each なら over の列の要素ごとに一回呼び、args の ItemOf がその要素に、PlaceOf がその添字になる。
+// Fixed は定数、Built と Total は、ほかの引数からの作り方と一次式
+type Argument ≔ Held(ℕ) | ItemOf | PlaceOf | Fixed(facts.Constant) | Built(facts.How, Seq[Argument]) | Total(Seq[Argument], Seq[ℤ], ℤ)
+
+record Piece {
+    each: Bool
+    over: ℕ
+    args: Seq[Argument]
+    entities: Seq[ℕ]
+}
+
+// 結果の列の部分。Single は一件の応答、Row は残りの応答の列。
+type Token ≔ Single(ℕ) | Row(ℕ)
+
+// 一つの経路。reached は、分かっていることを満たす入力が必ずここに届くこと。
+// regions は、型の中で使った集合。wanted は、呼び出した型引数のある関数。slots は、ここまでに決めた変数。
+// waiting は、まだ受け取っていない関数の値。lifted は、値にした匿名関数の本体。calls は、trace を調べる関数でのここまでの呼び出し。
+// asked は、ここまでに呼び出しがあること。doubts は、示せずに検査を残した条件のうち、入力だけから決まるもの。
+record Path {
+    known: facts.Facts
+    steps: Seq[code.Step]
+    numbers: ℕ
+    // 深い推論を続けてよい番号の限り。契約の節ごとに決め直す。
+    budget: ℕ
+    // 深い推論で増やしてよい値の数の限り
+    room: ℕ
+    reached: Bool
+    asked: Bool
+    // どの入力でも、終わるとは限らない呼び出しを通ること。asked は、通る入力があること。
+    barred: Bool
+    checks: Seq[Check]
+    kept: Seq[Kept]
+    sets: Seq[Described]
+    regions: Seq[Got]
+    wanted: Seq[Instance]
+    slots: Seq[code.Slot]
+    waiting: Seq[Waiting]
+    lifted: Seq[code.Function]
+    calls: Seq[Event]
+    doubts: Seq[Doubt]
+    sites: Seq[Site]
+    // 開始中の取引があれば、その今の状態
+    standing: Seq[Got]
+    // 本体の前提のうち、すべての値について成り立つと約束されたもの
+    pledges: Seq[Pledge]
+    // 囲む反復の、次の段へ進んだ経路
+    turns: Seq[Turn]
+    // 反復の状態の型から分かること
+    claimed: Seq[code.Claim]
+}
+
+// 先頭の全称を外す前の条件と、それを読む場所
+record Pledge {
+    of: typed.Expr
+    within: Context
+}
+
+// 停止を調べる関数の中の呼び出し。open なら、その呼び出しが止まるかは分からない。
+record Site {
+    at: source.Pos
+    open: Bool
+    call: descent.Call
+}
+
+// 終わった呼び出し。absent は、値があると分かる前の経路。
+record Asked {
+    exit: Exit
+    optional: Bool
+    never: Bool
+    target: names.Place
+    types: Seq[names.Term]
+    entities: Seq[ℕ]
+    args: Seq[code.Value]
+    absent: Path
+}
+
+type Step ≔ One(Got, Path) | Many(Seq[Got], Path) | Next(Path) | Holds(facts.Formula, Path) | Called(Asked, Path)
+    | Opened(Seq[Got], Path) | Done(code.Block, Path) | Blocks(Seq[code.Block], Path) | Took(Got, Seq[Asked], Path) | Pledged(Seq[Got], typed.Expr, Context, Path)
+    | Typed(names.Term, Path) | Kinds(Seq[names.Term], Path) | Pieces(Seq[Piece], Path) | Matched(Seq[Token], Path) | Proven(Bool, Path) | Paths(Seq[Path]) | Checked(Seq[Proof]) | Places(Seq[names.Place]) | Deriveds(Seq[code.Derived], Path) | Claimed(Seq[code.Claim], Path) | Assembled(Program) | Completed(Assembly)
+    | Subsets(Seq[code.Subset], Path) | Functions(Seq[code.Function], Seq[Check], Seq[Kept], Seq[Instance], Seq[Doubt], Seq[Site]) | Rests(Seq[Piece], ℕ, Path) | Surveyed(Seq[code.Function], Seq[Check], Seq[Kept], Seq[Instance], Seq[uniform.Edge]) | Extents(Seq[Extent], Path) | Sized(Seq[descent.Shrink], Path) | Covered(Set[ℕ], Path) | Peeled(Seq[Got], Seq[typed.Expr], Path) | Folded(code.Block, Seq[Condition], Path) | Started(Folding, Rounds, Path) | Wrong(names.Problem)
+
+fn wrong(c: Context, reason: names.Reason, what: Text, at: source.Pos): Step
+{
+    Wrong(names.Problem {
+        reason ≔ reason, what ≔ what, at ≔ names.Place { file ≔ c.file, at ≔ at }, other ≔ [], given ≔ []
+    })
+}
+
+fn unsupported(c: Context, what: Text, at: source.Pos): Step
+{
+    wrong(c, names.Unsupported, what, at)
+}

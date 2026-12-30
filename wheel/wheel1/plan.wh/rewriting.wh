@@ -1,0 +1,420 @@
+use algebra
+use code
+use meaning
+use names
+use narrow
+use outset
+use seqs
+use source
+use spelling
+use walk
+
+impl fn improve(p: meaning.Program): Improved {
+    let first: Rewriting ≔ functionsFrom(p, Rewriting { functions ≔ [], notes ≔ [] })
+    // 上書きや複製がなければ、配置で決めることもない。
+    let last: Rewriting ≔ if anySpread(first.functions) then entered(p, placed(p, first), 0) else first
+    Improved { program ≔ narrow.fitted(withFunctions(p, last.functions)), notes ≔ last.notes }
+}
+
+// 外から始める本体。引数の検査を、更新のループに合わせる。
+fn entered(p: meaning.Program, x: Rewriting, i: ℕ): Rewriting
+{
+    if i ∉ indices(x.functions) then x
+    else
+        let f: code.Function ≔ x.functions[i]
+        if 0 ∉ indices(f.accepts) ∨ 0 ∉ indices(f.public) then entered(p, x, i + 1)
+        else if let b: code.Block ≔ outset.joined(p.definitions, x.functions, f) then
+            let g: code.Function ≔ f with { outset ≔ [b] }
+            entered(p, Rewriting {
+                functions ≔ replacedFunction(x.functions, i, g)
+                notes ≔ x.notes ++ [Note {
+                    layer ≔ Plan, function ≔ i, own ≔ false, at ≔ f.at
+                    what ≔ "called from outside, h" ++ spelling.decimal(i) ++ " tests the arguments that say something about every row in the loop that updates by row: one scan of the rows for both"
+                }]
+            }, i + 1)
+        else entered(p, x, i + 1)
+}
+
+fn replacedFunction(xs: Seq[code.Function], n: ℕ, f: code.Function): Seq[code.Function]
+≔ [if i = n then f else xs[i] | i ∈ indices(xs)]
+
+record Rewriting {
+    functions: Seq[code.Function]
+    notes: Seq[Note]
+}
+
+fn withFunctions(p: meaning.Program, xs: Seq[code.Function]): meaning.Program
+{
+    p with { functions ≔ xs }
+}
+
+fn functionsFrom(p: meaning.Program, out: Rewriting): Rewriting
+{
+    fold (out: Rewriting ≔ out) (i ∈ indices(p.functions)) {
+        let f: code.Function ≔ p.functions[i]
+        let accepts: Seq[code.Side] ≔ if 0 ∈ indices(f.accepts) then [hoistedSide(p, f.params, f.accepts[0])] else []
+        if ¬gathers(f.body) then
+            Rewriting { functions ≔ out.functions ++ [withBody(f, accepts, f.body, [])], notes ≔ out.notes ++ acceptNotes(p, f, i) }
+        else
+            let w: Work ≔ Work {
+                base ≔ algebra.baseOf(p.definitions, p.functions, f.known), function ≔ i
+                next ≔ walk.topOfBlock(f.body) + slotCount(f.params, 0) + 1, notes ≔ []
+            }
+            let start: algebra.Env ≔ algebra.Env { all ≔ [], next ≔ 1000000 }
+            let x: Worked ≔ block(w, start, f.body)
+            let b: code.Block ≔ hoistedBlock(p, f.params, x.block, x.work.next)
+            Rewriting {
+                functions ≔ out.functions ++ [withBody(f, accepts, b, [])], notes ≔ out.notes ++ acceptNotes(p, f, i) ++ x.work.notes
+            }
+    }
+}
+
+// 外から受け取った引数の所属を、呼び出しの前に一度だけ調べる条件
+fn acceptNotes(p: meaning.Program, f: code.Function, i: ℕ): Seq[Note]
+{
+    if 0 ∉ indices(f.accepts) then []
+    else if ¬anyLoop(f.accepts[0].steps) then []
+    else
+        let b: algebra.Base ≔ algebra.baseOf(p.definitions, p.functions, [])
+        let env: algebra.Env ≔ envFrom(b, algebra.Env { all ≔ [], next ≔ 1000000 }, f.accepts[0].steps)
+        [Note {
+            layer ≔ Meaning, function ≔ i, own ≔ false, at ≔ f.at
+            what ≔ "arguments from outside are tested once, before the call: " ++ algebra.shown(algebra.termOf(b, env, f.accepts[0].value))
+        }]
+}
+
+fn withBody(f: code.Function, accepts: Seq[code.Side], b: code.Block, owned: Seq[code.Owned]): code.Function
+{
+    f with { accepts ≔ accepts, body ≔ b, owned ≔ owned, outset ≔ [] }
+}
+
+fn slotCount(xs: Seq[code.Slot], i: ℕ): ℕ
+{
+    if i ∈ indices(xs) then slotCount(xs, i + 1) else i
+}
+
+fn gathers(b: code.Block): Bool
+{
+    if anyLoop(b.steps) then true
+    else match b.end {
+        code.Branch(_, yes, no) ↦ gathers(yes) ∨ gathers(no)
+        _ ↦ false
+    }
+}
+
+fn isLoop(x: code.Step): Bool
+{
+    match x {
+        code.Loop(_, _, _, _, _, _, _) ↦ true
+        _ ↦ false
+    }
+}
+
+fn anyLoop(xs: Seq[code.Step]): Bool
+≔ seqs.any(xs, x ↦ isLoop(x) ∨ (match x {
+    code.Fold(_, _, _, _, _, _, y) ↦ gathers(y)
+    _ ↦ false
+}))
+
+// 置き換え
+
+record Work {
+    base: algebra.Base
+    function: ℕ
+    next: ℕ
+    notes: Seq[Note]
+}
+
+record Worked {
+    work: Work
+    block: code.Block
+}
+
+fn noted(w: Work, layer: Layer, at: names.Place, what: Text): Work
+{
+    w with { notes ≔ w.notes ++ [Note { layer ≔ layer, function ≔ w.function, own ≔ false, at ≔ at, what ≔ what }] }
+}
+
+fn numbered(w: Work, next: ℕ): Work
+{
+    w with { next ≔ next }
+}
+
+fn block(w: Work, start: algebra.Env, b: code.Block): Worked
+{
+    let env: algebra.Env ≔ envFrom(w.base, start, b.steps)
+    let x: Worked ≔ stepsFrom(w, start, env, b, 0)
+    let y: Worked ≔ ended(x, env)
+    Worked { work ≔ y.work, block ≔ pruned(w.base, y.block, stepCount(y.block.steps, 0)) }
+}
+
+fn ended(x: Worked, env: algebra.Env): Worked
+{
+    match x.block.end {
+        code.Branch(a, yes, no) ↦
+            let p: Worked ≔ block(x.work, env, yes)
+            let q: Worked ≔ block(p.work, env, no)
+            Worked { work ≔ q.work, block ≔ code.Block { steps ≔ x.block.steps, end ≔ code.Branch(a, p.block, q.block) } }
+        _ ↦ x
+    }
+}
+
+fn envFrom(b: algebra.Base, env: algebra.Env, xs: Seq[code.Step]): algebra.Env
+≔ fold (env: algebra.Env ≔ env) (k ∈ indices(xs)) { algebra.following(b, env, xs[k]) }
+
+fn stepCount(xs: Seq[code.Step], i: ℕ): ℕ
+{
+    if i ∈ indices(xs) then stepCount(xs, i + 1) else i
+}
+
+// start は i 番の命令の前、env はブロックの全部の命令の後の式
+fn stepsFrom(w: Work, start: algebra.Env, env: algebra.Env, b: code.Block, i: ℕ): Worked
+{
+    if i ∉ indices(b.steps) then Worked { work ≔ w, block ≔ b }
+    else
+        let past: algebra.Env ≔ algebra.following(w.base, start, b.steps[i])
+        match b.steps[i] {
+            code.Require(_, a, at, _) ↦
+                if algebra.termOf(w.base, env, a) = algebra.Leaf(code.Truth(true)) then
+                    let x: Work ≔ noted(w, Algebra, at, "drops the membership test: it holds for every input, by the types of the parameters and the terms")
+                    stepsFrom(x, start, env, replacedAt(b, i, []), i)
+                else
+                    let x: Work ≔ noted(w, Meaning, at, "keeps the membership test: " ++ algebra.shown(algebra.termOf(w.base, env, a)))
+                    stepsFrom(x, past, env, b, i + 1)
+            code.Loop(slot, _, _, _, item, inner, xs) ↦
+                let g: algebra.Gathering ≔ if let g: algebra.Gathering ≔ gatheringOf(env, slot.id) then g else
+                    ret stepsFrom(w, past, env, b, i + 1)
+                if g.kind = "→" ∧ isImage(g.range) then
+                    // 命令の数が変わっても、残りの命令の式は元と同じ番号を持つ。
+                    let x: Chosen ≔ chosen(w, start, env, b, i, Entries { slot ≔ slot, item ≔ item, inner ≔ inner, values ≔ xs, whole ≔ g })
+                    stepsFrom(x.work, past, env, x.block, x.at)
+                else stepsFrom(w, past, env, b, i + 1)
+            code.Fold(slot, states, starts, ty, a, item, y) ↦
+                // 一段の初めの状態は、式の外で決まる値として扱う。
+                if ¬gathers(y) then stepsFrom(w, past, env, b, i + 1)
+                else
+                    let x: Worked ≔ block(w, start, y)
+                    stepsFrom(x.work, past, env, replacedAt(b, i, [code.Fold(slot, states, starts, ty, a, item, x.block)]), i + 1)
+            _ ↦ stepsFrom(w, past, env, b, i + 1)
+        }
+}
+
+fn gatheringOf(env: algebra.Env, id: ℕ): algebra.Gathering or none
+{
+    let t: algebra.Term ≔ algebra.known(env, id)?
+    match t {
+        algebra.Each(g) ↦ g
+        _ ↦ none
+    }
+}
+
+fn isImage(t: algebra.Term): Bool
+{
+    match t {
+        algebra.Each(g) ↦ g.kind = "Set"
+        _ ↦ false
+    }
+}
+
+// i 番の命令を xs に置き換えたブロック
+fn replacedAt(b: code.Block, i: ℕ, xs: Seq[code.Step]): code.Block
+{
+    code.Block { steps ≔ part(b.steps, 0, i, []) ++ xs ++ part(b.steps, i + 1, stepCount(b.steps, 0), []), end ≔ b.end }
+}
+
+fn part(xs: Seq[code.Step], from: ℕ, to: ℕ, out: Seq[code.Step]): Seq[code.Step]
+{
+    if from ≥ to ∨ from ∉ indices(xs) then out else part(xs, from + 1, to, out ++ [xs[from]])
+}
+
+fn placeOf(xs: Seq[code.Step], i: ℕ, id: ℕ): names.Place
+{
+    if i ∉ indices(xs) then names.Place { file ≔ "", at ≔ source.Pos { byte ≔ 0, line ≔ 0, column ≔ 0 } }
+    else match xs[i] {
+        code.Here(n, at) ↦ if n = id then at else placeOf(xs, i + 1, id)
+        _ ↦ placeOf(xs, i + 1, id)
+    }
+}
+
+// 候補
+
+// products は対象と行の組を調べる回数の次数、scans は行の走査、tables は途中の集合と表の数、copies は元の写像の複製。
+record Candidate {
+    name: Text
+    products: ℕ
+    scans: ℕ
+    tables: ℕ
+    copies: ℕ
+    refused: Text
+}
+
+fn costOf(x: Candidate): Text
+{
+    x.name ++ ": pairs of target and row " ++ (if x.products = 0 then "none" else "all") ++ ", scans of the rows " ++ spelling.decimal(x.scans)
+        ++ ", sets and tables " ++ spelling.decimal(x.tables) ++ ", copies of the old map at most " ++ spelling.decimal(x.copies)
+        ++ ", one lookup by key for each row"
+}
+
+fn isCheaper(a: Candidate, b: Candidate): Bool
+{
+    if a.products ≠ b.products then a.products < b.products
+    else if a.scans ≠ b.scans then a.scans < b.scans
+    else if a.tables ≠ b.tables then a.tables < b.tables
+    else a.copies < b.copies
+}
+
+fn cheapest(xs: seqs.Full[Candidate]): Candidate
+≔ fold (best: Candidate ≔ xs[0]) (k ∈ indices(xs)) {
+    let x: Candidate ≔ xs[k]
+    if x.refused = "" ∧ isCheaper(x, best) then x else best
+}
+
+fn candidatesNoted(w: Work, at: names.Place, xs: Seq[Candidate], best: Text): Work
+{
+    fold (w: Work ≔ w) (i ∈ indices(xs)) {
+        let tail: Text ≔ if xs[i].refused ≠ "" then "not possible: " ++ xs[i].refused else if xs[i].name = best then "chosen" else "costs more"
+        noted(w, Plan, at, costOf(xs[i]) ++ " — " ++ tail)
+    }
+}
+
+// Replaced の中で使う命令の番号。終わり方なら命令の数。使わなければ、それより大きい。
+fn updateAt(b: code.Block, j: ℕ, id: ℕ): ℕ
+{
+    if j ∉ indices(b.steps) then
+        if let _: code.Value ≔ walk.replacing(b, j, id) then j else j + 1
+    else if let _: code.Value ≔ walk.replacing(code.Block { steps ≔ [b.steps[j]], end ≔ code.Return(0) }, 0, id) then j
+    else updateAt(b, j + 1, id)
+}
+
+// { p ↦ v | p ∈ image } を作る命令と、その式
+record Entries {
+    slot: code.Slot
+    item: code.Slot
+    inner: Seq[code.Step]
+    values: Seq[code.Value]
+    whole: algebra.Gathering
+}
+
+// at は次に調べる命令の番号
+record Chosen {
+    work: Work
+    block: code.Block
+    at: ℕ
+}
+
+type Attempt ≔ Works(Chosen) | Fails(Text)
+
+fn chosen(w: Work, start: algebra.Env, env: algebra.Env, b: code.Block, i: ℕ, e: Entries): Chosen
+{
+    let at: names.Place ≔ placeOf(b.steps, 0, e.slot.id)
+    let w0: Work ≔ noted(w, Meaning, at, "the types of the parameters say: " ++ keyedFrom(w.base.keyed, countedFrom(w.base.counted, "")))
+    let w1: Work ≔ noted(w0, Meaning, at, algebra.shown(algebra.Each(e.whole)))
+    match algebra.grouped(w.base, e.whole) {
+        algebra.Refused(why) ↦ Chosen { work ≔ noted(w1, Algebra, at, "keeps the search for each target: " ++ why), block ≔ b, at ≔ i + 1 }
+        algebra.Agreed(x) ↦
+            let w2: Work ≔ noted(w1, Algebra, at,
+                "the targets are the keys " ++ algebra.shown(x.key) ++ " of the rows, and the sum takes the rows with the same key; each row gives "
+                    ++ algebra.shown(x.amount) ++ (if algebra.isNatural(w.base, x.amount) then ", at least 0" else ", of any sign"))
+            let j: ℕ ≔ updateAt(b, i + 1, e.slot.id)
+            let copies: ℕ ≔ if j > stepCount(b.steps, 0) then 0 else 1
+            let direct: Attempt ≔ spreading(w2, env, b, i, j, e, x, at)
+            let tally: Attempt ≔ tallying(w2, start, b, i, e, x, at)
+            let all: Seq[Candidate] ≔ [
+                Candidate { name ≔ "search for each target", products ≔ 1, scans ≔ 1, tables ≔ 2, copies ≔ copies, refused ≔ "" },
+                Candidate { name ≔ "sums by key", products ≔ 0, scans ≔ 1, tables ≔ 2, copies ≔ copies, refused ≔ whyNot(tally) },
+                Candidate { name ≔ "update by row", products ≔ 0, scans ≔ 1, tables ≔ 0, copies ≔ 1, refused ≔ whyNot(direct) }
+            ]
+            let best: Candidate ≔ cheapest(all)
+            let done: Chosen ≔ match if best.name = "update by row" then direct else if best.name = "sums by key" then tally else Fails("") {
+                Works(y) ↦ y
+                Fails(_) ↦ Chosen { work ≔ w2, block ≔ b, at ≔ i + 1 }
+            }
+            done with { work ≔ candidatesNoted(done.work, at, all, best.name) }
+    }
+}
+
+fn countedFrom(xs: Seq[algebra.Term], out: Text): Text
+≔ fold (out: Text ≔ out) (k ∈ indices(xs)) { out ++ (if out = "" then "" else "; ") ++ "every value of " ++ algebra.shown(xs[k]) ++ " is at least 0" }
+
+fn keyedFrom(xs: Seq[algebra.Domain], out: Text): Text
+≔ fold (out: Text ≔ out) (i ∈ indices(xs)) {
+    let x: algebra.Domain ≔ xs[i]
+    out ++ (if out = "" then "" else "; ") ++ "dom(" ++ algebra.shown(x.map) ++ ") = " ++ algebra.shown(x.keys)
+}
+
+fn whyNot(x: Attempt): Text
+{
+    match x {
+        Works(_) ↦ ""
+        Fails(why) ↦ why
+    }
+}
+
+// 元の写像を行ごとに直す。j は、集計の結果で写像を置き換える命令の番号。
+fn spreading(w: Work, env: algebra.Env, b: code.Block, i: ℕ, j: ℕ, e: Entries, x: algebra.Grouping, at: names.Place): Attempt
+{
+    let tail: code.Block ≔ code.Block { steps ≔ part(b.steps, j, stepCount(b.steps, 0), []), end ≔ b.end }
+    let r: code.Value ≔ walk.replacing(tail, 0, e.slot.id) or code.Truth(false)
+    match r {
+        code.Replaced(ty, map, _) ↦
+            let op: Text ≔ match algebra.acting(w.base, e.whole, x, algebra.termOf(w.base, env, map)) {
+                algebra.Acts(op) ↦ op
+                algebra.Stays(why) ↦ ret Fails(why)
+            }
+            let id: ℕ ≔ w.next
+            let y: Built ≔ rowsOf(x, id + 1)
+            let rest: code.Block ≔ walk.swapBlock(tail, r, code.Variable(id))
+            let new: Seq[code.Step] ≔ y.steps ++ [code.Here(id, at), code.Spread(code.Slot { id ≔ id, ty ≔ ty }, map, false, op, y.rows)]
+            let whole: code.Block ≔ code.Block {
+                steps ≔ part(b.steps, 0, i, []) ++ part(b.steps, i + 1, j, []) ++ new ++ rest.steps, end ≔ rest.end
+            }
+            if walk.laterUses(whole, i, e.slot.id) then Fails("the new values are also used elsewhere")
+            else Works(Chosen {
+                work ≔ noted(numbered(w, y.next), Algebra, at, "(h " ++ op ++ " a) " ++ op ++ " b = h " ++ op ++ " (a + b) for these amounts, and every target has a row, so each row can act on its own")
+                block ≔ whole, at ≔ i
+            })
+        _ ↦ Fails("the new values do not replace those of a map")
+    }
+}
+
+// 総和をキー別の表から読む。
+fn tallying(w: Work, start: algebra.Env, b: code.Block, i: ℕ, e: Entries, x: algebra.Grouping, at: names.Place): Attempt
+{
+    let inside: algebra.Env ≔ algebra.bound(algebra.Env { all ≔ start.all, next ≔ start.next + 1 }, e.item.id, algebra.Leaf(code.Variable(e.whole.item.id)))
+    let k: ℕ ≔ sumAt(w.base, inside, e.inner, 0, x.sum)
+    if k ∉ indices(e.inner) then Fails("the sum is not computed where the target is known")
+    else
+        let id: ℕ ≔ w.next
+        let map: names.Term ≔ names.Node("→", [e.item.ty, names.Word("ℤ")])
+        let keys: names.Term ≔ names.Node("apply", [names.Word("Set"), e.item.ty])
+        let y: Built ≔ rowsOf(x, id + 1)
+        let inner: Seq[code.Step] ≔ readFrom(w.base, inside, e.inner, x.sum, code.ValueAt(map, code.Variable(id), code.Variable(e.item.id)), [])
+        let loop: code.Step ≔ code.Loop(e.slot, "→", keys, code.KeysOf(map, code.Variable(id)), e.item, inner, e.values)
+        let new: Seq[code.Step] ≔ y.steps ++ [code.Here(id, at), code.Tally(code.Slot { id ≔ id, ty ≔ map }, y.rows), loop]
+        Works(Chosen { work ≔ numbered(w, y.next), block ≔ replacedAt(b, i, new), at ≔ i + stepCount(new, 0) })
+}
+
+fn sumAt(b: algebra.Base, env: algebra.Env, xs: Seq[code.Step], i: ℕ, sum: algebra.Term): ℕ
+{
+    if i ∉ indices(xs) then i
+    else
+        let more: algebra.Env ≔ algebra.following(b, env, xs[i])
+        if isLoop(xs[i]) ∧ isKnownAs(more, walk.definedBy(xs[i]), sum) then i else sumAt(b, more, xs, i + 1, sum)
+}
+
+// 同じ総和を求める命令を、どれも new に置き換える。
+fn readFrom(b: algebra.Base, env: algebra.Env, xs: Seq[code.Step], sum: algebra.Term, new: code.Value, out: Seq[code.Step]): Seq[code.Step]
+{
+    let (_: algebra.Env, out: Seq[code.Step]) ≔ fold (env: algebra.Env ≔ env, out: Seq[code.Step] ≔ out) (i ∈ indices(xs)) {
+        let more: algebra.Env ≔ algebra.following(b, env, xs[i])
+        let id: ℕ ≔ walk.definedBy(xs[i])
+        let isSum: Bool ≔ isLoop(xs[i]) ∧ isKnownAs(more, id, sum)
+        (more, out ++ [if isSum then code.Set(code.Slot { id ≔ id, ty ≔ names.Word("ℤ") }, new) else xs[i]])
+    }
+    out
+}
+
+fn isKnownAs(env: algebra.Env, id: ℕ, t: algebra.Term): Bool
+{
+    if let x: algebra.Term ≔ algebra.known(env, id) then algebra.alike(x, t) else false
+}

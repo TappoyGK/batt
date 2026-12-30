@@ -1,0 +1,306 @@
+use code
+use layout
+use names
+use seqs
+use span
+use spelling
+
+// 文字列
+
+fn defineLiterals(c: Context, out: Text): Text
+{
+    literalsFrom(c, c.plan.literals, out)
+}
+
+record Characters {
+    count: ℕ
+    out: Text
+}
+
+fn literalsFrom(c: Context, xs: Seq[Text], out: Text): Text
+{
+    fold (out: Text ≔ out) (i ∈ indices(xs)) {
+        let n: Text ≔ spelling.decimal(i)
+        let x: Characters ≔ charactersFrom(xs[i], 1, Characters { count ≔ 0, out ≔ "" })
+        let start: Text ≔ line(out, 0, "static const wh_char wh_chars_" ++ n ++ "[] = { " ++ x.out ++ " };")
+        line(start, 0, "static const " ++ typeOf(c, textType()) ++ " wh_text_" ++ n ++ " = { .len = "
+            ++ spelling.decimal(x.count) ++ ", .items = wh_chars_" ++ n ++ " };")
+    }
+}
+
+// 引用符の間の文字の番号
+fn charactersFrom(s: Text, i: ℕ, x: Characters): Characters
+{
+    if i + 1 ∉ indices(s) ∨ i ∉ indices(s) then x
+    else if s[i] = "\\"[0] ∧ i + 1 ∈ indices(s) then charactersFrom(s, i + 2, withCharacter(x, escaped(s[i + 1])))
+    else charactersFrom(s, i + 1, withCharacter(x, spelling.codeOf(s[i])))
+}
+
+fn withCharacter(x: Characters, n: ℕ): Characters
+{
+    Characters { count ≔ x.count + 1, out ≔ x.out ++ (if x.count = 0 then "" else ", ") ++ spelling.decimal(n) }
+}
+
+fn escaped(c: Char): ℕ
+{
+    if c = "n"[0] then 10
+    else if c = "r"[0] then 13
+    else if c = "t"[0] then 9
+    else if c = "0"[0] then 0
+    else spelling.codeOf(c)
+}
+
+// 所属の検査
+
+fn defineTests(c: Context, out: Text): Text
+{
+    eachFrom(c, 0, subsetHeads(c, 0, out))
+}
+
+fn subsetHead(c: Context, i: ℕ, base: names.Term): Text
+{
+    "[[maybe_unused]] static bool wh_belongs_" ++ spelling.decimal(i) ++ "(" ++ typeOf(c, base) ++ " v1)"
+}
+
+fn subsetHeads(c: Context, i: ℕ, out: Text): Text
+{
+    let xs: Seq[code.Subset] ≔ c.plan.subsets
+    if i ∉ indices(xs) then out else subsetHeads(c, i + 1, line(out, 0, subsetHead(c, i, xs[i].base) ++ ";"))
+}
+
+fn subsetsFrom(c: Context, out: Text, i: ℕ): Text
+{
+    let xs: Seq[code.Subset] ≔ c.plan.subsets
+    if i ∉ indices(xs) then out
+    else
+        let start: Text ≔ line(out ++ "\n", 0, subsetHead(c, i, xs[i].base) ++ " {")
+        let base: Text ≔ if names.same(xs[i].base, xs[i].ty) then start else line(start, 1, "if (!" ++ member(c, xs[i].base, "v1") ++ ") return false;")
+        let range: span.Span ≔ span.ofType(c.plan.definitions, xs[i].ty)
+        let body: Text ≔ if span.isExact(c.plan.definitions, xs[i].ty) ∧ span.widthOf(range) ≠ "" then inRange(range, start)
+            else given(labelled(c, "s" ++ spelling.decimal(i)), xs[i].condition, base)
+        subsetsFrom(c, line(body, 0, "}"), i + 1)
+}
+
+// 一語に入らない数の表し方は、どの下限よりも小さい。
+fn inRange(x: span.Span, out: Text): Text
+{
+    line(out, 1, "return v1.small >= " ++ endOf(x.low) ++ " && v1.small <= " ++ endOf(x.high) ++ ";")
+}
+
+fn endOf(x: span.End): Text
+{
+    match x {
+        span.Open ↦ "0"
+        span.At(n) ↦ spelling.signed(n)
+    }
+}
+
+fn eachFrom(c: Context, i: ℕ, out: Text): Text
+{
+    let xs: Seq[names.Term] ≔ c.plan.tests
+    if i ∉ indices(xs) then out
+    else
+        let start: Text ≔ line(out, 0, "[[maybe_unused]] static bool wh_each_" ++ spelling.decimal(i) ++ "(" ++ typeOf(c, xs[i]) ++ " a) {")
+        let loop: Text ≔ line(start, 1, "for (size_t i = 0; i < a.len; i++)")
+        let test: Text ≔ line(loop, 2, "if (!" ++ itemMember(c, xs[i]) ++ ") return false;")
+        eachFrom(c, i + 1, line(line(test, 1, "return true;"), 0, "}"))
+}
+
+fn itemMember(c: Context, ty: names.Term): Text
+{
+    if let item: names.Term ≔ layout.itemOf(ty) then member(c, item, "a.items[i]") else "true"
+}
+
+// 入口
+
+fn bytesType(): names.Term
+{
+    sequenceOf(names.Word("ℤ"))
+}
+
+fn readers(c: Context, out: Text): Text
+{
+    let bytes: layout.Kind ≔ layout.kindOf(c.plan, bytesType())
+    let files: layout.Kind ≔ layout.kindOf(c.plan, sequenceOf(bytesType()))
+    let parsers: Text ≔ parsersFrom(c, c.plan.kinds, parserHeads(c, c.plan.kinds, out))
+    if bytes.form = layout.Missing then parsers
+    else
+        let start: Text ≔ line(parsers, 0, "WH_BYTES(" ++ bytes.key ++ ")")
+        if files.form = layout.Missing then start else line(start, 0, "WH_FILES(" ++ files.key ++ ", " ++ bytes.key ++ ")")
+}
+
+// 引数の綴りから読める型。表示と同じ形で書き、計算で決まる項目は書かない。
+fn isParsed(c: Context, ty: names.Term, within: Set[names.Term]): Bool
+{
+    let x: layout.Kind ≔ layout.kindOf(c.plan, ty)
+    match x.form {
+        layout.Plain ↦ x.key ∉ {"char", "any"}
+        layout.Elements(item) ↦ isParsed(c, item, within)
+        layout.Pairs(key, item) ↦ isParsed(c, key, within) ∧ isParsed(c, item, within)
+        layout.Members(xs) ↦ if ty ∈ within then false else areParsed(c, xs, within ∪ {ty})
+        _ ↦ false
+    }
+}
+
+fn isAmong(types: Seq[names.Term], t: names.Term): Bool
+≔ seqs.any(types, x ↦ names.same(x, t))
+
+fn areParsed(c: Context, xs: Seq[layout.Member], within: Set[names.Term]): Bool
+≔ seqs.all(xs, x ↦ isParsed(c, x.ty, within))
+
+fn parserHead(key: Text): Text
+{
+    "[[maybe_unused]] static bool wh_parse_" ++ key ++ "(const char **s, wh_t" ++ key ++ " *out)"
+}
+
+fn parserHeads(c: Context, xs: Seq[layout.Kind], out: Text): Text
+{
+    fold (out: Text ≔ out) (i ∈ indices(xs)) {
+        let x: layout.Kind ≔ xs[i]
+        if ¬x.own ∨ ¬isParsed(c, x.ty, ∅) then out
+        else line(out, 0, parserHead(x.key) ++ ";")
+    }
+}
+
+fn parsersFrom(c: Context, xs: Seq[layout.Kind], out: Text): Text
+{
+    fold (out: Text ≔ out) (i ∈ indices(xs)) {
+        let x: layout.Kind ≔ xs[i]
+        if ¬x.own ∨ ¬isParsed(c, x.ty, ∅) then out
+        else
+            let key: Text ≔ x.key
+            line(parser(c, x, out), 0, "WH_READ(" ++ key ++ ", wh_t" ++ key ++ ")")
+    }
+}
+
+fn parser(c: Context, k: layout.Kind, out: Text): Text
+{
+    match k.form {
+        layout.Elements(item) ↦ line(out, 0, "WH_PARSE_SET(" ++ k.key ++ ", " ++ typeOf(c, item) ++ ", " ++ keyOf(c, item) ++ ")")
+        layout.Pairs(key, item) ↦ line(out, 0, "WH_PARSE_MAP(" ++ k.key ++ ", " ++ keyOf(c, key) ++ ", " ++ keyOf(c, item) ++ ")")
+        layout.Members(xs) ↦
+            let tuple: Bool ≔ shortName(k.ty) = "?"
+            let start: Text ≔ line(out, 0, parserHead(k.key) ++ " {")
+            let open: Text ≔ if tuple then expected("(", start) else expected("{", expected(shortName(k.ty), start))
+            let body: Text ≔ parseFields(c, xs, tuple, open)
+            line(line(body, 1, "return wh_token(s, " ++ spelling.quoted(if tuple then ")" else "}") ++ ");"), 0, "}")
+        _ ↦ out
+    }
+}
+
+fn expected(token: Text, out: Text): Text
+{
+    line(out, 1, "if (!wh_token(s, " ++ spelling.quoted(token) ++ ")) return false;")
+}
+
+fn parseFields(c: Context, xs: Seq[layout.Member], tuple: Bool, out: Text): Text
+{
+    fold (out: Text ≔ out) (i ∈ indices(xs)) {
+        let comma: Text ≔ if i = 0 then out else expected(",", out)
+        let named: Text ≔ if tuple then comma else expected("≔", expected(xs[i].label, comma))
+        line(named, 1, "if (!wh_parse_" ++ keyOf(c, xs[i].ty) ++ "(s, &out->p" ++ spelling.decimal(i) ++ ")) return false;")
+    }
+}
+
+// 型引数のない公開関数だけをコマンドから呼べる。
+fn isCallable(c: Context, f: code.Function): Bool
+{
+    // 実体はコマンドの引数から渡せない。
+    0 ∈ indices(f.public) ∧ 0 ∉ indices(f.args) ∧ 0 ∉ indices(f.entities) ∧ 0 ∈ indices(f.accepts) ∧ isReadable(c, f.params, 0)
+}
+
+// ホストの C から公開関数を呼ぶ名前。重ねた関数には付けない。
+fn aliasesFrom(xs: Seq[code.Function], out: Text): Text
+{
+    fold (out: Text ≔ out) (i ∈ indices(xs)) {
+        if ¬isShared(xs, xs[i], 0, 0) then out
+        else line(out, 0, "#define wheel_" ++ spelling.moduleOf(xs[i].module) ++ "_" ++ xs[i].name ++ " f" ++ spelling.decimal(i))
+    }
+}
+
+fn isShared(xs: Seq[code.Function], f: code.Function, i: ℕ, count: ℕ): Bool
+{
+    if 0 ∉ indices(f.public) ∨ 0 ∈ indices(f.args) ∨ ¬spelling.isPlain(f.name) ∨ ¬spelling.isPlain(spelling.moduleOf(f.module)) then false
+    else if i ∉ indices(xs) then count = 1
+    else if xs[i].name = f.name ∧ xs[i].module = f.module ∧ 0 ∈ indices(xs[i].public) then isShared(xs, f, i + 1, count + 1)
+    else isShared(xs, f, i + 1, count)
+}
+
+fn dispatch(c: Context, functions: Seq[code.Function], out: Text): Text
+{
+    let start: Text ≔ line(line(out ++ "\n", 0, "#ifndef WHEEL_HOST"), 0, "int main(int argc, [[maybe_unused]] char **argv) {")
+    let usage: Text ≔ line(start, 1, "if (argc < 2) wh_stop(\"usage: <function> <argument>...\");")
+    let calls: Text ≔ callsFrom(c, functions, usage)
+    line(line(line(calls, 1, "wh_stop(\"no public function takes these arguments\");"), 0, "}"), 0, "#endif")
+}
+
+fn callsFrom(c: Context, xs: Seq[code.Function], out: Text): Text
+{
+    fold (out: Text ≔ out) (i ∈ indices(xs)) {
+        if ¬isCallable(c, xs[i]) then out
+        else callOf(c, xs[i], i, out)
+    }
+}
+
+// コマンドの引数から読める型。ℤ の列はファイルのバイト、その列は一覧に書いた複数のファイル。
+fn isReadable(c: Context, xs: Seq[code.Slot], i: ℕ): Bool
+{
+    if i ∉ indices(xs) then true
+    else
+        let x: layout.Kind ≔ layout.kindOf(c.plan, xs[i].ty)
+        if isParsed(c, xs[i].ty, ∅) ∨ isFile(c, x.key) ∨ isChoice(variantsOf(x), 0) then isReadable(c, xs, i + 1)
+        else false
+}
+
+fn isFile(c: Context, key: Text): Bool
+{
+    let bytes: layout.Kind ≔ layout.kindOf(c.plan, bytesType())
+    let files: layout.Kind ≔ layout.kindOf(c.plan, sequenceOf(bytesType()))
+    key = bytes.key ∨ key = files.key
+}
+
+fn callOf(c: Context, f: code.Function, i: ℕ, out: Text): Text
+{
+    let start: Text ≔ line(out, 1, "if (strcmp(argv[1], " ++ spelling.quoted(labelOf(f)) ++ ") == 0 && argc == "
+        ++ spelling.decimal(slotCount(f.params, 0) + 2) ++ ") {")
+    let test: Text ≔ line(line(readsFrom(c, f.params, start), 2, exitOf(c, f.returns) ++ " e;"), 2, "if (" ++ testsFrom(c, f.params, "true") ++ " && (WH_PHASE(\"read\"), h"
+        ++ spelling.decimal(i) ++ "(" ++ handedFrom(f.params) ++ "))) {")
+    let way: Text ≔ line(line(test, 3, "WH_PHASE(\"update\");"), 3, "printf(e.failed ? \"fail \" : \"ret \");")
+    let print: Text ≔ line(way, 3, "if (e.defined) wh_print_" ++ keyOf(c, f.returns) ++ "(e.value);")
+    let ended: Text ≔ line(line(print, 3, "else printf(\"none\");"), 3, "printf(\"\\n\");")
+    let last: Text ≔ line(line(ended, 3, "WH_PHASE(\"output\");"), 3, "return 0;")
+    line(line(last, 2, "}"), 1, "}")
+}
+
+fn handedFrom(xs: Seq[code.Slot]): Text
+{
+    "false" ++ (if 0 ∈ indices(xs) then ", " else "") ++ argumentsFrom(xs, "") ++ ", &e"
+}
+
+fn slotCount(xs: Seq[code.Slot], i: ℕ): ℕ
+{
+    if i ∈ indices(xs) then slotCount(xs, i + 1) else i
+}
+
+fn readsFrom(c: Context, xs: Seq[code.Slot], out: Text): Text
+{
+    fold (out: Text ≔ out) (i ∈ indices(xs)) {
+        line(out, 2, typeOf(c, xs[i].ty) ++ " a" ++ spelling.decimal(i) ++ ";")
+    }
+}
+
+fn testsFrom(c: Context, xs: Seq[code.Slot], out: Text): Text
+{
+    fold (out: Text ≔ out) (i ∈ indices(xs)) {
+        let a: Text ≔ "a" ++ spelling.decimal(i)
+        let read: Text ≔ out ++ " && wh_read_" ++ keyOf(c, xs[i].ty) ++ "(argv[" ++ spelling.decimal(i + 2) ++ "], &" ++ a ++ ")"
+        read
+    }
+}
+
+fn argumentsFrom(xs: Seq[code.Slot], out: Text): Text
+{
+    fold (out: Text ≔ out) (i ∈ indices(xs)) {
+        out ++ (if i = 0 then "" else ", ") ++ "a" ++ spelling.decimal(i)
+    }
+}

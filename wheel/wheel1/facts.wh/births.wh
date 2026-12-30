@@ -1,0 +1,199 @@
+use seqs
+use table
+
+// 個体の生まれた時期
+
+record Birth {
+    id: ℕ
+    since: ℕ
+}
+
+fn areBornApart(f: Facts, a: ℕ, b: ℕ): Bool
+{
+    let x: Birth ≔ birthOf(f, a, linksOf(f, a).used, 0)
+    let y: Birth ≔ birthOf(f, b, linksOf(f, b).used, 0)
+    if x.id > 0 ∧ y.id > 0 then x.id ≠ y.id
+    else if x.id > 0 then isOlder(f, b, x.since, 4)
+    else if y.id > 0 then isOlder(f, a, y.since, 4)
+    else false
+}
+
+// 関数の中の、どの時期に生まれたか。分からなければ番号は 0。
+fn birthOf(f: Facts, root: ℕ, used: Seq[ℕ], k: ℕ): Birth
+{
+    if k ∉ indices(used) then Birth { id ≔ 0, since ≔ 0 }
+    else if used[k] ∉ indices(f.made) then Birth { id ≔ 0, since ≔ 0 }
+    else match f.made[used[k]].how {
+        BornIn(id, since) ↦ if id > 0 ∧ isKnownTrue(f, f.made[used[k]].value) then Birth { id ≔ id, since ≔ since } else birthOf(f, root, used, k + 1)
+        _ ↦ birthOf(f, root, used, k + 1)
+    }
+}
+
+fn isKnownTrue(f: Facts, v: ℕ): Bool
+{
+    let x: Class ≔ classOf(f, v)
+    x.constant = Truth(true)
+}
+
+// 番号が since より前の値か、そのような値だけから取り出した値。その時期より前からある。
+fn isOlder(f: Facts, v: ℕ, since: ℕ, depth: ℕ): Bool
+{
+    if hasEarlier(f, find(f, v), since, 0) then true
+    else if depth = 0 then false
+    else isTakenFrom(f, find(f, v), since, depth − 1)
+}
+
+fn hasEarlier(f: Facts, root: ℕ, since: ℕ, i: ℕ): Bool
+{
+    if i ≥ since ∨ i ∉ indices(f.roots) then false
+    else if f.roots[i] = root then true
+    else hasEarlier(f, root, since, i + 1)
+}
+
+fn isTakenFrom(f: Facts, root: ℕ, since: ℕ, depth: ℕ): Bool
+{
+    let x: Links ≔ linksOf(f, root)
+    let taken: Seq[ℕ] ≔ merged(x.made, x.used)
+    if let _: ℕ ≔ chosen(f, taken, x ↦ isTakenBy(f, x, root, since, depth)) then true else false
+}
+
+fn isTakenBy(f: Facts, x: Made, root: ℕ, since: ℕ, depth: ℕ): Bool
+{
+    match x.how {
+        CaseOf(_, _, _) ↦ if touches(f, x.args, root) then isOlder(f, x.value, since, depth) else false
+        MemberOf ↦
+            if 0 ∉ indices(x.args) ∨ 1 ∉ indices(x.args) then false
+            else if find(f, x.args[0]) = root ∧ isKnownTrue(f, x.value) then isOlder(f, x.args[1], since, depth)
+            else false
+        _ ↦ if takes(x.how) ∧ find(f, x.value) = root ∧ 0 ∈ indices(x.args) then areOlder(f, x.args, since, depth) else false
+    }
+}
+
+fn areOlder(f: Facts, xs: Seq[ℕ], since: ℕ, depth: ℕ): Bool
+≔ seqs.all(xs, x ↦ isOlder(f, x, since, depth))
+
+// 部分から個体を増やさずに作る値
+fn takes(how: How): Bool
+{
+    match how {
+        FieldOf(_) ↦ true
+        ItemAt ↦ true
+        ValueAt ↦ true
+        DomainOf ↦ true
+        SetJoin(_) ↦ true
+        JoinOf ↦ true
+        Called(_) ↦ true
+        Outcome(_, _) ↦ true
+        Applied ↦ true
+        _ ↦ false
+    }
+}
+
+impl fn born(f: Facts, v: ℕ, id: ℕ, since: ℕ): Constant {
+    if isBorn(f, find(f, v), id) then Truth(true)
+    else if isOlder(f, v, since, 4) then Truth(false)
+    else Unknown
+}
+
+fn isBorn(f: Facts, root: ℕ, id: ℕ): Bool
+≔ seqs.any(linksOf(f, root).used, i ↦ if i ∈ indices(f.made) then isBirth(f, f.made[i], id) else false)
+
+fn isBirth(f: Facts, x: Made, id: ℕ): Bool
+{
+    match x.how {
+        BornIn(other, _) ↦ (id = 0 ∨ other = id) ∧ isKnownTrue(f, x.value)
+        _ ↦ false
+    }
+}
+
+// 同じ作り方の値で、違うと分かっている部品があるか
+fn haveOtherParts(f: Facts, a: ℕ, b: ℕ, depth: ℕ): Bool
+≔ depth > 0 ∧ anyMade(f, a, x ↦ isBuilt(x.how) ∧ anyMade(f, b, y ↦ y.how = x.how ∧ haveOther(f, x.args, y.args, 0, depth − 1)))
+
+fn isBuilt(how: How): Bool
+{
+    match how {
+        CaseOf(_, _, _) ↦ true
+        RecordOf(_, _) ↦ true
+        _ ↦ false
+    }
+}
+
+fn haveOther(f: Facts, xs: Seq[ℕ], ys: Seq[ℕ], i: ℕ, depth: ℕ): Bool
+{
+    if i ∉ indices(xs) ∨ i ∉ indices(ys) then false
+    else
+        let a: ℕ ≔ find(f, xs[i])
+        let b: ℕ ≔ find(f, ys[i])
+        let x: Class ≔ classOf(f, a)
+        let y: Class ≔ classOf(f, b)
+        (a ≠ b ∧ x.constant ≠ Unknown ∧ y.constant ≠ Unknown) ∨ areOtherCases(f, a, b) ∨ haveOtherParts(f, a, b, depth) ∨ haveOther(f, xs, ys, i + 1, depth)
+}
+
+// 直和の別のケースとして作った二つの値
+fn areOtherCases(f: Facts, a: ℕ, b: ℕ): Bool
+{
+    let x: Text ≔ caseOf(f, a)
+    let y: Text ≔ caseOf(f, b)
+    (x ≠ "" ∧ y ≠ "" ∧ y ≠ x) ∨ (x ≠ "" ∧ isOutside(f, b, x)) ∨ (y ≠ "" ∧ isOutside(f, a, y))
+}
+
+fn isOutside(f: Facts, root: ℕ, name: Text): Bool
+≔ anyMade(f, root, x ↦ match x.how {
+    OutsideCase(one) ↦ one = name
+    _ ↦ false
+})
+
+impl fn outside(f: Facts, v: ℕ, name: Text): Facts {
+    let g: Facts ≔ remember(f, OutsideCase(name), [v], v)
+    if caseOf(f, find(f, v)) = name then contradicted(g) else g
+}
+
+fn caseOf(f: Facts, root: ℕ): Text
+{
+    let i: ℕ ≔ madeOf(f, root, x ↦ match x.how {
+        CaseOf(_, _, _) ↦ true
+        _ ↦ false
+    }) or f.written
+    if i ∉ indices(f.made) then ""
+    else match f.made[i].how {
+        CaseOf(_, _, name) ↦ name
+        _ ↦ ""
+    }
+}
+
+impl fn leave(f: Facts, path: Facts): Facts {
+    leaveMade(leaveValues(f, path, f.count), path, f.count)
+}
+
+fn leaveValues(f: Facts, path: Facts, i: ℕ): Facts
+{
+    if let x: Class ≔ table.at(path.origins, i) then leaveValues(push(f, x, table.at(path.forms, i) or noForm()), path, i + 1) else f
+}
+
+fn leaveMade(f: Facts, path: Facts, count: ℕ): Facts
+{
+    fold (f: Facts ≔ f) (i ∈ indices(path.made)) {
+        let y: Made ≔ path.made[i]
+        let x: Made ≔ y
+        // 枝の中で作った写像の定義域は、前からある値のことがある。
+        if (x.value ≥ count ∨ (x.how = DomainOf ∧ seqs.any(x.args, y ↦ y ≥ count))) ∧ ¬isCall(x.how) then remember(f, x.how, x.args, x.value)
+        else match x.how {
+            Called(target) ↦ if x.value ≥ count then remember(f, Echo(target), x.args, x.value) else f
+            _ ↦ f
+        }
+    }
+}
+
+fn isCall(how: How): Bool
+{
+    match how {
+        Called(_) ↦ true
+        Applied ↦ true
+        Ends(_) ↦ true
+        Promised(_, _, _) ↦ true
+        // 枝の中でだけ分かること
+        OutsideCase(_) ↦ true
+        _ ↦ false
+    }
+}

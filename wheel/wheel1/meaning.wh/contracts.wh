@@ -1,0 +1,466 @@
+use code
+use facts
+use names
+use seqs
+use shape
+use source
+use tree
+use typed
+
+// 契約
+
+// pre の中で使う、まだない出口
+fn notYet(): Exit
+{
+    Exit { id ≔ 0, period ≔ Period { id ≔ 0, since ≔ 0 }, has ≔ 0, fails ≔ 0, given ≔ plainGot(names.Word(""), 0, code.Truth(false)), states ≔ [], terms ≔ [] }
+}
+
+// 呼び出し先の pre を示すか、呼び出す前の検査として残す。
+fn keepPremises(c: Context, contract: Contract, xs: Seq[Got], done: Set[ℕ], at: source.Pos, i: ℕ, p: Path): Step
+{
+    if i ∉ indices(contract.clauses) then Next(p)
+    else if contract.clauses[i].kind ≠ "pre" then keepPremises(c, contract, xs, done, at, i + 1, p)
+    else if i ∈ done then
+        // 証明で示した pre。値を計算できるなら、この先でも使う。
+        match eval(inside(c, contract.file, xs, [notYet() with { states ≔ contract.states }]), contract.clauses[i].condition, p) {
+            One(y, q) ↦
+                let Next(r) ≔ granted(c, y.formula, withSteps(q, p.steps))?
+                keepPremises(c, contract, xs, done, at, i + 1, r)
+            _ ↦ keepPremises(c, contract, xs, done, at, i + 1, p)
+        }
+    else
+        let k: typed.Clause ≔ contract.clauses[i]
+        let asked: Step ≔ eval(inside(c, contract.file, xs, [notYet() with { states ≔ contract.states }]), k.condition, p)
+        // すべての値についての前提は、実行時に調べられない。示せなければ拒否する。
+        let One(y, q) ≔ (if isPledged(k.condition) ∧ isUndecided(asked) then wrong(c, names.Contract, "pre", at) else asked)?
+        if shows(q, y.formula) then keepPremises(c, contract, xs, done, at, i + 1, withSteps(q, p.steps))
+        else if p.reached ∧ facts.proves(q.known, facts.negation(y.formula)) then wrong(c, names.Contract, "pre", at)
+        else if asksEnding([k.condition]) then unsupported(c, "a proof that the call in this pre ends", at)
+        else if asksState([k.condition]) then unsupported(c, "a proof about the state of an effect", at)
+        else if c.plain then unsupported(c, "deciding whether a call keeps the pre of the function", at)
+        else
+            let place: names.Place ≔ names.Place { file ≔ contract.file, at ≔ k.at }
+            let r: Path ≔ does(doubting(c, q, y.formula), code.Keep(0, "pre", y.term, place))
+            let note: Kept ≔ Kept { module ≔ c.routine.about.module, name ≔ c.routine.about.name, kind ≔ "pre", at ≔ place }
+            let Next(s) ≔ follow(c, y.formula, assume(if isNoted(r.kept, note) then r else noted(r, note), y.formula))?
+            keepPremises(c, contract, xs, done, at, i + 1, s)
+}
+
+// by で渡した証明
+
+// 式の意味。Settled は値の番号、Bound は量化の変数、Formed は束縛と合わせた式で、値が分かっていれば最後に置く。
+type Meant ≔ Settled(ℕ) | Bound(ℕ) | Formed(typed.Expr, Seq[Meant], Seq[ℕ]) | Unmet
+
+// 渡した証明の結論と一致する pre の番号。一つもなければ拒否する。
+fn covered(c: Context, contract: Contract, xs: Seq[Got], i: ℕ, done: Set[ℕ], p: Path): Step
+{
+    if 0 ∉ indices(contract.backing) then Covered(done, p)
+    else
+        let x: typed.Expr ≔ contract.backing[0].call
+        let e: typed.Expr ≔ contract.backing[0].proves
+        if i ∉ indices(contract.clauses) then
+            if done = ∅ then Wrong(names.Problem {
+                reason ≔ names.Contract, what ≔ "by", at ≔ names.Place { file ≔ c.file, at ≔ e.at }
+                other ≔ neededAt(contract) ++ concluded(c, part(e, 0), p), given ≔ []
+            })
+            else Covered(done, p)
+        else if contract.clauses[i].kind ≠ "pre" then covered(c, contract, xs, i + 1, done, p)
+        else match part(e, 0).kind {
+            typed.Applies(target) ↦
+                let Proven(yes, q) ≔ coveredBy(c, contract.file, contract.clauses[i].condition, xs, x, e, target, p)?
+                covered(c, contract, xs, i + 1, if yes then done ∪ {i} else done, q)
+            _ ↦ unsupported(c, "this proof given with by", e.at)
+        }
+}
+
+// 示す必要のあった pre の位置
+fn neededAt(contract: Contract): Seq[names.Place]
+≔ seqs.map(seqs.keep(contract.clauses, k ↦ k.kind = "pre"), k ↦ names.Place { file ≔ contract.file, at ≔ k.at })
+
+// 証明の結論の位置
+fn concluded(c: Context, x: typed.Expr, p: Path): Seq[names.Place]
+{
+    match x.kind {
+        typed.Applies(target) ↦ seqs.map(seqs.keep(clausesFor(c, x, target, p), k ↦ k.kind = "post"), k ↦ names.Place { file ≔ target.file, at ≔ k.at })
+        _ ↦ []
+    }
+}
+
+fn coveredBy(c: Context, file: Text, condition: typed.Expr, xs: Seq[Got], x: typed.Expr, e: typed.Expr, target: names.Place, p: Path): Step
+{
+    let types: Seq[names.Term] ≔ match e.kind {
+        typed.Backs(types) ↦ types
+        _ ↦ []
+    }
+    let k: ℕ ≔ routineAt(c.whole.linked.routines, target)
+    // 証明の中なら、展開している関数へ戻る根拠は使えない。
+    let mode: Mode ≔ match c.mode {
+        Proving(_) ↦ c.mode
+        _ ↦ Proving(∅)
+    }
+    let Peeled(items, rest, q) ≔ peeled(inMode(inside(c, file, xs, []), mode), condition, types, [], enter(p, facts.Always(true)))?
+    if 0 ∉ indices(rest) then Proven(false, p)
+    else if k ∉ indices(c.whole.routines) then unsupported(c, "this proof", e.at)
+    else
+        let own: Seq[Meant] ≔ seqs.map(c.locals, y ↦ Settled(y.value))
+        let z: typed.Expr ≔ part(e, 0)
+        let Many(ys, r) ≔ applied(inMode(withLocals(c, items), mode), z, target, q)?
+        let more: Seq[Meant] ≔ seqs.map(items, y ↦ Settled(y.value))
+        let need: Meant ≔ Formed(rest[0], givenAs(x.parts, xs, own) ++ more, [])
+        let inputs: Seq[Meant] ≔ givenAs(z.parts, ys, own ++ more)
+        let posts: Seq[typed.Clause] ≔ seqs.keep(clausesFor(c, z, target, r), y ↦ y.kind = "post")
+        if seqs.any(posts, y ↦ agrees(c, r, need, Formed(y.condition, inputs, []), 0)) then Proven(true, withWanted(apart(p, r), p.wanted))
+        else if ¬isCompared(c, [rest[0]]) ∨ seqs.any(posts, y ↦ ¬isCompared(c, [y.condition])) then unsupported(c, "comparing this pre with the conclusion of a proof", e.at)
+        else Proven(false, p)
+}
+
+fn clausesFor(c: Context, x: typed.Expr, target: names.Place, p: Path): Seq[typed.Clause]
+{
+    if let r: Chosen ≔ calledRoutine(c, x, target, p) then r.routine.clauses else []
+}
+
+// 渡した式の意味。xs は値で、先頭には式のない実体の仮引数が並ぶことがある。
+fn givenAs(parts: Seq[typed.Expr], xs: Seq[Got], own: Seq[Meant]): Seq[Meant]
+{
+    let ahead: ℕ ≔ less(countGots(xs, 0), ∑(i ∈ indices(parts)) 1)
+    [Unmet | i ∈ indices(xs) ∧ i < ahead] ++ [Formed(parts[i], own, [xs[ahead + i].value]) | i ∈ indices(parts) ∧ ahead + i ∈ indices(xs)]
+}
+
+// 先頭の全称を types の数だけ外し、変数に範囲の任意の要素を置く。形が合わなければ、残りの式は空。
+fn peeled(c: Context, x: typed.Expr, types: Seq[names.Term], items: Seq[Got], p: Path): Step
+{
+    let (_: Context, x: typed.Expr, items: Seq[Got], p: Path) ≔ fold (c: Context ≔ c, x: typed.Expr ≔ x, items: Seq[Got] ≔ items, p: Path ≔ p) (i ∈ indices(types)) {
+        match x.kind {
+            typed.Quantify(op, among, n) ↦
+                if op ≠ "∀" then ret Peeled([], [], p)
+                else
+                    let inner: typed.Expr ≔ withinName(c, x, op, among, n)
+                    let q: Path ≔ numbered(p)
+                    let v: facts.Valued ≔ facts.any(q.known)
+                    let Typed(limit, r) ≔ ranged(c, part(x, 0), among, v.value, knowing(q, v.facts))?
+                    let item: Got ≔ plainGot(types[i], v.value, code.Variable(q.numbers)) with { limits ≔ [limit] }
+                    if ¬names.same(types[i], rangeItem(part(x, 0), among)) then ret Peeled([], [], p)
+                    else (withLocals(c, [item]), inner, items ++ [item], r)
+            _ ↦ ret Peeled([], [], p)
+        }
+    }
+    Peeled(items, [x], p)
+}
+
+fn rangeItem(r: typed.Expr, among: Text): names.Term
+{
+    if among = "⊆" then r.ty else elementOf(r.ty) or names.Word("")
+}
+
+// v は範囲 r の要素か、部分集合
+fn ranged(c: Context, r: typed.Expr, among: Text, v: ℕ, p: Path): Step
+{
+    match r.kind {
+        typed.TypeRange(t) ↦
+            let Typed(u, q) ≔ settle(c, if among = "⊆" then setOf(t) else t, c.locals, [], p)?
+            let Next(s) ≔ learn(c, v, u, q)?
+            Typed(u, s)
+        _ ↦
+            let One(s, q) ≔ eval(c, r, p)?
+            let item: names.Term ≔ rangeItem(r, among)
+            if among ≠ "⊆" then
+                let Next(t) ≔ enters(c, v, s.value, q)?
+                Typed(names.Node("in", [names.Count(s.value), item]), t)
+            else
+                let all: facts.Valued ≔ facts.build(q.known, facts.SubsetsOf, [s.value])
+                let Next(t) ≔ enters(c, v, all.value, knowing(q, all.facts))?
+                Typed(names.Node("in", [names.Count(all.value), item]), t)
+    }
+}
+
+// 束縛をたどり、匿名関数の呼び出しを本体に置き換えた式
+fn headOf(x: Meant): Meant
+{
+    match x {
+        Formed(e, env, value) ↦ match e.kind {
+            typed.LocalValue(i) ↦ if i ∈ indices(env) then headOf(env[i]) else Unmet
+            typed.Limited(_) ↦ headOf(Formed(part(e, 0), env, value))
+            typed.Written(_) ↦ headOf(Formed(part(e, 0), env, value))
+            typed.Taken(_, _) ↦ headOf(Formed(part(e, 0), env, value))
+            typed.BodyOf ↦ if 1 ∈ indices(e.parts) then x else headOf(Formed(part(e, 0), env, value))
+            typed.ExitOf(way) ↦ if way = tree.Fail ∨ 0 ∉ indices(e.parts) then x else headOf(Formed(part(e, 0), env, value))
+            typed.Invokes(entities, limit) ↦
+                if 0 ∈ indices(entities) ∨ 0 ∈ indices(limit) then Unmet
+                else match headOf(Formed(part(e, 0), env, [])) {
+                    Formed(f, outer, _) ↦ match f.kind {
+                        typed.Lambda(_) ↦
+                            headOf(Formed(part(f, 0), outer ++ [Formed(e.parts[i], env, []) | i ∈ indices(e.parts) ∧ i > 0], value))
+                        _ ↦ x
+                    }
+                    _ ↦ x
+                }
+            _ ↦ x
+        }
+        _ ↦ x
+    }
+}
+
+fn valueKnown(x: Meant): Seq[ℕ]
+{
+    match x {
+        Settled(v) ↦ [v]
+        Formed(_, _, value) ↦ value
+        _ ↦ []
+    }
+}
+
+// 二つの式が、束縛の名前を除いて同じか。n は、いま見ている量化の変数の数。
+fn agrees(c: Context, p: Path, a: Meant, b: Meant, n: ℕ): Bool
+{
+    let x: Meant ≔ headOf(a)
+    let y: Meant ≔ headOf(b)
+    let v: Seq[ℕ] ≔ valueKnown(x)
+    let w: Seq[ℕ] ≔ valueKnown(y)
+    if 0 ∈ indices(v) ∧ 0 ∈ indices(w) ∧ isSame(p, v[0], w[0]) then true
+    else match x {
+        Bound(i) ↦ y = Bound(i)
+        Formed(d, outer, _) ↦ match y {
+            Formed(e, inner, _) ↦ agreesIn(c, p, d, outer, e, inner, n)
+            _ ↦ false
+        }
+        _ ↦ false
+    }
+}
+
+fn agreesIn(c: Context, p: Path, x: typed.Expr, a: Seq[Meant], y: typed.Expr, b: Seq[Meant], n: ℕ): Bool
+{
+    if ¬names.same(x.ty, y.ty) ∨ ¬isComparable(c, x.kind) then false
+    else if let u: Peeling ≔ peelingOf(x) then
+        if let w: Peeling ≔ peelingOf(y) then
+            u.word = w.word ∧ agreesAll(c, p, [part(x, 0)], a, [part(y, 0)], b, n)
+                ∧ agreesAll(c, p, u.rest, a ++ [Bound(n)], w.rest, b ++ [Bound(n)], n + 1)
+        else false
+    else if x.kind ≠ y.kind then false
+    else match x.kind {
+        // 枝ごとに、パターンの変数の数だけ束縛が増える。
+        typed.MatchOf(patterns) ↦ agreesAll(c, p, [part(x, 0)], a, [part(y, 0)], b, n) ∧ (∀i ∈ indices(patterns). agreesWith(c, p, x, a, y, b, i + 1, namesOf([patterns[i]]), n))
+        typed.ChooseValue(pattern) ↦ agreesAll(c, p, [part(x, 0)], a, [part(y, 0)], b, n) ∧ agreesWith(c, p, x, a, y, b, 1, namesOf([pattern]), n) ∧ agreesWith(c, p, x, a, y, b, 2, 0, n)
+        typed.Lambda(_) ↦ agreesWith(c, p, x, a, y, b, 0, inputsOf(x.ty), n)
+        typed.FoldOf(pattern) ↦ agreesAll(c, p, [part(x, 0), part(x, 1)], a, [part(y, 0), part(y, 1)], b, n) ∧ agreesWith(c, p, x, a, y, b, 2, namesOf([pattern]) + 1, n)
+        typed.BodyOf ↦ agreesBody(c, p, x.parts, a, y.parts, b, 0, n)
+        _ ↦ agreesAll(c, p, x.parts, a, y.parts, b, n)
+    }
+}
+
+// i 番の部分が、more 個の束縛を加えて同じか
+fn agreesWith(c: Context, p: Path, x: typed.Expr, a: Seq[Meant], y: typed.Expr, b: Seq[Meant], i: ℕ, more: ℕ, n: ℕ): Bool
+≔ agreesAll(c, p, [part(x, i)], a ++ boundFrom(n, more), [part(y, i)], b ++ boundFrom(n, more), n + more)
+
+// let の並びと出口。束縛は後の部分から見える。
+fn agreesBody(c: Context, p: Path, xs: Seq[typed.Expr], a: Seq[Meant], ys: Seq[typed.Expr], b: Seq[Meant], i: ℕ, n: ℕ): Bool
+{
+    if i ∉ indices(xs) ∨ i ∉ indices(ys) then i ∉ indices(xs) ∧ i ∉ indices(ys)
+    else match (xs[i].kind, ys[i].kind) {
+        (typed.LetOf(pattern, passes), typed.LetOf(other, also)) ↦
+            let more: ℕ ≔ namesOf([pattern])
+            pattern = other ∧ passes = also ∧ agreesAll(c, p, xs[i].parts, a, ys[i].parts, b, n)
+                ∧ agreesBody(c, p, xs, a ++ boundFrom(n, more), ys, b ++ boundFrom(n, more), i + 1, n + more)
+        _ ↦ agreesAll(c, p, [xs[i]], a, [ys[i]], b, n) ∧ agreesBody(c, p, xs, a, ys, b, i + 1, n)
+    }
+}
+
+fn boundFrom(n: ℕ, more: ℕ): Seq[Meant]
+≔ if more = 0 then [] else [Bound(n)] ++ boundFrom(n + 1, more − 1)
+
+fn inputsOf(t: names.Term): ℕ
+{
+    let groups: Seq[names.Term] ≔ shape.partsOf(t)
+    if 1 ∈ indices(groups) then countTerms(shape.partsOf(groups[1])) else 0
+}
+
+// パターンが導入する変数の数
+fn namesOf(xs: Seq[typed.Pattern]): ℕ
+≔ ∑(i ∈ indices(xs)) (match xs[i] {
+    typed.Named ↦ 1
+    typed.Declared(_, flags, _) ↦ ∑(k ∈ indices(flags)) (if flags[k] then 1 else 0)
+    typed.OfCode(ps) ↦ namesOf(ps)
+    typed.OfCase(_, _, _, ps) ↦ namesOf(ps)
+    typed.OfTuple(ps) ↦ namesOf(ps)
+    _ ↦ 0
+})
+
+fn agreesAll(c: Context, p: Path, xs: Seq[typed.Expr], a: Seq[Meant], ys: Seq[typed.Expr], b: Seq[Meant], n: ℕ): Bool
+≔ indices(xs) = indices(ys) ∧ (∀i ∈ indices(xs). i ∈ indices(ys) ∧ agrees(c, p, Formed(xs[i], a, []), Formed(ys[i], b, []), n))
+
+// 変数を一つ束縛する式。word は種類、rest は変数の見える部分。
+record Peeling {
+    word: typed.Kind
+    rest: Seq[typed.Expr]
+}
+
+fn peelingOf(x: typed.Expr): Peeling or none
+{
+    let rest: Seq[typed.Expr] ≔ [x.parts[i] | i ∈ indices(x.parts) ∧ i > 0]
+    match x.kind {
+        typed.Quantify(op, among, n) ↦ Peeling {
+            word ≔ typed.Quantify(op, among, 1), rest ≔ if n ≤ 1 then rest else [x with { kind ≔ typed.Quantify(op, among, n − 1) }]
+        }
+        typed.Combine(_, _) ↦ Peeling { word ≔ x.kind, rest ≔ rest }
+        typed.Filter(_, _) ↦ Peeling { word ≔ x.kind, rest ≔ rest }
+        typed.Build(_, _) ↦ Peeling { word ≔ x.kind, rest ≔ rest }
+        _ ↦ none
+    }
+}
+
+// 部分がそれぞれ同じなら、全体も同じ値になる式
+fn isComparable(c: Context, x: typed.Kind): Bool
+{
+    match x {
+        typed.CallOf(target) ↦
+            let k: ℕ ≔ routineAt(c.whole.linked.routines, target)
+            if k ∈ indices(c.whole.linked.routines) then ¬isActing(c.whole.linked.routines[k].about) else false
+        typed.TypeRange(t) ↦ ¬depends(t)
+        typed.Belongs(_, t) ↦ ¬depends(t)
+        typed.Invokes(entities, limit) ↦ 0 ∉ indices(entities) ∧ 0 ∉ indices(limit)
+        typed.Literal(_) ↦ true
+        typed.LocalValue(_) ↦ true
+        typed.BuiltIn(_) ↦ true
+        typed.Construct(_, _, _) ↦ true
+        typed.RecordOf(_) ↦ true
+        typed.FieldOf(_) ↦ true
+        typed.Operator(_) ↦ true
+        typed.Quantify(_, _, _) ↦ true
+        typed.Combine(_, _) ↦ true
+        typed.Filter(_, _) ↦ true
+        typed.Build(_, _) ↦ true
+        typed.MatchOf(_) ↦ true
+        typed.ChooseValue(_) ↦ true
+        typed.Lambda(_) ↦ true
+        typed.LetOf(_, _) ↦ true
+        typed.FoldOf(_) ↦ true
+        typed.ExitOf(_) ↦ true
+        typed.BodyOf ↦ true
+        typed.Updated ↦ true
+        typed.Change(_, _) ↦ true
+        typed.StateOf(_) ↦ true
+        typed.FunctionOf(_) ↦ true
+        typed.Limited(_) ↦ true
+        typed.Written(_) ↦ true
+        typed.Taken(_, _) ↦ true
+        _ ↦ x ∈ {typed.IndexOf, typed.Returns, typed.TupleOf, typed.SequenceOf, typed.SetOf, typed.MapOf, typed.OrElse, typed.Choose}
+    }
+}
+
+fn isCompared(c: Context, xs: Seq[typed.Expr]): Bool
+≔ seqs.all(xs, x ↦ isComparable(c, x.kind) ∧ isCompared(c, x.parts))
+
+// この関数の pre は成り立っている。
+fn assumePremises(c: Context, i: ℕ, p: Path): Step
+{
+    let contract: Contract ≔ c.routine.contract
+    if i ∉ indices(contract.clauses) then Next(p)
+    else if contract.clauses[i].kind ≠ "pre" then assumePremises(c, i + 1, p)
+    else if isPledged(contract.clauses[i].condition) then
+        let k: typed.Expr ≔ contract.clauses[i].condition
+        let within: Context ≔ inside(c, contract.file, c.routine.inputs, [notYet() with { states ≔ contract.states }])
+        // 約束した条件そのものも、任意の値について計算できなければならない。
+        let Pledged(_, x, d, q) ≔ allOpened(within, k, [], enter(p, facts.Always(true)))?
+        let One(_, r) ≔ eval(d, x, q)?
+        assumePremises(c, i + 1, withWanted(p, r.wanted) with { pledges ≔ p.pledges ++ [Pledge { of ≔ k, within ≔ within }] })
+    else
+        let One(y, q) ≔ eval(inside(c, contract.file, c.routine.inputs, [notYet() with { states ≔ contract.states }]), contract.clauses[i].condition, p)?
+        let Next(r) ≔ granted(c, y.formula, withSteps(q, p.steps))?
+        assumePremises(c, i + 1, r)
+}
+
+// 関数がこの出口で終わる。given なら post、そうでなければ defined と failed を示すか、検査として残す。
+// 値のある出口では post を、どの出口でも defined、failed の順に調べる。同じ種類の節は書いた順になる。
+fn keepContract(c: Context, e: Exit, given: Bool, p: Path): Step
+{
+    if given then keepKind(c, e, "post", 0, p)
+    else
+        let Next(q) ≔ keepKind(c, e, "defined", 0, p)?
+        keepKind(c, e, "failed", 0, q)
+}
+
+fn keepKind(c: Context, e: Exit, kind: Text, i: ℕ, p: Path): Step
+{
+    let contract: Contract ≔ c.routine.contract
+    if i ∉ indices(contract.clauses) then Next(p)
+    else
+        let k: typed.Clause ≔ contract.clauses[i]
+        if k.kind ≠ kind then keepKind(c, e, kind, i + 1, p)
+        else
+            let own: Exit ≔ e with { states ≔ if 0 ∈ indices(contract.states) then [contract.states[0]] ++ valuesOf(p.standing) else [] }
+            let Next(q) ≔ keepClause(inside(c, contract.file, c.routine.inputs, [own]), k, own, p)?
+            keepKind(c, e, kind, i + 1, q)
+}
+
+// x と y が同じ値で、formula が成り立つこと
+record Claim {
+    x: ℕ
+    y: ℕ
+    formula: facts.Formula
+}
+
+fn keepClause(c: Context, k: typed.Clause, e: Exit, p: Path): Step
+{
+    // 停止を調べている間は、契約から呼ぶ同じモジュールの関数も、集めた呼び出しの全体で調べる。
+    let One(y, q) ≔ eval(if c.routine.stopping = ∅ then c else c with { counted ≔ true }, k.condition, p with { budget ≔ p.numbers + 20, room ≔ p.known.count + 401 })?
+    let yes: facts.Valued ≔ facts.constant(q.known, facts.Truth(true))
+    let v: ℕ ≔ if k.kind = "defined" then e.has else e.fails
+    let One(z, r) ≔ condition(knowing(q, yes.facts), facts.Is(v, true), y.term)?
+    let claim: Claim ≔ if k.kind = "post" then claimOf(y, yes.value) else Claim { x ≔ y.value, y ≔ v, formula ≔ facts.iff(y.formula, z.formula) }
+    let f: facts.Facts ≔ r.known
+    let same: facts.Relation ≔ facts.compare(f, claim.x, claim.y)
+    // 示し終えた節の途中の値は、次の節へ持ち越さない。
+    if same = facts.Equal ∨ f.impossible then Next(apart(p, r))
+    else if facts.proves(f, claim.formula) then
+        // 状態の節は、前の節が示したことを使って書ける。
+        if k.kind = "post" ∧ 0 ∈ indices(e.states) then
+            let Next(s) ≔ granted(c, claim.formula, withSteps(r, p.steps))?
+            Next(withSteps(s, p.steps))
+        else Next(apart(p, r))
+    else if r.reached ∧ (same = facts.Different ∨ (¬isDerived(f, claim.x) ∧ ¬isDerived(f, claim.y) ∧ f.free) ∨ keepsReached(f, facts.negation(claim.formula))) then
+        wrong(c, names.Contract, k.kind, k.at)
+    else if asksState([k.condition]) then
+        // 操作に渡したキーどうしが同じ場合と違う場合を、分けて調べる。
+        if holdsByCases(c, k, 0, r) then granted(c, claim.formula, withSteps(r, p.steps))
+        else unsupported(c, "a proof about the state of an effect", k.at)
+    else
+        let at: names.Place ≔ names.Place { file ≔ c.file, at ≔ k.at }
+        let s: Path ≔ does(doubting(c, r, claim.formula), code.Keep(e.id, k.kind, y.term, at))
+        let note: Kept ≔ Kept { module ≔ c.routine.about.module, name ≔ c.routine.about.name, kind ≔ k.kind, at ≔ at }
+        // 後の節を調べるのは、この節が成り立ったとき。先に破れる入力があるかもしれない。
+        // 途中の値は次の節へ持ち越さない。
+        let t: Path ≔ marked(s with { known ≔ p.known, sets ≔ p.sets, regions ≔ p.regions, slots ≔ p.slots, waiting ≔ p.waiting, standing ≔ p.standing }, false, s.asked)
+        Next(if isNoted(t.kept, note) then t else noted(t, note))
+}
+
+fn holdsByCases(c: Context, k: typed.Clause, depth: ℕ, p: Path): Bool
+{
+    let split: facts.Formula ≔ if k.kind ≠ "post" ∨ depth ≥ 4 then facts.Always(true) else undecidedKey(p)
+    split ≠ facts.Always(true) ∧ holdsWhere(c, k, split, depth, p) ∧ holdsWhere(c, k, facts.negation(split), depth, p)
+}
+
+fn holdsWhere(c: Context, k: typed.Clause, x: facts.Formula, depth: ℕ, p: Path): Bool
+{
+    let q: Path ≔ refreshed(atDepth(c, 0), p.known.made, assume(p, x))
+    if q.known.impossible then true
+    else match eval(c, k.condition, q) {
+        One(y, r) ↦ shows(r, y.formula) ∨ holdsByCases(c, k, depth + 1, r)
+        _ ↦ false
+    }
+}
+
+fn claimOf(y: Got, yes: ℕ): Claim
+{
+    let whole: Claim ≔ Claim { x ≔ y.value, y ≔ yes, formula ≔ y.formula }
+    match y.formula {
+        facts.Same(a, b, same, _) ↦ if same then Claim { x ≔ a, y ≔ b, formula ≔ y.formula } else whole
+        _ ↦ whole
+    }
+}
+
+fn noted(p: Path, x: Kept): Path
+{
+    p with { kept ≔ p.kept ++ [x] }
+}
+
+fn isNoted(xs: Seq[Kept], x: Kept): Bool
+≔ seqs.any(xs, y ↦ y = x)

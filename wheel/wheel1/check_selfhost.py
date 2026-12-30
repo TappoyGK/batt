@@ -97,8 +97,10 @@ class Copy:
         (self.wheel / "wheel1").mkdir(parents=True)
         shutil.copytree(WHEEL / "bootstrap", self.wheel / "bootstrap")
         shutil.copy(WHEEL / "Makefile", self.wheel)
-        for path in [*HERE.glob("*.wh"), HERE / "host.c", HERE / "runtime.c", HERE / "search.c", HERE / "app.c"]:
-            shutil.copy(path, self.wheel / "wheel1")
+        for path in [*amount.sources(), HERE / "host.c", HERE / "runtime.c", HERE / "search.c", HERE / "app.c"]:
+            to = self.wheel / "wheel1" / path.relative_to(HERE)
+            to.parent.mkdir(exist_ok=True)
+            shutil.copy(path, to)
 
     def make(self, *targets):
         return measured([self.make_path, *targets], cwd=self.wheel, env=self.environment)
@@ -110,7 +112,7 @@ class Copy:
 
     def edit(self, pattern, new, files="*.wh"):
         count = 0
-        for path in (self.wheel / "wheel1").glob(files):
+        for path in sorted(p for p in (self.wheel / "wheel1").rglob(files) if p.is_file()):
             text, n = re.subn(pattern, new, path.read_text())
             if n:
                 path.write_text(text)
@@ -130,8 +132,8 @@ class Copy:
 def is_current():
     """種が今のソースから作られたか"""
     known = dict(reversed(line.split()) for line in (WHEEL / "bootstrap" / "sources.txt").read_text().splitlines())
-    now = {f"wheel1/{p.name}": hashlib.sha256(p.read_bytes()).hexdigest()
-           for p in [*HERE.glob("*.wh"), HERE / "host.c", HERE / "runtime.c", HERE / "search.c", HERE / "app.c"]}
+    now = {f"wheel1/{p.relative_to(HERE).as_posix()}": hashlib.sha256(p.read_bytes()).hexdigest()
+           for p in [*amount.sources(), HERE / "host.c", HERE / "runtime.c", HERE / "search.c", HERE / "app.c"]}
     return known == now
 
 

@@ -244,7 +244,7 @@ def collected():
     finally:
         names.Package.__init__ = build
     if not QUICK:  # wheel1 全体は Python のモデルでは遅い。短い版では自己ビルドで確かめる。
-        found.append(({p.name: p.read_text() for p in HERE.glob("*.wh")}, None))
+        found.append((amount.texts(), None))
     return found
 
 

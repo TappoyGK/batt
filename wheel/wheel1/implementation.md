@@ -43,7 +43,7 @@
 [仕様02の「パターンのケース名と変数」](../design/spec/02-expressions.md#パターンのケース名と変数)を実装した。大文字で始まる名前はケース、小文字で始まる単独の名前は変数で、枝の先頭でも入れ子の中でも同じに読む。仕様の表の 8 行と `canEnter` は[機能一覧](features.md)の例に置いた。
 
 - 小文字のケース名は、[宣言](parser.wh)でもパターンでも[構文](phrase.wh)で断る。
-- 使わない変数は、[名前解決](scope.wh)が終わった式の束縛の番号で探す。同じ綴りの項目名や、内側で束縛し直した名前は数えない。型の誤りがあっても、先に未使用を示す。
+- 使わない変数は、[名前解決](scope.wh/)が終わった式の束縛の番号で探す。同じ綴りの項目名や、内側で束縛し直した名前は数えない。型の誤りがあっても、先に未使用を示す。
 - [出口の照合](check_exits.py)は使わない位置に `_` を置き、四つに一つは変数を残して、最初の未使用の位置で断ることを確かめる。
 - [設計側のモデル](../design/names.py)にも[ケースと変数の区別](../design/spec/04-names.md#パターンの名前解決と使用)を反映した。
 
@@ -173,6 +173,19 @@ wheel1 のソースでは、`descent.reached` を、着いたものが決まっ�
 
 この回の長い検査で、`{ x | x ∈ s ∧ m[x] ∈ {1, 2} }` のような絞り込みから、Clang を通らない C が出る誤りと、`∃a, b ∈ { m[z] | z ∈ s }` のように範囲の中でも変数を束縛すると、二つ目の名前から範囲が違う値になる誤りが見つかり、直した。どちらも以前からあった。
 
+### 分割したモジュール
+
+長い実装は、[14 章](../design/14-modules.md)の分割実装にした。`meaning.wh/` のように、モジュールと同じ名前のフォルダの直下に置く。公開ヘッダーと呼び出し方は変わらない。`use` はファイルごとに書く。
+
+| モジュール | ファイル |
+| --- | --- |
+| `meaning` | `records` 型とレコード、`paths` 経路、`trace`、`types` 値と型、`expressions` 式、`numbers` 有理数と演算、`exits` 出口、`collections` 集まり、`membership` 所属、`elements` 要素ごとの計算、`calls` 呼び出し、`functions` 関数の値と `tx`、`folds` 反復、`contracts` 契約、`bodies` 本体、`declarations` 宣言、`proofs` と `proofcalls` 証明、`termination` 停止、`enumeration` 全数検査 |
+| `typing` | `names`、`expressions`、`calls`、`construction`、`coverage` 網羅、`declarations`、`proofs` |
+| `emit` | `program`、`values`、`steps` 命令、`functions`、`equality` 型ごとの等しさ、`tests` 所属の検査と入口、`enumeration` 入力の列挙、`platform` |
+| `facts` | `values`、`births` 個体の時期、`linear` 一次式、`conditions` 条件 |
+| `plan` | `rewriting` 書き換え、`lowering` 命令へ戻す、`layout` 配置 |
+| `scope` | `names`、`expressions`、`declarations` |
+
 ### 反復 `fold` の結果
 
 [設計の提案](../design/proposals/declarative-control.md)の `fold (名前: 型 ≔ 初期値, …) (i ∈ indices(xs)) { 本体 }` を、構文から C の出力まで実装した。正式な仕様にはまだ入っていない。`fold` は予約語になる。
@@ -183,7 +196,7 @@ wheel1 のソースでは、`descent.reached` を、着いたものが決まっ�
 - **証明**　空の列なら初期値、末尾に一つ足した列なら前の結果から一段進めた値になることを使う。本体が列を今の添字だけで読むときに限る。途中の出口を持つ反復も、証明の中で計算できる。別の場所に書いた同じ反復は、同じ値とみなす。
 - **`trace`**　列の要素ごとに一回呼び、応答を順に集める反復が、`trace result = [ … | i ∈ indices(xs) ]` のとおりであることを示せる。
 
-設計側の実験スクリプトにある期待値と比べた。どれも再帰に展開せず、提案の書き方のまま渡した。[照合](check_fold.py)
+設計側の実験スクリプトにある期待値と比べた。どれも再帰に展開せず、提案の書き方のまま渡した。[照合](check_folds.py)
 
 | 比べたもの | 通常と `--direct` のそれぞれ |
 | --- | --- |
@@ -198,13 +211,16 @@ wheel1 のソースでは、`descent.reached` を、着いたものが決まっ�
 
 wheel1 のソースは、添字を進めるだけの末尾再帰と、列をたどる `seqs.reduce` を `fold` に書き直した。残る `seqs.reduce` は、その場で作った列をたどるものである。
 
+反復の中の集計も、五層の最適化の対象になる。一段の初めの状態は、ほかでも使えるかもしれないので、写像は段ごとに一度写して書き換える。末尾再帰で書いたときと同じである。
+
+`trace` の引数には、要素、添字、外の値、定数と、それらから計算した値を書ける。`[ read!(src; "x" ++ keys[i]) | i ∈ indices(keys) ]` のように、契約と本体の両方で同じ計算をしていれば、同じ引数とみなす。
+
+関数の値は、取引の外と中のどちらでも呼べる。失敗に出会い得る関数では、普通の版と、失敗をそのまま渡す版を両方作り、呼ぶ側がどちらを使うかを渡す。どちらの版も、型と契約に合わなければ拒否する。
+
 次は残る。
 
-- 状態のない反復は書けない。表記が決まっていない。wheel1 のソースでも、状態のない末尾再帰は残した。
-- 反復の中の集計は、五層の最適化で書き換えの対象にならない。
+- 状態のない反復は、専用の表記が決まっていない。wheel1 のソースでも、状態のない末尾再帰は残した。
 - `trace fold …` と `trace src!get(key)` は、設計側でも採用が決まっていないので読まない。
-- 取引の外で作った関数の値を取引の中で呼ぶとき、その関数の内側で起きた失敗は伝わらない。どこで作った値かが、呼ぶ側から分からない。
-- `trace` の引数に、本体の中で初めて書いた定数を渡す反復は、`trace` のとおりだと示せない。
 
 ## 1 公開宣言から検査を決める
 
@@ -364,7 +380,7 @@ ret File(Unit { platform ≔ [], imports ≔ [], …
 | --- | --- |
 | [names](../wheel1/names.spec.wh) | 宣言元と束縛の位置で表した型と式、その比較、問題の報告 |
 | [package](../wheel1/package.wh) | ファイルの参照、`use` と `on`、宣言の一覧 |
-| [scope](../wheel1/scope.wh) | 一ファイルの中の名前解決。型、契約、本体、証明 |
+| [scope](../wheel1/scope.wh/) | 一ファイルの中の名前解決。型、契約、本体、証明 |
 | [grid](../wheel1/grid.wh) | 刻みの値 |
 | [shape](../wheel1/shape.wh) | 所属条件を外し、候補を区別する入力型 |
 | [pairing](../wheel1/pairing.wh) | 重複、対応、シグネチャの一致 |
@@ -398,7 +414,7 @@ ret Matched([Pair { public ≔ Place { file ≔ "grid.spec.wh", …
 | --- | --- |
 | [solve](../wheel1/solve.wh) | 型変数の代入と単一化 |
 | [typed](../wheel1/typed.spec.wh) | 型と呼び出し先を決めた式。意味層が受け取る |
-| [typing](../wheel1/typing.wh) | 式、束縛、枝、契約の条件、型の条件の検査 |
+| [typing](../wheel1/typing.wh/) | 式、束縛、枝、契約の条件、型の条件の検査 |
 
 候補は実引数の形だけで選び、期待する型は選んだ後に合わせる。型変数は、束縛の右辺、条件、返す式をそれぞれ調べ終えた時点で決まっていなければならない。`match` は全ケースを扱うか、`?` に伝える不在か別のケースがあるか、契約の節が `defined`、`failed`、`result` を参照できる位置かも調べる。
 
@@ -438,9 +454,9 @@ python3 -B wheel/wheel1/check_types.py tmp/wheel/wheel -O0
 
 | モジュール | 担当 |
 | --- | --- |
-| [facts](../wheel1/facts.wh) | 値の等しさ、整数の一次式、条件。一つの経路で分かっていることからの証明 |
+| [facts](../wheel1/facts.wh/) | 値の等しさ、整数の一次式、条件。一つの経路で分かっていることからの証明 |
 | [code](../wheel1/code.spec.wh) | 命令列。呼び出し、出口、残した検査、枝 |
-| [meaning](../wheel1/meaning.wh) | 型付きの木をたどる判定と、命令列の組み立て |
+| [meaning](../wheel1/meaning.wh/) | 型付きの木をたどる判定と、命令列の組み立て |
 
 判定の手順は wheel0 と同じである。残した検査は命令列の中に置くので、報告する検査と実行する検査は一致する。整数のリテラルは値で持つため、桁数の上限はない。
 
@@ -489,7 +505,7 @@ wheel1 自身の全ソースは、残る検査なしで受理する。`-O0` で�
 | --- | --- |
 | [spelling](../wheel1/spelling.wh) | 十進数、C の文字列、モジュール名 |
 | [layout](../wheel1/layout.wh) | 使う型、文字列、列の所属の検査を集め、番号を振る |
-| [emit](../wheel1/emit.wh) | 型、関数、検査、公開関数を呼ぶ `main` の C |
+| [emit](../wheel1/emit.wh/) | 型、関数、検査、公開関数を呼ぶ `main` の C |
 | [report](../wheel1/report.wh) | `check` の出力行、拒否の規則名、説明 |
 | [host](../wheel1/host.wh) | `host.report` と `host.emit`。終了コードと、標準出力と標準エラーに書く文字列を返す |
 | [host.c](../wheel1/host.c) | フォルダを読み、上の二つを呼び、答えを書く |
@@ -773,8 +789,8 @@ python3.12 -B wheel/design/check_conformance.py --case allowedRead --case missin
 ### 実装の順序
 
 1. **公開ヘッダー生成**　`fs.effect.wh` だけから `fs.effect.h` を作り、`viewer.platform.wh` とそれが参照する `fs.effect.wh` から `viewer.platform.h` を作る。アプリの三ファイルを渡さずに、[disk.c](../design/proposals/effects/disk.c) と [viewer.c](../design/proposals/effects/viewer.c) をそれぞれコンパイルできればよい。使っていない `writeFile` の宣言も残す。
-2. **実体の引き渡し**　[typed.spec.wh](../wheel1/typed.spec.wh) の `Performs` は呼び出し先と渡す実体の番号列を持つ。手順 6 の [meaning.wh](../wheel1/meaning.wh) は `typed.Performs(target, _)` で番号列を捨て、`afterReceivers` で関数の引数と呼び出しから実体を除いている。この対応を [code.spec.wh](../wheel1/code.spec.wh) の関数と呼び出しに残し、末尾呼び出し、分岐、値の束縛でも保つ。`Program.outside` は必要な許可の報告用で、各呼び出しの順序や回数を復元できない。
-3. **アプリの C へのトランスパイル**　[emit.wh](../wheel1/emit.wh) の `arranged` は作用があると一律に未対応を返す。対応した範囲で入口を公開し、`openFile → source.load → Fs!readFile` を実行する。ホストは入口を呼び、実際に読み取るかをアプリが決める。入力の名前や例の構文で処理を決めない。外部操作を消去、重複、共通化しない。未対応の型や呼び出しは明示して止める。
+2. **実体の引き渡し**　[typed.spec.wh](../wheel1/typed.spec.wh) の `Performs` は呼び出し先と渡す実体の番号列を持つ。手順 6 の [meaning.wh](../wheel1/meaning.wh/) は `typed.Performs(target, _)` で番号列を捨て、`afterReceivers` で関数の引数と呼び出しから実体を除いている。この対応を [code.spec.wh](../wheel1/code.spec.wh) の関数と呼び出しに残し、末尾呼び出し、分岐、値の束縛でも保つ。`Program.outside` は必要な許可の報告用で、各呼び出しの順序や回数を復元できない。
+3. **アプリの C へのトランスパイル**　[emit.wh](../wheel1/emit.wh/) の `arranged` は作用があると一律に未対応を返す。対応した範囲で入口を公開し、`openFile → source.load → Fs!readFile` を実行する。ホストは入口を呼び、実際に読み取るかをアプリが決める。入力の名前や例の構文で処理を決めない。外部操作を消去、重複、共通化しない。未対応の型や呼び出しは明示して止める。
 4. **値と寿命**　この例の C 境界では `Wheel_Text` は UTF-8 のバイト列で、[runtime.c](../wheel1/runtime.c) の内部の `wh_char` 列は文字単位。変換は処理系が担う。`__Exit` は正常・異常、値の有無、値を運ぶ C の構造体。末尾式では三つをまとめて返す。外部操作には `Wheel_Allocator` を渡し、入口を抜けても参照する本文や列の各要素は、呼び出し側が破棄するまで保持する。実体の破棄や次の呼び出しで以前の結果を無効にしない。
 
 ### 完了の判定

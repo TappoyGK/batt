@@ -1,0 +1,255 @@
+use algebra
+use code
+use meaning
+use names
+use seqs
+use walk
+
+// 式から命令へ
+
+record Lowered {
+    steps: Seq[code.Step]
+    value: code.Value
+    next: ℕ
+}
+
+record Many {
+    steps: Seq[code.Step]
+    values: Seq[code.Value]
+    next: ℕ
+}
+
+record Built {
+    steps: Seq[code.Step]
+    rows: code.Rows
+    next: ℕ
+}
+
+fn rowsOf(x: algebra.Grouping, next: ℕ): Built
+{
+    let old: algebra.Term ≔ algebra.Leaf(code.Variable(x.item.id))
+    let new: algebra.Term ≔ algebra.Leaf(code.Variable(next))
+    let range: Lowered ≔ lowered(x.range, next + 1)
+    let test: Lowered ≔ lowered(algebra.swapped(x.test, old, new), range.next)
+    let key: Lowered ≔ lowered(algebra.swapped(x.key, old, new), test.next)
+    let amount: Lowered ≔ lowered(algebra.swapped(x.amount, old, new), key.next)
+    Built {
+        steps ≔ range.steps
+        rows ≔ code.Rows {
+            ty ≔ x.ty, range ≔ range.value, item ≔ code.Slot { id ≔ next, ty ≔ x.item.ty }, steps ≔ test.steps, test ≔ test.value
+            inner ≔ key.steps ++ amount.steps, key ≔ key.value, amount ≔ amount.value
+        }
+        next ≔ amount.next
+    }
+}
+
+fn lowered(t: algebra.Term, next: ℕ): Lowered
+{
+    match t {
+        algebra.Leaf(x) ↦ Lowered { steps ≔ [], value ≔ x, next ≔ next }
+        algebra.Made(x, xs) ↦
+            let joins: Bool ≔ match x {
+                code.Operation(w, _, _, _) ↦ w = "∧"
+                _ ↦ false
+            }
+            if joins ∧ 0 ∈ indices(xs) ∧ 1 ∈ indices(xs) then
+                let a: Lowered ≔ lowered(xs[0], next)
+                let b: Lowered ≔ lowered(xs[1], a.next)
+                if 0 ∉ indices(b.steps) then Lowered { steps ≔ a.steps, value ≔ walk.rebuilt(x, [a.value, b.value]), next ≔ b.next }
+                // 右側の命令は、左側が真のときだけ動かす。
+                else picked(names.Word("Bool"), a, b, Lowered { steps ≔ [], value ≔ code.Truth(false), next ≔ b.next })
+            else
+                let all: Many ≔ loweredFrom(xs, Many { steps ≔ [], values ≔ [], next ≔ next })
+                Lowered { steps ≔ all.steps, value ≔ walk.rebuilt(x, all.values), next ≔ all.next }
+        algebra.Choose(ty, c, yes, no) ↦
+            let a: Lowered ≔ lowered(c, next)
+            let y: Lowered ≔ lowered(yes, a.next)
+            picked(ty, a, y, lowered(no, y.next))
+        algebra.Each(g) ↦
+            if g.kind ≠ "filter" ∧ g.test ≠ algebra.Leaf(code.Truth(true)) then
+                let some: algebra.Gathering ≔ g with { kind ≔ "filter", out ≔ g.ty, values ≔ [algebra.Leaf(code.Variable(g.item.id))] }
+                loop(g, lowered(algebra.Each(some), next), g.values)
+            else loop(g, lowered(g.range, next), if g.kind = "filter" then [g.test] else g.values)
+    }
+}
+
+fn picked(ty: names.Term, a: Lowered, yes: Lowered, no: Lowered): Lowered
+{
+    let step: code.Step ≔ code.Pick(code.Slot { id ≔ no.next, ty ≔ ty }, a.value, code.Side { steps ≔ yes.steps, value ≔ yes.value },
+        code.Side { steps ≔ no.steps, value ≔ no.value })
+    Lowered { steps ≔ a.steps ++ [step], value ≔ code.Variable(no.next), next ≔ no.next + 1 }
+}
+
+fn loop(g: algebra.Gathering, range: Lowered, values: Seq[algebra.Term]): Lowered
+{
+    let item: code.Slot ≔ code.Slot { id ≔ range.next, ty ≔ g.item.ty }
+    let slot: code.Slot ≔ code.Slot { id ≔ range.next + 1, ty ≔ g.out }
+    let all: Seq[algebra.Term] ≔ swappedAll(values, algebra.Leaf(code.Variable(g.item.id)), algebra.Leaf(code.Variable(item.id)))
+    let inner: Many ≔ loweredFrom(all, Many { steps ≔ [], values ≔ [], next ≔ range.next + 2 })
+    Lowered {
+        steps ≔ range.steps ++ [code.Loop(slot, g.kind, g.ty, range.value, item, inner.steps, inner.values)]
+        value ≔ code.Variable(slot.id), next ≔ inner.next
+    }
+}
+
+fn swappedAll(xs: Seq[algebra.Term], old: algebra.Term, new: algebra.Term): Seq[algebra.Term]
+≔ seqs.map(xs, x ↦ algebra.swapped(x, old, new))
+
+fn loweredFrom(xs: Seq[algebra.Term], out: Many): Many
+{
+    fold (out: Many ≔ out) (i ∈ indices(xs)) {
+        let y: algebra.Term ≔ xs[i]
+        let x: Lowered ≔ lowered(y, out.next)
+        Many { steps ≔ out.steps ++ x.steps, values ≔ out.values ++ [x.value], next ≔ x.next }
+    }
+}
+
+// 使わない命令
+
+// i 番より前から、後で使わず、除いても結果の変わらない命令を除く。
+fn pruned(b: algebra.Base, x: code.Block, i: ℕ): code.Block
+{
+    if i = 0 then x
+    else
+        let k: ℕ ≔ i − 1
+        if k ∉ indices(x.steps) then x
+        else if isRemovable(b, x.steps[k]) ∧ ¬walk.laterUses(x, k + 1, walk.definedBy(x.steps[k])) then pruned(b, replacedAt(x, k, []), k)
+        else pruned(b, replacedAt(x, k, [prunedInside(b, x.steps[k])]), k)
+}
+
+fn prunedInside(b: algebra.Base, x: code.Step): code.Step
+{
+    match x {
+        code.Loop(slot, kind, ty, a, item, inner, xs) ↦
+            let y: code.Block ≔ pruned(b, code.Block { steps ≔ inner, end ≔ code.Again([], xs) }, stepCount(inner, 0))
+            code.Loop(slot, kind, ty, a, item, y.steps, xs)
+        code.Fold(slot, states, starts, ty, a, item, y) ↦ code.Fold(slot, states, starts, ty, a, item, prunedBlock(b, y))
+        _ ↦ x
+    }
+}
+
+fn prunedBlock(b: algebra.Base, x: code.Block): code.Block
+{
+    let inner: code.Block ≔ match x.end {
+        code.Branch(a, yes, no) ↦ x with { end ≔ code.Branch(a, prunedBlock(b, yes), prunedBlock(b, no)) }
+        _ ↦ x
+    }
+    pruned(b, inner, stepCount(inner.steps, 0))
+}
+
+// 必ず次の状態を渡し、その計算を除いても結果の変わらない一段か
+fn isPassing(b: algebra.Base, x: code.Block): Bool
+≔ areRemovable(b, x.steps) ∧ (match x.end {
+    code.Next(_) ↦ true
+    code.Branch(_, yes, no) ↦ isPassing(b, yes) ∧ isPassing(b, no)
+    _ ↦ false
+})
+
+fn isRemovable(b: algebra.Base, x: code.Step): Bool
+{
+    match x {
+        code.Call(_, target, types, _, _) ↦ algebra.isPlain(b, target, types)
+        code.Set(_, _) ↦ true
+        code.Pick(_, _, yes, no) ↦ areRemovable(b, yes.steps) ∧ areRemovable(b, no.steps)
+        code.Take(_, _, absent) ↦ 0 ∉ indices(absent)
+        code.Make(_, _, _) ↦ true
+        code.Loop(_, _, _, _, _, inner, _) ↦ areRemovable(b, inner)
+        code.Fold(_, _, _, _, _, _, y) ↦ isPassing(b, y)
+        code.Here(_, _) ↦ true
+        _ ↦ false
+    }
+}
+
+fn areRemovable(b: algebra.Base, xs: Seq[code.Step]): Bool
+≔ seqs.all(xs, x ↦ isRemovable(b, x))
+
+// 繰り返しの中で変わらない計算項目は、外で一度だけ計算する。
+
+fn hoistedSide(p: meaning.Program, params: Seq[code.Slot], x: code.Side): code.Side
+{
+    let next: ℕ ≔ walk.topOf(x.steps) + slotCount(params, 0) + 1
+    code.Side { steps ≔ hoisted(p, params, x.steps, 0, next, []), value ≔ x.value }
+}
+
+fn hoistedBlock(p: meaning.Program, params: Seq[code.Slot], b: code.Block, next: ℕ): code.Block
+{
+    code.Block { steps ≔ hoisted(p, params, b.steps, 0, next, []), end ≔ b.end }
+}
+
+fn hoisted(p: meaning.Program, params: Seq[code.Slot], xs: Seq[code.Step], i: ℕ, next: ℕ, out: Seq[code.Step]): Seq[code.Step]
+{
+    if i ∉ indices(xs) then out
+    else match xs[i] {
+        code.Loop(_, _, _, _, _, _, _) ↦
+            let x: Many ≔ hoistedFrom(p, params, 0, 0, Many { steps ≔ [xs[i]], values ≔ [], next ≔ next })
+            hoisted(p, params, xs, i + 1, x.next, out ++ x.steps)
+        code.Fold(slot, states, starts, ty, a, item, y) ↦
+            let x: Raised ≔ hoistedWithin(p, params ++ states, y, next)
+            hoisted(p, params, xs, i + 1, x.next, out ++ [code.Fold(slot, states, starts, ty, a, item, x.block)])
+        code.Pick(slot, a, yes, no) ↦
+            let first: Seq[code.Step] ≔ hoisted(p, params, yes.steps, 0, next, [])
+            let more: ℕ ≔ later(next, walk.topOf(first))
+            let second: Seq[code.Step] ≔ hoisted(p, params, no.steps, 0, more, [])
+            hoisted(p, params, xs, i + 1, later(more, walk.topOf(second)), out ++ [code.Pick(slot, a, code.Side { steps ≔ first, value ≔ yes.value },
+                code.Side { steps ≔ second, value ≔ no.value })])
+        _ ↦ hoisted(p, params, xs, i + 1, next, out ++ [xs[i]])
+    }
+}
+
+record Raised {
+    block: code.Block
+    next: ℕ
+}
+
+// 反復の一段の中で、一度だけ計算する。状態の計算項目も、段ごとに決まる。
+fn hoistedWithin(p: meaning.Program, params: Seq[code.Slot], b: code.Block, next: ℕ): Raised
+{
+    let steps: Seq[code.Step] ≔ hoisted(p, params, b.steps, 0, next, [])
+    let more: ℕ ≔ later(next, walk.topOf(steps))
+    match b.end {
+        code.Branch(a, yes, no) ↦
+            let first: Raised ≔ hoistedWithin(p, params, yes, more)
+            let second: Raised ≔ hoistedWithin(p, params, no, first.next)
+            Raised { block ≔ code.Block { steps ≔ steps, end ≔ code.Branch(a, first.block, second.block) }, next ≔ second.next }
+        _ ↦ Raised { block ≔ b with { steps ≔ steps }, next ≔ more }
+    }
+}
+
+fn later(next: ℕ, top: ℕ): ℕ
+{
+    if top ≥ next then top + 1 else next
+}
+
+// 引数 i の計算項目 k を、集計の前で決める。
+fn hoistedFrom(p: meaning.Program, params: Seq[code.Slot], i: ℕ, k: ℕ, x: Many): Many
+{
+    if i ∉ indices(params) then x
+    else if k ∉ indices(p.derived) then hoistedFrom(p, params, i + 1, 0, x)
+    else if ¬names.same(p.derived[k].ty, params[i].ty) ∨ ¬areSearches(p.derived[k].value.steps, 0) then hoistedFrom(p, params, i, k + 1, x)
+    else
+        let old: code.Value ≔ code.FieldAt(params[i].ty, code.Variable(params[i].id), p.derived[k].field)
+        let new: Seq[code.Step] ≔ walk.swapSteps(x.steps, old, code.Variable(x.next))
+        if new = x.steps then hoistedFrom(p, params, i, k + 1, x)
+        else hoistedFrom(p, params, i, k + 1, Many {
+            steps ≔ [code.Set(code.Slot { id ≔ x.next, ty ≔ p.derived[k].returns }, old)] ++ new, values ≔ [], next ≔ x.next + 1
+        })
+}
+
+fn isSearch(x: code.Step): Bool
+{
+    match x {
+        code.Set(_, _) ↦ true
+        code.Here(_, _) ↦ true
+        code.Pick(_, _, yes, no) ↦ areSearches(yes.steps, 0) ∧ areSearches(no.steps, 0)
+        code.Loop(_, _, _, _, _, inner, _) ↦ areSearches(inner, 0)
+        _ ↦ false
+    }
+}
+
+fn areSearches(xs: Seq[code.Step], i: ℕ): Bool
+{
+    if i ∉ indices(xs) then true
+    else
+        let one: Bool ≔ isSearch(xs[i])
+        if one then areSearches(xs, i + 1) else false
+}

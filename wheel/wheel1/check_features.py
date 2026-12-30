@@ -90,7 +90,7 @@ def split(args):
 def unseen(reasons):
     """処理系のソースにあって、どの例も出さなかった理由"""
     known = set()
-    for path in HERE.glob("*.wh"):
+    for path in amount.sources():
         for line in path.read_text().splitlines():
             if "nsupported" in line and path.name != "report.wh":
                 known |= set(re.findall(r'"([^"]+)"', line.split("nsupported", 1)[1])[:1])

@@ -51,6 +51,9 @@ record Program {
     given: Seq[names.Term]
     asked: Seq[names.Place]
     ended: Seq[Ended]
+    // 途中で失敗に出会い得る関数の宣言と本体の位置。risky は、関数の値の呼び出しも失敗し得ること
+    failing: Set[names.Place]
+    risky: Bool
 }
 
 // 関数の停止について一度調べた答え。at は本体の位置、safe は契約違反が起きないこと、circles は減らない循環が残ること。

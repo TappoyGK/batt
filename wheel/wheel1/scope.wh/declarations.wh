@@ -1,0 +1,212 @@
+use lexer
+use names
+use seqs
+use source
+use tree
+
+// シグネチャ
+
+fn parameters(s: Scope, xs: Seq[tree.Tree], e: Env, seen: Seq[Text], out: Seq[names.Term]): Found
+{
+    let (e: Env, _: Seq[Text], out: Seq[names.Term]) ≔ fold (e: Env ≔ e, seen: Seq[Text] ≔ seen, out: Seq[names.Term] ≔ out) (i ∈ indices(xs)) {
+        let (name: Text, written: tree.Tree) ≔ match xs[i] {
+            tree.Typed(x, ty) ↦ (spelling(x), ty)
+            _ ↦ ("", xs[i])
+        }
+        if name ≠ "" ∧ has(seen, name) then ret vague(s, names.Duplicate, name)
+        else
+            let One(ty) ≔ annotation(s, written, e)?
+            // 名前のない仮引数にも位置がある。
+            (bind(e, name, names.Local(e.next), [ty]), seen ++ [name], out ++ [ty])
+    }
+    Given(out, e)
+}
+
+fn isTyped(x: tree.Tree): Bool
+{
+    match x {
+        tree.Typed(_, _) ↦ true
+        _ ↦ false
+    }
+}
+
+// 仮引数と戻り型。generics は宣言の型引数。
+fn header(s: Scope, x: tree.Tree, e: Env): Found
+{
+    match x {
+        tree.Signature(generics, effects, given, returns) ↦
+            // 作用と値は一つの並びとして名前を導入する。
+            let Given(all, local) ≔ parameters(s, effects ++ given, e, [], [])?
+            let Many(rest) ≔ many(s, returns, local, names.TypeName, [])?
+            let n: ℕ ≔ count(effects, 0)
+            Signed(Signature {
+                generics ≔ requirements(generics), effects ≔ part(all, 0, n, []), values ≔ part(all, n, n + count(given, 0), [])
+                returned ≔ returned(rest)
+            }, local)
+        _ ↦ vague(s, names.WrongKind, "")
+    }
+}
+
+fn part(xs: Seq[names.Term], i: ℕ, end: ℕ, out: Seq[names.Term]): Seq[names.Term]
+{
+    if i < end ∧ i ∈ indices(xs) then part(xs, i + 1, end, out ++ [xs[i]]) else out
+}
+
+fn returned(xs: Seq[names.Term]): Seq[names.Term]
+{
+    if 0 ∈ indices(xs) then partsOf(xs[0]) else []
+}
+
+fn partsOf(x: names.Term): Seq[names.Term]
+{
+    match x {
+        names.Node(_, xs) ↦ xs
+        _ ↦ []
+    }
+}
+
+fn requirements(xs: Seq[tree.Tree]): Seq[Bool]
+≔ seqs.map(xs, x ↦ isTyped(x))
+
+impl fn effective(clauses: Seq[tree.Tree], at: source.Pos): Seq[tree.Tree] {
+    let failure: lexer.Token ≔ lexer.Token { kind ≔ lexer.Keyword, spelling ≔ "failed", start ≔ at, end ≔ at.byte }
+    let quiet: tree.Tree ≔ tree.Clause(failure, tree.Leaf(failure with { spelling ≔ "false" }))
+    let own: Seq[tree.Tree] ≔ seqs.keep(clauses, x ↦ clauseWord(x) ∈ {"may", "failed"})
+    let rest: Seq[tree.Tree] ≔ seqs.keep(clauses, x ↦ clauseWord(x) ∉ {"may", "failed"})
+    if 0 ∉ indices(own) then [quiet] ++ rest
+    else if clauseWord(own[0]) = "may" then rest
+    else if 1 ∉ indices(own) ∧ isQuiet(own[0]) then own ++ rest
+    else clauses
+}
+
+fn clauseWord(x: tree.Tree): Text
+{
+    match x {
+        tree.Clause(word, _) ↦ word.spelling
+        _ ↦ ""
+    }
+}
+
+fn isQuiet(x: tree.Tree): Bool
+{
+    match x {
+        tree.Clause(_, tree.Leaf(t)) ↦ t.spelling = "false"
+        _ ↦ false
+    }
+}
+
+impl fn inner(s: Scope, x: tree.Tree, e: Env): Found {
+    header(s, x, e)
+}
+
+fn functionType(s: Scope, f: tree.Tree, clauses: Seq[tree.Tree], e: Env): Found
+{
+    let Signed(x, local) ≔ header(s, f, e)?
+    let Many(cs) ≔ many(s, effective(clauses, s.about), local, names.ValueName, [])?
+    One(names.Node("fn", [
+        names.Node("", x.effects), names.Node("", x.values), names.Node("", x.returned), names.Node("", cs)
+    ]))
+}
+
+fn withGenerics(s: Scope, xs: Seq[Text], seen: Seq[Text], out: Seq[Binding]): Found
+{
+    let (_: Seq[Text], out: Seq[Binding]) ≔ fold (seen: Seq[Text] ≔ seen, out: Seq[Binding] ≔ out) (i ∈ indices(xs)) {
+        if has(seen, xs[i]) then ret vague(s, names.Duplicate, xs[i])
+        else (seen ++ [xs[i]], out ++ [Binding { name ≔ xs[i], value ≔ names.Generic(i), ty ≔ [] }])
+    }
+    Opened(Env { bindings ≔ out, next ≔ 0 })
+}
+
+impl fn sign(s: Scope, x: tree.Tree, clauses: Seq[tree.Tree]): Found {
+    let generics: Seq[tree.Tree] ≔ match x {
+        tree.Signature(xs, _, _, _) ↦ xs
+        _ ↦ []
+    }
+    let Opened(e) ≔ withGenerics(s, spellings(generics), [], [])?
+    let Signed(signature, local) ≔ header(s, x, e)?
+    let Many(_) ≔ many(s, clauses, local, names.ValueName, [])?
+    Signed(signature, local)
+}
+
+// データ宣言
+
+impl fn define(s: Scope, d: tree.Tree): Found {
+    match d {
+        tree.DataType(name, generics, x) ↦
+            let Opened(e) ≔ withGenerics(s, spellings(generics), [], [])?
+            definition(s, name.spelling, x, e, parametersOf(s, name.spelling, generics))
+        tree.RecordType(name, generics, members) ↦
+            let Opened(e) ≔ withGenerics(s, spellings(generics), [], [])?
+            membersOf(s, name.spelling, members, e, parametersOf(s, name.spelling, generics))
+        tree.Effect(name, states) ↦ membersOf(s, name.spelling, states, empty(), [])
+        tree.Lasting(name, states) ↦ membersOf(s, name.spelling, states, empty(), [])
+        _ ↦ Defined([])
+    }
+}
+
+fn parametersOf(s: Scope, name: Text, generics: Seq[tree.Tree]): Seq[Definition]
+{
+    [Definition { module ≔ s.file.module, name ≔ name, field ≔ "", meaning ≔ Parameters, body ≔ names.Count(count(generics, 0)) }]
+}
+
+fn definition(s: Scope, name: Text, x: tree.Tree, e: Env, out: Seq[Definition]): Found
+{
+    match x {
+        tree.Variants(all) ↦ casesOf(s, name, all, e, out)
+        _ ↦
+            let One(y) ≔ annotation(s, x, e)?
+            Defined(out ++ [Definition { module ≔ s.file.module, name ≔ name, field ≔ "", meaning ≔ Alias, body ≔ y }])
+    }
+}
+
+fn casesOf(s: Scope, name: Text, all: Seq[tree.Tree], e: Env, out: Seq[Definition]): Found
+{
+    let out: Seq[Definition] ≔ fold (out: Seq[Definition] ≔ out) (i ∈ indices(all)) {
+        let (label: tree.Tree, parts: Seq[tree.Tree]) ≔ match all[i] {
+            tree.Case(y, xs) ↦ (y, xs)
+            _ ↦ (all[i], [])
+        }
+        let One(x) ≔ node(s, "case", parts, e, names.TypeName)?
+        out ++ [Definition {
+            module ≔ s.file.module, name ≔ name, field ≔ spelling(label), meaning ≔ CaseOf, body ≔ x
+        }]
+    }
+    Defined(out)
+}
+
+fn membersOf(s: Scope, name: Text, members: Seq[tree.Tree], e: Env, out: Seq[Definition]): Found
+{
+    let xs: Seq[Text] ≔ spellings(members)
+    let Opened(_) ≔ declare(s, xs, [], e)?
+    membersFrom(s, name, members, withMembers(s, name, xs, e), out)
+}
+
+// 項目は宣言順によらず互いに見える。最初の束縛は、そのレコード。
+fn withMembers(s: Scope, name: Text, xs: Seq[Text], e: Env): Env
+{
+    fold (e: Env ≔ e) (i ∈ indices(xs)) {
+        let x: Text ≔ xs[i]
+        bind(e, x, names.Member(s.file.module, name, x), [])
+    } with { next ≔ 1 }
+}
+
+fn membersFrom(s: Scope, name: Text, members: Seq[tree.Tree], e: Env, out: Seq[Definition]): Found
+{
+    let out: Seq[Definition] ≔ fold (out: Seq[Definition] ≔ out) (i ∈ indices(members)) {
+        let One(x) ≔ member(s, members[i], e)?
+        out ++ [Definition {
+            module ≔ s.file.module, name ≔ name, field ≔ spelling(members[i])
+            meaning ≔ if isTyped(members[i]) then Stored else Computed, body ≔ x
+        }]
+    }
+    Defined(out)
+}
+
+fn member(s: Scope, x: tree.Tree, e: Env): Found
+{
+    match x {
+        tree.Typed(_, ty) ↦ annotation(s, ty, e)
+        tree.Field(_, y) ↦ value(s, y, e)
+        _ ↦ vague(s, names.WrongKind, "")
+    }
+}

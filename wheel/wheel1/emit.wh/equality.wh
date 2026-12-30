@@ -1,0 +1,456 @@
+use code
+use layout
+use names
+use outset
+use seqs
+use shape
+use spelling
+use uniform
+
+// 型ごとの等しさ、組み立て、表示
+
+fn defineTypes(c: Context, out: Text): Text
+{
+    let heads: Text ≔ derivedHeads(c, 0, recastHeads(c, prototypesFrom(c, c.plan.kinds, moverHeads(c, out))))
+    recastsFrom(c, boxesFrom(c, movers(c, definedFrom(c, c.plan.kinds, heads))))
+}
+
+// 型引数が伸びる関数と型の、共通の表し方
+
+fn hasAny(c: Context): Bool
+≔ seqs.any(c.plan.kinds, x ↦ x.key = "any")
+
+// 値は変わらないので、中身を指すだけでよい。
+fn anyHead(): Text
+≔ "typedef struct { bool (*equal)(const void *, const void *); uint64_t (*hash)(const void *); void (*print)(const void *); size_t size; wh_mover how; } wh_info;\n"
+    ++ "typedef struct { const wh_info *info; const void *cell; } wh_any;\n"
+    ++ "[[maybe_unused]] static bool wh_equal_any(wh_any a, wh_any b) { return a.info->equal(a.cell, b.cell); }\n"
+    ++ "[[maybe_unused]] static uint64_t wh_hash_any(wh_any a) { return a.info->hash(a.cell); }\n"
+    ++ "[[maybe_unused]] static void wh_print_any(wh_any a) { a.info->print(a.cell); }\n"
+    ++ "[[maybe_unused]] static void wh_move_any(wh_any *a) { if (a->cell != nullptr) a->cell = wh_move_one(a->cell, a->info->size, a->info->how); }\n"
+    ++ "[[maybe_unused]] static void wh_moves_any(void *at, size_t count);\n"
+
+// any の中身になる型ごとの操作
+fn boxesFrom(c: Context, out: Text): Text
+≔ fold (out: Text ≔ out) (j ∈ indices(c.plan.boxes)) {
+    let ty: names.Term ≔ c.plan.boxes[j]
+    let key: Text ≔ keyOf(c, ty)
+    let cell: Text ≔ "(*(const " ++ typeOf(c, ty) ++ " *)"
+    let equal: Text ≔ line(out, 0, "static bool wh_same_" ++ key ++ "(const void *a, const void *b) { return wh_equal_" ++ key ++ cell ++ "a, *(const " ++ typeOf(c, ty) ++ " *)b); }")
+    let print: Text ≔ line(equal, 0, "static void wh_show_" ++ key ++ "(const void *a) { wh_print_" ++ key ++ cell ++ "a); }")
+    let isHashed: Bool ≔ uniform.anything() ∈ c.hashed ∧ ¬holdsFunction(c.plan, [ty], 0)
+    let hash: Text ≔ if isHashed then line(print, 0, "static uint64_t wh_code_" ++ key ++ "(const void *a) { return wh_hash_" ++ key ++ cell ++ "a); }") else print
+    line(hash, 0, "static const wh_info wh_info_" ++ key ++ " = { wh_same_" ++ key ++ ", " ++ (if isHashed then "wh_code_" ++ key else "nullptr") ++ ", wh_show_" ++ key ++ ", sizeof(" ++ typeOf(c, ty) ++ "), " ++ moving(c, ty) ++ " };")
+}
+
+fn recast(c: Context, from: names.Term, to: names.Term, x: Text): Text
+≔ if keyOf(c, from) = keyOf(c, to) then x else recastName(c, from, to) ++ "(" ++ x ++ ")"
+
+fn recastName(c: Context, from: names.Term, to: names.Term): Text
+≔ "wh_to_" ++ keyOf(c, from) ++ "_" ++ keyOf(c, to)
+
+fn recastHead(c: Context, x: layout.Recast): Text
+≔ "[[maybe_unused]] static " ++ typeOf(c, x.to) ++ " " ++ recastName(c, x.from, x.to) ++ "(" ++ typeOf(c, x.from) ++ " a)"
+
+fn recastHeads(c: Context, out: Text): Text
+≔ fold (out: Text ≔ fold (out: Text ≔ out) (i ∈ indices(c.plan.boxes)) { line(out, 0, "static const wh_info wh_info_" ++ keyOf(c, c.plan.boxes[i]) ++ ";") }) (k ∈ indices(c.plan.recasts)) {
+    let x: layout.Recast ≔ c.plan.recasts[k]
+    passed(c, layout.kindOf(c.plan, x.from), layout.kindOf(c.plan, x.to), line(out, 0, recastHead(c, x) ++ ";"), true)
+}
+
+fn passed(c: Context, a: layout.Kind, b: layout.Kind, out: Text, head: Bool): Text
+{
+    if a.form ≠ layout.Function ∨ b.form ≠ layout.Function then out
+    else
+        let from: layout.Shape ≔ layout.functionOf(a.ty)
+        let to: layout.Shape ≔ layout.functionOf(b.ty)
+        let start: Text ≔ "static " ++ exitOf(c, to.returned) ++ " " ++ passName(a, b) ++ "(const void *env, bool joined" ++ slotted(c, to.values, "p", 0, holding(to.effects, 0, "")) ++ ")"
+        let kept: Text ≔ "wh_kept_" ++ a.key ++ "_" ++ b.key
+        if head then line(line(out, 0, "typedef struct { wh_env env; " ++ typeOf(c, a.ty) ++ " p0; } " ++ kept ++ ";"), 0, start ++ ";")
+        else
+            let inner: Text ≔ line(line(moverOf(c, "kept_" ++ a.key ++ "_" ++ b.key, kept, [a.ty], out), 0, start ++ " {"), 1, "const " ++ typeOf(c, a.ty) ++ " *f = &((const " ++ kept ++ " *)env)->p0;")
+            let given: Text ≔ recastAll(c, to.values, from.values, "")
+            let call: Text ≔ line(inner, 1, exitOf(c, from.returned) ++ " e = ((" ++ runType(c, a.ty) ++ ")f->run)(" ++ listed("h", to.effects, 0, "f->env, joined") ++ (if given = "" then "" else ", ") ++ given ++ ");")
+            let made: Text ≔ line(call, 1, exitOf(c, to.returned) ++ " out = { .failed = e.failed, .defined = e.defined };")
+            line(line(line(made, 1, "if (e.defined) out.value = " ++ recast(c, from.returned, to.returned, "e.value") ++ ";"), 1, "return out;"), 0, "}")
+}
+
+fn recastsFrom(c: Context, out: Text): Text
+≔ fold (out: Text ≔ out) (j ∈ indices(c.plan.recasts)) {
+    let x: layout.Recast ≔ c.plan.recasts[j]
+    let start: Text ≔ passed(c, layout.kindOf(c.plan, x.from), layout.kindOf(c.plan, x.to), out, false)
+    line(recastBody(c, x, line(start, 0, recastHead(c, x) ++ " {")), 0, "}")
+}
+
+fn recastBody(c: Context, x: layout.Recast, out: Text): Text
+{
+    let a: layout.Kind ≔ layout.kindOf(c.plan, x.from)
+    let b: layout.Kind ≔ layout.kindOf(c.plan, x.to)
+    let to: Text ≔ typeOf(c, x.to)
+    if b.key = "any" then
+        let whole: names.Term ≔ uniform.general(x.from)
+        let room: Text ≔ line(out, 1, typeOf(c, whole) ++ " *cell = wh_alloc(sizeof *cell);")
+        line(line(room, 1, "*cell = " ++ recast(c, x.from, whole, "a") ++ ";"), 1, "return (wh_any){ &wh_info_" ++ keyOf(c, whole) ++ ", cell };")
+    else if a.key = "any" then
+        let whole: names.Term ≔ uniform.general(x.to)
+        line(out, 1, "return " ++ recast(c, whole, x.to, "*(const " ++ typeOf(c, whole) ++ " *)a.cell") ++ ";")
+    else match (a.form, b.form) {
+        (layout.Items(p), layout.Items(q)) ↦
+            let empty: Text ≔ line(out, 1, "if (a.len == 0) return (" ++ to ++ "){ .len = 0 };")
+            let room: Text ≔ line(empty, 1, typeOf(c, q) ++ " *items = wh_alloc(a.len * sizeof *items);")
+            line(line(room, 1, "for (size_t i = 0; i < a.len; i++) items[i] = " ++ recast(c, p, q, "a.items[i]") ++ ";"), 1, "return wh_seq_" ++ b.key ++ "(a.len, items);")
+        (layout.Elements(p), layout.Elements(q)) ↦
+            let start: Text ≔ line(out, 1, to ++ " out = { .len = 0 };")
+            line(line(start, 1, "for (size_t i = 0; i < a.len; i++) out = wh_push_" ++ b.key ++ "(out, " ++ recast(c, p, q, "a.items[i]") ++ ");"), 1, "return out;")
+        (layout.Pairs(k, p), layout.Pairs(m, q)) ↦
+            let empty: Text ≔ line(out, 1, "if (a.len == 0) return (" ++ to ++ "){ .len = 0 };")
+            let room: Text ≔ line(empty, 1, "wh_p" ++ b.key ++ " *items = wh_alloc(a.len * sizeof *items);")
+            let each: Text ≔ line(room, 1, "for (size_t i = 0; i < a.len; i++) items[i] = (wh_p" ++ b.key ++ "){ " ++ recast(c, k, m, "a.items[i].key") ++ ", " ++ recast(c, p, q, "a.items[i].value") ++ " };")
+            line(each, 1, "return wh_view_" ++ b.key ++ "(items, a.len);")
+        (layout.Members(xs), layout.Members(ys)) ↦
+            line(out, 1, "return (" ++ to ++ "){ " ++ recastAll(c, typesOf(xs), typesOf(ys), "a.") ++ " };")
+        (layout.Variants(xs), layout.Variants(ys)) ↦
+            let cases: Text ≔ fold (out: Text ≔ out) (i ∈ indices(xs)) {
+                if i ∉ indices(xs) ∨ i ∉ indices(ys) ∨ 0 ∉ indices(xs[i].parts) then out
+                else
+                    let n: Text ≔ spelling.decimal(i)
+                    let open: Text ≔ line(line(out, 1, "if (a.which == " ++ n ++ ") {"), 2, "const wh_t" ++ a.key ++ "_" ++ n ++ " *x = a.parts;")
+                    line(line(open, 2, "return wh_case_" ++ b.key ++ "_" ++ n ++ "(" ++ recastAll(c, xs[i].parts, ys[i].parts, "x->") ++ ");"), 1, "}")
+            }
+            line(cases, 1, "return (" ++ to ++ "){ .which = a.which };")
+        _ ↦ line(line(line(out, 1, "wh_kept_" ++ a.key ++ "_" ++ b.key ++ " *f = wh_alloc(sizeof *f);"), 1, "*f = (wh_kept_" ++ a.key ++ "_" ++ b.key ++ "){ { sizeof *f, wh_moves_kept_" ++ a.key ++ "_" ++ b.key ++ " }, a };"), 1, "return (" ++ to ++ "){ (void (*)(void))" ++ passName(a, b) ++ ", f };")
+    }
+}
+
+fn recastAll(c: Context, from: Seq[names.Term], to: Seq[names.Term], a: Text): Text
+≔ fold (out: Text ≔ "") (i ∈ indices(from)) {
+    if i ∉ indices(from) ∨ i ∉ indices(to) then out
+    else out ++ (if out = "" then "" else ", ") ++ recast(c, from[i], to[i], a ++ "p" ++ spelling.decimal(i))
+}
+
+// 関数の値は、呼び出すときに実引数と結果を変換する関数で包む。
+fn passName(a: layout.Kind, b: layout.Kind): Text
+≔ "wh_pass_" ++ a.key ++ "_" ++ b.key
+
+fn derivedHead(c: Context, x: code.Derived, i: ℕ): Text
+{
+    "[[maybe_unused]] static " ++ typeOf(c, x.returns) ++ " d" ++ spelling.decimal(i) ++ "([[maybe_unused]] " ++ typeOf(c, x.ty) ++ " v1)"
+}
+
+// 使うレコードの項目だけを作る。
+fn isUsed(c: Context, ty: names.Term): Bool
+{
+    let x: layout.Kind ≔ layout.kindOf(c.plan, ty)
+    x.form ≠ layout.Missing
+}
+
+fn derivedHeads(c: Context, i: ℕ, out: Text): Text
+{
+    let xs: Seq[code.Derived] ≔ c.plan.derived
+    if i ∉ indices(xs) then out
+    else if ¬isUsed(c, xs[i].ty) then derivedHeads(c, i + 1, out)
+    else derivedHeads(c, i + 1, line(out, 0, derivedHead(c, xs[i], i) ++ ";"))
+}
+
+fn derivedFrom(c: Context, out: Text, i: ℕ): Text
+{
+    let xs: Seq[code.Derived] ≔ c.plan.derived
+    if i ∉ indices(xs) then out
+    else if ¬isUsed(c, xs[i].ty) then derivedFrom(c, out, i + 1)
+    else
+        let start: Text ≔ line(out ++ "\n", 0, derivedHead(c, xs[i], i) ++ " { // " ++ xs[i].field)
+        derivedFrom(c, line(given(labelled(c, "d" ++ spelling.decimal(i)), xs[i].value, start), 0, "}"), i + 1)
+}
+
+fn given(c: Context, x: code.Side, out: Text): Text
+{
+    line(stepsFrom(c, x.steps, 1, out), 1, "return " ++ value(c, x.value) ++ ";")
+}
+
+// 外から受け取った引数で始める本体。引数が仮引数の型に属さなければ false を返す。引数は引き渡される。
+// raw なら、数はどれも int64_t のまま渡されている。
+fn entriesFrom(c: Context, xs: Seq[code.Function], entries: Seq[names.Place], out: Text): Text
+{
+    fold (out: Text ≔ out) (i ∈ indices(xs)) {
+        if (¬isCallable(c, xs[i]) ∧ ¬isSought(c, xs[i]) ∧ ¬isEntered(xs[i].public, entries)) ∨ 0 ∉ indices(xs[i].accepts) then out
+        else
+            let b: code.Block ≔ if 0 ∈ indices(xs[i].outset) then xs[i].outset[0] else outset.plain(xs[i])
+            let start: Text ≔ line(out ++ "\n", 0, "[[maybe_unused]] static inline bool h" ++ spelling.decimal(i) ++ "([[maybe_unused]] bool raw"
+                ++ holdersAfter(xs[i].entities) ++ (if 0 ∈ indices(xs[i].params) then ", " else "") ++ paramsFrom(c, xs[i].params, "") ++ ", " ++ exitOf(c, xs[i].returns) ++ " *out) {")
+            let body: Text ≔ stepsFrom(fromOutside(labelled(c, "h" ++ spelling.decimal(i))), b.steps, 1, start)
+            // 正常に終わる出口。なければ 0。
+            let last: ℕ ≔ match b.end {
+                code.Return(n) ↦ n
+                _ ↦ 0
+            }
+            line(line(line(body, 1, "*out = " ++ exit(last) ++ ";"), 1, "return true;"), 0, "}")
+    }
+}
+
+fn holdersAfter(xs: Seq[names.Term]): Text
+{
+    if 0 ∈ indices(xs) then ", " ++ holdersFrom(xs, "") else ""
+}
+
+fn isEntered(public: Seq[names.Place], entries: Seq[names.Place]): Bool
+≔ seqs.any(entries, x ↦ 0 ∈ indices(public) ∧ isPlaced(public, x))
+
+fn isPlaced(xs: Seq[names.Place], at: names.Place): Bool
+≔ seqs.any(xs, x ↦ x = at)
+
+fn prototypesFrom(c: Context, xs: Seq[layout.Kind], out: Text): Text
+{
+    fold (out: Text ≔ out) (i ∈ indices(xs)) {
+        if ¬xs[i].own then out
+        else
+            let key: Text ≔ xs[i].key
+            let first: Text ≔ line(out, 0, "static bool wh_equal_" ++ key ++ "(wh_t" ++ key ++ " a, wh_t" ++ key ++ " b);")
+            let second: Text ≔ line(first, 0, "static void wh_print_" ++ key ++ "(wh_t" ++ key ++ " a);")
+            let third: Text ≔ if xs[i].ty ∈ c.hashed then line(second, 0, "static uint64_t wh_hash_" ++ key ++ "(wh_t" ++ key ++ " a);") else second
+            pushHead(c, xs[i], third)
+    }
+}
+
+// 写像からキーの集合を作るときに使う。
+fn pushHead(c: Context, k: layout.Kind, out: Text): Text
+{
+    match k.form {
+        layout.Elements(item) ↦ line(out, 0, "static wh_t" ++ k.key ++ " wh_push_" ++ k.key ++ "(wh_t" ++ k.key ++ " a, " ++ typeOf(c, item) ++ " x);")
+        _ ↦ out
+    }
+}
+
+fn definedFrom(c: Context, xs: Seq[layout.Kind], out: Text): Text
+{
+    fold (out: Text ≔ out) (i ∈ indices(xs)) {
+        if ¬xs[i].own then out
+        else if xs[i].ty ∈ c.hashed then hash(c, xs[i], definition(c, xs[i], out)) else definition(c, xs[i], out)
+    }
+}
+
+// 要素かキーになる型と、その部分の型
+fn hashedFrom(l: layout.Layout, xs: Seq[layout.Kind], out: Set[names.Term]): Set[names.Term]
+{
+    fold (out: Set[names.Term] ≔ out) (i ∈ indices(xs)) {
+        let x: layout.Kind ≔ xs[i]
+        match x.form {
+            layout.Elements(item) ↦ hashedWith(l, item, out)
+            layout.Pairs(key, _) ↦ hashedWith(l, key, out)
+            _ ↦ out
+        }
+    }
+}
+
+fn hashedWith(l: layout.Layout, ty: names.Term, out: Set[names.Term]): Set[names.Term]
+{
+    // 同じ C の型を使う宣言の型でそろえる。
+    let x: layout.Kind ≔ layout.ownerOf(l, ty)
+    if x.ty ∈ out then out
+    else if x.key = "any" then hashedAll(l, seqs.keep(l.boxes, y ↦ ¬holdsFunction(l, [y], 0)), out ∪ {x.ty})
+    else match x.form {
+        layout.Items(item) ↦ hashedWith(l, item, out ∪ {x.ty})
+        layout.Elements(item) ↦ hashedWith(l, item, out ∪ {x.ty})
+        layout.Pairs(key, item) ↦ hashedWith(l, item, hashedWith(l, key, out ∪ {x.ty}))
+        layout.Members(ys) ↦ hashedAll(l, typesOf(ys), out ∪ {x.ty})
+        layout.Variants(ys) ↦ hashedCases(l, ys, out ∪ {x.ty})
+        _ ↦ out
+    }
+}
+
+fn hashedAll(l: layout.Layout, xs: Seq[names.Term], out: Set[names.Term]): Set[names.Term]
+≔ fold (out: Set[names.Term] ≔ out) (j ∈ indices(xs)) { hashedWith(l, xs[j], out) }
+
+fn hashedCases(l: layout.Layout, xs: Seq[layout.Variant], out: Set[names.Term]): Set[names.Term]
+≔ fold (out: Set[names.Term] ≔ out) (i ∈ indices(xs)) { hashedAll(l, xs[i].parts, out) }
+
+fn hash(c: Context, k: layout.Kind, out: Text): Text
+{
+    let head: Text ≔ "[[maybe_unused]] static uint64_t wh_hash_" ++ k.key ++ "([[maybe_unused]] wh_t" ++ k.key ++ " a) {"
+    match k.form {
+        layout.Items(item) ↦ line(out, 0, "WH_HASH_SEQ(" ++ k.key ++ ", " ++ keyOf(c, item) ++ ")")
+        layout.Elements(item) ↦ line(out, 0, "WH_HASH_SET(" ++ k.key ++ ", " ++ keyOf(c, item) ++ ")")
+        layout.Pairs(key, item) ↦ line(out, 0, "WH_HASH_MAP(" ++ k.key ++ ", " ++ keyOf(c, key) ++ ", " ++ keyOf(c, item) ++ ")")
+        layout.Members(xs) ↦
+            let start: Text ≔ line(line(out, 0, head), 1, "uint64_t h = 0;")
+            line(line(hashParts(c, typesOf(xs), "a.", 1, start), 1, "return h;"), 0, "}")
+        layout.Variants(xs) ↦
+            let start: Text ≔ line(line(out, 0, head), 1, "uint64_t h = wh_mix(0, (uint64_t)a.which);")
+            line(line(hashCases(c, k.key, xs, start), 1, "return h;"), 0, "}")
+        _ ↦ out
+    }
+}
+
+fn hashParts(c: Context, xs: Seq[names.Term], a: Text, d: ℕ, out: Text): Text
+{
+    fold (out: Text ≔ out) (i ∈ indices(xs)) {
+        line(out, d, "h = wh_mix(h, wh_hash_" ++ keyOf(c, xs[i]) ++ "(" ++ a ++ "p" ++ spelling.decimal(i) ++ "));")
+    }
+}
+
+fn hashCases(c: Context, key: Text, xs: Seq[layout.Variant], out: Text): Text
+{
+    fold (out: Text ≔ out) (i ∈ indices(xs)) {
+        if 0 ∉ indices(xs[i].parts) then out
+        else
+            let n: Text ≔ spelling.decimal(i)
+            let open: Text ≔ line(line(out, 1, "if (a.which == " ++ n ++ ") {"), 2, "const wh_t" ++ key ++ "_" ++ n ++ " *x = a.parts;")
+            line(hashParts(c, xs[i].parts, "x->", 2, open), 1, "}")
+    }
+}
+
+fn definition(c: Context, k: layout.Kind, out: Text): Text
+{
+    match k.form {
+        layout.Items(item) ↦ line(out, 0, "WH_SEQ(" ++ k.key ++ ", " ++ typeOf(c, item) ++ ", " ++ keyOf(c, item) ++ ")")
+        layout.Elements(item) ↦
+            let set: Text ≔ line(out, 0, "WH_SET(" ++ k.key ++ ", " ++ typeOf(c, item) ++ ", " ++ keyOf(c, item) ++ ")")
+            if keyOf(c, item) = "int" then line(set, 0, "WH_INDICES(" ++ k.key ++ ")") else set
+        layout.Pairs(key, item) ↦
+            line(out, 0, "WH_MAP(" ++ k.key ++ ", " ++ typeOf(c, key) ++ ", " ++ keyOf(c, key) ++ ", " ++ typeOf(c, item) ++ ", "
+                ++ keyOf(c, item) ++ ", " ++ keyOf(c, layout.setOf(key)) ++ ")")
+                ++ (if keyOf(c, item) = "int" then "WH_TALLY(" ++ k.key ++ ")\n" else "")
+        layout.Members(xs) ↦
+            let equal: Text ≔ equalFields(c, typesOf(xs), "a.", "b.", 1, equalHead(k.key, out))
+            let tuple: Bool ≔ shortName(k.ty) = "?"
+            let print: Text ≔ line(printHead(k.key, closed(equal)), 1,
+                "printf(" ++ spelling.quoted(if tuple then "(" else shortName(k.ty) ++ " { ") ++ ");")
+            let fields: Text ≔ printDerived(c, k.ty, 0, 0 ∈ indices(xs), printFields(c, xs, tuple, print))
+            line(line(fields, 1, if tuple then "printf(\")\");" else "printf(\" }\");"), 0, "}")
+        layout.Variants(xs) ↦
+            let start: Text ≔ if isChoice(xs, 0) then reader(k.key, xs, out) else casesFrom(c, k.key, xs, out)
+            let equal: Text ≔ line(equalHead(k.key, start), 1, "if (a.which != b.which) return false;")
+            line(printCases(c, k.key, xs, printHead(k.key, closed(equalCases(c, k.key, xs, equal)))), 0, "}")
+        // 関数の値は比べられない。等しさは、関数を含む型の補助の関数から参照されるだけで、呼ばれない。
+        layout.Function ↦
+            let equal: Text ≔ line(line(equalHead(k.key, out), 1, "return false;"), 0, "}")
+            line(line(printHead(k.key, equal), 1, "printf(\"fn\");"), 0, "}")
+        _ ↦ out
+    }
+}
+
+fn equalHead(key: Text, out: Text): Text
+{
+    line(out, 0, "[[maybe_unused]] static bool wh_equal_" ++ key ++ "([[maybe_unused]] wh_t" ++ key ++ " a, [[maybe_unused]] wh_t"
+        ++ key ++ " b) {")
+}
+
+fn printHead(key: Text, out: Text): Text
+{
+    line(out, 0, "[[maybe_unused]] static void wh_print_" ++ key ++ "([[maybe_unused]] wh_t" ++ key ++ " a) {")
+}
+
+fn closed(out: Text): Text
+{
+    line(line(out, 1, "return true;"), 0, "}")
+}
+
+fn shortName(ty: names.Term): Text
+{
+    match shape.headOf(ty) {
+        names.Named(_, _, name) ↦ name
+        _ ↦ "?"
+    }
+}
+
+fn equalFields(c: Context, xs: Seq[names.Term], a: Text, b: Text, d: ℕ, out: Text): Text
+{
+    fold (out: Text ≔ out) (i ∈ indices(xs)) {
+        let p: Text ≔ "p" ++ spelling.decimal(i)
+        line(out, d, "if (!wh_equal_" ++ keyOf(c, xs[i]) ++ "(" ++ a ++ p ++ ", " ++ b ++ p ++ ")) return false;")
+    }
+}
+
+// 計算で決まる項目も値の一部として表示する。
+fn printDerived(c: Context, ty: names.Term, i: ℕ, more: Bool, out: Text): Text
+{
+    let xs: Seq[code.Derived] ≔ c.plan.derived
+    if i ∉ indices(xs) then out
+    else if ¬names.same(xs[i].ty, ty) then printDerived(c, ty, i + 1, more, out)
+    else
+        let start: Text ≔ line(out, 1, "printf(" ++ spelling.quoted((if more then ", " else "") ++ xs[i].field ++ " ≔ ") ++ ");")
+        printDerived(c, ty, i + 1, true, line(start, 1, "wh_print_" ++ keyOf(c, xs[i].returns) ++ "(d" ++ spelling.decimal(i) ++ "(a));"))
+}
+
+fn printFields(c: Context, xs: Seq[layout.Member], tuple: Bool, out: Text): Text
+{
+    fold (out: Text ≔ out) (i ∈ indices(xs)) {
+        let label: Text ≔ (if i = 0 then "" else ", ") ++ (if tuple then "" else xs[i].label ++ " ≔ ")
+        let start: Text ≔ if label = "" then out else line(out, 1, "printf(" ++ spelling.quoted(label) ++ ");")
+        line(start, 1, "wh_print_" ++ keyOf(c, xs[i].ty) ++ "(a.p" ++ spelling.decimal(i) ++ ");")
+    }
+}
+
+fn isChoice(xs: Seq[layout.Variant], i: ℕ): Bool
+{
+    if i ∉ indices(xs) then 0 ∈ indices(xs)
+    else if 0 ∈ indices(xs[i].parts) then false
+    else isChoice(xs, i + 1)
+}
+
+fn reader(key: Text, xs: Seq[layout.Variant], out: Text): Text
+{
+    let start: Text ≔ line(out, 0, "[[maybe_unused]] static bool wh_read_" ++ key ++ "(const char *s, wh_t" ++ key ++ " *out) {")
+    line(line(choicesFrom(key, xs, start), 1, "return false;"), 0, "}")
+}
+
+fn choicesFrom(key: Text, xs: Seq[layout.Variant], out: Text): Text
+{
+    fold (out: Text ≔ out) (i ∈ indices(xs)) {
+        line(out, 1, "if (strcmp(s, " ++ spelling.quoted(xs[i].label) ++ ") == 0) return *out = (wh_t" ++ key ++ "){ .which = "
+                ++ spelling.decimal(i) ++ " }, true;")
+    }
+}
+
+fn casesFrom(c: Context, key: Text, xs: Seq[layout.Variant], out: Text): Text
+{
+    fold (out: Text ≔ out) (i ∈ indices(xs)) {
+        if 0 ∉ indices(xs[i].parts) then out
+        else
+            let ty: Text ≔ "wh_t" ++ key ++ "_" ++ spelling.decimal(i)
+            let start: Text ≔ line(out, 0, "[[maybe_unused]] static wh_t" ++ key ++ " wh_case_" ++ key ++ "_" ++ spelling.decimal(i) ++ "("
+                ++ inputsFrom(c, xs[i].parts, true, "") ++ ") {")
+            let room: Text ≔ line(start, 1, ty ++ " *parts = wh_alloc(sizeof *parts);")
+            let filled: Text ≔ line(room, 1, "*parts = (" ++ ty ++ "){ " ++ inputsFrom(c, xs[i].parts, false, "") ++ " };")
+            let last: Text ≔ line(filled, 1, "return (wh_t" ++ key ++ "){ .which = " ++ spelling.decimal(i) ++ ", .parts = parts };")
+            line(last, 0, "}")
+    }
+}
+
+fn inputsFrom(c: Context, xs: Seq[names.Term], typed: Bool, out: Text): Text
+{
+    fold (out: Text ≔ out) (i ∈ indices(xs)) {
+        out ++ (if i = 0 then "" else ", ") ++ (if typed then typeOf(c, xs[i]) ++ " " else "") ++ "p" ++ spelling.decimal(i)
+    }
+}
+
+fn equalCases(c: Context, key: Text, xs: Seq[layout.Variant], out: Text): Text
+{
+    fold (out: Text ≔ out) (i ∈ indices(xs)) {
+        if 0 ∉ indices(xs[i].parts) then out
+        else
+            let n: Text ≔ spelling.decimal(i)
+            let start: Text ≔ line(line(out, 1, "if (a.which == " ++ n ++ ") {"), 2, "const wh_t" ++ key ++ "_" ++ n ++ " *x = a.parts, *y = b.parts;")
+            line(equalFields(c, xs[i].parts, "x->", "y->", 2, start), 1, "}")
+    }
+}
+
+fn printCases(c: Context, key: Text, xs: Seq[layout.Variant], out: Text): Text
+{
+    fold (out: Text ≔ out) (i ∈ indices(xs)) {
+        let n: Text ≔ spelling.decimal(i)
+        let start: Text ≔ line(out, 1, "if (a.which == " ++ n ++ ") printf(" ++ spelling.quoted(xs[i].label) ++ ");")
+        if 0 ∉ indices(xs[i].parts) then start
+        else
+            let open: Text ≔ line(line(start, 1, "if (a.which == " ++ n ++ ") {"), 2, "const wh_t" ++ key ++ "_" ++ n ++ " *x = a.parts;")
+            let last: Text ≔ line(printParts(c, xs[i].parts, open), 2, "printf(\")\");")
+            line(last, 1, "}")
+    }
+}
+
+fn printParts(c: Context, xs: Seq[names.Term], out: Text): Text
+{
+    fold (out: Text ≔ out) (i ∈ indices(xs)) {
+        let start: Text ≔ line(out, 2, "printf(\"" ++ (if i = 0 then "(" else ", ") ++ "\");")
+        line(start, 2, "wh_print_" ++ keyOf(c, xs[i]) ++ "(x->p" ++ spelling.decimal(i) ++ ");")
+    }
+}

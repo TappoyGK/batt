@@ -1,0 +1,228 @@
+use border
+use code
+use layout
+use meaning
+use names
+use report
+use seqs
+use shape
+use spelling
+
+// 呼び出し先の宣言の位置と、C の関数の名前
+record Target {
+    at: names.Place
+    args: Seq[names.Term]
+    label: Text
+    takes: Seq[names.Term]
+}
+
+record Goal {
+    at: names.Place
+    args: Seq[names.Term]
+}
+
+record Context {
+    plan: layout.Layout
+    targets: Seq[Target]
+    params: Seq[code.Slot]
+    label: Text                    // 計数と注釈に書く、囲む関数の名前
+    hashed: Set[names.Term]        // 集合の要素か写像のキーになる型
+    sought: Seq[Goal]              // 入力を列挙する関数
+    outside: Bool                  // 外から受け取った引数を調べている
+    quick: Bool                    // 普段の形だけを扱うループの中。外れたら break で抜け、同じ要素を一般の形でやり直す
+    flat: Bool                     // さらに、外れたことを wh_odd に集めるだけで、区間の終わりまで計算する
+    tested: Seq[code.Value]        // 後の計算が兼ねるので、普段の形では調べない非負の値
+    places: Seq[Found]
+    near: Seq[ℕ]                   // 作った関数の中だけで使う、関数の値の変数
+    steady: Set[ℕ]                 // 繰り返しても変わらない仮引数。関数が始まる前の値なので、移さない
+    live: Seq[Held]                // 今の命令より前に決まった、仮引数と変数と出口
+    later: Set[ℕ]                  // そのうち、今の枝を抜けた後で使うもの
+    clears: Bool                   // 呼び出しの前に片付けてよい所か。ループの中では、作りかけの値があるので片付けない
+    made: Bool                     // 今の命令より前に、ほかの呼び出しがあるか
+    states: Seq[code.Slot]         // 囲む反復の状態
+    keeps: Text                    // 関数を出るときに残す値の型の key。空なら領域を返さない
+}
+
+// ty は値の型。exit なら、その値を渡す出口
+record Held {
+    id: ℕ
+    ty: names.Term
+    exit: Bool
+}
+
+// ループの前か初めに求めた、キーの位置。run なら、name は集合か写像の初めの続き番号で、キーはどれでもよい。
+record Found {
+    all: code.Value
+    key: code.Value
+    run: Bool
+    name: Text
+}
+
+impl fn program(p: meaning.Program): Emitted {
+    arranged(p, [])
+}
+
+impl fn search(p: meaning.Program, at: names.Place, args: Seq[names.Term]): Emitted {
+    arranged(p, [Goal { at ≔ at, args ≔ args }])
+}
+
+// 外部の操作を、本体のない関数として後ろに加える。番号と型は、ほかの関数と同じように決まる。
+impl fn app(p: meaning.Program): Emitted {
+    let problems: Seq[names.Problem] ≔ border.obstacles(p, "")
+    if 0 ∈ indices(problems) then Unwritten(problems[0])
+    else if 0 ∈ indices(p.endless) then unwritten(growing(), p.endless[0])
+    else
+        let all: Seq[code.Function] ≔ operationsFrom(p, p.functions)
+        match layout.arrange(p.definitions, p.subsets, p.derived, all) {
+            layout.Ready(l) ↦
+                let c: Context ≔ contextOf(l, all, [])
+                let lost: Seq[names.Place] ≔ unentered(p, 0)
+                let start: Text ≔ whole(c, all, p.functions, entered(p), border.includes(p) ++ resourceTypes(p.resources, "\n"))
+                let xs: Seq[names.Term] ≔ crossing(p, p.boundary, [])
+                let copied: Set[names.Term] ≔ clonedFrom(c, p, xs, ∅)
+                let clones: Seq[names.Term] ≔ [l.kinds[i].ty | i ∈ indices(l.kinds) ∧ l.kinds[i].ty ∈ copied]
+                let copying: Text ≔ clonesFrom(c, clones, cloneHeads(c, clones, textCarrier(c, start)))
+                let untested: Seq[meaning.Boundary] ≔ seqs.keep(p.boundary, x ↦ x.operates ∧ border.isConditional(p, border.givenBy(p, x)) ∧ ¬isAsked(p, x))
+                if 0 ∈ indices(untested) then unwritten("deciding whether what this operation gives belongs to its type", untested[0].at)
+                else if 0 ∈ indices(lost) then unwritten("deciding which arguments of this entry are allowed", lost[0])
+                else Written(boundaryFrom(c, p, xs, carriersFrom(c, p, xs, 0, carrierHeads(c, p, xs, copying))))
+            layout.Impossible(f, ty) ↦ impossible(f, ty)
+        }
+}
+
+fn impossible(f: code.Function, ty: names.Term): Emitted
+{
+    unwritten(if shape.isVast(ty) then growing() else report.shown(ty) ++ " in a generated program", f.at)
+}
+
+fn growing(): Text
+≔ "a type that grows without end in a generated program"
+
+fn contextOf(l: layout.Layout, all: Seq[code.Function], sought: Seq[Goal]): Context
+{
+    Context {
+        plan ≔ l, targets ≔ targetsFrom(all, []), params ≔ [], label ≔ "", hashed ≔ hashedFrom(l, l.kinds, ∅), sought ≔ sought
+        outside ≔ false, quick ≔ false, flat ≔ false, tested ≔ [], places ≔ [], near ≔ [], steady ≔ ∅, live ≔ [], later ≔ ∅, clears ≔ false, made ≔ false, states ≔ [], keeps ≔ ""
+    }
+}
+
+fn unwritten(what: Text, at: names.Place): Emitted
+{
+    Unwritten(names.Problem { reason ≔ names.Unsupported, what ≔ what, at ≔ at, other ≔ [], given ≔ [] })
+}
+
+fn arranged(p: meaning.Program, sought: Seq[Goal]): Emitted
+{
+    // 探索で行う操作は、応答を作る関数にする。
+    let all: Seq[code.Function] ≔ if 0 ∈ indices(sought) then answered(p) else p.functions
+    if 0 ∈ indices(p.outside) ∧ 0 ∉ indices(sought) then unwritten("an operation with effects in a generated program", p.outside[0].at)
+    else if 0 ∈ indices(p.endless) then unwritten(growing(), p.endless[0])
+    else match layout.arrange(p.definitions, p.subsets, p.derived, all) {
+        layout.Ready(l) ↦
+            let c: Context ≔ contextOf(l, all, sought)
+            let start: Text ≔ whole(c, all, p.functions, [], resourceTypes(p.resources, "\n"))
+            if 0 ∉ indices(sought) then Written(dispatch(c, p.functions, start)) else searched(c, p, all, sought[0].at, start)
+        layout.Impossible(f, ty) ↦ impossible(f, ty)
+    }
+}
+
+fn targetsFrom(xs: Seq[code.Function], out: Seq[Target]): Seq[Target]
+{
+    fold (out: Seq[Target] ≔ out) (i ∈ indices(xs)) {
+        let label: Text ≔ "f" ++ spelling.decimal(i)
+        publicFrom(xs[i], label, out ++ [Target { at ≔ xs[i].at, args ≔ xs[i].args, label ≔ label, takes ≔ slotTypes(xs[i].params) }])
+    }
+}
+
+fn publicFrom(f: code.Function, label: Text, out: Seq[Target]): Seq[Target]
+≔ fold (out: Seq[Target] ≔ out) (k ∈ indices(f.public)) { out ++ [Target { at ≔ f.public[k], args ≔ f.args, label ≔ label, takes ≔ slotTypes(f.params) }] }
+
+fn targetOf(xs: Seq[Target], at: names.Place, args: Seq[names.Term], i: ℕ): Text
+{
+    if i ∉ indices(xs) then "missing"
+    else if xs[i].at.at.byte = at.at.byte ∧ xs[i].at.file = at.file ∧ names.allSame(xs[i].args, args) then xs[i].label
+    else targetOf(xs, at, args, i + 1)
+}
+
+// all は functions の後に、本体のない外部の操作を並べたもの。entries は、C から呼ぶ入口の宣言の位置
+fn whole(c: Context, all: Seq[code.Function], functions: Seq[code.Function], entries: Seq[names.Place], out: Text): Text
+{
+    let types: Text ≔ defineTypes(c, declareTypes(c, out))
+    let tests: Text ≔ readers(c, defineTests(c, defineLiterals(c, types)))
+    let heads: Text ≔ headsFrom(c, all, 0, tests)
+    let bodies: Text ≔ entriesFrom(c, functions, entries, derivedFrom(c, subsetsFrom(c, functionsFrom(c, functions, closuresFrom(c, all, heads)), 0), 0))
+    aliasesFrom(functions, bodies)
+}
+
+// 行
+
+fn indent(depth: ℕ, out: Text): Text
+{
+    if depth = 0 then out else indent(depth − 1, out ++ "    ")
+}
+
+fn line(out: Text, depth: ℕ, s: Text): Text
+{
+    indent(depth, out) ++ s ++ "\n"
+}
+
+// 型
+
+fn keyOf(c: Context, ty: names.Term): Text
+{
+    let x: layout.Kind ≔ layout.kindOf(c.plan, ty)
+    x.key
+}
+
+fn typeOf(c: Context, ty: names.Term): Text
+{
+    typeNamed(keyOf(c, ty))
+}
+
+fn typeNamed(key: Text): Text
+{
+    if key = "bool" then "bool"
+    else if key ∈ {"int", "ratio", "char", "entity", "any"} then "wh_" ++ key
+    else "wh_t" ++ key
+}
+
+fn exitOf(c: Context, ty: names.Term): Text
+{
+    "wh_exit_" ++ keyOf(c, ty)
+}
+
+fn membersOf(c: Context, ty: names.Term): Seq[layout.Member]
+{
+    let x: layout.Kind ≔ layout.kindOf(c.plan, ty)
+    match x.form {
+        layout.Members(xs) ↦ xs
+        _ ↦ []
+    }
+}
+
+fn variantsOf(x: layout.Kind): Seq[layout.Variant]
+{
+    match x.form {
+        layout.Variants(xs) ↦ xs
+        _ ↦ []
+    }
+}
+
+fn memberAt(xs: Seq[layout.Member], label: Text, i: ℕ): Text
+{
+    if i ∉ indices(xs) then "missing"
+    else if xs[i].label = label then "p" ++ spelling.decimal(i)
+    else memberAt(xs, label, i + 1)
+}
+
+fn variantAt(xs: Seq[layout.Variant], label: Text, i: ℕ): Text
+{
+    if i ∉ indices(xs) then "missing"
+    else if xs[i].label = label then spelling.decimal(i)
+    else variantAt(xs, label, i + 1)
+}
+
+fn whichOf(c: Context, ty: names.Term, label: Text): Text
+{
+    variantAt(variantsOf(layout.kindOf(c.plan, ty)), label, 0)
+}

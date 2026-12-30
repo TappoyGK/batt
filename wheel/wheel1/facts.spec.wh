@@ -168,6 +168,12 @@ fn partsOf(f: Facts, v: ℕ, how: How): Seq[ℕ] or none
 // i 番の部分が v で、成り立つと分かっている二項の条件の、もう一方の部分
 fn relatedTo(f: Facts, how: How, i: ℕ, v: ℕ): Seq[ℕ]
 
+// この値と、同じと分かった値の、作り方のすべて
+fn makingsOf(f: Facts, v: ℕ): Seq[Made]
+
+// ほかの値の一次式として持つ値なら、その式
+fn formIn(f: Facts, v: ℕ): Linear or none
+
 // この値そのものの作り方。同じと分かったほかの値のものは含めない。
 fn ownPartsOf(f: Facts, v: ℕ, how: How): Seq[ℕ] or none
 

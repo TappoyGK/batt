@@ -39,6 +39,7 @@ DUEL = {name: (GAME / name).read_text() for name in ("port.spec.wh", "duel.spec.
 def write(folder, files):
     Path(folder).mkdir(exist_ok=True)
     for name, text in files.items():
+        Path(folder, name).parent.mkdir(exist_ok=True)
         Path(folder, name).write_text(text)
     return folder
 
@@ -342,15 +343,21 @@ def answered(item):
 LAWS = ["span.joinsRight", "span.computesRight", "ratio.floorsRight", "ratio.reducesRight", "seqs.findsRight[ℤ]", "seqs.dividesRight[Bool]"]
 
 
+def files_of(name):
+    """モジュールの公開ヘッダーと実装。実装はフォルダに分けてあることもある。"""
+    whole = HERE / f"{name}.wh"
+    return [x for x in (HERE / f"{name}.spec.wh", whole, *sorted(whole.glob("*.wh"))) if x.is_file()]
+
+
 def law(item):
     compiler, target = item
     # 対象のモジュールと、それが使うモジュールだけを調べる。
     modules = [target.split(".")[0]]
     for name in modules:
-        texts = [path.read_text() for path in (HERE / f"{name}.spec.wh", HERE / f"{name}.wh") if path.exists()]
+        texts = [path.read_text() for path in files_of(name)]
         modules += sorted({x for text in texts for x in re.findall(r"(?m)^use (\w+)$", text)} - set(modules))
     with tempfile.TemporaryDirectory(prefix="wheel-search-") as base:
-        files = {path.name: path.read_text() for name in modules for path in (HERE / f"{name}.spec.wh", HERE / f"{name}.wh") if path.exists()}
+        files = {path.relative_to(HERE).as_posix(): path.read_text() for name in modules for path in files_of(name)}
         code, source = made(compiler, write(Path(base, "in"), files), target)
         if code:
             return "laws", f"{target}: {source}"

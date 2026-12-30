@@ -28,6 +28,16 @@ def ways(full):
     return [([], ["-O0"]), (["--direct"], ["-O0"])] if QUICK else full
 
 
+def sources():
+    """wheel1 のソース。フォルダに分けた実装も含む。"""
+    return sorted(p for p in [*HERE.glob("*.wh"), *HERE.glob("*.wh/*.wh")] if p.is_file())
+
+
+def texts():
+    """パッケージの中のパスと中身"""
+    return {p.relative_to(HERE).as_posix(): p.read_text() for p in sources()}
+
+
 def ready(compiler):
     """短い版で make が作った処理系を調べるときは、make が今のソースから作った C を使う。
 
@@ -36,7 +46,7 @@ def ready(compiler):
     made = HERE.parents[1] / "tmp" / "wheel"
     if not QUICK or Path(compiler).resolve() != made / "wheel":
         return None
-    newest = max(p.stat().st_mtime for p in HERE.glob("*.wh"))
+    newest = max(p.stat().st_mtime for p in sources())
     return (made / "wheel.c").read_bytes() if (made / "wheel.c").stat().st_mtime > newest else None
 
 
@@ -44,8 +54,8 @@ def module(compiler, flags):
     """wheel1 の公開関数を一つずつ呼べるプログラム。同じコンパイラ、ソース、設定なら前のものを使う。"""
     flags = ["-O0"] if QUICK else list(flags)
     key = hashlib.sha256(" ".join(flags).encode() + Path(compiler).read_bytes())
-    for path in [*sorted(HERE.glob("*.wh")), HERE / "runtime.c"]:
-        key.update(path.name.encode() + path.read_bytes())
+    for path in [*sources(), HERE / "runtime.c"]:
+        key.update(path.relative_to(HERE).as_posix().encode() + path.read_bytes())
     folder = HERE.parents[1] / "tmp" / "wheel" / "checks"
     folder.mkdir(parents=True, exist_ok=True)
     program = folder / key.hexdigest()[:24]

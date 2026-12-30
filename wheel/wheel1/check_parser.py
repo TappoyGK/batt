@@ -374,7 +374,7 @@ def main():
         sys.exit(__doc__)
     sys.setrecursionlimit(20000)
     sources = [(declarations.role_of(p), p.read_bytes()) for p in sorted(HERE.parent.rglob("*.wh"))
-               if p.is_file() and not (QUICK and p.parent == HERE)]  # 短い版では、自分のソースは自己ビルドで読む。
+               if p.is_file() and not (QUICK and HERE in p.parents)]  # 短い版では、自分のソースは自己ビルドで読む。
     sources += collected()
     sources = [x for x in dict.fromkeys(sources) if x[0] in ROLES]
     inputs = list(dict.fromkeys(sources + list(changed(sources))))

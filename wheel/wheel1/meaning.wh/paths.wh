@@ -1,0 +1,48 @@
+use code
+use facts
+
+// 経路
+
+fn knowing(p: Path, f: facts.Facts): Path
+{
+    p with { known ≔ f }
+}
+
+fn withSteps(p: Path, steps: Seq[code.Step]): Path
+{
+    p with { steps ≔ steps }
+}
+
+fn does(p: Path, x: code.Step): Path
+{
+    p with { steps ≔ p.steps ++ [x], slots ≔ p.slots ++ slotOf(x) }
+}
+
+fn slotOf(x: code.Step): Seq[code.Slot]
+{
+    match x {
+        code.Set(s, _) ↦ [s]
+        code.Take(_, s, _) ↦ [s]
+        code.Bear(s) ↦ [s]
+        code.Pick(s, _, _, _) ↦ [s]
+        code.Loop(s, _, _, _, _, _, _) ↦ [s]
+        code.Fold(s, _, _, _, _, _, _) ↦ [s]
+        _ ↦ []
+    }
+}
+
+fn numbered(p: Path): Path
+{
+    p with { numbers ≔ p.numbers + 1 }
+}
+
+fn marked(p: Path, reached: Bool, asked: Bool): Path
+{
+    p with { reached ≔ reached, asked ≔ asked }
+}
+
+// 分岐の前の経路 p から、別の枝を調べ終えた後の番号と検査を引き継いで続ける。
+fn resumed(p: Path, later: Path): Path
+{
+    p with { numbers ≔ later.numbers, checks ≔ later.checks, kept ≔ later.kept, wanted ≔ later.wanted, lifted ≔ later.lifted, doubts ≔ later.doubts, sites ≔ later.sites, turns ≔ later.turns, claimed ≔ later.claimed }
+}

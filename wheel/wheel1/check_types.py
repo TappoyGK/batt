@@ -640,11 +640,11 @@ def inputs():
     for _ in range(MODEL_CHANGES):
         files, roots = choose.choice(known)
         out += [(f, roots, "model") for f in mutate(choose, files, roots[0], 1)]
-    own = {p.name: p.read_text() for p in HERE.glob("*.wh")}
+    own = amount.texts()
     # 短い版では、wheel1 全体は自己ビルドで確かめる。
     if not QUICK:
         out += [(own, (), "ok"), (own, (), "given")]
-    parts = [(closure(own, p), (p,)) for p in sorted(own) if not p.endswith(".spec.wh") and len(own[p]) < 25000]
+    parts = [(closure(own, p), (p,)) for p in sorted(own) if "/" not in p and not p.endswith(".spec.wh") and len(own[p]) < 25000]
     for _ in range(OWN_CHANGES):
         files, roots = choose.choice(parts)
         out += [(f, roots, "given") for f in mutate(choose, files, roots[0], 1)]

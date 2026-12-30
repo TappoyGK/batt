@@ -1,0 +1,307 @@
+use seqs
+
+// 条件
+
+impl fn negation(x: Formula): Formula {
+    match x {
+        Always(b) ↦ Always(¬b)
+        Is(v, b) ↦ Is(v, ¬b)
+        Same(a, b, same, whole) ↦ Same(a, b, ¬same, whole)
+        AtLeast(l) ↦
+            let rest: Linear ≔ scaled(l, −1.0)
+            AtLeast(if l.strict then rest with { strict ≔ false } else over(rest))
+        Both(a, b) ↦ either(negation(a), negation(b))
+        Either(a, b) ↦ both(negation(a), negation(b))
+    }
+}
+
+impl fn both(a: Formula, b: Formula): Formula {
+    if a = Always(true) then b
+    else if b = Always(true) ∨ a = Always(false) then a
+    else if b = Always(false) ∨ a = b then b
+    else if areOpposite(a, b) then Always(false)
+    else Both(a, b)
+}
+
+// 同じ真偽値の、真と偽か
+fn areOpposite(a: Formula, b: Formula): Bool
+{
+    match (a, b) {
+        (Is(v, x), Is(w, y)) ↦ v = w ∧ x ≠ y
+        _ ↦ false
+    }
+}
+
+impl fn either(a: Formula, b: Formula): Formula {
+    if a = Always(false) then b
+    else if b = Always(false) ∨ a = Always(true) then a
+    else if b = Always(true) ∨ a = b then b
+    else if areOpposite(a, b) then Always(true)
+    else Either(a, b)
+}
+
+impl fn iff(a: Formula, b: Formula): Formula {
+    either(both(a, b), both(negation(a), negation(b)))
+}
+
+impl fn atLeast(f: Facts, a: ℕ, b: ℕ, plus: ℤ): Formula {
+    let d: Linear ≔ less(formOf(f, a), formOf(f, b))
+    notNegative(d with { plus ≔ d.plus − plus })
+}
+
+impl fn above(f: Facts, a: ℕ, b: ℕ): Formula {
+    positive(less(formOf(f, a), formOf(f, b)))
+}
+
+// 0 以上
+fn notNegative(x: Linear): Formula
+{
+    if 0 ∈ indices(x.parts) then AtLeast(x) else Always(x.plus ≥ 0.0)
+}
+
+// 0 より大きい
+fn positive(x: Linear): Formula
+{
+    if 0 ∈ indices(x.parts) then AtLeast(over(x)) else Always(x.plus > 0.0)
+}
+
+// x > 0 という条件。整数だけなら、0 以上という条件に直す。
+fn over(x: Linear): Linear
+≔ tightened(x with { strict ≔ true })
+
+fn isComputed(f: Facts, v: ℕ): Bool
+{
+    let x: Class ≔ classOf(f, v)
+    x.computed
+}
+
+impl fn thoroughly(f: Facts): Facts {
+    f with { thorough ≔ true }
+}
+
+impl fn undecided(f: Facts, path: Facts): Formula {
+    newChoices(f.choices, path.choices, Always(true))
+}
+
+fn newChoices(old: Choices, xs: Choices, out: Formula): Formula
+{
+    match xs {
+        NoChoice ↦ out
+        Choice(a, b, others) ↦ newChoices(old, others, if isAmong(old, a, b) then out else both(out, Either(a, b)))
+    }
+}
+
+fn isAmong(xs: Choices, a: Formula, b: Formula): Bool
+{
+    match xs {
+        NoChoice ↦ false
+        Choice(x, y, others) ↦ (x = a ∧ y = b) ∨ isAmong(others, a, b)
+    }
+}
+
+impl fn assume(f: Facts, x: Formula): Facts {
+    if f.thorough then deduced(stated(f, x)) else stated(f, x)
+}
+
+// 条件一つをそのまま加える。
+fn stated(f: Facts, x: Formula): Facts
+{
+    match x {
+        Always(b) ↦ if b then f else contradicted(f)
+        Is(v, b) ↦
+            let c: Valued ≔ constant(f, Truth(b))
+            let more: Facts ≔ unite(c.facts, v, c.value)
+            if b then stepped(more, v) else more
+        Same(a, b, same, whole) ↦
+            if same then unite(f, a, b)
+            else if whole then withChoice(f, above(f, a, b), above(f, b, a))
+            else withApart(f, x)
+        AtLeast(l) ↦ withRow(f, l)
+        Both(a, b) ↦ stated(stated(f, a), b)
+        Either(a, b) ↦ withChoice(f, a, b)
+    }
+}
+
+// 選択のうち、片方があり得ないものは、もう片方に決める。
+fn deduced(f: Facts): Facts
+{
+    let g: Facts ≔ opened(f, 0)
+    if g.impossible then g else narrowed(withChoices(g, NoChoice), g.choices, NoChoice)
+}
+
+// f には選択がない。todo は調べていない選択、kept は決まらなかった選択。
+fn narrowed(f: Facts, todo: Choices, kept: Choices): Facts
+{
+    match todo {
+        NoChoice ↦ withChoices(f, kept)
+        Choice(a, b, others) ↦
+            if refutes(f, a) then deduced(stated(withChoices(f, together(others, kept)), b))
+            else if refutes(f, b) then deduced(stated(withChoices(f, together(others, kept)), a))
+            else if refutes(f, negation(a)) ∨ refutes(f, negation(b)) then narrowed(f, others, kept)
+            else narrowed(f, others, Choice(a, b, kept))
+    }
+}
+
+// 違うとされた二つの値が、部分ごとに同じか
+fn isAlikePair(f: Facts, x: Formula): Bool
+{
+    match x {
+        Same(a, b, same, _) ↦ ¬same ∧ isAlike(f, a, b, 0)
+        _ ↦ false
+    }
+}
+
+fn isAlike(f: Facts, a: ℕ, b: ℕ, depth: ℕ): Bool
+{
+    if find(f, a) = find(f, b) then true
+    else if depth ≥ 5 then false
+    else if hasForm(f, a) ∨ hasForm(f, b) then isImpossible(stated(f, above(f, a, b))) ∧ isImpossible(stated(f, above(f, b, a)))
+    else anyMade(f, find(f, a), x ↦ ¬isCall(x.how)
+        ∧ anyMade(f, find(f, b), y ↦ y.how = x.how ∧ areAlike(f, x.args, y.args, 0, depth + 1)))
+}
+
+fn areAlike(f: Facts, xs: Seq[ℕ], ys: Seq[ℕ], i: ℕ, depth: ℕ): Bool
+{
+    if i ∈ indices(xs) ∧ i ∈ indices(ys) then isAlike(f, xs[i], ys[i], depth) ∧ areAlike(f, xs, ys, i + 1, depth) else i ∉ indices(xs) ∧ i ∉ indices(ys)
+}
+
+fn together(xs: Choices, out: Choices): Choices
+{
+    match xs {
+        NoChoice ↦ out
+        Choice(a, b, others) ↦ together(others, Choice(a, b, out))
+    }
+}
+
+fn refutes(f: Facts, x: Formula): Bool
+{
+    match x {
+        Either(a, b) ↦ refutes(f, a) ∧ refutes(f, b)
+        _ ↦ isImpossible(opened(stated(f, x), 0))
+    }
+}
+
+// 同じ値を、同じケースか同じレコードとして二通りに作ったなら、部分も等しい。
+fn opened(f: Facts, i: ℕ): Facts
+{
+    if i ∉ indices(f.made) ∨ f.impossible then f
+    else if ¬isStructure(f.made[i].how) then opened(f, i + 1)
+    else if let j: ℕ ≔ samePlace(f, f.made[i], i) then
+        if j ∈ indices(f.made) then opened(unitedAll(f, f.made[i].args, f.made[j].args, 0), 0) else f
+    else opened(f, i + 1)
+}
+
+fn isStructure(how: How): Bool
+{
+    match how {
+        RecordOf(_, _) ↦ true
+        CaseOf(_, _, _) ↦ true
+        _ ↦ false
+    }
+}
+
+fn samePlace(f: Facts, x: Made, i: ℕ): ℕ or none
+{
+    let later: Seq[ℕ] ≔ seqs.keep(linksOf(f, find(f, x.value)).made, j ↦ j > i)
+    chosen(f, later, y ↦ y.how = x.how ∧ ¬sameArgs(f, x.args, y.args, 0))
+}
+
+fn unitedAll(f: Facts, xs: Seq[ℕ], ys: Seq[ℕ], i: ℕ): Facts
+{
+    if i ∉ indices(xs) ∨ i ∉ indices(ys) then f else unitedAll(unite(f, xs[i], ys[i]), xs, ys, i + 1)
+}
+
+// どの選び方も不可能なこと。選ぶたびに、決まるものを決める。
+fn isRefuted(f: Facts, depth: ℕ): Bool
+{
+    if isImpossible(f) ∨ seqs.any(f.apart, x ↦ isAlikePair(f, x)) then true
+    else if depth ≥ 8 then false
+    else match f.choices {
+        NoChoice ↦ false
+        Choice(a, b, others) ↦
+            let rest: Facts ≔ withChoices(f, others)
+            isRefuted(deduced(stated(rest, a)), depth + 1) ∧ isRefuted(deduced(stated(rest, b)), depth + 1)
+    }
+}
+
+// 真になった v が刻みの整数倍という条件なら、その値も決める。
+fn stepped(f: Facts, v: ℕ): Facts
+{
+    let i: ℕ ≔ madeOf(f, find(f, v), x ↦ x.value = v ∧ 0 ∈ indices(x.args) ∧ (match x.how {
+        MultipleOf(_) ↦ true
+        _ ↦ false
+    })) or f.written
+    if i ∉ indices(f.made) ∨ 0 ∉ indices(f.made[i].args) then f
+    else match f.made[i].how {
+        MultipleOf(step) ↦ asMultiple(f, f.made[i].args[0], step)
+        _ ↦ f
+    }
+}
+
+fn contradicted(f: Facts): Facts
+{
+    withRow(f, linear([], −1.0))
+}
+
+fn withChoices(f: Facts, x: Choices): Facts
+{
+    f with { choices ≔ x }
+}
+
+fn withChoice(f: Facts, a: Formula, b: Formula): Facts
+{
+    withChoices(f, Choice(a, b, f.choices))
+}
+
+fn withApart(f: Facts, x: Formula): Facts
+{
+    f with { apart ≔ f.apart ++ [x] }
+}
+
+fn isImpossible(f: Facts): Bool
+{
+    if f.impossible ∨ anyEqual(f) then true
+    else if 0 ∉ indices(f.rows) then false
+    else
+        let rows: Seq[Linear] ≔ settledRows(f)
+        isInfeasible(naturalRows(f, valuesIn(rows, []), rows))
+}
+
+fn anyEqual(f: Facts): Bool
+≔ seqs.any(f.apart, x ↦ isEqualPair(f, x))
+
+fn isEqualPair(f: Facts, x: Formula): Bool
+{
+    match x {
+        Same(a, b, _, _) ↦ compare(f, a, b) = Equal
+        _ ↦ false
+    }
+}
+
+fn settledRows(f: Facts): Seq[Linear]
+≔ seqs.map(f.rows, x ↦ tightened(settled(f, x)))
+
+fn naturalRows(f: Facts, values: Seq[ℕ], out: Seq[Linear]): Seq[Linear]
+{
+    fold (out: Seq[Linear] ≔ out) (i ∈ indices(values)) {
+        let x: Class ≔ classOf(f, values[i])
+        if x.natural then out ++ [single(f, values[i])] else out
+    }
+}
+
+// どの選び方も不可能なこと。新しい選択から調べる。
+fn isAbsurd(f: Facts, depth: ℕ): Bool
+{
+    if isImpossible(f) then true
+    else if depth ≥ 10 then false
+    else match f.choices {
+        NoChoice ↦ false
+        Choice(a, b, others) ↦
+            let rest: Facts ≔ withChoices(f, others)
+            isAbsurd(stated(rest, a), depth + 1) ∧ isAbsurd(stated(rest, b), depth + 1)
+    }
+}
+
+impl fn proves(f: Facts, x: Formula): Bool {
+    x = Always(true) ∨ (if f.thorough then isRefuted(assume(f, negation(x)), 0) else isAbsurd(stated(f, negation(x)), 0))
+}

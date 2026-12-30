@@ -1,0 +1,416 @@
+use names
+use pairing
+use scope
+use seqs
+use shape
+use solve
+use source
+use tree
+use typed
+
+// 囲む関数。returned は宣言した戻り型の形で、証明なら空。
+record Context {
+    within: scope.Scope
+    linked: pairing.Linked
+    generics: Seq[Bool]
+    returned: Seq[names.Term]
+    optional: Bool
+    clause: Text                    // 本体なら空。契約なら節、型の条件なら type
+    judged: Seq[names.Term]         // post に書いた匿名関数の中で、result の型
+    judging: Text                   // 匿名関数を書いた契約の節の種類。その関数の出口を読める
+    awaits: names.Term              // 調べる式を受け取る場所に宣言した型。分からなければ空の語
+    outcome: names.Term             // 契約の result を宣言した型。分からなければ空の語
+    state: Seq[names.Term]          // 操作の契約なら、エフェクトの状態の型。ほかは空
+}
+
+// 見えている束縛。shapes は番号の順。
+record Locals {
+    env: scope.Env
+    shapes: Seq[names.Term]
+}
+
+type Need ≔ Determined | Comparable
+
+// 式を調べ終えたときに確かめること
+record Wait {
+    ty: names.Term
+    need: Need
+    at: source.Pos
+}
+
+// held は、外側の式に、まだ決まっていない型があること。
+record State {
+    solved: solve.Solved
+    waits: Seq[Wait]
+    held: Bool
+    holding ≔ held ∨ 0 ∈ indices(waits)
+}
+
+type Step ≔ One(typed.Expr, State) | Many(Seq[typed.Expr], State) | Next(State) | Bound(typed.Expr, Locals, State)
+    | Received(typed.Expr, typed.Pattern, Locals, State) | Taken(typed.Pattern, Locals) | Inside(Seq[typed.Pattern], Locals) | Shape(names.Term) | Chosen(pairing.Declared, State)
+    | Annotated(Seq[names.Term], Seq[names.Term], Seq[typed.Promise]) | Written(names.Term, Seq[typed.Promise]) | Promises(Locals, Seq[typed.Promise]) | Limits(Seq[names.Term]) | Clauses(Seq[typed.Clause]) | Routines(Seq[Routine]) | Conditions(Seq[typed.Promise])
+    | Finished(typed.Expr) | Converted(Seq[typed.Pattern], Seq[typed.Pattern], Seq[typed.Expr], State) | Computed(pairing.Linked, Seq[Derived]) | Rest(pairing.Linked, Seq[Computing], Seq[Derived], Seq[names.Problem]) | Entities(Seq[ℕ], Seq[names.Term]) | Headed(Seq[names.Term], State) | Needed(Seq[Access]) | Wrong(names.Problem)
+
+fn wrong(c: Context, reason: names.Reason, what: Text, at: source.Pos): Step
+{
+    Wrong(names.Problem {
+        reason ≔ reason, what ≔ what, at ≔ names.Place { file ≔ c.within.file.path, at ≔ at }, other ≔ [], given ≔ []
+    })
+}
+
+fn unsupported(c: Context, what: Text, at: source.Pos): Step
+{
+    wrong(c, names.Unsupported, what, at)
+}
+
+fn begin(): State
+{
+    State { solved ≔ solve.Solved { all ≔ [], next ≔ 0 }, waits ≔ [], held ≔ false }
+}
+
+fn word(name: Text): names.Term
+{
+    names.Word(name)
+}
+
+fn listOf(kind: Text, item: names.Term): names.Term
+{
+    names.Node("apply", [names.Word(kind), item])
+}
+
+fn expr(at: source.Pos, kind: typed.Kind, ty: names.Term, parts: Seq[typed.Expr]): typed.Expr
+{
+    typed.Expr { at ≔ at, kind ≔ kind, ty ≔ ty, absent ≔ false, parts ≔ parts, evidence ≔ [] }
+}
+
+fn simple(at: source.Pos, kind: typed.Kind, ty: names.Term, parts: Seq[typed.Expr], st: State): Step
+{
+    One(expr(at, kind, ty, parts), st)
+}
+
+fn waiting(st: State, ty: names.Term, need: Need, at: source.Pos): State
+{
+    st with { waits ≔ st.waits ++ [Wait { ty ≔ ty, need ≔ need, at ≔ at }] }
+}
+
+// 新しい型変数 n 個。式を調べ終えるまでに型が決まらなければならない。
+fn unknowns(st: State, n: ℕ, at: source.Pos): State
+{
+    let vars: Seq[names.Term] ≔ solve.variables(st.solved, n)
+    State { solved ≔ solve.advance(st.solved, n), waits ≔ st.waits ++ determined(vars, at), held ≔ st.held }
+}
+
+fn determined(vars: Seq[names.Term], at: source.Pos): Seq[Wait]
+≔ seqs.map(vars, x ↦ Wait { ty ≔ x, need ≔ Determined, at ≔ at })
+
+fn meet(c: Context, st: State, got: names.Term, want: names.Term, at: source.Pos): Step
+{
+    if let more: solve.Solved ≔ solve.unify(st.solved, got, want) then Next(st with { solved ≔ more })
+    else wrong(c, names.TypeMismatch, "", at)
+}
+
+fn known(st: State, t: names.Term): names.Term
+{
+    solve.known(st.solved, t)
+}
+
+// 位置
+
+fn start(x: tree.Tree, last: source.Pos): source.Pos
+{
+    match x {
+        tree.Leaf(t) ↦ t.start
+        tree.Select(y, _) ↦ start(y, last)
+        tree.Index(y, _) ↦ start(y, last)
+        tree.Call(y, _) ↦ start(y, last)
+        tree.EffectCall(y, _, _) ↦ start(y, last)
+        tree.Operation(y, _) ↦ start(y, last)
+        tree.Convert(y, _) ↦ start(y, last)
+        tree.By(y, _) ↦ start(y, last)
+        tree.With(y, _) ↦ start(y, last)
+        tree.Returned(y) ↦ start(y, last)
+        tree.Unary(t, _) ↦ t.start
+        tree.Binary(_, y, _) ↦ start(y, last)
+        tree.Aggregate(t, _, _, _, _) ↦ t.start
+        tree.Quantified(t, _, _, _, _) ↦ t.start
+        tree.If(at, _, _, _) ↦ at
+        tree.Match(at, _, _) ↦ at
+        tree.Transaction(at, _, _, _) ↦ at
+        tree.Fold(at, _, _, _, _) ↦ at
+        tree.List(at, _) ↦ at
+        tree.Record(y, _) ↦ start(y, last)
+        tree.Pair(y, _) ↦ start(y, last)
+        tree.Chosen(y, _) ↦ start(y, last)
+        tree.Tuple(xs) ↦ if 0 ∈ indices(xs) then start(xs[0], last) else last
+        tree.Set(xs) ↦ if 0 ∈ indices(xs) then start(xs[0], last) else last
+        tree.Map(xs) ↦ if 0 ∈ indices(xs) then start(xs[0], last) else last
+        tree.Apply(y, _) ↦ start(y, last)
+        tree.Lambda(xs, y) ↦ if 0 ∈ indices(xs) then start(xs[0], last) else start(y, last)
+        tree.Typed(y, _) ↦ start(y, last)
+        tree.Case(y, _) ↦ start(y, last)
+        tree.Subset(t, _, _) ↦ t.start
+        tree.Exit(at, _, _) ↦ at
+        tree.Let(at, _, _, _) ↦ at
+        tree.Gives(y, _, _) ↦ start(y, last)
+        _ ↦ last
+    }
+}
+
+fn place(c: Context, x: tree.Tree): source.Pos
+{
+    start(x, c.within.about)
+}
+
+// 名前と型
+
+fn resolved(c: Context, given: scope.Found): Step
+{
+    match given {
+        scope.One(t) ↦ Shape(t)
+        scope.Wrong(problem) ↦ Wrong(problem)
+        _ ↦ wrong(c, names.WrongKind, "", c.within.about)
+    }
+}
+
+fn shapeOf(c: Context, l: Locals, t: names.Term, at: source.Pos): Step
+{
+    match shape.of(c.linked.definitions, l.shapes, t) {
+        shape.One(x) ↦ regular(c, x, at)
+        shape.Unclear(what) ↦ wrong(c, names.Domain, what, at)
+        shape.Undecided(_) ↦ unsupported(c, waitsFor(), at)
+        shape.Many(_) ↦ wrong(c, names.Domain, "", at)
+    }
+}
+
+// 型引数の個数が宣言と合うか。
+fn regular(c: Context, t: names.Term, at: source.Pos): Step
+{
+    match t {
+        names.Named(_, module, name) ↦ if parameters(c, module, name) = 0 then Shape(t) else wrong(c, names.Arity, name, at)
+        names.Node(tag, xs) ↦
+            if tag ≠ "apply" then
+                let Shape(_) ≔ regularFrom(c, xs, 0, at)?
+                Shape(t)
+            else if 0 ∉ indices(xs) then Shape(t)
+            else
+                let Shape(_) ≔ regularFrom(c, xs, 1, at)?
+                applied(c, t, xs[0], xs, at)
+        _ ↦ Shape(t)
+    }
+}
+
+fn applied(c: Context, t: names.Term, head: names.Term, xs: Seq[names.Term], at: source.Pos): Step
+{
+    match head {
+        names.Named(_, module, name) ↦
+            if parameters(c, module, name) + 1 = length(xs, 0) then Shape(t) else wrong(c, names.Arity, name, at)
+        names.Word(_) ↦ Shape(t)
+        // 型引数は型を表す。型引数を取るものは表せない。
+        _ ↦ wrong(c, names.Arity, "", at)
+    }
+}
+
+fn length(xs: Seq[names.Term], i: ℕ): ℕ
+{
+    if i ∈ indices(xs) then length(xs, i + 1) else i
+}
+
+fn regularFrom(c: Context, xs: Seq[names.Term], i: ℕ, at: source.Pos): Step
+{
+    if i ∉ indices(xs) then Shape(word(""))
+    else
+        let Shape(_) ≔ regular(c, xs[i], at)?
+        regularFrom(c, xs, i + 1, at)
+}
+
+fn parameters(c: Context, module: Text, name: Text): ℕ
+{
+    match shape.definitionOf(c.linked.definitions, module, name, "", scope.Parameters, 0) or names.Count(0) {
+        names.Count(n) ↦ n
+        _ ↦ 0
+    }
+}
+
+// 書いた型を宣言元に解決する。中の部分型の条件も調べる。
+fn annotation(c: Context, x: tree.Tree, l: Locals): Step
+{
+    let Shape(t) ≔ resolved(c, scope.term(c.within, x, l.env, names.TypeName))?
+    let Conditions(some) ≔ conditionsIn(c, x, l, [])?
+    Written(t, some)
+}
+
+// 型の中に書いた部分型の条件と、関数型の契約
+fn conditionsIn(c: Context, x: tree.Tree, l: Locals, out: Seq[typed.Promise]): Step
+{
+    match x {
+        tree.Subset(name, base, y) ↦
+            let Conditions(more) ≔ conditionsIn(c, base, l, out)?
+            let Shape(t) ≔ resolved(c, scope.term(c.within, base, l.env, names.TypeName))?
+            let Shape(s) ≔ shapeOf(c, l, t, name.start)?
+            let Finished(z) ≔ truth(c, y, introduce(l, name.spelling, [s], []))?
+            let Shape(whole) ≔ resolved(c, scope.term(c.within, x, l.env, names.TypeName))?
+            Conditions(more ++ [promised(c, whole, l, [typed.Clause { at ≔ name.start, kind ≔ "∈", condition ≔ z }], [])])
+        tree.Apply(_, xs) ↦ conditionsFrom(c, xs, l, out)
+        tree.Tuple(xs) ↦ conditionsFrom(c, xs, l, out)
+        tree.Binary(op, a, b) ↦ if op.spelling = "×" then Conditions(out) else conditionsFrom(c, [a, b], l, out)
+        tree.FunctionType(f, clauses) ↦
+            let Shape(t) ≔ resolved(c, scope.term(c.within, x, l.env, names.TypeName))?
+            let Promises(local, promises) ≔ promise(c, f, clauses, t, l)?
+            let Conditions(more) ≔ signatureConditions(c, f, local)?
+            Conditions(out ++ more ++ promises)
+        _ ↦ Conditions(out)
+    }
+}
+
+fn promised(c: Context, t: names.Term, l: Locals, clauses: Seq[typed.Clause], some: Seq[typed.Clause]): typed.Promise
+{
+    typed.Promise {
+        ty ≔ t, module ≔ c.within.file.module, file ≔ c.within.file.path, shapes ≔ l.shapes, clauses ≔ clauses, traces ≔ some
+    }
+}
+
+// 関数型の契約。仮引数は、l の後に続く束縛になる。
+fn promise(c: Context, f: tree.Tree, clauses: Seq[tree.Tree], t: names.Term, l: Locals): Step
+{
+    let (s: scope.Signature, env: scope.Env) ≔ match scope.inner(c.within, f, l.env) {
+        scope.Signed(s, env) ↦ (s, env)
+        scope.Wrong(problem) ↦ ret Wrong(problem)
+        _ ↦ ret wrong(c, names.WrongKind, "", c.within.about)
+    }
+    let Shape(whole) ≔ shapeOf(c, l, t, c.within.about)?
+    if ¬areEffects(c, s.effects) ∨ anyHoldsEffect(c, s.values ++ s.returned, 0) then wrong(c, names.Effects, "", c.within.about)
+    else
+        let Next(_) ≔ grounded(c, s.effects, limitIn(t), l.env.next, c.within.about)?
+        let xs: Seq[names.Term] ≔ shape.partsOf(whole)
+        let local: Locals ≔ Locals { env ≔ env, shapes ≔ l.shapes ++ allOf(whole) }
+        let inner: Context ≔ c with {
+            returned ≔ if 2 ∈ indices(xs) then [xs[2]] else [], optional ≔ 0 ∈ indices(s.returned) ∧ isOptional(s.returned[0]), clause ≔ "type", judged ≔ [], judging ≔ "", awaits ≔ word("")
+            outcome ≔ if 0 ∈ indices(s.returned) then present(s.returned[0]) else word("")
+        }
+        let Clauses(cs) ≔ clausesFrom(inner, scope.effective(clauses, place(c, f)), local, [])?
+        Promises(local, [promised(c, t, l, traces(cs, false), traces(cs, true))])
+}
+
+// trace の節だけ、またはそれを除いた節
+fn traces(xs: Seq[typed.Clause], wanted: Bool): Seq[typed.Clause]
+≔ [xs[i] | i ∈ indices(xs) ∧ (xs[i].kind = "trace") = wanted]
+
+fn conditionsFrom(c: Context, xs: Seq[tree.Tree], l: Locals, out: Seq[typed.Promise]): Step
+{
+    let out: Seq[typed.Promise] ≔ fold (out: Seq[typed.Promise] ≔ out) (i ∈ indices(xs)) {
+        let Conditions(more) ≔ conditionsIn(c, xs[i], l, out)?
+        more
+    }
+    Conditions(out)
+}
+
+fn truth(c: Context, x: tree.Tree, l: Locals): Step
+{
+    let One(y, st) ≔ given(c, x, l, begin(), word("Bool"), false)?
+    finish(c, y, st)
+}
+
+// types は型の形、declared は書いた型
+fn introduce(l: Locals, name: Text, types: Seq[names.Term], declared: Seq[names.Term]): Locals
+{
+    Locals { env ≔ scope.bind(l.env, name, names.Local(l.env.next), declared), shapes ≔ l.shapes ++ types }
+}
+
+// 式を調べ終えて、型変数を残さない。
+
+fn finish(c: Context, x: typed.Expr, st: State): Step
+{
+    let Next(_) ≔ waitsFrom(c, st, 0)?
+    Finished(settled(st.solved, x))
+}
+
+fn waitsFrom(c: Context, st: State, i: ℕ): Step
+{
+    if i ∉ indices(st.waits) then Next(st)
+    else
+        let w: Wait ≔ st.waits[i]
+        let t: names.Term ≔ known(st, w.ty)
+        if solve.isOpen(t) then wrong(c, names.NeedType, "", w.at)
+        else if w.need = Comparable ∧ ¬comparable(c, t, []) then wrong(c, names.NeedEq, "", w.at)
+        else waitsFrom(c, st, i + 1)
+}
+
+fn settled(s: solve.Solved, x: typed.Expr): typed.Expr
+{
+    let kind: typed.Kind ≔ match x.kind {
+        typed.Backs(types) ↦ typed.Backs(seqs.map(types, t ↦ solve.known(s, t)))
+        _ ↦ x.kind
+    }
+    x with { kind ≔ kind, ty ≔ solve.known(s, x.ty), parts ≔ settledAll(s, x.parts), evidence ≔ settledAll(s, x.evidence) }
+}
+
+fn settledAll(s: solve.Solved, xs: Seq[typed.Expr]): Seq[typed.Expr]
+≔ seqs.map(xs, x ↦ settled(s, x))
+
+impl fn isComparable(p: Program, ty: names.Term): Bool {
+    if 0 ∉ indices(p.linked.scopes) then false else comparable(plain(p.linked, p.linked.scopes[0], source.start()), ty, [])
+}
+
+// 等値を計算できるか。seen は調べている途中の宣言。
+fn comparable(c: Context, t: names.Term, seen: Seq[names.Term]): Bool
+{
+    match t {
+        names.Generic(i) ↦ i ∈ indices(c.generics) ∧ c.generics[i]
+        names.Named(_, module, name) ↦ comparableData(c, t, module, name, [], seen)
+        names.Node(tag, xs) ↦ tag ≠ "fn" ∧ comparableNode(c, t, xs, seen)
+        _ ↦ true
+    }
+}
+
+fn comparableNode(c: Context, t: names.Term, xs: Seq[names.Term], seen: Seq[names.Term]): Bool
+{
+    if 0 ∉ indices(xs) then true
+    else match xs[0] {
+        // 宣言した型は、中身の型だけで決まる。
+        names.Named(_, module, name) ↦ comparableData(c, xs[0], module, name, rest(xs, 1, []), seen)
+        _ ↦ comparableFrom(c, xs, seen)
+    }
+}
+
+fn rest(xs: Seq[names.Term], i: ℕ, out: Seq[names.Term]): Seq[names.Term]
+{
+    if i ∉ indices(xs) then out else rest(xs, i + 1, out ++ [xs[i]])
+}
+
+fn comparableFrom(c: Context, xs: Seq[names.Term], seen: Seq[names.Term]): Bool
+≔ seqs.all(xs, x ↦ comparable(c, x, seen))
+
+fn comparableData(c: Context, t: names.Term, module: Text, name: Text, args: Seq[names.Term], seen: Seq[names.Term]): Bool
+{
+    // 型引数は、比較できるかどうかだけで区別する。再帰先で型引数の綴りが伸び続けても、組は有限個になる。
+    let plain: Seq[names.Term] ≔ seqs.map(args, x ↦ if comparable(c, x, seen) then word("ℤ") else names.Node("fn", []))
+    let one: names.Term ≔ if 0 ∈ indices(plain) then names.Node("apply", [t] ++ plain) else t
+    holds(seen, one) ∨ comparableParts(c, module, name, plain, 0, seen ++ [one])
+}
+
+fn holds(xs: Seq[names.Term], x: names.Term): Bool
+≔ seqs.any(xs, y ↦ names.same(y, x))
+
+fn comparableParts(c: Context, module: Text, name: Text, args: Seq[names.Term], i: ℕ, seen: Seq[names.Term]): Bool
+{
+    if i ∉ indices(c.linked.definitions) then true
+    else
+        let d: scope.Definition ≔ c.linked.definitions[i]
+        let part: Bool ≔ d.name = name ∧ d.module = module ∧ d.meaning ∈ {scope.Stored, scope.CaseOf}
+        if part ∧ ¬comparableFrom(c, instances(c, d, args), seen) then false
+        else comparableParts(c, module, name, args, i + 1, seen)
+}
+
+// 項目またはケースの中身の型の形
+fn instances(c: Context, d: scope.Definition, args: Seq[names.Term]): Seq[names.Term]
+{
+    if d.meaning = scope.Stored then
+        match shape.ofField(c.linked.definitions, d.module, d.name, d.field) {
+            shape.One(t) ↦ [solve.instantiate(t, args)]
+            _ ↦ []
+        }
+    else match shape.of(c.linked.definitions, [], d.body) {
+        shape.One(t) ↦ shape.partsOf(solve.instantiate(t, args))
+        _ ↦ []
+    }
+}

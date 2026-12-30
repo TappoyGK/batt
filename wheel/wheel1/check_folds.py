@@ -1,6 +1,6 @@
 """反復 fold を提案の書き方のまま処理系に渡し、作用と取引の出口を設計側の期待値と比べる。
 
-    python3 -B wheel/wheel1/check_fold.py <wheel1 の実行ファイル>
+    python3 -B wheel/wheel1/check_folds.py <wheel1 の実行ファイル>
 
 例と期待値は design/proposals の fold-effects.md と fold-tx.md、同じ場所の実験スクリプトから読む。
 取引の中で呼んだ純粋な関数の失敗と、trace に反する実装の拒否も調べる。
@@ -27,6 +27,13 @@ def within(tail, more):
     return HEAD + "    tx db as s {\n        let _: Text ≔ s!seal()\n        " + tail + "\n    }\n}\n" + more
 
 
+OUTER = HEAD + """    let g: fn(k: Text): Text may fail ≔ %s
+    tx db as s {
+        let _: Text ≔ s!seal()
+        %s
+    }
+}
+"""
 # 答えが None なら、失敗を渡す先の型がないので拒否する。
 PURE = {
     "内側の let": (within('catch("A")', CATCH), "begin # rollback fail A -"),
@@ -37,7 +44,21 @@ PURE = {
                  "        let x: Text ≔ split(ks[i])\n        out ++ x\n    }\n}\n" + SPLIT), "begin # rollback fail A -"),
     "型が違う": (within('let n: ℕ ≔ size("A") fail { _ ↦ "bad" }\n        if n = 0 then "z" else "B"',
                  '\nfn size(k: Text): ℕ\n    may fail\n{\n    let x: Text ≔ split(k)\n    if x = "" then 0 else 1\n}\n' + SPLIT), None),
+    # 関数の値は、作った場所によらず、呼んだ場所で失敗の伝え方が決まる。
+    "外の匿名関数": (OUTER % ("k ↦\n        let x: Text ≔ split(k)\n        x ++ \"!\"", 'g("A")') + SPLIT, "begin # rollback fail A -"),
+    "外の名前": (OUTER % ("catch", 'g("A")') + CATCH, "begin # rollback fail A -"),
+    "外の関数の成功": (OUTER % ("catch", 'g("B")') + CATCH, "begin # commit ret B! #"),
+    "外と中": (HEAD + "    let g: fn(k: Text): Text may fail ≔ catch\n    let z: Text ≔ g(\"A\")\n    tx db as s {\n        let _: Text ≔ s!seal()\n"
+              '        let y: Text ≔ g("B")\n        z ++ y\n    }\n}\n' + CATCH, "begin # commit ret A!B! #"),
+    "渡した先": (within('pass("A", catch)', "\nfn pass(k: Text, g: fn(k: Text): Text\n        may fail\n): Text\n    may fail\n{\n    let y: Text ≔ g(k)\n    y ++ \"?\"\n}\n" + CATCH), "begin # rollback fail A -"),
+    "持ち出した値": (HEAD + "    let g: fn(k: Text): Text may fail ≔ keep(\"+\")\n    tx db as s {\n        let _: Text ≔ s!seal()\n        g(\"A\")\n    }\n}\n"
+                 "\nfn keep(a: Text): (fn(k: Text): Text may fail)\n    failed ⇔ false\n≔ k ↦\n    let x: Text ≔ split(k)\n    x ++ a\n" + SPLIT, "begin # rollback fail A -"),
 }
+# trace の引数。左を実装、右を契約に書く。
+PLACED = [("keys[i]", "keys[i]", True), ('"x"', '"x"', True), ('"x" ++ keys[i]', '"x" ++ keys[i]', True), ("keys[i] ++ keys[i]", "keys[i] ++ keys[i]", True),
+          ('"x" ++ keys[i]', 'keys[i] ++ "x"', False), ('"x"', '"y"', False), ("keys[0]", "keys[i]", False), ("keys[i]", "keys[0]", False), ("keys[i]", '"x"', False),
+          ("name(keys[i])", "name(keys[i])", True), ("name(i)", "name(i)", True), ("name(i + 1)", "name(i + 1)", True), ("name(i + 1)", "name(i)", False), ("name(2 × i)", "name(i + i)", True)]
+NAME = {"Text": 'fn name(k: Text): Text\n    failed ⇔ false\n≔ k ++ "z"\n', "ℤ": 'fn name(k: ℤ): Text\n    failed ⇔ false\n≔ if k > 1 then "a" else "b"\n'}
 WRONG = [("out ++ [value]", "[value] ++ out"), ("out ++ [value]", "out"), ("read!(src; keys[i])", 'read!(src; "x")'),
          ("read!(src; keys[i])", "src!get(keys[i])"), ("out ++ [value]", 'if value = "x" then ret out else out ++ [value]'),
          ("let value: Text ≔ read!", "let _: Text ≔ read!(src; keys[i])\n        let value: Text ≔ read!")]
@@ -70,6 +91,24 @@ def rejected(wheel, files, folder, what):
     return 1
 
 
+def accepted(wheel, files, folder, _):
+    folder.mkdir()
+    for name, text in files.items():
+        (folder / name).write_text(text, encoding="utf-8")
+    run = subprocess.run([wheel, "check", folder], capture_output=True, text=True, timeout=30)
+    assert run.returncode == 0, (run.stderr, files["scan.wh"])
+    return 1
+
+
+def placed(files, body, clause):
+    """name は公開し、契約と実装の両方から使う。"""
+    kind = "ℤ" if "name(i" in body + clause or "name(2" in body else "Text"
+    head, more = NAME[kind].split("\n≔", 1)
+    spec = files["scan.spec.wh"].replace("read!(src; keys[i])", f"read!(src; {clause})", 1) + f"\n{head}\n"
+    return {**files, "scan.spec.wh": spec, "scan.wh": files["scan.wh"].replace("read!(src; keys[i])", f"read!(src; {body})", 1)
+            + "\nimpl " + head.split("\n")[0] + " ≔" + more}
+
+
 def main():
     wheel = Path(sys.argv[1]).resolve()
     effects.support = support
@@ -92,6 +131,8 @@ def main():
         for i, (old, new) in enumerate(WRONG):
             assert old in source["scan.wh"]
             jobs.append(pool.submit(rejected, wheel, {**source, "scan.wh": source["scan.wh"].replace(old, new, 1)}, root / f"trace{i}", "contract: trace"))
+        for i, (code, clause, fits) in enumerate(PLACED):
+            jobs.append(pool.submit(accepted if fits else rejected, wheel, placed(source, code, clause), root / f"placed{i}", "contract: trace"))
         print(f"fold: {sum(x.result() for x in jobs)} outcomes agree")
 
 

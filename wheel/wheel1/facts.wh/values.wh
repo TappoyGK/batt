@@ -1,0 +1,348 @@
+use names
+use ratio
+use seqs
+use table
+
+impl fn nothing(): Facts {
+    Facts {
+        count ≔ 0, origins ≔ table.empty(), forms ≔ table.empty(), roots ≔ [], classes ≔ table.empty(), made ≔ [], written ≔ 0, bare ≔ [], links ≔ table.empty(), rows ≔ [], choices ≔ NoChoice
+        apart ≔ [], impossible ≔ false, thorough ≔ false
+    }
+}
+
+// 値を作る
+
+fn blank(): Class
+{
+    Class { natural ≔ false, negative ≔ false, computed ≔ false, derived ≔ false, constant ≔ Unknown, domain ≔ Unsaid, types ≔ [] }
+}
+
+fn noForm(): Linear
+≔ linear([], 0.0)
+
+fn linear(parts: Seq[Part], plus: ℚ): Linear
+{
+    Linear { parts ≔ parts, plus ≔ plus, strict ≔ false }
+}
+
+fn push(f: Facts, x: Class, form: Linear): Facts
+{
+    f with { count ≔ f.count + 1, origins ≔ table.push(f.origins, x), forms ≔ table.push(f.forms, form), roots ≔ f.roots ++ [f.count], classes ≔ table.push(f.classes, x), links ≔ table.push(f.links, unlinked()) }
+}
+
+fn pushed(f: Facts, x: Class, form: Linear): Valued
+{
+    Valued { value ≔ f.count, facts ≔ push(f, x, form) }
+}
+
+impl fn any(f: Facts): Valued {
+    pushed(f, blank(), noForm())
+}
+
+impl fn opaque(f: Facts): Valued {
+    pushed(f, Class { natural ≔ false, negative ≔ false, computed ≔ true, derived ≔ true, constant ≔ Unknown, domain ≔ Unsaid, types ≔ [] }, noForm())
+}
+
+fn derived(f: Facts, form: Linear): Valued
+{
+    pushed(f, Class { natural ≔ false, negative ≔ false, computed ≔ false, derived ≔ true, constant ≔ Unknown, domain ≔ Unsaid, types ≔ [] }, form)
+}
+
+impl fn constant(f: Facts, x: Constant): Valued {
+    if let i: ℕ ≔ table.find(f.classes, y ↦ y.constant = x) then Valued { value ≔ i, facts ≔ f }
+    else
+        let (natural: Bool, negative: Bool) ≔ match x {
+            Number(n) ↦ (n ≥ 0.0, n < 0.0)
+            _ ↦ (false, false)
+        }
+        pushed(f, Class { natural ≔ natural, negative ≔ negative, computed ≔ false, derived ≔ false, constant ≔ x, domain ≔ Unsaid, types ≔ [] }, noForm())
+}
+
+// 同じ値のまとまり
+
+fn find(f: Facts, v: ℕ): ℕ
+{
+    if v ∈ indices(f.roots) then f.roots[v] else v
+}
+
+impl fn classOf(f: Facts, v: ℕ): Class {
+    let i: ℕ ≔ find(f, v)
+    table.at(f.classes, i) or blank()
+}
+
+fn unlinked(): Links
+≔ Links { made ≔ [], used ≔ [] }
+
+fn linksOf(f: Facts, root: ℕ): Links
+≔ table.at(f.links, root) or unlinked()
+
+// 組の値を作ったもののうち、条件に合う最初のものの番号
+fn madeOf(f: Facts, root: ℕ, test: fn(x: Made): Bool
+): ℕ or none
+≔ chosen(f, linksOf(f, root).made, test)
+
+fn chosen(f: Facts, xs: Seq[ℕ], test: fn(x: Made): Bool
+): ℕ or none
+≔ seqs.first(xs, i ↦ if i ∈ indices(f.made) then test(f.made[i]) else false)
+
+fn anyMade(f: Facts, root: ℕ, test: fn(x: Made): Bool
+): Bool
+≔ if let _: ℕ ≔ madeOf(f, root, test) then true else false
+
+// 同じ部分から作ったものは、必ずこの中にある。
+fn alikeTo(f: Facts, args: Seq[ℕ]): Seq[ℕ]
+≔ if 0 ∈ indices(args) then linksOf(f, find(f, args[0])).used else f.bare
+
+// 小さい順の二つの列を、小さい順に合わせる。
+fn merged(xs: Seq[ℕ], ys: Seq[ℕ]): Seq[ℕ]
+≔ if 0 ∉ indices(ys) then xs else if 0 ∉ indices(xs) then ys else mergedFrom(xs, ys, 0, 0, [])
+
+fn mergedFrom(xs: Seq[ℕ], ys: Seq[ℕ], i: ℕ, j: ℕ, out: Seq[ℕ]): Seq[ℕ]
+{
+    if i ∉ indices(xs) then (if j ∉ indices(ys) then out else mergedFrom(xs, ys, i, j + 1, out ++ [ys[j]]))
+    else if j ∉ indices(ys) then mergedFrom(xs, ys, i + 1, j, out ++ [xs[i]])
+    else if xs[i] < ys[j] then mergedFrom(xs, ys, i + 1, j, out ++ [xs[i]])
+    else if xs[i] = ys[j] then mergedFrom(xs, ys, i + 1, j + 1, out ++ [xs[i]])
+    else mergedFrom(xs, ys, i, j + 1, out ++ [ys[j]])
+}
+
+// n 番の部分 args を、それぞれの組に書く。
+fn usedBy(f: Facts, t: table.Table[Links], args: Seq[ℕ], n: ℕ): table.Table[Links]
+{
+    fold (t: table.Table[Links] ≔ t) (i ∈ indices(args)) {
+        let root: ℕ ≔ find(f, args[i])
+        let x: Links ≔ table.at(t, root) or unlinked()
+        let more: table.Table[Links] ≔ if ∃j ∈ indices(args). j < i ∧ find(f, args[j]) = root then t else table.set(t, root, x with { used ≔ x.used ++ [n] })
+        more
+    }
+}
+
+fn withClass(f: Facts, v: ℕ, x: Class, impossible: Bool): Facts
+{
+    f with { classes ≔ table.set(f.classes, find(f, v), x), impossible ≔ f.impossible ∨ impossible }
+}
+
+impl fn asNatural(f: Facts, v: ℕ): Facts {
+    let x: Class ≔ classOf(f, v)
+    if x.natural ∧ ¬(f.thorough ∧ hasForm(f, v)) then f
+    else
+        let more: Facts ≔ withClass(f, v, x with { natural ≔ true }, x.negative)
+        if hasForm(f, v) then withRow(more, formOf(f, v)) else more
+}
+
+impl fn asMember(f: Facts, v: ℕ, ty: names.Term): Facts {
+    let x: Class ≔ classOf(f, v)
+    if holds(x.types, ty) then f
+    else withClass(f, v, x with { types ≔ x.types ++ [ty] }, false)
+}
+
+// 経路を終えた後も残るように、作ったときの値にも書く。
+impl fn inDomain(f: Facts, v: ℕ, x: Domain): Facts {
+    let k: Class ≔ classOf(f, v)
+    if k.domain ≠ Unsaid ∨ k.constant ≠ Unknown then f
+    else
+        let more: Facts ≔ withClass(f, v, k with { domain ≔ x }, false)
+        more with { origins ≔ table.set(f.origins, v, (table.at(f.origins, v) or blank()) with { domain ≔ x }) }
+}
+
+fn holds(xs: Seq[names.Term], x: names.Term): Bool
+≔ seqs.any(xs, y ↦ y = x)
+
+impl fn isMember(f: Facts, v: ℕ, ty: names.Term): Bool {
+    let x: Class ≔ classOf(f, v)
+    holds(x.types, ty)
+}
+
+fn redirected(xs: Seq[ℕ], from: ℕ, to: ℕ): Seq[ℕ]
+{
+    let start: Seq[ℕ] ≔ []
+    fold (out: Seq[ℕ] ≔ start) (i ∈ indices(xs)) {
+        let x: ℕ ≔ xs[i]
+        out ++ [if x = from then to else x]
+    }
+}
+
+// 等しい二つの値の一方だけに分かっていることを、どちらの値にも書く。
+fn sharedDomain(f: Facts, a: ℕ, b: ℕ): Facts
+{
+    let x: Class ≔ classOf(f, a)
+    let y: Class ≔ classOf(f, b)
+    if x.domain = y.domain then f
+    else
+        let d: Domain ≔ if x.domain = Whole ∨ y.domain = Whole then Whole else Rational
+        withClass(withClass(f, a, x with { domain ≔ d }, false), b, y with { domain ≔ d }, false)
+}
+
+// 違う値だった二つをまとめる。
+fn join(given: Facts, a: ℕ, b: ℕ): Facts
+{
+    let f: Facts ≔ sharedDomain(given, a, b)
+    let i: ℕ ≔ find(f, a)
+    let x: Class ≔ classOf(f, a)
+    let y: Class ≔ classOf(f, b)
+    let c: Constant ≔ if x.constant = Unknown then y.constant else x.constant
+    let formed: Bool ≔ hasForm(f, a) ∨ hasForm(f, b)
+    let same: Facts ≔ if formed then equalForms(f, formOf(f, a), formOf(f, b)) else f
+    let more: Facts ≔ if f.thorough ∧ formed ∧ (x.natural ∨ y.natural) then withRow(withRow(same, formOf(f, a)), formOf(f, b)) else same
+    let both: Class ≔ Class {
+        natural ≔ x.natural ∨ y.natural, negative ≔ x.negative ∨ y.negative
+        // 定数と等しければ、それ以上調べることはない。
+        computed ≔ (x.computed ∨ y.computed) ∧ c = Unknown, derived ≔ (x.derived ∨ y.derived) ∧ c = Unknown
+        constant ≔ c, domain ≔ x.domain, types ≔ x.types ++ y.types
+    }
+    let own: Links ≔ linksOf(f, i)
+    let other: Links ≔ linksOf(f, find(f, b))
+    let links: Links ≔ Links { made ≔ merged(own.made, other.made), used ≔ merged(own.used, other.used) }
+    let clash: Bool ≔ (x.constant ≠ Unknown ∧ y.constant ≠ Unknown) ∨ (x.domain = Whole ∧ isBroken(c)) ∨ areOtherCases(f, i, find(f, b)) ∨ areBornApart(f, i, find(f, b))
+    f with {
+        roots ≔ redirected(f.roots, find(f, b), i), classes ≔ table.set(f.classes, i, both), links ≔ table.set(f.links, i, links), rows ≔ more.rows, impossible ≔ more.impossible ∨ clash ∨ (both.natural ∧ both.negative)
+    }
+}
+
+fn isBroken(x: Constant): Bool
+{
+    match x {
+        Number(n) ↦ n ∉ ratio.Exact
+        _ ↦ false
+    }
+}
+
+fn equalForms(f: Facts, a: Linear, b: Linear): Facts
+{
+    withRow(withRow(f, less(a, b)), less(b, a))
+}
+
+impl fn unite(f: Facts, a: ℕ, b: ℕ): Facts {
+    if find(f, a) = find(f, b) then f else closed(join(f, a, b), a)
+}
+
+// 同じ部分から同じ作り方をした値も等しい。a の組が広がった後に、新しく分かる等しさを加える。
+fn closed(f: Facts, a: ℕ): Facts
+≔ closedFrom(f, a, 0)
+
+// k は、a の組を部分に使うものの中での位置。前にあるものについて加える等しさは残っていない。途中で広がった別の組については、内側の closed が調べ終える。
+fn closedFrom(f: Facts, a: ℕ, k: ℕ): Facts
+{
+    let used: Seq[ℕ] ≔ linksOf(f, find(f, a)).used
+    if k ∉ indices(used) then f
+    else
+        let i: ℕ ≔ used[k]
+        if i ∉ indices(f.made) then f
+        else if let j: ℕ ≔ twinOf(f, f.made[i]) then
+            if j ∉ indices(f.made) then f
+            else
+                let v: ℕ ≔ f.made[i].value
+                let g: Facts ≔ closed(join(f, v, f.made[j].value), v)
+                closedFrom(g, a, seqs.position(linksOf(g, find(g, a)).used, x ↦ x ≥ i))
+        else closedFrom(f, a, k + 1)
+}
+
+fn touches(f: Facts, args: Seq[ℕ], root: ℕ): Bool
+≔ seqs.any(args, x ↦ find(f, x) = root)
+
+// 同じ作り方で、まだ別の値とされているもの
+fn twinOf(f: Facts, x: Made): ℕ or none
+≔ chosen(f, alikeTo(f, x.args), y ↦ find(f, x.value) ≠ find(f, y.value) ∧ isMade(f, y, x.how, x.args))
+
+fn isMade(f: Facts, x: Made, how: How, args: Seq[ℕ]): Bool
+{
+    sameArgs(f, x.args, args, 0) ∧ x.how = how
+}
+
+fn sameArgs(f: Facts, a: Seq[ℕ], b: Seq[ℕ], i: ℕ): Bool
+{
+    if i ∉ indices(a) then i ∉ indices(b)
+    else if i ∉ indices(b) then false
+    else if find(f, a[i]) = find(f, b[i]) then sameArgs(f, a, b, i + 1)
+    else false
+}
+
+impl fn askingOf(f: Facts, v: ℕ): Asking or none {
+    let i: ℕ ≔ madeOf(f, find(f, v), x ↦ x.value = v ∧ 0 ∈ indices(x.args) ∧ (match x.how {
+        Belonging(_) ↦ true
+        _ ↦ false
+    }))?
+    if i ∉ indices(f.made) ∨ 0 ∉ indices(f.made[i].args) then none
+    else match f.made[i].how {
+        Belonging(t) ↦ Asking { value ≔ f.made[i].args[0], ty ≔ t }
+        _ ↦ none
+    }
+}
+
+impl fn knownAs(f: Facts, how: How, args: Seq[ℕ]): ℕ or none {
+    let i: ℕ ≔ chosen(f, alikeTo(f, args), x ↦ isMade(f, x, how, args))?
+    if i ∈ indices(f.made) then f.made[i].value else none
+}
+
+impl fn remember(f: Facts, how: How, args: Seq[ℕ], v: ℕ): Facts {
+    let n: ℕ ≔ f.written
+    let root: ℕ ≔ find(f, v)
+    let own: Links ≔ linksOf(f, root)
+    let g: Facts ≔ f with {
+        made ≔ f.made ++ [Made { how ≔ how, args ≔ args, value ≔ v }], written ≔ n + 1
+        bare ≔ if 0 ∈ indices(args) then f.bare else f.bare ++ [n]
+        links ≔ usedBy(f, table.set(f.links, root, own with { made ≔ own.made ++ [n] }), args, n)
+    }
+    match how {
+        // 別の経路で同じ入力から得た値と、同じ値になる。
+        Called(target) ↦ if let w: ℕ ≔ knownAs(f, Echo(target), args) then unite(g, v, w) else g
+        _ ↦ g
+    }
+}
+
+impl fn build(f: Facts, how: How, args: Seq[ℕ]): Valued {
+    if let v: ℕ ≔ knownAs(f, how, args) then Valued { value ≔ v, facts ≔ f }
+    else
+        let x: Valued ≔ derived(f, noForm())
+        Valued { value ≔ x.value, facts ≔ remember(x.facts, how, args, x.value) }
+}
+
+impl fn partsOf(f: Facts, v: ℕ, how: How): Seq[ℕ] or none {
+    let i: ℕ ≔ madeOf(f, find(f, v), x ↦ x.how = how)?
+    argsAt(f, i)
+}
+
+fn argsAt(f: Facts, i: ℕ): Seq[ℕ] or none
+≔ if i ∈ indices(f.made) then f.made[i].args else none
+
+impl fn relatedTo(f: Facts, how: How, i: ℕ, v: ℕ): Seq[ℕ] {
+    let root: ℕ ≔ find(f, v)
+    let start: Seq[ℕ] ≔ []
+    seqs.reduce(linksOf(f, root).used, start, (out, at) ↦
+        if at ∉ indices(f.made) then out else
+        let x: Made ≔ f.made[at]
+        if x.how ≠ how ∨ 0 ∉ indices(x.args) ∨ 1 ∉ indices(x.args) then out
+        else
+            let own: ℕ ≔ if i = 0 then x.args[0] else x.args[1]
+            let other: ℕ ≔ if i = 0 then x.args[1] else x.args[0]
+            let k: Class ≔ classOf(f, x.value)
+            if find(f, own) = root ∧ k.constant = Truth(true) then out ++ [other] else out
+    )
+}
+
+impl fn makingsOf(f: Facts, v: ℕ): Seq[Made] {
+    let xs: Seq[ℕ] ≔ linksOf(f, find(f, v)).made
+    [f.made[xs[i]] | i ∈ indices(xs) ∧ xs[i] ∈ indices(f.made)]
+}
+
+impl fn formIn(f: Facts, v: ℕ): Linear or none {
+    if hasForm(f, v) then formOf(f, v) else none
+}
+
+impl fn ownPartsOf(f: Facts, v: ℕ, how: How): Seq[ℕ] or none {
+    let i: ℕ ≔ madeOf(f, find(f, v), x ↦ x.value = v ∧ x.how = how)?
+    argsAt(f, i)
+}
+
+impl fn compare(f: Facts, a: ℕ, b: ℕ): Relation {
+    let x: Class ≔ classOf(f, a)
+    let y: Class ≔ classOf(f, b)
+    if find(f, a) = find(f, b) then Equal
+    else if x.constant ≠ Unknown ∧ y.constant ≠ Unknown then Different
+    else if (x.natural ∧ y.negative) ∨ (x.negative ∧ y.natural) then Different
+    else if hasForm(f, a) ∨ hasForm(f, b) then
+        let d: Linear ≔ less(formOf(f, a), formOf(f, b))
+        if 0 ∈ indices(d.parts) then Open else if d.plus = 0.0 then Equal else Different
+    else if areOtherCases(f, find(f, a), find(f, b)) ∨ areBornApart(f, find(f, a), find(f, b)) ∨ haveOtherParts(f, find(f, a), find(f, b), 4) then Different
+    else Open
+}

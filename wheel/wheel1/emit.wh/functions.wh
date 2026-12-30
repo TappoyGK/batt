@@ -1,0 +1,367 @@
+use border
+use code
+use layout
+use names
+use report
+use seqs
+use spelling
+use walk
+
+// 関数
+
+// own は、引数を引き継ぐ別の本体の名前に付く。
+fn head(c: Context, f: code.Function, i: ℕ, own: Text): Text
+{
+    // inline は、片付けの判定が入っても小さい関数を展開させるため
+    "[[maybe_unused]] static inline " ++ exitOf(c, f.returns) ++ " f" ++ spelling.decimal(i) ++ own ++ "(" ++ paramsFrom(c, f.params, holdersFrom(f.entities, "")) ++ ")"
+}
+
+fn paramsFrom(c: Context, xs: Seq[code.Slot], out: Text): Text
+≔ fold (out: Text ≔ out) (k ∈ indices(xs)) { out ++ (if out = "" then "" else ", ") ++ declared(c, xs[k]) }
+
+fn holdersFrom(xs: Seq[names.Term], out: Text): Text
+{
+    fold (out: Text ≔ out) (i ∈ indices(xs)) {
+        out ++ (if i = 0 then "" else ", ") ++ "[[maybe_unused]] " ++ border.typeName(xs[i]) ++ " *" ++ held(i)
+    }
+}
+
+fn resourceTypes(xs: Seq[names.Term], out: Text): Text
+≔ fold (out: Text ≔ out) (i ∈ indices(xs)) {
+    let x: names.Term ≔ xs[i]
+    line(out, 0, "typedef struct " ++ border.typeName(x) ++ " " ++ border.typeName(x) ++ ";")
+}
+
+fn labelOf(f: code.Function): Text
+{
+    spelling.moduleOf(f.module) ++ "." ++ f.name
+}
+
+fn headsFrom(c: Context, xs: Seq[code.Function], i: ℕ, out: Text): Text
+{
+    if i ∉ indices(xs) then out else
+        let first: Text ≔ line(out, 0, head(c, xs[i], i, "") ++ "; // " ++ labelOf(xs[i]) ++ (if xs[i].opens then ", a transaction" else ""))
+        headsFrom(c, xs, i + 1, if 0 ∈ indices(xs[i].owned) then line(first, 0, head(c, xs[i], i, "own") ++ "; // the same, with arguments to write into") else first)
+}
+
+// 作った関数の中だけで使う関数の値。渡しておく値も、その関数の変数に置く。
+fn nearby(c: Context, slot: code.Slot, x: code.Value, xs: Seq[code.Value], d: ℕ, out: Text): Text
+{
+    let n: Text ≔ spelling.decimal(closureAt(c.plan.closures, x))
+    let own: Text ≔ "kept" ++ spelling.decimal(slot.id)
+    let first: Text ≔ line(out, d, "const wh_kept_" ++ n ++ " " ++ own ++ " = { .env = {}, " ++ valuesFrom(c, xs, "") ++ " };")
+    line(first, d, declared(c, slot) ++ " = { (void (*)(void))wh_apply_" ++ n ++ ", &" ++ own ++ " };")
+}
+
+// 値は書き換わらないので、呼び出しに渡した関数の値が残るのは、その結果の中だけである。
+fn nearIn(l: layout.Layout, b: code.Block): Seq[ℕ]
+≔ seqs.keep(madeInBlock(b), n ↦ ¬blockKeeps(l, b, n))
+
+fn madeInBlock(b: code.Block): Seq[ℕ]
+{
+    let own: Seq[ℕ] ≔ madeIn(b.steps)
+    match b.end {
+        code.Branch(_, yes, no) ↦ own ++ madeInBlock(yes) ++ madeInBlock(no)
+        _ ↦ own
+    }
+}
+
+fn madeIn(xs: Seq[code.Step]): Seq[ℕ]
+{
+    let start: Seq[ℕ] ≔ []
+    fold (out: Seq[ℕ] ≔ start) (i ∈ indices(xs)) { out ++ madeBy(xs[i]) }
+}
+
+fn madeBy(x: code.Step): Seq[ℕ]
+{
+    match x {
+        code.Set(slot, code.Closure(_, _, _, _)) ↦ [slot.id]
+        code.Pick(_, _, yes, no) ↦ madeIn(yes.steps) ++ madeIn(no.steps)
+        code.Leave(_, b) ↦ madeInBlock(b)
+        code.Take(_, _, absent) ↦
+            let start: Seq[ℕ] ≔ []
+            fold (out: Seq[ℕ] ≔ start) (i ∈ indices(absent)) { out ++ madeInBlock(absent[i]) }
+        code.Loop(_, _, _, _, _, inner, _) ↦ madeIn(inner)
+        code.Fold(_, _, _, _, _, _, b) ↦ madeInBlock(b)
+        _ ↦ []
+    }
+}
+
+fn blockKeeps(l: layout.Layout, b: code.Block, id: ℕ): Bool
+{
+    if stepsKeep(l, b.steps, id) then true
+    else match b.end {
+        code.Return(n) ↦ n = id
+        code.Again(_, xs) ↦ seqs.any(xs, x ↦ walk.valueUses(x, id))
+        code.Branch(a, yes, no) ↦ walk.valueUses(a, id) ∨ blockKeeps(l, yes, id) ∨ blockKeeps(l, no, id)
+        code.Next(xs) ↦ seqs.any(xs, x ↦ walk.valueUses(x, id))
+    }
+}
+
+fn stepsKeep(l: layout.Layout, xs: Seq[code.Step], id: ℕ): Bool
+≔ seqs.any(xs, x ↦ stepKeeps(l, x, id))
+
+fn stepKeeps(l: layout.Layout, x: code.Step, id: ℕ): Bool
+{
+    match x {
+        code.Call(slot, _, _, _, _) ↦
+            let t: names.Term ≔ layout.exitOf(slot.ty) or slot.ty
+            walk.stepUses(x, id) ∧ holdsFunction(l, [t], 0)
+        code.Pick(_, a, yes, no) ↦ walk.valueUses(a, id) ∨ sideKeeps(l, yes, id) ∨ sideKeeps(l, no, id)
+        code.Leave(a, b) ↦ walk.valueUses(a, id) ∨ blockKeeps(l, b, id)
+        code.Take(n, _, absent) ↦ n = id ∨ seqs.any(absent, b ↦ blockKeeps(l, b, id))
+        code.Fold(_, _, starts, _, a, _, b) ↦ seqs.any([a] ++ starts, y ↦ walk.valueUses(y, id)) ∨ blockKeeps(l, b, id)
+        code.Loop(_, _, _, a, _, inner, xs) ↦ walk.valueUses(a, id) ∨ stepsKeep(l, inner, id) ∨ seqs.any(xs, y ↦ walk.valueUses(y, id))
+        _ ↦ walk.stepUses(x, id)
+    }
+}
+
+fn sideKeeps(l: layout.Layout, x: code.Side, id: ℕ): Bool
+≔ walk.valueUses(x.value, id) ∨ stepsKeep(l, x.steps, id)
+
+// types の i 番から先か、その中に、関数の値があるか。調べる型は後ろに足していく。
+fn holdsFunction(l: layout.Layout, types: Seq[names.Term], i: ℕ): Bool
+{
+    if i ∉ indices(types) then false
+    else match layout.kindOf(l, types[i]).form {
+        layout.Function ↦ true
+        layout.Missing ↦ true
+        layout.Plain ↦ holdsFunction(l, types, i + 1)
+        layout.Items(t) ↦ holdsFunction(l, joined(types, [t]), i + 1)
+        layout.Elements(t) ↦ holdsFunction(l, joined(types, [t]), i + 1)
+        layout.Pairs(a, b) ↦ holdsFunction(l, joined(types, [a, b]), i + 1)
+        layout.Members(xs) ↦ holdsFunction(l, joined(types, [xs[k].ty | k ∈ indices(xs)]), i + 1)
+        layout.Variants(xs) ↦ holdsFunction(l, fold (out: Seq[names.Term] ≔ types) (j ∈ indices(xs)) { joined(out, xs[j].parts) }, i + 1)
+    }
+}
+
+fn joined(xs: Seq[names.Term], more: Seq[names.Term]): Seq[names.Term]
+≔ fold (out: Seq[names.Term] ≔ xs) (k ∈ indices(more)) {
+    let x: names.Term ≔ more[k]
+    if seqs.any(out, y ↦ y = x) then out else out ++ [x]
+}
+
+fn functionsFrom(c: Context, xs: Seq[code.Function], out: Text): Text
+{
+    fold (out: Text ≔ out) (i ∈ indices(xs)) {
+        let inner: Context ≔ c with { params ≔ xs[i].params, label ≔ "", outside ≔ false, quick ≔ false, flat ≔ false, tested ≔ [], places ≔ [] }
+        let first: Text ≔ bodyOf(inner with { near ≔ nearIn(c.plan, xs[i].body) }, xs[i], xs[i].body, i, "", out)
+        if 0 ∈ indices(xs[i].owned) then bodyOf(inner with { near ≔ nearIn(c.plan, xs[i].owned[0].body) }, xs[i], xs[i].owned[0].body, i, "own", first) else first
+    }
+}
+
+fn labelled(c: Context, label: Text): Context
+{
+    c with { label ≔ label }
+}
+
+fn placedIn(c: Context, places: Seq[Found]): Context
+≔ c with { places ≔ places }
+
+fn fromOutside(c: Context): Context
+≔ c with { outside ≔ true, quick ≔ false, flat ≔ false, tested ≔ [], places ≔ [] }
+
+fn quickly(c: Context, tested: Seq[code.Value], flat: Bool): Context
+≔ c with { quick ≔ true, flat ≔ flat, tested ≔ tested }
+
+fn tellsNew(b: code.Block): Bool
+{
+    if anyTells(b.steps) then true
+    else match b.end {
+        code.Branch(_, yes, no) ↦ tellsNew(yes) ∨ tellsNew(no)
+        _ ↦ false
+    }
+}
+
+fn anyTells(xs: Seq[code.Step]): Bool
+≔ seqs.any(xs, x ↦ stepTells(x))
+
+fn anyBlockTells(xs: Seq[code.Block]): Bool
+≔ seqs.any(xs, x ↦ tellsNew(x))
+
+// created は出口の条件にだけ現れる。
+fn stepTells(x: code.Step): Bool
+{
+    match x {
+        code.Keep(_, _, a, _) ↦ valueTells(a)
+        code.Loop(_, _, _, _, _, inner, xs) ↦ anyTells(inner) ∨ anyValueTells(xs)
+        code.Pick(_, _, yes, no) ↦ anyTells(yes.steps) ∨ anyTells(no.steps) ∨ anyValueTells([yes.value, no.value])
+        code.Leave(_, b) ↦ tellsNew(b)
+        code.Fold(_, _, _, _, _, _, b) ↦ tellsNew(b)
+        code.Take(_, _, absent) ↦ anyBlockTells(absent)
+        _ ↦ false
+    }
+}
+
+fn anyValueTells(xs: Seq[code.Value]): Bool
+≔ seqs.any(xs, x ↦ valueTells(x))
+
+fn valueTells(x: code.Value): Bool
+{
+    match x {
+        code.IsNew(_) ↦ true
+        _ ↦ anyValueTells(walk.childrenOf(x))
+    }
+}
+
+// 関数が始まる前に生まれた最後の個体。created を実行時に調べるときだけ使う。
+fn marked(b: code.Block, d: ℕ, out: Text): Text
+{
+    if tellsNew(b) then line(out, d, "const int64_t born = wh_last_born;") else out
+}
+
+fn bodyOf(whole: Context, f: code.Function, b: code.Block, i: ℕ, own: Text, out: Text): Text
+{
+    let c: Context ≔ labelled(whole, "f" ++ spelling.decimal(i) ++ own) with { keeps ≔ if needsStart(b) then keyOf(whole, f.returns) else "", steady ≔ { f.params[k].id | k ∈ indices(f.params) ∧ isSteady(b, k, f.params[k].id) },
+        live ≔ seqs.map(f.params, x ↦ Held { id ≔ x.id, ty ≔ x.ty, exit ≔ false }), clears ≔ true }
+    let named: Text ≔ if f.opens then own ++ "tx" else own
+    let first: Text ≔ line(out ++ "\n", 0, head(c, f with { entities ≔ startedAll(f) }, i, named) ++ " {")
+    let start: Text ≔ if c.keeps = "" then first else line(first, 1, "[[maybe_unused]] wh_start wh_from = wh_mark();")
+    let body: Text ≔ if repeats(b) then line(block(c, b, 2, marked(b, 2, line(start, 1, "for (;;) {"))), 1, "}") else block(c, b, 1, marked(b, 1, start))
+    let end: Text ≔ line(body, 0, "}")
+    if f.opens then transactionOf(c, f, i, own, end) else end
+}
+
+// 取引の本体は、開始中の取引を受け取る。
+fn startedAll(f: code.Function): Seq[names.Term]
+{
+    if f.opens then seqs.map(f.entities, x ↦ names.Node("active", [x])) else f.entities
+}
+
+// 取引を開始して本体を呼び、出口に従って確定か取り消しを一度だけ要求する。求めた結果を確かめてから出口を渡す。
+// 本体の途中で打ち切るときは、wh_undo が取り消しを要求する。
+fn transactionOf(c: Context, f: code.Function, i: ℕ, own: Text, out: Text): Text
+{
+    if 0 ∉ indices(f.entities) then out
+    else
+        let ty: names.Term ≔ f.entities[0]
+        let active: Text ≔ border.typeName(names.Node("active", [ty]))
+        let label: Text ≔ "f" ++ spelling.decimal(i) ++ own
+        let shown: Text ≔ report.shown(ty)
+        let undo: Text ≔ line(out ++ "\n", 0, "static void " ++ label ++ "undo(void *s) { (void)" ++ border.endingName(ty, "rollback") ++ "(s); }")
+        let start: Text ≔ line(line(undo, 0, head(c, f, i, own) ++ " {"), 1, active ++ " *s = " ++ border.endingName(ty, "begin") ++ "(" ++ held(0) ++ ");")
+        let begun: Text ≔ line(line(start, 1, "if (s == nullptr) wh_stop(" ++ spelling.quoted("a transaction of " ++ shown ++ " did not begin") ++ ");"), 1, "wh_live = s, wh_undo = " ++ label ++ "undo;")
+        let run: Text ≔ line(line(begun, 1, exitOf(c, f.returns) ++ " e = " ++ label ++ "tx(" ++ argumentsOf(f.params, "s") ++ ");"), 1, "wh_undo = nullptr;")
+        let undone: Text ≔ line(run, 1, "if (e.failed) wh_ended(" ++ border.endingName(ty, "rollback") ++ "(s) == Wheel_RolledBack, " ++ spelling.quoted("a transaction of " ++ shown ++ " was not confirmed as rolled back") ++ ");")
+        let kept: Text ≔ line(undone, 1, "else wh_ended(" ++ border.endingName(ty, "commit") ++ "(s) == Wheel_Committed, " ++ spelling.quoted("a transaction of " ++ shown ++ " was not confirmed as committed") ++ ");")
+        line(line(kept, 1, "return e;"), 0, "}")
+}
+
+fn argumentsOf(xs: Seq[code.Slot], out: Text): Text
+≔ fold (out: Text ≔ out) (i ∈ indices(xs)) { out ++ ", " ++ variable(xs[i].id) }
+
+// 型の宣言。構造体の中の構造体は先に宣言する。
+
+fn declareTypes(c: Context, out: Text): Text
+{
+    let kinds: Seq[layout.Kind] ≔ c.plan.kinds
+    let short: Text ≔ shortFrom(kinds, out)
+    let heads: Text ≔ pointersFrom(c, kinds, if hasAny(c) then short ++ anyHead() else short)
+    let records: Declared ≔ recordsFrom(c, kinds, Declared { done ≔ ∅, out ≔ heads })
+    let exits: Text ≔ if hasAny(c) then line(records.out, 0, "typedef struct { bool failed, defined; wh_any value; } wh_exit_any;") else records.out
+    exitsFrom(c, kinds, exits)
+}
+
+fn shortFrom(xs: Seq[layout.Kind], out: Text): Text
+{
+    fold (out: Text ≔ out) (i ∈ indices(xs)) {
+        if ¬xs[i].own then out
+        else
+            let first: Text ≔ line(out, 0, "typedef struct wh_t" ++ xs[i].key ++ " wh_t" ++ xs[i].key ++ ";")
+            if isPairs(xs[i].form) then line(first, 0, "typedef struct wh_p" ++ xs[i].key ++ " wh_p" ++ xs[i].key ++ ";") else first
+    }
+}
+
+fn isPairs(form: layout.Form): Bool
+{
+    match form {
+        layout.Pairs(_, _) ↦ true
+        _ ↦ false
+    }
+}
+
+fn listHead(key: Text, item: Text, out: Text): Text
+{
+    line(out, 0, "struct wh_t" ++ key ++ " { size_t len; const " ++ item ++ " *items; wh_room *room; };")
+}
+
+fn pointersFrom(c: Context, xs: Seq[layout.Kind], out: Text): Text
+{
+    fold (out: Text ≔ out) (i ∈ indices(xs)) {
+        let x: layout.Kind ≔ xs[i]
+        if ¬x.own then out
+        else match x.form {
+            layout.Items(item) ↦
+                listHead(x.key, typeOf(c, item), out)
+            layout.Elements(item) ↦ listHead(x.key, typeOf(c, item), out)
+            layout.Pairs(_, _) ↦ listHead(x.key, "wh_p" ++ x.key, out)
+            layout.Variants(_) ↦ line(out, 0, "struct wh_t" ++ x.key ++ " { int which; const void *parts; };")
+            layout.Function ↦ line(out, 0, "struct wh_t" ++ x.key ++ " { void (*run)(void); const void *env; };")
+            _ ↦ out
+        }
+    }
+}
+
+record Declared {
+    done: Set[Text]
+    out: Text
+}
+
+fn recordsFrom(c: Context, xs: Seq[layout.Kind], x: Declared): Declared
+≔ fold (x: Declared ≔ x) (i ∈ indices(xs)) { recordOf(c, xs[i], x) }
+
+fn recordOf(c: Context, k: layout.Kind, x: Declared): Declared
+{
+    match k.form {
+        layout.Members(xs) ↦
+            if k.key ∈ x.done then x
+            else
+                let y: Declared ≔ innerFrom(c, xs, Declared { done ≔ x.done ∪ {k.key}, out ≔ x.out })
+                Declared {
+                    done ≔ y.done
+                    out ≔ line(y.out, 0, "struct wh_t" ++ k.key ++ " { " ++ slotsFrom(c, typesOf(xs), "") ++ "};")
+                }
+        _ ↦ x
+    }
+}
+
+fn innerFrom(c: Context, xs: Seq[layout.Member], x: Declared): Declared
+≔ fold (x: Declared ≔ x) (k ∈ indices(xs)) { recordOf(c, layout.kindOf(c.plan, xs[k].ty), x) }
+
+fn typesOf(xs: Seq[layout.Member]): Seq[names.Term]
+≔ seqs.map(xs, x ↦ x.ty)
+
+fn slotsFrom(c: Context, xs: Seq[names.Term], out: Text): Text
+{
+    fold (out: Text ≔ out) (i ∈ indices(xs)) {
+        out ++ typeOf(c, xs[i]) ++ " p" ++ spelling.decimal(i) ++ "; "
+    }
+}
+
+fn exitsFrom(c: Context, xs: Seq[layout.Kind], out: Text): Text
+{
+    fold (out: Text ≔ out) (i ∈ indices(xs)) {
+        let x: layout.Kind ≔ xs[i]
+        if ¬x.own then out
+        else
+            let key: Text ≔ x.key
+            let start: Text ≔ line(out, 0, "typedef struct { bool failed, defined; wh_t" ++ key ++ " value; } wh_exit_" ++ key ++ ";")
+            payloadsFrom(c, variantsOf(x), key, pairOf(c, x, start))
+    }
+}
+
+fn pairOf(c: Context, k: layout.Kind, out: Text): Text
+{
+    match k.form {
+        layout.Pairs(key, item) ↦ line(out, 0, "struct wh_p" ++ k.key ++ " { " ++ typeOf(c, key) ++ " key; " ++ typeOf(c, item) ++ " value; };")
+        _ ↦ out
+    }
+}
+
+fn payloadsFrom(c: Context, xs: Seq[layout.Variant], key: Text, out: Text): Text
+{
+    fold (out: Text ≔ out) (i ∈ indices(xs)) {
+        if 0 ∉ indices(xs[i].parts) then out
+        else line(out, 0, "typedef struct { " ++ slotsFrom(c, xs[i].parts, "") ++ "} wh_t" ++ key ++ "_" ++ spelling.decimal(i) ++ ";")
+    }
+}

@@ -1,0 +1,738 @@
+use code
+use facts
+use names
+use seqs
+use shape
+use source
+use spelling
+use typed
+
+// 反復
+
+// 一段の初めにいつも成り立つ条件。Grows は、番号の状態の大きさの合計が、初期値の合計と、段の数の by 倍との和以上か以下であること。
+// 列の大きさは長さ。Adapted は、この関数の post を読み終えた部分だけの条件に直したもので、束縛の最後が添字になる。
+type Condition ≔ Grows(Seq[ℕ], Bool, ℤ) | Adapted(typed.Expr)
+
+// 完走した後の計算。Direct なら状態がそのまま関数の値になり、Through なら i 番の let で受け取って続ける。
+type Goal ≔ Direct | Through(Context, Seq[typed.Expr], ℕ)
+
+// 調べている反復。types は書いた型、firsts は初期値、now と index は一段の初めの値。
+record Folding {
+    at: source.Pos
+    types: Seq[names.Term]
+    whole: names.Term
+    firsts: Seq[Got]
+    now: Seq[Got]
+    index: Got
+    // 組やレコードを分けた部分の番号の組
+    groups: Seq[Seq[ℕ]]
+    conditions: Seq[Condition]
+    goal: Seq[Goal]
+    // 一段を始めたときまでの、trace の呼び出しと値の数
+    calls: ℕ
+    since: ℕ
+}
+
+// 次の段へ進む一つの経路。gains は組ごとの大きさの増え方で、決まった数でなければ空。broken は、示せなかった条件。
+record Turn {
+    gains: Seq[Seq[ℤ]]
+    broken: Set[ℕ]
+    // trace を調べる関数での、この段の呼び出し。pieces は、列の要素ごとに一回の呼び出しとして見たもの。rows は、応答を末尾に加えた状態
+    events: Seq[Event]
+    pieces: Seq[Piece]
+    rows: Set[ℕ]
+}
+
+// 反復の対象。row は列、value なら一段を式の値として計算する。
+record Rounds {
+    body: typed.Expr
+    flags: Seq[Bool]
+    row: Got
+    value: Bool
+    reach: Reach
+    changes: Bool
+}
+
+fn starting(given: Context, x: typed.Expr, pattern: typed.Pattern, reach: Reach, p: Path): Step
+{
+    let c: Context ≔ calm(given) with { goal ≔ [], folding ≔ [] }
+    match pattern {
+        typed.Declared(types, flags, _) ↦
+            let first: typed.Expr ≔ part(x, 0)
+            let Many(firsts, q0) ≔ (if 1 ∈ indices(types) then evals(c, first.parts, p, []) else alone(reached(c, first, reach, p)))?
+            let Kinds(kinds, q1) ≔ statesReceived(c, firsts, types, 0, x.at, q0, [])?
+            let One(s0, q2) ≔ eval(c, part(part(x, 1), 0), q1)?
+            let One(s, q3) ≔ stored(c, s0, q2)?
+            let Many(atoms, q4) ≔ atomsOf(c, firsts, 0, 0, q3, [])?
+            let n: facts.Valued ≔ length(q4.known, s.value)
+            let q: Path ≔ collected(s, "indices", knowing(q4, n.facts))
+            let k: facts.Class ≔ facts.classOf(q.known, n.value)
+            let body: typed.Expr ≔ part(x, 2)
+            let r: Rounds ≔ Rounds { body ≔ body, flags ≔ flags, row ≔ s, value ≔ c.plain ∨ reach = Pure, reach ≔ reach, changes ≔ changesState([body]) }
+            let blank: Got ≔ plainGot(names.Word("ℤ"), 0, code.Truth(false))
+            let f: Folding ≔ Folding {
+                at ≔ x.at, types ≔ kinds, whole ≔ x.ty, firsts ≔ firsts, now ≔ firsts, index ≔ blank, groups ≔ groupsOf(atoms), conditions ≔ [], calls ≔ 0, since ≔ 0
+                goal ≔ if c.plain ∨ 0 ∈ indices(given.folding) then [] else given.goal
+            }
+            Started(f, r, q)
+        _ ↦ unsupported(c, "this pattern", x.at)
+    }
+}
+
+// 決まった段の数。長い列では、段を順に計算しない。
+fn stepsKnown(r: Rounds, p: Path): ℤ or none
+{
+    let n: facts.Valued ≔ length(p.known, r.row.value)
+    let size: ℤ ≔ facts.integerIn(facts.classOf(n.facts, n.value).constant)?
+    if size ≤ 8 then size else none
+}
+
+fn folded(given: Context, x: typed.Expr, pattern: typed.Pattern, reach: Reach, p: Path): Step
+{
+    let c: Context ≔ calm(given) with { goal ≔ [], folding ≔ [] }
+    let Started(f, r, q) ≔ starting(given, x, pattern, reach, p)?
+    let whole: Step ≔ if ¬c.sampled ∧ ¬c.plain then repeated(c, f, r, q)
+        else if let size: ℤ ≔ stepsKnown(r, q) then unrolled(c, f, r, f.firsts, 0, size, q)
+        else repeated(c, f, r, q)
+    // 外の状態にも出口にも頼らない反復は、同じ部分からいつも同じ値になる。
+    if r.changes ∨ leavesFrom(c, [x]) ∨ isTied([r.body]) then whole
+    else
+        let One(y, t) ≔ whole?
+        let u: Path ≔ likened(c, x, y.value, r.row.value, t)
+        One(y, if c.plain then quiet(t, recounted(c, f, r, part(part(x, 1), 0), y.value, r.row.value, 0, u)) else u)
+}
+
+// ほかの場所に書いた同じ反復と、同じ値にする。
+fn likened(c: Context, x: typed.Expr, v: ℕ, row: ℕ, p: Path): Path
+{
+    let own: Seq[Meant] ≔ seqs.map(c.locals, y ↦ Settled(y.value))
+    let i: ℕ ≔ seqs.position(p.sets, d ↦ d.kind = "fold" ∧ isSame(p, d.range, row) ∧ 0 ∈ indices(d.exprs)
+        ∧ agrees(c, p, Formed(d.exprs[0], seqs.map(d.inner.locals, y ↦ Settled(y.value)), []), Formed(x, own, []), 0))
+    if i ∈ indices(p.sets) then knowing(p, facts.unite(p.known, p.sets[i].value, v))
+    else withSet(p, Described { value ≔ v, kind ≔ "fold", range ≔ row, item ≔ x.ty, exprs ≔ [x], inner ≔ c, loose ≔ false })
+}
+
+// 証明の中で、途中の出口を持つ反復を計算する。段の数が決まらなければ、任意の一段で出るか、完走するかに分ける。
+fn foldExit(c: Context, ty: names.Term, x: typed.Expr, pattern: typed.Pattern, onward: Seq[After], p: Path): Step
+{
+    let Started(f, r, q) ≔ starting(c, x, pattern, Pure, p)?
+    let d: Context ≔ calm(c) with { goal ≔ [], folding ≔ [] }
+    if let size: ℤ ≔ stepsKnown(r, q) then stepExit(d, ty, f, r, f.firsts, 0, [size], onward, q)
+    else
+        let n: facts.Valued ≔ length(q.known, r.row.value)
+        let one: facts.Valued ≔ facts.constant(n.facts, facts.integer(1))
+        let some: facts.Formula ≔ facts.atLeast(one.facts, n.value, one.value, 0)
+        let ready: Path ≔ knowing(q, one.facts)
+        let blank: Seq[code.Value] ≔ [code.Truth(false) | i ∈ indices(f.firsts)]
+        let Many(xs, inside1) ≔ anyStates(d, f, r, blank, enter(ready, some))?
+        let first: Step ≔ stepExit(d, ty, f, r, xs, 0, [], onward, inside1)
+        let rest: Path ≔ otherwise(first, ready, ready.known, facts.negation(some))
+        let One(y, s) ≔ wholeOf(f, f.firsts, rest)?
+        bothExits(c, ty, some, first, arriveWith(c, ty, y, [], onward, x.at, s), ready)
+}
+
+// 状態 xs からの一段の出口。sizes が空なら、任意の一段。
+fn stepExit(c: Context, ty: names.Term, f: Folding, r: Rounds, xs: Seq[Got], k: ℕ, sizes: Seq[ℤ], onward: Seq[After], p: Path): Step
+{
+    if 0 ∈ indices(sizes) ∧ k ≥ sizes[0] then
+        let One(y, q) ≔ wholeOf(f, xs, p)?
+        arriveWith(c, ty, y, [], onward, f.at, q)
+    else
+        let i: facts.Valued ≔ if 0 ∈ indices(sizes) then number(p, k) else facts.any(p.known)
+        let range: Got ≔ indicesOf(r.row, knowing(p, i.facts))
+        let Next(q) ≔ enters(c, i.value, range.value, collected(r.row, "indices", knowing(p, i.facts)))?
+        let index: Got ≔ plainGot(names.Word("ℤ"), i.value, code.Truth(false)) with { limits ≔ drawnFrom(range.value, names.Word("ℤ")) }
+        bodyExit(withLocals(c, named(xs, r.flags, 0, []) ++ [index]), ty, r.body.parts, 0, [Repeats(c, f, r, k, sizes)] ++ onward, q)
+}
+
+// 一段が終わり、次の状態 v が着いた。任意の一段なら、完走した後の任意の状態へ進む。
+fn stepArrived(c: Context, ty: names.Term, f: Folding, r: Rounds, v: Got, k: ℕ, sizes: Seq[ℤ], onward: Seq[After], p: Path): Step
+{
+    let Many(ys, q) ≔ statesOf(c, f, v, p)?
+    let Next(s) ≔ allFit(c, f, ys, 0, q)?
+    if 0 ∈ indices(sizes) then stepExit(c, ty, f, r, ys, k + 1, sizes, onward, s)
+    else
+        let Many(xs, t) ≔ anyStates(c, f, r, [code.Truth(false) | i ∈ indices(f.firsts)], s)?
+        let One(y, u) ≔ wholeOf(f, xs, t)?
+        arriveWith(c, ty, y, [], onward, f.at, u)
+}
+
+// 証明や契約の中では、同じ部分からの反復は同じ値になる。
+// 空の列なら初期値、末尾に一つ加えた列なら、前の部分の結果から一段進めた値。本体が列を今の添字だけで読むときに限る。
+fn recounted(c: Context, f: Folding, r: Rounds, from: typed.Expr, y: ℕ, row: ℕ, depth: ℕ, p: Path): Path
+{
+    let above: ℕ ≔ countGots(c.locals, 0)
+    let index: ℕ ≔ above + countGots(named(f.firsts, r.flags, 0, []), 0)
+    let own: Seq[ℕ] ≔ match from.kind {
+        typed.LocalValue(i) ↦ [i]
+        _ ↦ []
+    }
+    if isTied([r.body]) then p
+    else
+        let used: Set[ℕ] ≔ readsOf(r.body, own, index, ∅)
+        let args: Seq[ℕ] ≔ [c.locals[i].value | i ∈ indices(c.locals) ∧ i ∈ used] ++ valuesOf(f.firsts)
+        let how: facts.How ≔ facts.FoldedAt(names.Place { file ≔ c.file, at ≔ f.at }, c.routine.args)
+        let v: facts.Valued ≔ facts.build(p.known, how, args ++ [row])
+        let q: Path ≔ knowing(p, facts.unite(v.facts, v.value, y))
+        if zeroLength(q.known, row) then
+            match wholeOf(f, f.firsts, q) {
+                One(z, s) ↦ quiet(p, knowing(s, facts.unite(s.known, z.value, y)))
+                _ ↦ q
+            }
+        else if depth ≥ 4 ∨ isTired(c, q, 5) ∨ (∃i ∈ used. i ∈ {own[k] | k ∈ indices(own)}) then q
+        else if let xs: Seq[ℕ] ≔ facts.partsOf(q.known, row, facts.JoinOf) then
+            if let last: Seq[ℕ] ≔ facts.partsOf(q.known, xs[1], facts.ListOf) then
+                if 0 ∉ indices(last) ∨ 1 ∈ indices(last) then q
+                else
+                    let g: facts.Valued ≔ facts.build(q.known, how, args ++ [xs[0]])
+                    let s: Path ≔ recounted(c, f, r, from, g.value, xs[0], depth + 1, knowing(q, g.facts))
+                    match advancedBy(c, f, r, plainGot(f.whole, g.value, code.Truth(false)), row, xs[0], last[0], s) {
+                        One(z, t) ↦ quiet(p, knowing(t, facts.unite(t.known, z.value, y)))
+                        _ ↦ q
+                    }
+            else q
+        else q
+}
+
+// 前の部分の結果 before から、一段進めた値
+fn advancedBy(c: Context, f: Folding, r: Rounds, given: Got, row: ℕ, prefix: ℕ, item: ℕ, p: Path): Step
+{
+    let n: facts.Valued ≔ length(p.known, prefix)
+    let read: facts.Valued ≔ facts.build(n.facts, facts.ItemAt, [row, n.value])
+    let all: facts.Valued ≔ facts.build(facts.unite(read.facts, read.value, item), facts.IndicesOf, [row])
+    let Next(q) ≔ enters(c, n.value, all.value, knowing(p, all.facts))?
+    let Many(xs, s) ≔ statesOf(c, f, given, q)?
+    let Next(t) ≔ allLearnt(c, f.types, xs, 0, s)?
+    let index: Got ≔ plainGot(names.Word("ℤ"), n.value, code.Truth(false)) with { limits ≔ drawnFrom(all.value, names.Word("ℤ")) }
+    branchOf(withLocals(c, named(xs, r.flags, 0, []) ++ [index]), r.body.parts, false, Pure, t)
+}
+
+fn allLearnt(c: Context, types: Seq[names.Term], xs: Seq[Got], i: ℕ, p: Path): Step
+{
+    if i ∉ indices(xs) ∨ i ∉ indices(types) then Next(p)
+    else
+        let Next(q) ≔ learn(c, xs[i].value, types[i], p)?
+        allLearnt(c, types, xs, i + 1, q)
+}
+
+// 出口や取引の状態、束縛で決まる型を使う本体
+fn isTied(xs: Seq[typed.Expr]): Bool
+≔ readsExit(xs) ∨ usesResult(xs) ∨ asksState(xs) ∨ namesLocals(xs)
+
+fn namesLocals(xs: Seq[typed.Expr]): Bool
+≔ seqs.any(xs, x ↦ namesLocals(x.parts) ∨ (match x.kind {
+    typed.Written(t) ↦ depends(t)
+    typed.Taken(t, _) ↦ depends(t)
+    typed.Belongs(_, t) ↦ depends(t)
+    typed.TypeRange(t) ↦ depends(t)
+    _ ↦ false
+}))
+
+// 本体が使う外側の束縛。列 own を今の添字で読むところは数えない。
+fn readsOf(x: typed.Expr, own: Seq[ℕ], index: ℕ, out: Set[ℕ]): Set[ℕ]
+{
+    let isItem: Bool ≔ x.kind = typed.IndexOf ∧ part(x, 1).kind = typed.LocalValue(index) ∧ seqs.any(own, i ↦ part(x, 0).kind = typed.LocalValue(i))
+    if isItem then out
+    else
+        let more: Set[ℕ] ≔ match x.kind {
+            typed.LocalValue(i) ↦ out ∪ {i}
+            _ ↦ out
+        }
+        fold (out: Set[ℕ] ≔ more) (k ∈ indices(x.parts)) { readsOf(x.parts[k], own, index, out) }
+}
+
+fn alone(x: Step): Step
+{
+    let One(y, p) ≔ x?
+    Many([y], p)
+}
+
+// 状態の値を、書いた型で受け取る。
+fn statesReceived(c: Context, xs: Seq[Got], types: Seq[names.Term], i: ℕ, at: source.Pos, p: Path, out: Seq[names.Term]): Step
+{
+    if i ∉ indices(xs) ∨ i ∉ indices(types) then Kinds(out, p)
+    else
+        let Typed(t, q) ≔ settle(c, types[i], c.locals, [], p)?
+        let Next(r) ≔ receive(c, xs[i], t, "let", at, [], q)?
+        statesReceived(c, xs, types, i + 1, at, r, out ++ [t])
+}
+
+fn changesState(xs: Seq[typed.Expr]): Bool
+≔ seqs.any(xs, x ↦ changesState(x.parts) ∨ (match x.kind {
+    typed.Performs(_, _) ↦ true
+    typed.Invokes(entities, _) ↦ 0 ∈ indices(entities)
+    _ ↦ false
+}))
+
+// 大きさを調べる状態の組。一つずつと、整数のすべて。
+fn groupsOf(xs: Seq[Got]): Seq[Seq[ℕ]]
+{
+    let numbers: Seq[ℕ] ≔ [i | i ∈ indices(xs) ∧ xs[i].ty = names.Word("ℤ")]
+    [[i] | i ∈ indices(xs) ∧ (xs[i].ty = names.Word("ℤ") ∨ isRow(xs[i].ty))] ++ (if 1 ∈ indices(numbers) then [numbers] else [])
+}
+
+// 組とレコードを部分に分けて並べる。
+fn atomsOf(c: Context, xs: Seq[Got], i: ℕ, depth: ℕ, p: Path, out: Seq[Got]): Step
+{
+    if i ∉ indices(xs) then Many(out, p)
+    else
+        let ty: names.Term ≔ xs[i].ty
+        let tuple: Bool ≔ isNode(ty, "tuple")
+        let fields: Seq[Text] ≔ if tuple then [] else fieldNames(c.definitions, ty, [])
+        let types: Seq[names.Term] ≔ if tuple then shape.partsOf(ty) else seqs.map(fields, x ↦ shapeOf(c, fieldType(c, ty, x)))
+        let how: facts.How ≔ if tuple then facts.RecordOf("", "tuple") else facts.RecordOf(moduleOf(ty), nameOf(ty))
+        if depth ≥ 3 ∨ 0 ∉ indices(types) then atomsOf(c, xs, i + 1, depth, p, out ++ [xs[i]])
+        else
+            let Many(ys, q) ≔ partsOf(c, xs[i], how, "", types, if tuple then p else splitFields(c, xs[i], how, fields, p))?
+            let Next(r) ≔ (if tuple then Next(q) else fieldsLearnt(c, xs[i], fields, ys, q))?
+            let Many(more, s) ≔ atomsOf(c, ys, 0, depth + 1, r, out)?
+            atomsOf(c, xs, i + 1, depth, s, more)
+}
+
+// 前に読んだ項目の値を、そのままレコードの部分にする。
+fn splitFields(c: Context, x: Got, how: facts.How, fields: Seq[Text], p: Path): Path
+{
+    if let _: Seq[ℕ] ≔ facts.partsOf(p.known, x.value, how) then p
+    else
+        let all: Fresh ≔ fold (out: Fresh ≔ Fresh { values ≔ [], known ≔ p.known }) (i ∈ indices(fields)) {
+            let v: facts.Valued ≔ fieldValue(c, x, fields[i], knowing(p, out.known))
+            Fresh { values ≔ out.values ++ [v.value], known ≔ v.facts }
+        }
+        let v: facts.Valued ≔ facts.build(all.known, how, all.values)
+        knowing(p, facts.unite(v.facts, x.value, v.value))
+}
+
+// ほかの項目を使う型は、このレコードの値で決めてから使う。
+fn fieldsLearnt(c: Context, x: Got, fields: Seq[Text], ys: Seq[Got], p: Path): Step
+{
+    let p: Path ≔ fold (p: Path ≔ p) (i ∈ indices(fields)) {
+        if i ∉ indices(ys) then p
+        else
+            let Typed(t, q) ≔ settle(c, fieldType(c, x.ty, fields[i]), [], [x], p)?
+            let Next(r) ≔ learn(c, ys[i].value, t, q)?
+            r
+    }
+    Next(p)
+}
+
+fn wholeOf(f: Folding, xs: Seq[Got], p: Path): Step
+{
+    if 0 ∈ indices(xs) ∧ 1 ∉ indices(xs) then One(xs[0], p)
+    else made(p, facts.build(p.known, facts.RecordOf("", "tuple"), valuesOf(xs)), f.whole, code.Fields(f.whole, codesOf(xs)))
+}
+
+// 状態の値を部分に分ける。
+fn statesOf(c: Context, f: Folding, y: Got, p: Path): Step
+{
+    if 1 ∉ indices(f.types) then Many([y], p)
+    else
+        let One(z, q) ≔ stored(c, y, p)?
+        partsOf(c, z, facts.RecordOf("", "tuple"), "", f.types, q)
+}
+
+// 長さの決まった列なら、段を順に計算する。
+fn unrolled(c: Context, f: Folding, r: Rounds, xs: Seq[Got], k: ℕ, size: ℤ, p: Path): Step
+{
+    if k ≥ size then wholeOf(f, xs, p)
+    else
+        let i: facts.Valued ≔ number(p, k)
+        let index: Got ≔ plainGot(names.Word("ℤ"), i.value, code.Integer(false, spelling.decimal(k)))
+        let One(y, q) ≔ branchOf(withLocals(c, named(xs, r.flags, 0, []) ++ [index]), r.body.parts, false, r.reach, knowing(p, i.facts))?
+        let Many(ys, s) ≔ statesOf(c, f, y, q)?
+        let Next(t) ≔ allFit(c, f, ys, 0, s)?
+        unrolled(c, f, r, ys, k + 1, size, t)
+}
+
+fn allFit(c: Context, f: Folding, xs: Seq[Got], i: ℕ, p: Path): Step
+{
+    if i ∉ indices(xs) ∨ i ∉ indices(f.types) then Next(p)
+    else
+        let Next(q) ≔ receive(c, xs[i], f.types[i], "let", f.at, [], p)?
+        allFit(c, f, xs, i + 1, q)
+}
+
+// 一般の反復。一段の初めの状態を、型と条件を満たす任意の値として、一段だけを調べる。
+fn repeated(c: Context, f: Folding, r: Rounds, p: Path): Step
+{
+    let count: ℕ ≔ ∑(i ∈ indices(f.types)) 1
+    let id: ℕ ≔ p.numbers + 1
+    let base: Path ≔ p with { numbers ≔ p.numbers + 1 + count }
+    let slots: Seq[code.Slot] ≔ [code.Slot { id ≔ id + 1 + i, ty ≔ f.firsts[i].ty } | i ∈ indices(f.firsts)]
+    let item: code.Slot ≔ code.Slot { id ≔ id, ty ≔ names.Word("ℤ") }
+    let Folded(b, conditions, last) ≔ inferred(c, f, r, slots, item, base)?
+    let asks: Bool ≔ hasCall([r.body], 0) ∨ r.changes
+    let end: Path ≔ marked(numbered(resumed(base, last)), false, base.asked ∨ asks)
+    let Many(xs, q) ≔ anyStates(c, f, r, [code.Truth(false) | i ∈ indices(f.firsts)], end)?
+    let n: facts.Valued ≔ length(q.known, r.row.value)
+    let index: Got ≔ plainGot(names.Word("ℤ"), n.value, code.Truth(false))
+    let Next(s0) ≔ assumed(c, f, conditions, xs, index, 0, knowing(q, n.facts))?
+    let Many(ends, s) ≔ traced(c, f, last.turns, r.row, xs, s0)?
+    let One(y, t) ≔ wholeOf(f, ends, s)?
+    let slot: code.Slot ≔ code.Slot { id ≔ end.numbers, ty ≔ f.whole }
+    let known: Seq[code.Claim] ≔ if c.plain then [] else stateClaims(c, f, slots, xs, t)
+    One(y with { term ≔ code.Variable(slot.id) }, does(t with { claimed ≔ t.claimed ++ known, slots ≔ p.slots, steps ≔ p.steps }, code.Fold(slot, slots, codesOf(f.firsts), r.row.ty, r.row.term, item, b)))
+}
+
+// 一段の初めの状態について、型から分かること
+fn stateClaims(c: Context, f: Folding, slots: Seq[code.Slot], xs: Seq[Got], p: Path): Seq[code.Claim]
+{
+    fold (out: Seq[code.Claim] ≔ []) (i ∈ indices(slots)) {
+        if i ∉ indices(xs) ∨ i ∉ indices(f.types) then out
+        else
+            let x: Got ≔ xs[i] with { term ≔ code.Variable(slots[i].id) }
+            out ++ claims(c, x, f.types[i], p) ++ claimsOf(fieldClaims(c, x, fieldNames(c.definitions, x.ty, []), [], p))
+    }
+}
+
+// 型を満たす任意の状態。取引の途中なら、取引の状態も任意になる。
+fn anyStates(c: Context, f: Folding, r: Rounds, terms: Seq[code.Value], p: Path): Step
+{
+    let Next(q) ≔ (if r.changes ∧ 0 ∈ indices(p.standing) then anyState(c, p.standing[0].ty, p) else Next(p))?
+    anyStatesFrom(c, f, terms, 0, q, [])
+}
+
+fn anyStatesFrom(c: Context, f: Folding, terms: Seq[code.Value], i: ℕ, p: Path, out: Seq[Got]): Step
+{
+    if i ∉ indices(f.firsts) ∨ i ∉ indices(f.types) ∨ i ∉ indices(terms) then Many(out, p)
+    else
+        let v: facts.Valued ≔ facts.any(p.known)
+        let Next(q) ≔ learn(c, v.value, f.types[i], knowing(p, v.facts))?
+        anyStatesFrom(c, f, terms, i + 1, q, out ++ [plainGot(f.firsts[i].ty, v.value, terms[i])])
+}
+
+// 条件を仮定して、一段を一度調べる。
+fn round(c: Context, f: Folding, r: Rounds, slots: Seq[code.Slot], item: code.Slot, conditions: Seq[Condition], p: Path): Step
+{
+    let start: Path ≔ marked(p with { steps ≔ [], slots ≔ p.slots ++ [item] ++ slots, turns ≔ [] }, false, p.asked)
+    let Many(xs, q0) ≔ anyStates(c, f, r, [code.Variable(slots[i].id) | i ∈ indices(slots)], start)?
+    let v: facts.Valued ≔ facts.any(q0.known)
+    let range: Got ≔ indicesOf(r.row, knowing(q0, v.facts))
+    let Next(q1) ≔ enters(c, v.value, range.value, collected(r.row, "indices", knowing(q0, v.facts)))?
+    let index: Got ≔ plainGot(names.Word("ℤ"), v.value, code.Variable(item.id)) with { limits ≔ drawnFrom(range.value, names.Word("ℤ")) }
+    let Next(q) ≔ assumed(c, f, conditions, xs, index, 0, q1)?
+    // 途中で出れば、残りの要素の呼び出しがない。
+    let bar: Seq[Event] ≔ if 0 ∈ indices(c.routine.traces) ∧ asksCalls(c, [r.body]) then [Event { caller ≔ OfEach([]), args ≔ [], entities ≔ [], answer ≔ 0 }] else []
+    let calls: Seq[Event] ≔ p.calls ++ bar
+    let now: Folding ≔ f with { now ≔ xs, index ≔ index, conditions ≔ conditions, calls ≔ ∑(i ∈ indices(calls)) 1, since ≔ p.known.count }
+    let inner: Context ≔ withLocals(c, named(xs, r.flags, 0, []) ++ [index])
+    if ¬r.value then block(inner with { folding ≔ [now] }, r.body, q with { calls ≔ calls })
+    else
+        let One(y, s) ≔ branchOf(inner, r.body.parts, false, r.reach, q with { calls ≔ calls })?
+        let Many(ys, t) ≔ statesOf(c, f, y, s)?
+        turned(c, now, ys, t)
+}
+
+// 一段の末尾の値を、次の状態にする。
+fn turning(c: Context, f: Folding, x: typed.Expr, at: source.Pos, p: Path): Step
+{
+    let d: Context ≔ c with { folding ≔ [] }
+    if isChoosing(x) ∧ x.kind ∈ {typed.Choose} ∨ isMatching(x) then tail(c, x, at, p)
+    else if x.kind = typed.TupleOf ∧ 1 ∈ indices(f.types) then
+        let Many(ys, q) ≔ evals(d, x.parts, p, [])?
+        turned(d, f, ys, q)
+    else
+        let Took(y, _, q) ≔ valueOf(d, x, p)?
+        let Many(ys, r) ≔ statesOf(d, f, y, q)?
+        turned(d, f, ys, r)
+}
+
+fn isMatching(x: typed.Expr): Bool
+{
+    match x.kind {
+        typed.MatchOf(_) ↦ true
+        typed.ChooseValue(_) ↦ true
+        _ ↦ false
+    }
+}
+
+fn turned(c: Context, f: Folding, ys: Seq[Got], p: Path): Step
+{
+    let Next(q) ≔ allFit(c, f, ys, 0, p)?
+    let one: facts.Valued ≔ number(q, 1)
+    let ahead: facts.Valued ≔ facts.sum(one.facts, f.index.value, one.value, 1)
+    let r: Path ≔ knowing(q, ahead.facts)
+    let broken: Set[ℕ] ≔ brokenBy(c, f, ys, plainGot(names.Word("ℤ"), ahead.value, code.Truth(false)), r, ∅)
+    let Many(olds, s) ≔ atomsOf(c, f.now, 0, 0, r, [])?
+    let Many(news, t) ≔ atomsOf(c, ys, 0, 0, s, [])?
+    let turn: Turn ≔ Turn {
+        gains ≔ [gained(t.known, olds, news, f.groups[i]) | i ∈ indices(f.groups)], broken ≔ broken
+        events ≔ [q.calls[i] | i ∈ indices(q.calls) ∧ i ≥ f.calls], pieces ≔ if 0 ∈ indices(c.routine.traces) then piecesOf(f, q, f.calls) else []
+        rows ≔ if f.calls ∉ indices(q.calls) then ∅ else { i | i ∈ indices(ys) ∧ i ∈ indices(f.now) ∧ areSameTokens(q.known, tokensOf(q.known, ys[i].value), [Row(f.now[i].value), Single(q.calls[f.calls].answer)], 0) }
+    }
+    done(q with { turns ≔ q.turns ++ [turn] }, code.Next(codesOf(ys)))
+}
+
+fn brokenBy(c: Context, f: Folding, xs: Seq[Got], index: Got, p: Path, out: Set[ℕ]): Set[ℕ]
+{
+    fold (out: Set[ℕ] ≔ out) (i ∈ indices(f.conditions)) {
+        match conditionOf(c, f, f.conditions[i], xs, index, p) {
+            Holds(y, q) ↦ if shows(q, y) then out else out ∪ {i}
+            _ ↦ out ∪ {i}
+        }
+    }
+}
+
+fn totalOf(f: facts.Facts, xs: Seq[Got], group: Seq[ℕ]): facts.Valued
+{
+    let zero: facts.Valued ≔ facts.constant(f, facts.integer(0))
+    fold (out: facts.Valued ≔ zero) (k ∈ indices(group)) {
+        let i: ℕ ≔ group[k]
+        if i ∉ indices(xs) then out
+        else
+            let one: facts.Valued ≔ if isNumber(xs[i].ty) then facts.Valued { value ≔ xs[i].value, facts ≔ out.facts } else length(out.facts, xs[i].value)
+            facts.sum(one.facts, out.value, one.value, 1)
+    }
+}
+
+fn gained(f: facts.Facts, old: Seq[Got], new: Seq[Got], group: Seq[ℕ]): Seq[ℤ]
+{
+    let a: facts.Valued ≔ totalOf(f, old, group)
+    let b: facts.Valued ≔ totalOf(a.facts, new, group)
+    let d: facts.Valued ≔ facts.sum(b.facts, b.value, a.value, −1)
+    if let n: ℤ ≔ facts.integerIn(facts.classOf(d.facts, d.value).constant) then [n] else []
+}
+
+fn conditionOf(c: Context, f: Folding, x: Condition, xs: Seq[Got], index: Got, p: Path): Step
+{
+    match x {
+        Grows(group, least, pace) ↦
+            let Many(now, q) ≔ atomsOf(c, xs, 0, 0, p, [])?
+            let Many(begun, r) ≔ atomsOf(c, f.firsts, 0, 0, q, [])?
+            let a: facts.Valued ≔ totalOf(r.known, now, group)
+            let start: facts.Valued ≔ totalOf(a.facts, begun, group)
+            let b: facts.Valued ≔ facts.sum(start.facts, start.value, index.value, pace)
+            Holds(if least then facts.atLeast(b.facts, a.value, b.value, 0) else facts.atLeast(b.facts, b.value, a.value, 0), knowing(r, b.facts))
+        Adapted(e) ↦
+            let One(whole, q) ≔ wholeOf(f, xs, p)?
+            let One(y, r) ≔ finishing(f, whole, q)?
+            let yes: facts.Valued ≔ facts.constant(r.known, facts.Truth(true))
+            let no: facts.Valued ≔ facts.constant(yes.facts, facts.Truth(false))
+            let end: Exit ≔ notYet() with { has ≔ yes.value, fails ≔ no.value, given ≔ y }
+            let start: Path ≔ knowing(r, no.facts) with { budget ≔ r.numbers + 20, room ≔ r.known.count + 401 }
+            let One(z, s) ≔ eval(inside(c, c.routine.contract.file, c.routine.inputs ++ [index], [end]), e, start)?
+            Holds(z.formula, withSteps(s, p.steps) with { budget ≔ p.budget, room ≔ p.room })
+    }
+}
+
+// 完走した後の計算で決まる、関数の値
+fn finishing(f: Folding, y: Got, p: Path): Step
+{
+    if 0 ∉ indices(f.goal) then One(y, p)
+    else match f.goal[0] {
+        Direct ↦ One(y, p)
+        Through(d, xs, i) ↦
+            if i ∉ indices(xs) then One(y, p)
+            else match xs[i].kind {
+                typed.LetOf(pattern, _) ↦
+                    let plain: Context ≔ d with { plain ≔ true, folding ≔ [], goal ≔ [] }
+                    let Opened(more, q) ≔ openedAs(plain, xs[i], y, [], pattern, p)?
+                    bodyValue(withLocals(plain, more), xs, i + 1, xs[i].at, q)
+                _ ↦ One(y, p)
+            }
+    }
+}
+
+fn assumed(c: Context, f: Folding, conditions: Seq[Condition], xs: Seq[Got], index: Got, i: ℕ, p: Path): Step
+{
+    if i ∉ indices(conditions) then Next(p)
+    else match conditionOf(c, f, conditions[i], xs, index, p) {
+        Holds(y, q) ↦
+            let Next(r) ≔ follow(c, y, assume(q, y))?
+            let Next(s) ≔ settledCount(c, f, conditions[i], xs, index, r)?
+            assumed(c, f, conditions, xs, index, i + 1, s)
+        _ ↦ assumed(c, f, conditions, xs, index, i + 1, p)
+    }
+}
+
+// 両側から挟んで値が決まったなら、同じ値とみなす。添字と同じ数なら、列の要素も同じになる。
+fn settledCount(c: Context, f: Folding, x: Condition, xs: Seq[Got], index: Got, p: Path): Step
+{
+    match x {
+        Grows(group, _, pace) ↦
+            let Many(now, q) ≔ atomsOf(c, xs, 0, 0, p, [])?
+            let Many(begun, r) ≔ atomsOf(c, f.firsts, 0, 0, q, [])?
+            let a: facts.Valued ≔ totalOf(r.known, now, group)
+            let start: facts.Valued ≔ totalOf(a.facts, begun, group)
+            let b: facts.Valued ≔ facts.sum(start.facts, start.value, index.value, pace)
+            if ¬facts.proves(b.facts, facts.Same(a.value, b.value, true, true)) then Next(p)
+            else
+                let g: facts.Facts ≔ facts.unite(b.facts, a.value, b.value)
+                Next(knowing(r, if facts.compare(g, b.value, index.value) = facts.Equal then facts.unite(g, a.value, index.value) else g))
+        _ ↦ Next(p)
+    }
+}
+
+// 一段の呼び出しを、列の要素ごとの一回の呼び出しとして見る。引数が、要素、添字、外の値から決まらなければ、空。
+fn piecesOf(f: Folding, p: Path, from: ℕ): Seq[Piece]
+{
+    if from ∉ indices(p.calls) ∨ from + 1 ∈ indices(p.calls) ∨ 0 ∉ indices(f.index.limits) then []
+    else
+        let e: Event ≔ p.calls[from]
+        let row: Seq[ℕ] ≔ facts.partsOf(p.known, countedIn(f.index.limits[0]), facts.IndicesOf) or []
+        if e.caller ≠ OfValue ∨ 0 ∉ indices(row) then []
+        else
+            let item: facts.Valued ≔ facts.build(p.known, facts.ItemAt, [row[0], f.index.value])
+            if let args: Seq[Argument] ≔ describedAll(item.facts, e.args, item.value, f.index.value, f.since, 0) then
+                [Piece { each ≔ true, over ≔ row[0], args ≔ args, entities ≔ e.entities }]
+            else []
+}
+
+fn countedIn(t: names.Term): ℕ
+{
+    match t {
+        names.Node(_, xs) ↦ if 0 ∈ indices(xs) then (match xs[0] {
+            names.Count(n) ↦ n
+            _ ↦ 0
+        }) else 0
+        _ ↦ 0
+    }
+}
+
+// 全部の段の呼び出しを、一つの記録にする。応答を集めた状態は、応答の列と同じになる。
+fn traced(c: Context, f: Folding, turns: Seq[Turn], row: Got, xs: Seq[Got], p: Path): Step
+{
+    if 0 ∉ indices(c.routine.traces) ∨ ¬seqs.any(turns, t ↦ 0 ∈ indices(t.events)) then Many(xs, p)
+    else
+        let v: facts.Valued ≔ facts.any(p.known)
+        let n: facts.Valued ≔ length(v.facts, row.value)
+        let q: Path ≔ knowing(p, withLength(n.facts, v.value, n.value))
+        let first: Seq[Piece] ≔ turns[0].pieces
+        let one: Seq[Piece] ≔ if 0 ∈ indices(first) ∧ seqs.all(turns, t ↦ t.pieces = first) then first else []
+        let some: Seq[ℕ] ≔ if 0 ∈ indices(one) then one[0].entities else []
+        let e: Event ≔ Event { caller ≔ OfEach(one), args ≔ [], entities ≔ some, answer ≔ v.value }
+        gathered(f, xs, { i ∈ indices(xs) | ∀k ∈ indices(turns). i ∈ turns[k].rows }, v.value, 0, q with { calls ≔ q.calls ++ [e] }, [])
+}
+
+fn gathered(f: Folding, xs: Seq[Got], rows: Set[ℕ], v: ℕ, i: ℕ, p: Path, out: Seq[Got]): Step
+{
+    if i ∉ indices(xs) ∨ i ∉ indices(f.firsts) then Many(out, p)
+    else if i ∉ rows then gathered(f, xs, rows, v, i + 1, p, out ++ [xs[i]])
+    else
+        let w: facts.Valued ≔ if zeroLength(p.known, f.firsts[i].value) then facts.Valued { value ≔ v, facts ≔ p.known } else facts.build(p.known, facts.JoinOf, [f.firsts[i].value, v])
+        gathered(f, xs, rows, v, i + 1, knowing(p, facts.unite(w.facts, w.value, xs[i].value)), out ++ [xs[i] with { value ≔ w.value, formula ≔ facts.Is(w.value, true) }])
+}
+
+// trace に現れ得る呼び出しがあるか
+fn asksCalls(c: Context, xs: Seq[typed.Expr]): Bool
+≔ seqs.any(xs, x ↦ asksCalls(c, x.parts) ∨ (match x.kind {
+    typed.Performs(_, _) ↦ true
+    typed.Invokes(_, _) ↦ true
+    typed.CallOf(target) ↦ 0 ∈ indices(tracesOf(c, target)) ∨ target = c.routine.own ∨ seqs.any(x.parts, y ↦ mayCall(c, y.ty))
+    _ ↦ false
+}))
+
+// 保てると示せた条件だけを仮定して、一段を調べる。条件の候補が外れても、実行時の検査は増やさない。
+fn inferred(c: Context, f: Folding, r: Rounds, slots: Seq[code.Slot], item: code.Slot, p: Path): Step
+{
+    let Done(b, first) ≔ round(c, f, r, slots, item, [], p)?
+    if c.plain then Folded(b, [], first)
+    else
+        let grows: Seq[Condition] ≔ growing(f.groups, first.turns, 0, [])
+        let all: Seq[Condition] ≔ grows ++ (if 0 ∈ indices(f.goal) then adapted(c, r.row, p) else [])
+        let zero: facts.Valued ≔ number(p, 0)
+        let index: Got ≔ plainGot(names.Word("ℤ"), zero.value, code.Truth(false))
+        let start: Path ≔ knowing(p, zero.facts)
+        let broken: Set[ℕ] ≔ brokenBy(c, f with { conditions ≔ all }, f.firsts, index, start, ∅)
+        let kept: Seq[Condition] ≔ [all[i] | i ∈ indices(all) ∧ i ∉ broken]
+        surviving(c, f, r, slots, item, kept, Folded(b, [], first), p)
+}
+
+fn surviving(c: Context, f: Folding, r: Rounds, slots: Seq[code.Slot], item: code.Slot, conditions: Seq[Condition], other: Step, p: Path): Step
+{
+    if 0 ∉ indices(conditions) then other
+    else match round(c, f, r, slots, item, conditions, p) {
+        Done(b, last) ↦
+            let broken: Set[ℕ] ≔ ⋃(i ∈ indices(last.turns)) last.turns[i].broken
+            if broken = ∅ then Folded(b, conditions, last)
+            else surviving(c, f, r, slots, item, [conditions[i] | i ∈ indices(conditions) ∧ i ∉ broken], other, p)
+        _ ↦ other
+    }
+}
+
+// どの経路でも増え方が決まった数なら、その最小と最大で挟む。
+fn growing(groups: Seq[Seq[ℕ]], turns: Seq[Turn], i: ℕ, out: Seq[Condition]): Seq[Condition]
+{
+    if i ∉ indices(groups) then out
+    else
+        let gains: Seq[ℤ] ≔ fold (out: Seq[ℤ] ≔ []) (k ∈ indices(turns)) {
+            let t: Turn ≔ turns[k]
+            if i ∈ indices(t.gains) then out ++ t.gains[i] else out
+        }
+        if 0 ∉ indices(gains) ∨ (∑(k ∈ indices(gains)) 1) ≠ (∑(k ∈ indices(turns)) 1) then growing(groups, turns, i + 1, out)
+        else
+            let least: ℤ ≔ fold (out: ℤ ≔ gains[0]) (m ∈ indices(gains)) {
+                let n: ℤ ≔ gains[m]
+                if n < out then n else out
+            }
+            let most: ℤ ≔ fold (out: ℤ ≔ gains[0]) (j ∈ indices(gains)) {
+                let n: ℤ ≔ gains[j]
+                if n > out then n else out
+            }
+            growing(groups, turns, i + 1, out ++ [Grows(groups[i], true, least), Grows(groups[i], false, most)])
+}
+
+// 関数の post を、読み終えた部分だけの条件に直す。
+fn adapted(c: Context, row: Got, p: Path): Seq[Condition]
+{
+    let inputs: Seq[Got] ≔ c.routine.inputs
+    let n: ℕ ≔ countGots(inputs, 0)
+    let rows: Set[ℕ] ≔ { i | i ∈ indices(inputs) ∧ isSame(p, inputs[i].value, row.value) }
+    let posts: Seq[typed.Clause] ≔ seqs.keep(c.routine.contract.clauses, k ↦ k.kind = "post" ∧ ¬isPledged(k.condition))
+    let terms: Seq[typed.Expr] ≔ fold (out: Seq[typed.Expr] ≔ []) (j ∈ indices(posts)) { out ++ conjuncts(posts[j].condition) }
+    seqs.map(terms, e ↦ Adapted(shortened(pushed(e, n), rows, n, n + 1)))
+}
+
+fn conjuncts(x: typed.Expr): Seq[typed.Expr]
+≔ if x.kind = typed.Operator("∧") then conjuncts(part(x, 0)) ++ conjuncts(part(x, 1)) else [x]
+
+// 列 rows の添字の範囲を、n 番の束縛より前だけにする。depth は、ここで見える束縛の数。
+fn shortened(x: typed.Expr, rows: Set[ℕ], n: ℕ, depth: ℕ): typed.Expr
+{
+    let whole: Bool ≔ 0 ∈ indices(x.parts) ∧ coversRow(x.parts[0], rows)
+    let index: typed.Expr ≔ expr(x.at, typed.LocalValue(n), names.Word("ℤ"))
+    match x.kind {
+        typed.Combine(op, more) ↦
+            if whole ∧ op = "∑" ∧ ¬more ∧ part(x, 1).kind = typed.Literal("1") then index else shortenedParts(x, rows, n, depth, 1)
+        typed.Quantify(op, among, count) ↦
+            let y: typed.Expr ≔ shortenedParts(x, rows, n, depth, count)
+            if ¬whole ∨ among ≠ "∈" ∨ 1 ∉ indices(y.parts) then y
+            else
+                let bounds: Seq[typed.Expr] ≔ boundsFrom(x.at, depth, count, index)
+                let word: Text ≔ if op = "∀" then "⇒" else "∧"
+                y with { parts ≔ [y.parts[0], fold (out: typed.Expr ≔ y.parts[1]) (i ∈ indices(bounds)) { joinedBy(word, bounds[i], out) }] }
+        typed.Filter(_, _) ↦ shortenedParts(x, rows, n, depth, 1)
+        typed.Build(_, _) ↦ shortenedParts(x, rows, n, depth, 1)
+        typed.Operator(w) ↦
+            if w ∉ {"∈", "∉"} ∨ 1 ∉ indices(x.parts) then shortenedParts(x, rows, n, depth, 0)
+            else if ¬coversRow(x.parts[1], rows) then shortenedParts(x, rows, n, depth, 0)
+            else
+                let item: typed.Expr ≔ shortened(x.parts[0], rows, n, depth)
+                let zero: typed.Expr ≔ expr(x.at, typed.Literal("0"), names.Word("ℤ"))
+                if w = "∈" then joinedBy("∧", joinedBy("≥", item, zero), joinedBy("<", item, index))
+                else joinedBy("∨", joinedBy("<", item, zero), joinedBy("≥", item, index))
+        typed.ChooseValue(_) ↦ x
+        typed.MatchOf(_) ↦ x
+        typed.Lambda(_) ↦ x
+        typed.FoldOf(_) ↦ x
+        typed.BodyOf ↦ if 1 ∈ indices(x.parts) then x else shortenedParts(x, rows, n, depth, 0)
+        _ ↦ shortenedParts(x, rows, n, depth, 0)
+    }
+}
+
+// 二番目からの部分には、束縛が more 個増える。
+fn shortenedParts(x: typed.Expr, rows: Set[ℕ], n: ℕ, depth: ℕ, more: ℕ): typed.Expr
+≔ x with { parts ≔ [shortened(x.parts[i], rows, n, if i = 0 then depth else depth + more) | i ∈ indices(x.parts)] }
+
+fn boundsFrom(at: source.Pos, from: ℕ, count: ℕ, index: typed.Expr): Seq[typed.Expr]
+≔ if count = 0 then [] else [joinedBy("<", expr(at, typed.LocalValue(from), names.Word("ℤ")), index)] ++ boundsFrom(at, from + 1, count − 1, index)
+
+fn joinedBy(word: Text, x: typed.Expr, y: typed.Expr): typed.Expr
+≔ expr(x.at, typed.Operator(word), names.Word("Bool")) with { parts ≔ [x, y] }
+
+fn coversRow(x: typed.Expr, rows: Set[ℕ]): Bool
+{
+    match (x.kind, part(x, 0).kind) {
+        (typed.BuiltIn(name), typed.LocalValue(i)) ↦ name = "indices" ∧ i ∈ rows
+        _ ↦ false
+    }
+}

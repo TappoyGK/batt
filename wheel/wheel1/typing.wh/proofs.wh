@@ -1,0 +1,267 @@
+use names
+use pairing
+use scope
+use seqs
+use solve
+use source
+use tree
+use typed
+
+// 証明の手順
+
+fn proofOf(c: Context, x: tree.Tree, l: Locals): Step
+{
+    match x {
+        tree.Steps(xs) ↦ proofFrom(c, place(c, x), xs, l, [])
+        _ ↦ wrong(c, names.WrongKind, "", place(c, x))
+    }
+}
+
+fn proofFrom(c: Context, at: source.Pos, xs: Seq[tree.Tree], l: Locals, out: Seq[typed.Expr]): Step
+{
+    let (_: Locals, out: Seq[typed.Expr]) ≔ fold (l: Locals ≔ l, out: Seq[typed.Expr] ≔ out) (i ∈ indices(xs)) {
+        if isLet(xs[i]) then
+            let Bound(y, local, _) ≔ binding(c, xs[i], l, begin())?
+            (local, out ++ [y])
+        else
+            let Finished(y) ≔ proofStep(c, xs[i], l)?
+            (l, out ++ [y])
+    }
+    One(expr(at, typed.StepsOf, word(""), out), begin())
+}
+
+fn isLet(x: tree.Tree): Bool
+{
+    match x {
+        tree.Let(_, _, _, _) ↦ true
+        _ ↦ false
+    }
+}
+
+fn proofStep(c: Context, x: tree.Tree, l: Locals): Step
+{
+    match x {
+        tree.Assert(y) ↦
+            let Finished(z) ≔ truth(c, y, l)?
+            Finished(expr(z.at, typed.AssertOf, word(""), [z]))
+        tree.If(at, y, yes, no) ↦
+            let Finished(d) ≔ truth(c, y, l)?
+            let Finished(a) ≔ proofStep(c, yes, l)?
+            let Finished(b) ≔ proofStep(c, no, l)?
+            Finished(expr(at, typed.Choose, word(""), [d, a, b]))
+        tree.Match(at, y, arms) ↦
+            let One(z, st) ≔ value(c, y, l, begin())?
+            let Finished(v) ≔ finish(c, z, st)?
+            proofArms(c, at, v, arms, 0, l, [], [])
+        tree.Call(f, args) ↦
+            let One(z, st) ≔ applied(c, f, args, l, begin())?
+            finish(c, z, st)
+        _ ↦ wrong(c, names.WrongKind, "", place(c, x))
+    }
+}
+
+// 証明の呼び出し
+fn applied(c: Context, f: tree.Tree, args: Seq[tree.Tree], l: Locals, st: State): Step
+{
+    let Shape(g) ≔ resolved(c, scope.term(c.within, f, l.env, names.ProofName))?
+    let Many(xs, st1) ≔ values(c, args, l, st, [])?
+    let Chosen(d, st2) ≔ selected(c, place(c, f), moduleOf(g), nameOf(g), true, [], xs, st1)?
+    called(c, place(c, f), d, typed.Applies(d.at), xs, st2, false)
+}
+
+// by で証明を付けた呼び出し x
+fn backed(c: Context, at: source.Pos, x: typed.Expr, evidence: tree.Tree, l: Locals, st: State): Step
+{
+    let (xs: Seq[tree.Tree], y: tree.Tree) ≔ match evidence {
+        tree.Lambda(xs, tree.Body(_, tree.Exit(_, _, y))) ↦ (xs, y)
+        _ ↦ ([], evidence)
+    }
+    let n: ℕ ≔ countNames(xs, 0)
+    let Headed(types, ready) ≔ (match x.kind {
+        typed.CallOf(target) ↦ headed(c, x, target, n, at, st)
+        typed.Performs(target, _) ↦ headed(c, x, target, n, at, st)
+        // 関数の値を呼ぶときは、全称の変数の型を、証明の引数の型から決める。
+        typed.Invokes(_, _) ↦ Headed(solve.variables(st.solved, n), unknowns(st, n, at))
+        _ ↦ wrong(c, names.WrongKind, "by", at)
+    })?
+    match y {
+        tree.Call(f, args) ↦
+            let One(z, more) ≔ applied(c, f, args, introduceNames(l, xs, types, [], 0), ready)?
+            One(x with { evidence ≔ [expr(at, typed.Backs(seqs.map(types, t ↦ known(more, t))), word(""), [z])] }, more)
+        _ ↦ wrong(c, names.WrongKind, "by", at)
+    }
+}
+
+// 呼び出し先の pre の先頭で、全称に束縛する n 個の変数の型。まだ決まらない型引数は、型変数のまま残す。
+fn headed(c: Context, x: typed.Expr, target: names.Place, n: ℕ, at: source.Pos, st: State): Step
+{
+    let k: ℕ ≔ seqs.position(c.linked.routines, r ↦ r.about.at = target)
+    if n = 0 then Headed([], st)
+    else if k ∉ indices(c.linked.routines) then wrong(c, names.WrongKind, "by", at)
+    else
+        let r: pairing.Routine ≔ c.linked.routines[k]
+        let outer: Context ≔ inClause(plain(c.linked, r.within, r.about.at.at), "pre")
+        let m: ℕ ≔ count(r.about.signature.generics, 0)
+        let vars: Seq[names.Term] ≔ solve.variables(st.solved, m)
+        let given: names.Term ≔ names.Node("", typesOf(x.parts))
+        let some: solve.Solved ≔ solve.unify(solve.advance(st.solved, m), given, solve.instantiate(valuesOf(r.about.inputs), vars)) or st.solved
+        let Limits(types) ≔ headedIn(outer, r.clauses, 0, Locals { env ≔ r.env, shapes ≔ allOf(r.about.inputs) }, n)?
+        if 0 ∉ indices(types) then wrong(c, names.Contract, "by", at)
+        else Headed([solve.known(some, solve.instantiate(types[i], vars)) | i ∈ indices(types)], st with { solved ≔ some })
+}
+
+fn headedIn(c: Context, xs: Seq[tree.Tree], i: ℕ, l: Locals, n: ℕ): Step
+{
+    if i ∉ indices(xs) then Limits([])
+    else match xs[i] {
+        tree.Clause(name, y) ↦
+            if name.spelling ≠ "pre" then headedIn(c, xs, i + 1, l, n)
+            else
+                let Limits(types) ≔ boundIn(c, y, l, n, [])?
+                if 0 ∈ indices(types) then Limits(types) else headedIn(c, xs, i + 1, l, n)
+        _ ↦ headedIn(c, xs, i + 1, l, n)
+    }
+}
+
+// 先頭の全称に、変数がちょうど n 個に届くところまで。足りなければ空。
+fn boundIn(c: Context, x: tree.Tree, l: Locals, n: ℕ, out: Seq[names.Term]): Step
+{
+    let done: ℕ ≔ length(out, 0)
+    if done ≥ n then Limits([out[i] | i ∈ indices(out) ∧ i < n])
+    else match x {
+        tree.Quantified(op, xs, among, d, y) ↦
+            if op.spelling ≠ "∀" then Limits([])
+            else
+                let One(r, st) ≔ range(c, d, l, begin(), true)?
+                let item: names.Term ≔ if among.spelling = "⊆" then known(st, r.ty) else elementOf(st, r)
+                boundIn(c, y, introduceAll(l, fieldNames(xs), item), n, out ++ seqs.map(xs, x ↦ item))
+        _ ↦ Limits([])
+    }
+}
+
+fn proofArms(c: Context, at: source.Pos, x: typed.Expr, arms: Seq[tree.Tree], i: ℕ, l: Locals, patterns: Seq[typed.Pattern], out: Seq[typed.Expr]): Step
+{
+    if i ∉ indices(arms) then
+        if let p: typed.Pattern ≔ uncovered(c, patterns, x.ty) then wrong(c, names.LeavesOut, patternText(p), at)
+        else Finished(expr(at, typed.MatchOf(patterns), word(""), [x] ++ out))
+    else
+        let Taken(p, local) ≔ arm(c, arms[i], x.ty, writtenOf(c, l, x), l, patterns)?
+        let Finished(y) ≔ proofStep(c, armBody(arms[i]), local)?
+        proofArms(c, at, x, arms, i + 1, l, patterns ++ [p], out ++ [y])
+}
+
+fn signatureConditions(c: Context, x: tree.Tree, l: Locals): Step
+{
+    match x {
+        tree.Signature(_, effects, given, returns) ↦
+            let xs: Seq[tree.Tree] ≔ typesIn(effects ++ given)
+            let Conditions(out) ≔ inputConditions(c, xs, l, [])?
+            conditionsFrom(c, typesIn(returns), l, out)
+        _ ↦ Conditions([])
+    }
+}
+
+// l はすべての仮引数を持つ。それぞれの型からは、それより前の仮引数だけが見える。
+fn inputConditions(c: Context, xs: Seq[tree.Tree], l: Locals, out: Seq[typed.Promise]): Step
+{
+    let out: Seq[typed.Promise] ≔ fold (out: Seq[typed.Promise] ≔ out) (i ∈ indices(xs)) {
+        let all: ℕ ≔ ∑(k ∈ indices(xs)) 1
+        let later: ℕ ≔ if all ≥ i then all − i else 0
+        let Conditions(more) ≔ conditionsIn(c, xs[i], earlier(l, later), out)?
+        more
+    }
+    Conditions(out)
+}
+
+fn earlier(l: Locals, n: ℕ): Locals
+{
+    let bindings: ℕ ≔ ∑(i ∈ indices(l.env.bindings)) 1
+    let shapes: ℕ ≔ ∑(i ∈ indices(l.shapes)) 1
+    Locals {
+        env ≔ scope.Env { bindings ≔ [l.env.bindings[i] | i ∈ indices(l.env.bindings) ∧ i + n < bindings], next ≔ if l.env.next ≥ n then l.env.next − n else 0 }
+        shapes ≔ [l.shapes[i] | i ∈ indices(l.shapes) ∧ i + n < shapes]
+    }
+}
+
+fn typesIn(xs: Seq[tree.Tree]): Seq[tree.Tree]
+≔ seqs.map(xs, x ↦ typeIn(x))
+
+fn typeIn(x: tree.Tree): tree.Tree
+{
+    match x {
+        tree.Typed(_, ty) ↦ ty
+        tree.Gives(ty, _, _) ↦ ty
+        _ ↦ x
+    }
+}
+
+// 操作の名前 Io!put の、! より前
+fn receiverName(name: Text, out: Text): Text
+{
+    fold (out: Text ≔ out) (i ∈ indices(name)) {
+        if name[i] = "!"[0] then ret out
+        else out ++ [name[i]]
+    }
+}
+
+fn inClause(c: Context, clause: Text): Context
+{
+    c with { clause ≔ clause }
+}
+
+fn clausesFrom(c: Context, xs: Seq[tree.Tree], l: Locals, out: Seq[typed.Clause]): Step
+{
+    let out: Seq[typed.Clause] ≔ fold (out: Seq[typed.Clause] ≔ out) (i ∈ indices(xs)) {
+        let Clauses(more) ≔ clause(c, xs[i], l, out)?
+        more
+    }
+    Clauses(out)
+}
+
+fn clause(c: Context, x: tree.Tree, l: Locals, out: Seq[typed.Clause]): Step
+{
+    match x {
+        tree.Clause(name, y) ↦
+            if name.spelling = "trace" then
+                if 0 ∉ indices(c.returned) then wrong(c, names.WrongKind, "trace", name.start)
+                else
+                    let One(z, st) ≔ given(inClause(c, "trace"), y, l, begin(), c.returned[0], false)?
+                    let Finished(v) ≔ finish(c, z, st)?
+                    Clauses(out ++ [typed.Clause { at ≔ name.start, kind ≔ "trace", condition ≔ v }])
+            else
+                let Finished(z) ≔ truth(inClause(c, name.spelling), y, l)?
+                Clauses(out ++ [typed.Clause { at ≔ name.start, kind ≔ name.spelling, condition ≔ z }])
+        _ ↦ wrong(c, names.WrongKind, "", place(c, x))
+    }
+}
+
+// 選んだ宣言。引数の中の呼び出しが先に来る。
+
+fn selections(routines: Seq[Routine], out: Seq[Selection]): Seq[Selection]
+{
+    fold (out: Seq[Selection] ≔ out) (i ∈ indices(routines)) {
+        let x: Routine ≔ routines[i]
+        let file: Text ≔ x.about.at.file
+        let more: Seq[Selection] ≔ selectionsIn(file, conditionsOf(x.clauses), 0, out)
+        selectionsIn(file, x.body, 0, more)
+    }
+}
+
+fn conditionsOf(xs: Seq[typed.Clause]): Seq[typed.Expr]
+≔ seqs.map(xs, x ↦ x.condition)
+
+fn selectionsIn(file: Text, xs: Seq[typed.Expr], i: ℕ, out: Seq[Selection]): Seq[Selection]
+{
+    if i ∉ indices(xs) then out
+    else selectionsIn(file, xs, i + 1, selection(file, xs[i], selectionsIn(file, xs[i].evidence, 0, selectionsIn(file, xs[i].parts, 0, out))))
+}
+
+fn selection(file: Text, x: typed.Expr, out: Seq[Selection]): Seq[Selection]
+{
+    match x.kind {
+        typed.CallOf(target) ↦ out ++ [Selection { at ≔ names.Place { file ≔ file, at ≔ x.at }, target ≔ target }]
+        typed.Performs(target, _) ↦ out ++ [Selection { at ≔ names.Place { file ≔ file, at ≔ x.at }, target ≔ target }]
+        typed.Applies(target) ↦ out ++ [Selection { at ≔ names.Place { file ≔ file, at ≔ x.at }, target ≔ target }]
+        _ ↦ out
+    }
+}
