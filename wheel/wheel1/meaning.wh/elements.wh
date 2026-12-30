@@ -75,7 +75,11 @@ fn gather(given: Context, kind: Text, s: Got, exprs: Seq[typed.Expr], ty: names.
         let split: facts.Formula ≔ if kind = "∀" ∧ checked ≠ facts.Always(true) ∧ c.depth = 0 ∧ holdsOnParts(c, s, item, exprs, p) then facts.Always(true)
             else if kind = "∃" ∧ ¬isDecided(checked) ∧ c.depth < 2 ∧ hasWitness(c, item, exprs, s.value, p) then facts.Always(true)
             else checked
-        condition(extra, split, code.Variable(q.numbers))
+        let each: Seq[Item] ≔ if isDecided(split) ∨ c.depth > 1 then [] else writtenItems(extra.known, s.value)
+        match overWritten(c, kind, item, exprs, each, extra) {
+            Holds(y, u) ↦ condition(u, y, code.Variable(q.numbers))
+            _ ↦ condition(extra, split, code.Variable(q.numbers))
+        }
     else
         let extra: Path ≔ if kind = "∑" ∧ c.static then counted(s.value, t) else t
         let whole: Path ≔ if kind = "∑" ∧ t.known.thorough ∧ 0 ∈ indices(exprs) then totalKnown(c, exprs[0], s.value, w.value, extra) else extra
@@ -86,6 +90,36 @@ fn gather(given: Context, kind: Text, s: Got, exprs: Seq[typed.Expr], ty: names.
         let sized: Path ≔ if kind = "filter" ∧ 0 ∈ indices(ys) then sizeKnown(inner, ys[0].formula, s.value, v.value, learned) else learned
         let parted: Path ≔ if kind ∈ {"∑", "∏"} ∧ 0 ∈ indices(ys) then totalParted(c, made, ty, v.value, sized) else sized
         One(plainGot(ty, v.value, code.Variable(q.numbers)), parted)
+}
+
+// 量化の範囲に書いた要素。列の位置か、集合の要素の値
+type Item ≔ At(ℕ) | Member(ℕ)
+
+// 書いた列の位置か、書いた集合の要素。書いたものでないか、数が多ければ空
+fn writtenItems(f: facts.Facts, s: ℕ): Seq[Item]
+{
+    let row: Seq[ℕ] ≔ facts.partsOf(f, s, facts.IndicesOf) or []
+    let items: Seq[Item] ≔ if 0 ∈ indices(row) then [At(i) | i ∈ indices(facts.partsOf(f, row[0], facts.ListOf) or [])]
+        else seqs.map(facts.partsOf(f, s, facts.SetOf) or [], v ↦ Member(v))
+    if 8 ∈ indices(items) then [] else items
+}
+
+// 書いた要素についての量化。要素ごとの条件を、∀ なら ∧ で、∃ なら ∨ でつなぐ。
+fn overWritten(c: Context, kind: Text, item: names.Term, exprs: Seq[typed.Expr], items: Seq[Item], p: Path): Step
+{
+    fn go(i: ℕ, out: facts.Formula, p: Path): Step
+    {
+        if i ∉ indices(items) then Holds(out, p)
+        else
+            let v: facts.Valued ≔ match items[i] {
+                At(k) ↦ facts.constant(p.known, facts.integer(k))
+                Member(x) ↦ facts.Valued { value ≔ x, facts ≔ p.known }
+            }
+            let Many(ys, q) ≔ evals(withLocals(c with { plain ≔ true }, [plainGot(item, v.value, code.Truth(false))]), exprs, enter(knowing(p, v.facts), facts.Always(true)), [])?
+            if 0 ∉ indices(ys) then unsupported(c, "this body", c.routine.about.at.at)
+            else go(i + 1, if kind = "∀" then facts.both(out, ys[0].formula) else facts.either(out, ys[0].formula), left(p, q))
+    }
+    if 0 ∉ indices(items) then Proven(false, p) else go(0, facts.Always(kind = "∀"), p)
 }
 
 // 任意の要素 inner が条件 y を満たすなら、絞っても要素の数は変わらない。どの要素も満たさないなら 0 個になる。

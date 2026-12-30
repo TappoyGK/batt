@@ -564,6 +564,7 @@ type After ≔ Binds(Context, Seq[typed.Expr], ℕ) | Chooses(Context, typed.Exp
     | Repeats(Context, Folding, Rounds, ℕ, Seq[ℤ])    // 反復の一段が終わったところ。段の番号と、決まっていれば段の数
 
 // 証明の中で計算する、関数の本体の出口。? と途中の ret、fail は、onward を捨ててこの出口になる。
+// ty は、いつもこの出口の型。途中の条件や束縛の型ではない。
 fn bodyExit(c: Context, ty: names.Term, xs: Seq[typed.Expr], i: ℕ, onward: Seq[After], p: Path): Step
 {
     if i ∉ indices(xs) then unsupported(c, "this body in a proof", c.routine.about.at.at)
@@ -621,11 +622,11 @@ fn exitThrough(c: Context, ty: names.Term, x: typed.Expr, onward: Seq[After], p:
         let One(y, q) ≔ eval(c, x, p)?
         arriveWith(c, ty, y, [], onward, x.at, q)
     else match x.kind {
-        typed.Choose ↦ exitThrough(c, part(x, 0).ty, part(x, 0), [Chooses(c, x)] ++ onward, p)
-        typed.MatchOf(_) ↦ exitThrough(c, part(x, 0).ty, part(x, 0), [Chooses(c, x)] ++ onward, p)
-        typed.ChooseValue(_) ↦ exitThrough(c, part(x, 0).ty, part(x, 0), [Chooses(c, x)] ++ onward, p)
-        typed.OrElse ↦ exitThrough(c, part(x, 0).ty, part(x, 0), [Chooses(c, x)] ++ onward, p)
-        typed.Converts(_, _) ↦ exitThrough(c, part(x, 0).ty, part(x, 0), [Chooses(c, x)] ++ onward, p)
+        typed.Choose ↦ exitThrough(c, ty, part(x, 0), [Chooses(c, x)] ++ onward, p)
+        typed.MatchOf(_) ↦ exitThrough(c, ty, part(x, 0), [Chooses(c, x)] ++ onward, p)
+        typed.ChooseValue(_) ↦ exitThrough(c, ty, part(x, 0), [Chooses(c, x)] ++ onward, p)
+        typed.OrElse ↦ exitThrough(c, ty, part(x, 0), [Chooses(c, x)] ++ onward, p)
+        typed.Converts(_, _) ↦ exitThrough(c, ty, part(x, 0), [Chooses(c, x)] ++ onward, p)
         _ ↦
             // 値を渡すと示せる呼び出しは、その値を使う。
             let plain: Step ≔ if x.absent then unsupported(c, "this call", x.at) else eval(c, x, p)
@@ -662,14 +663,14 @@ fn arriveWith(c: Context, ty: names.Term, v: Got, from: Seq[Asked], onward: Seq[
                 else
                     let first: Step ≔ exitWith(c, ty, [v], fails, assume(p, there))
                     let q: Path ≔ otherwise(first, p, known.known, facts.negation(there))
-                    bothExits(c, ty, there, first, exitWith(c, ty, [], fails, q), p)
+                    bothExits(c, ty, there, first, exitWith(c, ty, [], fails, q), known)
             Binds(d, xs, i) ↦
                 if ¬open ∨ shows(known, there) then bindArrived(d, ty, v, from, xs, i, rest, at, p)
                 else if shows(known, facts.negation(there)) then Called(from[0], known)
                 else
                     let first: Step ≔ bindArrived(d, ty, v, from, xs, i, rest, at, enter(p, there))
                     let q: Path ≔ otherwise(first, p, known.known, facts.negation(there))
-                    bothExits(c, ty, there, first, Called(from[0], q), p)
+                    bothExits(c, ty, there, first, Called(from[0], q), known)
             Repeats(d, f, r, k, sizes) ↦
                 if ¬open ∨ shows(known, there) then stepArrived(d, ty, f, r, v, k, sizes, rest, p)
                 else unsupported(c, "this body in a proof", at)
@@ -681,7 +682,7 @@ fn arriveWith(c: Context, ty: names.Term, v: Got, from: Seq[Asked], onward: Seq[
                     else
                         let first: Step ≔ chooseArrived(d, ty, x, v, from, 0, rest, enter(p, there))
                         let q: Path ≔ otherwise(first, p, known.known, facts.negation(there))
-                        bothExits(c, ty, there, first, goneArrived(d, ty, x, rest, q), p)
+                        bothExits(c, ty, there, first, goneArrived(d, ty, x, rest, q), known)
             }
         }
 }
@@ -765,7 +766,7 @@ fn convertArrived(c: Context, ty: names.Term, v: Got, from: Seq[Asked], onward: 
         else
             let first: Step ≔ arrive(c, ty, settled(from[0], not), onward, at, enter(p, not))
             let q: Path ≔ otherwise(first, p, start.known, fault)
-            bothExits(c, ty, not, first, failing(c, ty, q), p)
+            bothExits(c, ty, not, first, failing(c, ty, q), start)
 }
 
 // 値の有無も中身も分からない失敗
@@ -789,13 +790,13 @@ fn otherwise(first: Step, p: Path, known: facts.Facts, not: facts.Formula): Path
     }
 }
 
-// 二つの経路の出口を合わせる。
+// 二つの経路の出口を合わせる。p は、分かれる前の経路。値の有無で分かれるなら、値があるとはまだ仮定していない経路。
 fn bothExits(c: Context, ty: names.Term, here: facts.Formula, first: Step, second: Step, p: Path): Step
 {
     match (first, second) {
         (Called(a, one), Called(b, two)) ↦
-            if one.known.impossible then Called(b, two)
-            else if two.known.impossible then Called(a, resumed(one, two))
+            if one.known.impossible ∧ ¬mayLack(a) then Called(b, two)
+            else if two.known.impossible ∧ ¬mayLack(b) then Called(a, resumed(one, two))
             else
                 let not: facts.Formula ≔ facts.negation(here)
                 let Called(y, q) ≔ pickedExit(c, ty, code.Truth(true), here, not, a, one, b, two, left(p, one))?
@@ -807,6 +808,10 @@ fn bothExits(c: Context, ty: names.Term, here: facts.Formula, first: Step, secon
         _ ↦ first
     }
 }
+
+// 値を渡さずに終わることがあるか。値を渡せない経路でも、不在では終わるかもしれない。
+fn mayLack(x: Asked): Bool
+≔ x.optional ∧ ¬x.absent.known.impossible
 
 fn sameExit(y: Asked, a: Asked): facts.Formula
 ≔ facts.both(facts.Same(y.exit.has, a.exit.has, true, true),

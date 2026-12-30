@@ -437,7 +437,7 @@ fn bodyValue(c: Context, xs: Seq[typed.Expr], i: ℕ, at: source.Pos, p: Path): 
 {
     // 本体の出口の型
     fn lastOf(i: ℕ): names.Term
-    ≔ if i ∉ indices(xs) then names.Untyped else if i + 1 ∈ indices(xs) then lastOf(i + 1) else xs[i].ty
+    ≔ if i ∉ indices(xs) then names.Untyped else if i + 1 ∈ indices(xs) then lastOf(i + 1) else shapeOf(c, xs[i].ty)
     if i = 0 ∧ leavesFrom(c, xs) then
         let Called(y, q) ≔ bodyExit(c, lastOf(0), xs, 0, [], p)?
         if isStopping(c) then truth(q, true, code.Truth(true))

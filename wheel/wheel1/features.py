@@ -167,6 +167,10 @@ TURN = "fn(j: port.Io; k: ℤ): ℤ !{j!get}"
 PICKED = "impl fn one(io: port.Io; n: ℤ): ℤ !{io!get} ≔ io!get(n)\nimpl fn two(io: port.Io; n: ℤ): ℤ !{io!get} ≔ io!get(n + 1)\n"
 
 
+FALLS = "fn h(n: ℕ): ℕ\n    failed ⇔ n = 0\n≔ if n = 0 then fail 1 else n\n"
+LACKS = "fn h(n: ℕ): ℕ or none\n    failed ⇔ false\n≔ if n > 0 then n else none\n"
+
+
 def proof(text, want="accept"):
     """公開しない関数と証明だけのモジュール。"""
     return {"m.spec.wh": "", "m.wh": text + "{ auto }\n"}, (), want
@@ -799,6 +803,24 @@ FEATURES = [
         proof("proof p(xs: Seq[ℕ], n: ℕ)\n    pre ∃k ∈ indices(xs). xs[k] = n\n    post ∃k ∈ indices(xs ++ [0]). (xs ++ [0])[k] = n\n"),
         proof("proof p(h: fn(x: ℕ): ℕ failed ⇔ false, n: ℕ)\n    pre ∀x ∈ ℕ. h(x)↓\n    post h(n)↓\n"),
         proof("proof p(h: fn(x: ℕ): ℕ failed ⇔ false, n: ℕ)\n    pre ∀x ∈ ℕ. h(x)↓\n    post h(n) ≥ 0\n", "reject")]),
+    # 証明で値として使う呼び出しは、正常に値を渡さなければならない。渡さない枝の条件を、消してはならない。
+    ("08§3", "証明の中の、失敗や不在のあり得る呼び出し", [
+        induction(FALLS + "proof p(n: ℕ)\n    post n > 0\n", "    assert h(n) ≥ 0\n", "reject"),
+        induction(FALLS + "proof p(n: ℕ)\n    pre n > 0\n    post h(n) = n\n", "    auto\n"),
+        proof(LACKS + "proof p(n: ℕ)\n    post (h(n) or 5) = (if n > 0 then n else 5)\n"),
+        proof(LACKS + "proof p(n: ℕ)\n    post (h(n) or 5) = n\n", "reject"),
+        induction(LACKS + "proof p(n: ℕ)\n    post n > 0\n", "    assert (h(n) or 5) ≥ 0\n", "reject"),
+        induction(LACKS.replace("then n else", "then none else") + "proof p(n: ℕ)\n    post n = 0\n", "    assert (h(n) or 5) = 5\n", "reject")]),
+    ("08§5", "書いた列、集合、写像の要素についての量化", [
+        f("n: ℕ", "Seq[ℕ]", "[n, n + 1, n + 2]", contract=FAILS + "; post ∀i ∈ indices(result). result[i] = n + i; post ∀i, j ∈ indices(result). i < j ⇒ result[i] < result[j]"),
+        f("n: ℕ", "Seq[ℕ]", "[n + 1, n]", contract=FAILS + "; post ∀i ∈ indices(result). result[i] > 0", want="reject"),
+        f("n: ℕ", "Seq[ℕ]", "[n, n + 1]", contract=FAILS + "; post ∃i ∈ indices(result). result[i] > n"),
+        f("n: ℕ", "Seq[ℕ]", "[n, n + 1]", contract=FAILS + "; post ∃i ∈ indices(result). result[i] > n + 1", want="reject"),
+        f("n: ℕ", "Set[ℕ]", "{n + 1, n}", contract=FAILS + "; post ∀x ∈ result. x > 0", want="reject"),
+        f("n: ℕ", "ℕ ⇀ ℕ", "{1 ↦ n + 1, 2 ↦ n}", contract=FAILS + "; post ∀k ∈ dom(result). result[k] > 0", want="reject")]),
+    ("08§2", "created で、返す個体がどれも新しいと約束する", [
+        f("", "Seq[P]", "{\n    let a: P ≔ fresh P\n    let b: P ≔ fresh P\n    [a, b]\n}", types="entity P\n", limit=" !{fresh P}", contract=FAILS + "; post ∀i ∈ indices(result). created(result[i]); post result[0] ≠ result[1]"),
+        f("p: P", "Seq[P]", "{\n    let a: P ≔ fresh P\n    [a, p]\n}", types="entity P\n", limit=" !{fresh P}", contract=FAILS + "; post ∀i ∈ indices(result). created(result[i])", want="reject")]),
     # 13 章は、積の展開を必須の判定に含めない。証明では手順が要り、通常の契約では検査を省くのに使ってよい。
     ("08§5", "自動証明の規則の外にある根拠", [
         proof("proof p(x: ℤ)\n    post x × x ≥ 0\n", "reject"),

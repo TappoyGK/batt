@@ -343,10 +343,10 @@ fn partedFrom(c: Context, x: typed.Expr, d: Got, first: Step, one: Path, other: 
     }
 }
 
-// 合流するときに、選んだ枝も覚えるか。if の枝は、いつも覚える。
+// 合流するときに、選んだ枝も覚えるか。if の枝は、いつも覚える。証明の中の or では、値と代わりの値のどちらかも覚える。
 // 取引の状態の契約、停止、trace の検査では、match の枝も覚える。呼び出しの契約を仮定するときは、ケースが分かった所で枝を調べ直すので要らない。
 fn remembersCase(c: Context, x: typed.Expr, other: Other, p: Path): Bool
-≔ isBody(other) ∨ (¬c.plain ∧ x.ty = names.Word("Bool")) ∨ p.watch ≠ Unwatched ∨ (c.routine.stopping ≠ ∅ ∧ c.mode ≠ Assuming) ∨ p.known.thorough ∨ 0 ∈ indices(c.routine.traces)
+≔ isBody(other) ∨ (c.static ∧ isAlternative(other)) ∨ (¬c.plain ∧ x.ty = names.Word("Bool")) ∨ p.watch ≠ Unwatched ∨ (c.routine.stopping ≠ ∅ ∧ c.mode ≠ Assuming) ∨ p.known.thorough ∨ 0 ∈ indices(c.routine.traces)
 
 // other の手前の枝に進む条件と、進まない条件。match の枝なら、分けた値がその枝のケースの値であること。one は、その枝の終わり
 fn takenAs(other: Other, test: facts.Formula, not: facts.Formula, one: Path, p: Path): Step
@@ -460,6 +460,13 @@ fn typesHeld(c: Context, x: Got, branch: Path, p: Path): Step
 fn sameAs(x: Got, y: Got): facts.Formula
 {
     if x.ty = names.Word("Bool") then facts.iff(facts.Is(x.value, true), y.formula) else facts.Same(x.value, y.value, true, isNumber(x.ty))
+}
+
+// or の右辺か
+fn isAlternative(x: Other): Bool
+≔ match x {
+    Whole(_) ↦ true
+    _ ↦ false
 }
 
 fn isBody(x: Other): Bool
@@ -583,10 +590,12 @@ fn pickedExit(c: Context, ty: names.Term, test: code.Value, here: facts.Formula,
     let e: Exit ≔ Exit { id ≔ s.numbers, period ≔ ownPeriod(c), has ≔ has.value, fails ≔ fails.value, given ≔ plainGot(ty, v.value, code.ExitValue(s.numbers)), states ≔ [], terms ≔ [] }
     let t: Path ≔ marked(does(knowing(s, v.facts), code.Pick(slot, test, code.Side { steps ≔ first.steps, value ≔ code.ExitWhole(a.exit.id) },
         code.Side { steps ≔ second.steps, value ≔ code.ExitWhole(b.exit.id) })), s.reached, s.asked)
+    // 値がなかった経路には、値の型や範囲を持ち込まない。どれも、値があるときにだけ成り立つ。
+    let gone: Path ≔ knowingOnly(t, facts.opaque(fails.facts).facts)
     // 値があるときは、どちらの枝の値かも覚える。
     let Next(u) ≔ oneOfBranches(c, e.given, Side { given ≔ a.exit.given, here ≔ here, path ≔ first }, Side { given ≔ b.exit.given, here ≔ not, path ≔ second }, r,
         knowing(t, facts.unite(t.known, e.has, yes.value)))?
-    Called(asking(c, e, optional, a.never ∧ b.never, t), u)
+    Called(asking(c, e, optional, a.never ∧ b.never, gone), u)
 }
 
 // 値がなくても失敗ではないこと
