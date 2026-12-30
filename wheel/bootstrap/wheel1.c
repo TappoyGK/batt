@@ -38489,8 +38489,8 @@ WH_FILES(377, 8)
 [[maybe_unused]] static inline wh_exit_3 f466([[maybe_unused]] wh_t3 v1, [[maybe_unused]] wh_t3 v2); // emit.joined
 [[maybe_unused]] static inline wh_exit_bool f467([[maybe_unused]] wh_t0 v5, [[maybe_unused]] wh_t0 v7); // emit.joined
 [[maybe_unused]] static inline wh_exit_3 f468([[maybe_unused]] wh_t3 v4, [[maybe_unused]] wh_t0 v5); // emit.joined
-[[maybe_unused]] static inline wh_exit_1 f469([[maybe_unused]] wh_t212 v1, [[maybe_unused]] wh_t94 v2, [[maybe_unused]] wh_t1 v3); // emit.functionsFrom
-[[maybe_unused]] static inline wh_exit_1 f470([[maybe_unused]] wh_t212 v1, [[maybe_unused]] wh_t1 v5, [[maybe_unused]] wh_int v6, [[maybe_unused]] wh_t95 v7); // emit.functionsFrom
+[[maybe_unused]] static inline wh_exit_1 f469([[maybe_unused]] wh_t212 v1, [[maybe_unused]] wh_t94 v2); // emit.functionsFrom
+[[maybe_unused]] static inline wh_exit_1 f470([[maybe_unused]] wh_t212 v1, [[maybe_unused]] wh_t1 v4, [[maybe_unused]] wh_int v5, [[maybe_unused]] wh_t95 v6); // emit.functionsFrom
 [[maybe_unused]] static inline wh_exit_212 f471([[maybe_unused]] wh_t212 v1, [[maybe_unused]] wh_t1 v2); // emit.labelled
 [[maybe_unused]] static inline wh_exit_212 f472([[maybe_unused]] wh_t212 v1, [[maybe_unused]] wh_t225 v2); // emit.placedIn
 [[maybe_unused]] static inline wh_exit_212 f473([[maybe_unused]] wh_t212 v1); // emit.fromOutside
@@ -75300,44 +75300,38 @@ static wh_exit_12 wh_apply_1451([[maybe_unused]] const void *env, [[maybe_unused
     }
 }
 
-[[maybe_unused]] static inline wh_exit_1 f469([[maybe_unused]] wh_t212 v1, [[maybe_unused]] wh_t94 v2, [[maybe_unused]] wh_t1 v3) {
+[[maybe_unused]] static inline wh_exit_1 f469([[maybe_unused]] wh_t212 v1, [[maybe_unused]] wh_t94 v2) {
     [[maybe_unused]] wh_start wh_from = wh_mark();
-    const wh_kept_148 kept4 = { .env = {}, v1 };
-    [[maybe_unused]] wh_t247 v4 = { (void (*)(void))wh_apply_148, &kept4 };
-    [[maybe_unused]] wh_exit_1 e19 = f4726(v2, v3, v4);
-    return e19;
+    const wh_kept_148 kept3 = { .env = {}, v1 };
+    [[maybe_unused]] wh_t247 v3 = { (void (*)(void))wh_apply_148, &kept3 };
+    [[maybe_unused]] wh_exit_1 e20 = f4726(v2, (wh_t1){ .len = 0 }, v3);
+    return e20;
 }
 
-[[maybe_unused]] static inline wh_exit_1 f470([[maybe_unused]] wh_t212 v1, [[maybe_unused]] wh_t1 v5, [[maybe_unused]] wh_int v6, [[maybe_unused]] wh_t95 v7) {
+[[maybe_unused]] static inline wh_exit_1 f470([[maybe_unused]] wh_t212 v1, [[maybe_unused]] wh_t1 v4, [[maybe_unused]] wh_int v5, [[maybe_unused]] wh_t95 v6) {
     [[maybe_unused]] wh_start wh_from = wh_mark();
-    [[maybe_unused]] wh_t212 v8 = (wh_t212){ v1.p0, v1.p1, v7.p7, (wh_t1){ .len = 0 }, v1.p4, v1.p5, false, false, false, (wh_t9){ .len = 0 }, (wh_t225){ .len = 0 }, v1.p11, v1.p12, v1.p13, v1.p14, v1.p15, v1.p16, v1.p17, v1.p18 };
-    [[maybe_unused]] wh_exit_8 e9 = f446(v1.p0, v7.p11);
-    [[maybe_unused]] wh_t8 v10 = e9.value;
-    [[maybe_unused]] wh_t212 v11 = (wh_t212){ v8.p0, v8.p1, v8.p2, v8.p3, v8.p4, v8.p5, v8.p6, v8.p7, v8.p8, v8.p9, v8.p10, v10, v8.p12, v8.p13, v8.p14, v8.p15, v8.p16, v8.p17, v8.p18 };
-    WH_CLEAR(WH_MOVED(212, v8) WH_MOVED(212, v11) );
-    [[maybe_unused]] wh_exit_1 e12 = f485(v11, v7, v7.p11, v6, (wh_t1){ .len = 0 }, v5);
-    [[maybe_unused]] wh_t1 v13 = e12.value;
-    if (wh_is_index(wh_small(0), v7.p12.len)) {
-        WH_CLEAR(WH_MOVED(212, v8) WH_MOVED(1, v13) );
-        [[maybe_unused]] wh_exit_8 e14 = f446(v1.p0, v7.p12.items[wh_small(0).small].p1);
-        [[maybe_unused]] wh_t8 v15 = e14.value;
-        [[maybe_unused]] wh_t212 v16 = (wh_t212){ v8.p0, v8.p1, v8.p2, v8.p3, v8.p4, v8.p5, v8.p6, v8.p7, v8.p8, v8.p9, v8.p10, v15, v8.p12, v8.p13, v8.p14, v8.p15, v8.p16, v8.p17, v8.p18 };
-        if (wh_is_full(wh_from)) {
-            wh_t212 a0 = v16;
-            wh_t95 a1 = v7;
-            wh_t13 a2 = v7.p12.items[wh_small(0).small].p1;
-            wh_int a3 = v6;
-            wh_t1 a4 = wh_text_510;
-            wh_t1 a5 = v13;
-            wh_open(wh_from); wh_move_212(&a0); wh_move_95(&a1); wh_move_13(&a2); wh_move_int(&a3); wh_move_1(&a4); wh_move_1(&a5); wh_close();
-            return f485(a0, a1, a2, a3, a4, a5);
-        }
-        [[maybe_unused]] wh_exit_1 e17 = f485(v16, v7, v7.p12.items[wh_small(0).small].p1, v6, wh_text_510, v13);
-        return e17;
+    [[maybe_unused]] wh_t212 v7 = (wh_t212){ v1.p0, v1.p1, v6.p7, (wh_t1){ .len = 0 }, v1.p4, v1.p5, false, false, false, (wh_t9){ .len = 0 }, (wh_t225){ .len = 0 }, v1.p11, v1.p12, v1.p13, v1.p14, v1.p15, v1.p16, v1.p17, v1.p18 };
+    [[maybe_unused]] wh_exit_8 e8 = f446(v1.p0, v6.p11);
+    [[maybe_unused]] wh_t8 v9 = e8.value;
+    [[maybe_unused]] wh_t212 v10 = (wh_t212){ v7.p0, v7.p1, v7.p2, v7.p3, v7.p4, v7.p5, v7.p6, v7.p7, v7.p8, v7.p9, v7.p10, v9, v7.p12, v7.p13, v7.p14, v7.p15, v7.p16, v7.p17, v7.p18 };
+    WH_CLEAR(WH_MOVED(212, v7) WH_MOVED(212, v10) );
+    [[maybe_unused]] wh_exit_1 e11 = f485(v10, v6, v6.p11, v5, (wh_t1){ .len = 0 }, (wh_t1){ .len = 0 });
+    [[maybe_unused]] wh_t1 v12 = e11.value;
+    [[maybe_unused]] wh_t1 v18;
+    if (wh_is_index(wh_small(0), v6.p12.len)) {
+        WH_CLEAR(WH_MOVED(212, v7) WH_MOVED(1, v12) );
+        [[maybe_unused]] wh_exit_8 e13 = f446(v1.p0, v6.p12.items[wh_small(0).small].p1);
+        [[maybe_unused]] wh_t8 v14 = e13.value;
+        [[maybe_unused]] wh_t212 v15 = (wh_t212){ v7.p0, v7.p1, v7.p2, v7.p3, v7.p4, v7.p5, v7.p6, v7.p7, v7.p8, v7.p9, v7.p10, v14, v7.p12, v7.p13, v7.p14, v7.p15, v7.p16, v7.p17, v7.p18 };
+        WH_CLEAR(WH_MOVED(1, v12) WH_MOVED(212, v15) );
+        [[maybe_unused]] wh_exit_1 e16 = f485(v15, v6, v6.p12.items[wh_small(0).small].p1, v5, wh_text_510, v12);
+        [[maybe_unused]] wh_t1 v17 = e16.value;
+        v18 = v17;
     } else {
-        wh_exit_1 e18 = { .failed = false, .defined = true, .value = v13 };
-        WH_GIVE(e18, 1);
+        v18 = v12;
     }
+    wh_exit_1 e19 = { .failed = false, .defined = true, .value = wh_join_1(v4, v18) };
+    WH_GIVE(e19, 1);
 }
 
 [[maybe_unused]] static inline wh_exit_212 f471([[maybe_unused]] wh_t212 v1, [[maybe_unused]] wh_t1 v2) {
@@ -78858,46 +78852,43 @@ static wh_exit_12 wh_apply_1451([[maybe_unused]] const void *env, [[maybe_unused
 
 [[maybe_unused]] static inline wh_exit_1 f602([[maybe_unused]] wh_t212 v1, [[maybe_unused]] wh_t94 v2, [[maybe_unused]] wh_t94 v3, [[maybe_unused]] wh_t96 v4, [[maybe_unused]] wh_t1 v5) {
     [[maybe_unused]] wh_start wh_from = wh_mark();
-    [[maybe_unused]] wh_exit_1 e6 = f492(v1, v5);
+    [[maybe_unused]] wh_exit_1 e6 = f492(v1, (wh_t1){ .len = 0 });
     [[maybe_unused]] wh_t1 v7 = e6.value;
     WH_CLEAR(WH_MOVED(1, v7) );
     [[maybe_unused]] wh_exit_1 e8 = f359(v1, v7);
     [[maybe_unused]] wh_t1 v9 = e8.value;
     WH_CLEAR(WH_MOVED(1, v9) );
-    [[maybe_unused]] wh_exit_1 e10 = f769(v1, v9);
+    [[maybe_unused]] wh_exit_1 e10 = f769(v1, (wh_t1){ .len = 0 });
     [[maybe_unused]] wh_t1 v11 = e10.value;
-    WH_CLEAR(WH_MOVED(1, v11) );
+    WH_CLEAR(WH_MOVED(1, v9) WH_MOVED(1, v11) );
     [[maybe_unused]] wh_exit_1 e12 = f775(v1, v11);
     [[maybe_unused]] wh_t1 v13 = e12.value;
-    WH_CLEAR(WH_MOVED(1, v13) );
+    WH_CLEAR(WH_MOVED(1, v9) WH_MOVED(1, v13) );
     [[maybe_unused]] wh_exit_1 e14 = f788(v1, v13);
     [[maybe_unused]] wh_t1 v15 = e14.value;
-    WH_CLEAR(WH_MOVED(1, v15) );
-    [[maybe_unused]] wh_exit_1 e16 = f443(v1, v2, v15);
+    WH_CLEAR(WH_MOVED(1, v9) WH_MOVED(1, v15) );
+    [[maybe_unused]] wh_exit_1 e16 = f443(v1, v2, (wh_t1){ .len = 0 });
     [[maybe_unused]] wh_t1 v17 = e16.value;
-    WH_CLEAR(WH_MOVED(1, v17) );
+    WH_CLEAR(WH_MOVED(1, v9) WH_MOVED(1, v15) WH_MOVED(1, v17) );
     [[maybe_unused]] wh_exit_1 e18 = f832(v1, v2, v17);
     [[maybe_unused]] wh_t1 v19 = e18.value;
-    WH_CLEAR(WH_MOVED(1, v19) );
-    [[maybe_unused]] wh_exit_1 e20 = f469(v1, v3, v19);
+    WH_CLEAR(WH_MOVED(1, v9) WH_MOVED(1, v15) WH_MOVED(1, v19) );
+    [[maybe_unused]] wh_exit_1 e20 = f469(v1, v3);
     [[maybe_unused]] wh_t1 v21 = e20.value;
-    WH_CLEAR(WH_MOVED(1, v21) );
-    [[maybe_unused]] wh_exit_1 e22 = f780(v1, v21);
+    WH_CLEAR(WH_MOVED(1, v9) WH_MOVED(1, v15) WH_MOVED(1, v19) WH_MOVED(1, v21) );
+    [[maybe_unused]] wh_exit_1 e22 = f780(v1, (wh_t1){ .len = 0 });
     [[maybe_unused]] wh_t1 v23 = e22.value;
-    WH_CLEAR(WH_MOVED(1, v23) );
+    WH_CLEAR(WH_MOVED(1, v9) WH_MOVED(1, v15) WH_MOVED(1, v19) WH_MOVED(1, v21) WH_MOVED(1, v23) );
     [[maybe_unused]] wh_exit_1 e24 = f383(v1, v23);
     [[maybe_unused]] wh_t1 v25 = e24.value;
-    WH_CLEAR(WH_MOVED(1, v25) );
+    WH_CLEAR(WH_MOVED(1, v9) WH_MOVED(1, v15) WH_MOVED(1, v19) WH_MOVED(1, v21) WH_MOVED(1, v25) );
     [[maybe_unused]] wh_exit_1 e26 = f386(v1, v3, v4, v25);
     [[maybe_unused]] wh_t1 v27 = e26.value;
-    if (wh_is_full(wh_from)) {
-        wh_t94 a0 = v3;
-        wh_t1 a1 = v27;
-        wh_open(wh_from); wh_move_94(&a0); wh_move_1(&a1); wh_close();
-        return f804(a0, a1);
-    }
+    WH_CLEAR(WH_MOVED(1, v9) WH_MOVED(1, v15) WH_MOVED(1, v19) WH_MOVED(1, v21) WH_MOVED(1, v27) );
     [[maybe_unused]] wh_exit_1 e28 = f804(v3, v27);
-    return e28;
+    [[maybe_unused]] wh_t1 v29 = e28.value;
+    wh_exit_1 e30 = { .failed = false, .defined = true, .value = wh_join_1(wh_join_1(wh_join_1(wh_join_1(wh_join_1(v5, v9), v15), v19), v21), v29) };
+    WH_GIVE(e30, 1);
 }
 
 [[maybe_unused]] static inline wh_exit_1 f603([[maybe_unused]] wh_int v1, [[maybe_unused]] wh_t1 v2) {

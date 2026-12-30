@@ -133,12 +133,12 @@ fn holdsFunction(l: layout.Layout, types: Seq[names.Term], i: ℕ): Bool
 fn joined(xs: Seq[names.Term], more: Seq[names.Term]): Seq[names.Term]
 ≔ seqs.reduce(more, xs, (out, x) ↦ if seqs.any(out, y ↦ y = x) then out else out ++ [x])
 
-fn functionsFrom(c: Context, xs: Seq[code.Function], out: Text): Text
+fn functionsFrom(c: Context, xs: Seq[code.Function]): Text
 {
-    seqs.reduceAt(xs, out, (out, i, x) ↦
+    seqs.reduceAt(xs, "", (out, i, x) ↦
         let inner: Context ≔ c with { params ≔ x.params, label ≔ "", outside ≔ false, quick ≔ false, flat ≔ false, tested ≔ [], places ≔ [] }
-        let first: Text ≔ bodyOf(inner with { near ≔ nearIn(c.plan, x.body) }, x, x.body, i, "", out)
-        if 0 ∈ indices(x.owned) then bodyOf(inner with { near ≔ nearIn(c.plan, x.owned[0].body) }, x, x.owned[0].body, i, "own", first) else first
+        let first: Text ≔ bodyOf(inner with { near ≔ nearIn(c.plan, x.body) }, x, x.body, i, "", "")
+        out ++ (if 0 ∈ indices(x.owned) then bodyOf(inner with { near ≔ nearIn(c.plan, x.owned[0].body) }, x, x.owned[0].body, i, "own", first) else first)
     )
 }
 

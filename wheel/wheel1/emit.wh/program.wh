@@ -146,11 +146,13 @@ fn targetOf(xs: Seq[Target], at: names.Place, args: Seq[names.Term]): Text
 // all は functions の後に、本体のない外部の操作を並べたもの。entries は、C から呼ぶ入口の宣言の位置
 fn whole(c: Context, all: Seq[code.Function], functions: Seq[code.Function], entries: Seq[names.Place], out: Text): Text
 {
-    let types: Text ≔ defineTypes(c, declareTypes(c, out))
-    let tests: Text ≔ readers(c, defineTests(c, defineLiterals(c, types)))
-    let heads: Text ≔ headsFrom(c, all, tests)
-    let bodies: Text ≔ entriesFrom(c, functions, entries, derivedFrom(c, subsetsFrom(c, functionsFrom(c, functions, closuresFrom(c, all, heads)))))
-    aliasesFrom(functions, bodies)
+    // 作りかけの全体を渡し続けると、メモリを整理するたびに写すことになる。
+    let types: Text ≔ defineTypes(c, declareTypes(c, ""))
+    let tests: Text ≔ readers(c, defineTests(c, defineLiterals(c, "")))
+    let heads: Text ≔ closuresFrom(c, all, headsFrom(c, all, ""))
+    let bodies: Text ≔ functionsFrom(c, functions)
+    let ends: Text ≔ aliasesFrom(functions, entriesFrom(c, functions, entries, derivedFrom(c, subsetsFrom(c, ""))))
+    out ++ types ++ tests ++ heads ++ bodies ++ ends
 }
 
 // 行
