@@ -103,6 +103,23 @@ impl fn solved(f: Facts, y: ℕ, part: ℕ, g: Facts, x: ℕ): Valued or none {
     rootOf(form, part, g, formOf(g, x))
 }
 
+// 等しいとしている二つの値の片方が part なら、もう片方
+impl fn partners(f: Facts, y: Formula, part: ℕ, g: Facts): Several {
+    fn sidesIn(y: Formula): Seq[Linear]
+    ≔ match y {
+        Same(a, b, _, _) ↦ if find(f, a) = find(f, part) then [formOf(f, b)] else if find(f, b) = find(f, part) then [formOf(f, a)] else []
+        Both(a, b) ↦ sidesIn(a) ++ sidesIn(b)
+        Either(a, b) ↦ sidesIn(a) ++ sidesIn(b)
+        _ ↦ []
+    }
+    seqs.reduce(sidesIn(y), Several { values ≔ [], facts ≔ g }, (out, x) ↦
+        if seqs.any(x.parts, z ↦ z.value ≥ g.count) then out
+        else
+            let v: Valued ≔ ofForm(out.facts, x)
+            Several { values ≔ out.values ++ [v.value], facts ≔ v.facts }
+    )
+}
+
 impl fn roots(f: Facts, y: Formula, part: ℕ, g: Facts, near: Seq[ℕ]): Several {
     fn formsIn(y: Formula): Seq[Linear]
     ≔ match y {
@@ -180,14 +197,14 @@ fn inOrder(a: ℕ, b: ℕ): Seq[ℕ]
     if a ≤ b then [a, b] else [b, a]
 }
 
-impl fn multiplied(f: Facts, a: ℕ, b: ℕ): Valued {
+impl fn expanded(f: Facts, a: ℕ, b: ℕ): Valued {
     let x: Linear ≔ formOf(f, a)
     let y: Linear ≔ formOf(f, b)
-    let v: Valued ≔ crossed(f, a, b)
+    let v: Valued ≔ squared(f, a, b)
     // 和の積は、項どうしの積の和とも等しい。
     if (isOneValue(x) ∧ isOneValue(y)) ∨ isMany(x) ∨ isMany(y) then v
     else
-        let w: Valued ≔ expanded(v.facts, x, y)
+        let w: Valued ≔ spread(v.facts, x, y)
         Valued { value ≔ v.value, facts ≔ unite(w.facts, v.value, w.value) }
 }
 
@@ -206,19 +223,25 @@ record Expansion {
 }
 
 // (Σ m × p + s) × (Σ n × q + t) を、項どうしの積で表す。
-fn expanded(f: Facts, x: Linear, y: Linear): Valued
+fn spread(f: Facts, x: Linear, y: Linear): Valued
 {
     let ends: Linear ≔ combined(x with { plus ≔ 0.0 }, y.plus, y with { plus ≔ 0.0 }, x.plus)
     let whole: Expansion ≔ seqs.reduce(x.parts, Expansion { form ≔ ends with { plus ≔ x.plus × y.plus }, facts ≔ f }, (out, p) ↦ seqs.reduce(y.parts, out, (out, q) ↦
-        let v: Valued ≔ crossed(out.facts, p.value, q.value)
+        let v: Valued ≔ squared(out.facts, p.value, q.value)
         Expansion { form ≔ combined(out.form, 1.0, formOf(v.facts, v.value), p.times × q.times), facts ≔ v.facts }
     ))
     ofForm(whole.facts, whole.form)
 }
 
-// 二つの値の積を、一つの値として扱う。
-fn crossed(f: Facts, a: ℕ, b: ℕ): Valued
+// 同じ値の積は、負でない。
+fn squared(f: Facts, a: ℕ, b: ℕ): Valued
 {
+    let v: Valued ≔ multiplied(f, a, b)
+    if find(f, a) = find(f, b) ∧ 0 ∈ indices(formOf(f, a).parts) then v with { facts ≔ asNatural(v.facts, v.value) } else v
+}
+
+// 二つの値の積を、一つの値として扱う。
+impl fn multiplied(f: Facts, a: ℕ, b: ℕ): Valued {
     let x: Linear ≔ formOf(f, a)
     let y: Linear ≔ formOf(f, b)
     if 0 ∉ indices(x.parts) then ofForm(f, scaled(y, x.plus))
@@ -226,8 +249,8 @@ fn crossed(f: Facts, a: ℕ, b: ℕ): Valued
     else
         let args: Seq[ℕ] ≔ inOrder(find(f, a), find(f, b))
         let v: Valued ≔ product(f, args)
-        // 二乗と、負でない数どうしの積は、負でない。
-        let natural: Bool ≔ if find(f, a) = find(f, b) then true else proves(f, AtLeast(x)) ∧ proves(f, AtLeast(y))
+        // 負でない数どうしの積は、負でない。
+        let natural: Bool ≔ proves(f, AtLeast(x)) ∧ proves(f, AtLeast(y))
         let w: Facts ≔ if natural then asNatural(v.facts, v.value) else v.facts
         let left: span.Span ≔ spanOf(f, x)
         let right: span.Span ≔ spanOf(f, y)

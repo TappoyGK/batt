@@ -53,7 +53,7 @@ def proof(signature, clauses, steps, more="", spec=""):
     return {"m.spec.wh": f"{spec}\nproof p{signature}{kept}\n", "m.wh": f"{more}\nimpl proof p{signature} {{\n{body}\n}}\n"}
 
 
-# 入力、契約、手順、答え。答えの後は反例の入力。
+# 入力、契約、手順、答え。答えの後は反例の入力。二乗が負でないことは、設計の 13 章の表のとおり、符号で分ける手順が要る。
 PROOFS = """
 (n: ℕ) | post n + 1 > 0 | assert n ≥ 0 | accept
 (n: ℤ) | post n + 1 > n | assert true | accept
@@ -61,7 +61,8 @@ PROOFS = """
 (n: ℤ) | pre n > 1; post n > 0 | assert n ≥ 2 | accept
 (n: ℤ) | pre n > 0; post n > 0 | assert n ≥ 2 | assert | n value 1
 (n: ℕ) | post n < 9 | assert true | unproven
-(n: ℤ) | post n × n ≥ 0 | assert true | accept
+(n: ℤ) | post n × n ≥ 0 | assert true | unproven
+(n: ℤ) | post n × n ≥ 0 | if n ≥ 0 then assert n × n ≥ 0 else assert n × n ≥ 0 | accept
 (n: ℤ) | post n × n ≠ 2 | assert true | unproven
 (n: ℤ) | post n ≥ 0 ∨ n < 0 | if n ≥ 0 then assert n + 1 > 0 else assert n < 0 | accept
 (n: ℤ) | post n ≥ 0 | if n ≥ 0 then assert true else assert n < 0 | contract | n value −1

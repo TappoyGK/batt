@@ -132,7 +132,8 @@ fn hasWitness(c: Context, item: names.Term, exprs: Seq[typed.Expr], range: ℕ, 
                     if 0 ∉ indices(ys) then false
                     else
                         let found: Seq[ℕ] ≔ seqs.flat(p.sets, d ↦ if let k: ℕ ≔ (if d.kind = "∃" then facts.knownAs(p.known, facts.WitnessOf(d.value), []) else none) then [k] else [])
-                        let some: facts.Several ≔ facts.roots(r.known, ys[0].formula, v.value, p.known, found)
+                        // 証明の中では、値を得た項だけを候補にする。条件を解いて新しく作った値は、言語の規則にない。
+                        let some: facts.Several ≔ if c.static then facts.partners(r.known, ys[0].formula, v.value, p.known) else facts.roots(r.known, ys[0].formula, v.value, p.known, found)
                         let alike: Seq[ℕ] ≔ seqs.keep(seqs.flat(samesIn(ys[0].formula), z ↦
                             let (a: ℕ, b: ℕ) ≔ z
                             placesOf(r.known, a, v.value, r.known, b, 0) ++ placesOf(r.known, b, v.value, r.known, a, 0)

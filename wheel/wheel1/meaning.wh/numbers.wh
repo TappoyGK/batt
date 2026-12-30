@@ -642,7 +642,7 @@ fn operated(c: Context, x: typed.Expr, w: Text, a: Got, b: Got, r: Path): Step
         made(s, facts.quotient(s.known, a.value, b.value), x.ty, y)
     else if w = "+" then made(r, facts.sum(f, a.value, b.value, 1), x.ty, y)
     else if w = "−" then made(r, facts.sum(f, a.value, b.value, −1), x.ty, y)
-    else if w = "×" then made(r, facts.multiplied(f, a.value, b.value), x.ty, y)
+    else if w = "×" then made(r, if c.static then facts.multiplied(f, a.value, b.value) else facts.expanded(f, a.value, b.value), x.ty, y)
     else if w = "++" then
         let v: facts.Valued ≔ if c.static then concatenated(f, a.value, b.value, 0) else facts.build(f, facts.JoinOf, [a.value, b.value])
         let m: facts.Valued ≔ length(v.facts, a.value)

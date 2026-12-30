@@ -200,6 +200,9 @@ fn sum(f: Facts, a: ℕ, b: ℕ, times: ℤ): Valued
 
 fn multiplied(f: Facts, a: ℕ, b: ℕ): Valued
 
+// 積の展開と、二乗が負でないことも使う積。言語の自動証明の規則にはないので、証明の中では使わない。
+fn expanded(f: Facts, a: ℕ, b: ℕ): Valued
+
 // b は 0 でない。
 fn quotient(f: Facts, a: ℕ, b: ℕ): Valued
 
@@ -251,6 +254,9 @@ fn solved(f: Facts, y: ℕ, part: ℕ, g: Facts, x: ℕ): Valued or none
 
 // 集合 s が、ある型のすべての値の集合なら、その型
 fn everythingIn(f: Facts, s: ℕ): names.Term or none
+
+// 条件 y が、ある値と part が等しいと言うときの、その値。part は f の値で、答えは g に作る。
+fn partners(f: Facts, y: Formula, part: ℕ, g: Facts): Several
 
 // 条件 y の中の一次式の等しさか大小の境目で、部分 part が取る値。y は f の条件で、値は g に作る。y を満たすとは限らない。
 // near は part に近いかもしれない g の値。そこでの一次式の値が定数と分かれば、その分だけずらした値も含める。

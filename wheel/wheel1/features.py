@@ -785,7 +785,7 @@ FEATURES = [
     ("08§3", "帰納法による証明", [
         f("n: ℕ", "ℕ", "if n = 0 then 0 else f(n − 1) + 2", public="proof p(n: ℕ)\n    post f(n) = n × 2\n",
           more="impl proof p(n: ℕ) {\n    if n = 0 then assert f(n) = 0 else p(n − 1)\n}\n"),
-        induction(SUM + "proof p(n: ℕ)\n    post sum(n) × 2 = n × (n + 1)\n", "    if n > 0 then p(n − 1) else assert sum(0) = 0\n"),
+        induction(SUM + "proof p(n: ℕ, k: ℕ)\n    pre k ≤ n\n    post sum(k) ≤ sum(n)\n", "    if k < n then p(n − 1, k) else assert k = n\n"),
         induction(SUM + "proof p(n: ℕ)\n    post sum(n) × 2 = n × (n + 2)\n", "    if n > 0 then p(n − 1) else assert sum(0) = 0\n", "reject"),
         induction(FLIPS + "proof p(t: T)\n    post flip(flip(t)) = t\n", BOTH),
         induction(FLIPS + "proof p(t: T)\n    post flip(t) = t\n", BOTH, "reject")]),
@@ -794,11 +794,18 @@ FEATURES = [
         proof("proof p(n: ℕ)\n    pre ∀k ∈ ℕ. k ≤ n ⇒ k × 2 < 9\n    post ∀k ∈ ℕ. k ≤ n + 1 ⇒ k × 2 < 9\n", "reject"),
         proof("proof p(n: ℕ)\n    post ∃k ∈ ℕ. k = n + 1\n"),
         proof("proof p(n: ℕ)\n    post ∃k ∈ ℕ. k + 1 = n\n", "reject"),
-        proof("proof p(n: ℕ)\n    pre ∃k ∈ ℕ. n = k + k\n    post ∃k ∈ ℕ. n + 2 = k + k\n"),
+        proof("proof p(n: ℕ)\n    pre ∃k ∈ ℕ. n = k + k\n    post ∃j ∈ ℕ. j + j = n\n"),
         proof("proof p(n: ℕ)\n    pre ∃k ∈ ℕ. n = k + k\n    post ∃k ∈ ℕ. n + 1 = k + k\n", "reject"),
         proof("proof p(xs: Seq[ℕ], n: ℕ)\n    pre ∃k ∈ indices(xs). xs[k] = n\n    post ∃k ∈ indices(xs ++ [0]). (xs ++ [0])[k] = n\n"),
         proof("proof p(h: fn(x: ℕ): ℕ failed ⇔ false, n: ℕ)\n    pre ∀x ∈ ℕ. h(x)↓\n    post h(n)↓\n"),
         proof("proof p(h: fn(x: ℕ): ℕ failed ⇔ false, n: ℕ)\n    pre ∀x ∈ ℕ. h(x)↓\n    post h(n) ≥ 0\n", "reject")]),
+    # 13 章は、積の展開を必須の判定に含めない。証明では手順が要り、通常の契約では検査を省くのに使ってよい。
+    ("08§5", "自動証明の規則の外にある根拠", [
+        proof("proof p(x: ℤ)\n    post x × x ≥ 0\n", "reject"),
+        induction("proof p(x: ℤ)\n    post x × x ≥ 0\n", "    if x ≥ 0 then assert x × x ≥ 0 else assert x × x ≥ 0\n"),
+        proof("proof p(x: ℤ)\n    post (x + 1) × (x + 1) = x × x + 2 × x + 1\n", "reject"),
+        f("n: ℤ", "ℤ", "(n + 1) × (n + 1)", ("3", "ret 16"), contract=FAILS + "; post result = n × n + 2 × n + 1; post n × n ≥ 0"),
+        proof("proof p(n: ℕ)\n    pre ∃k ∈ ℕ. n = k + k\n    post ∃k ∈ ℕ. n + 2 = k + k\n", "reject")]),
     ("08§5", "つないだ列の等しさ", [
         proof(SEQS + "    post ([1] ++ [x]) ++ [n] = [1, x, n]\n"),
         proof(SEQS + "    post (xs ++ ys) ++ zs = xs ++ (ys ++ zs)\n"),
