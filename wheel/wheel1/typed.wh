@@ -11,7 +11,7 @@ impl fn isFormed(kind: Kind, xs: Seq[Expr]): Bool
     Taken(_, _) ↦ 0 ∈ indices(xs)
     Written(_) ↦ 0 ∈ indices(xs)
     FieldOf(_) ↦ 0 ∈ indices(xs)
-    Belongs(_, _) ↦ 0 ∈ indices(xs)
+    Belongs(_, _, _) ↦ 0 ∈ indices(xs)
     Lambda(_) ↦ 0 ∈ indices(xs)
     Invokes(_, _) ↦ 0 ∈ indices(xs)
     Operator(w) ↦ 0 ∈ indices(xs) ∧ (w ∉ {"¬", "−"} ⇒ 1 ∈ indices(xs))

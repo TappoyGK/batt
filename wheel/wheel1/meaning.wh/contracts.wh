@@ -170,7 +170,7 @@ fn rangeItem(r: typed.Expr, among: Text): names.Term
 fn ranged(c: Context, r: typed.Expr, among: Text, v: ℕ, p: Path): Step
 {
     match r.kind {
-        typed.TypeRange(t) ↦
+        typed.TypeRange(t, _) ↦
             let Typed(u, q) ≔ settle(c, if among = "⊆" then setOf(t) else t, c.locals, [], p)?
             let Next(s) ≔ learn(c, v, u, q)?
             Typed(u, s)
@@ -377,8 +377,8 @@ fn isComparable(c: Context, x: typed.Kind): Bool
     match x {
         typed.CallOf(target) ↦
             if let r: pairing.Routine ≔ linkedAt(c.whole, target) then ¬isActing(r.about) else false
-        typed.TypeRange(t) ↦ ¬depends(t)
-        typed.Belongs(_, t) ↦ ¬depends(t)
+        typed.TypeRange(t, _) ↦ ¬depends(t)
+        typed.Belongs(_, t, _) ↦ ¬depends(t)
         typed.Invokes(entities, limit) ↦ 0 ∉ indices(entities) ∧ 0 ∉ indices(limit)
         typed.Literal(_) ↦ true
         typed.LocalValue(_) ↦ true

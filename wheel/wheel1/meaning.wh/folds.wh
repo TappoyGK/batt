@@ -334,8 +334,8 @@ fn namesLocals(xs: Seq[typed.Expr]): Bool
 ≔ seqs.any(xs, x ↦ namesLocals(x.parts) ∨ (match x.kind {
     typed.Written(t) ↦ depends(t)
     typed.Taken(t, _) ↦ depends(t)
-    typed.Belongs(_, t) ↦ depends(t)
-    typed.TypeRange(t) ↦ depends(t)
+    typed.Belongs(_, t, _) ↦ depends(t)
+    typed.TypeRange(t, _) ↦ depends(t)
     _ ↦ false
 }))
 

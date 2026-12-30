@@ -167,6 +167,17 @@ TURN = "fn(j: port.Io; k: ℤ): ℤ !{j!get}"
 PICKED = "impl fn one(io: port.Io; n: ℤ): ℤ !{io!get} ≔ io!get(n)\nimpl fn two(io: port.Io; n: ℤ): ℤ !{io!get} ≔ io!get(n + 1)\n"
 
 
+RANGES = "fn h(xs: Seq[ℤ]): Seq[ℤ]\n    failed ⇔ false\n≔ xs ++ [7]\nfn e(k: ℤ): Set[ℤ]\n    failed ⇔ false\n≔ {k, k + 2}\n"
+
+OPEN = ("record Free {\n    act: fn(x: ℤ): ℤ\n        failed ⇔ false\n}\n"
+        "fn above(g: fn(x: ℤ): ℤ\n        failed ⇔ false\n        post result > x): ℤ\n    failed ⇔ false\n≔ g(1)\n"
+        "fn shift(n: ℤ): (fn(x: ℤ): ℤ\n        failed ⇔ false)\n    failed ⇔ false\n≔ x ↦ x + hidden(n)\n"
+        "fn higher(n: ℤ): (fn(x: ℤ): ℤ\n        failed ⇔ false\n        post result > x)\n    failed ⇔ false\n≔ shift(n)\n"
+        "fn hidden(n: ℤ): ℤ\n    failed ⇔ false\n≔ ∑(i ∈ {n}) i\n")
+TIED = ("record Fun {\n    k: ℤ\n    act: fn(x: ℤ): ℤ\n        failed ⇔ false\n        post result = x + k\n}\n"
+        "record Funs {\n    k: ℤ\n    acts: Seq[fn(x: ℤ): ℤ\n        failed ⇔ false\n        post result = x + k]\n}\n"
+        "fn hidden(n: ℤ): ℤ\n    failed ⇔ false\n≔ ∑(i ∈ {n}) i\n")
+
 # hidden は、値についての契約がないので、受け取る側に検査が残る。
 REGIONS = ("fn h(xs: Seq[ℕ]): Seq[ℕ]\n    failed ⇔ false\n≔ xs ++ [7, 8]\nfn e(n: ℕ): Set[ℕ]\n    failed ⇔ false\n≔ {n, n + 2}\n"
            "fn hidden(k: ℕ): ℕ\n    failed ⇔ false\n≔ total({k})\nfn total(s: Set[ℕ]): ℕ\n    failed ⇔ false\n≔ ∑(x ∈ s) x\n")
@@ -323,6 +334,8 @@ FEATURES = [
           more="fn g(n: ℤ): Maybe[ℤ]\n    failed ⇔ false\n≔ if n > 0 then Some(n) else Nothing\n"),
         f("n: ℤ", "Res[Bool]", "{\n    let Good(x) ≔ g(n)?\n    Good(x > 1)\n}", ("0", "ret Bad(7)"), ("2", "ret Good(true)"),types="type Res[T] ≔ Good(T) | Bad(ℕ) | Odd\n",more="fn g(n: ℤ): Res[ℤ]\n    failed ⇔ false\n≔ if n > 0 then Good(n) else Bad(7)\n"),
         f("n: ℤ", "Res[Bool]", "{\n    let Good(Some(x)) ≔ g(n)?\n    Good(x > 1)\n}",want="reject",types="type Res[T] ≔ Good(T) | Bad(ℕ)\ntype Opt ≔ Some(ℤ) | Nothing\n",more="fn g(n: ℤ): Res[Opt]\n    failed ⇔ false\n≔ if n > 0 then Good(Some(n)) else Bad(7)\n")]),
+    ("03§5", "集合でない型引数を集合として使う宣言の拒否", [
+        f("n: ℤ", "ℤ", "n", want="reject", types="type Res[T] ≔ Good(T) | Bad(Bad(ℕ))\n")]),
     ("03§5", "レコードの計算で決まる項目", [
         f("n: ℕ", "Bool", "{\n    let w: W ≔ W { hp ≔ n }\n    w.over\n}", ("0", "ret true"), types="record W {\n    hp: ℕ\n    over ≔ hp = 0\n}\n"),
         f("n: ℕ", "ℕ", "{\n    let w: W ≔ W { hp ≔ n }\n    w.a\n}", ("1", "ret 3"), types="record W {\n    hp: ℕ\n    a ≔ b + 1\n    b ≔ hp + 1\n}\n"),
@@ -428,6 +441,42 @@ FEATURES = [
         f("n: ℕ, k: ℕ", "ℕ", "{\n    let i: Q ≔ hidden(k)\n    i\n}", ("5, 3", "ret 3"), ("5, 6", "violation m.Q"), ("5, 1", "violation m.Q"), more=REGIONS + "type Q ≔ { x ∈ e(1) | x > 1 }\n"),
         f("n: ℕ, k: ℕ", "ℕ", "if k = 2 then g(x ↦ x, k) else k", ("0, 2", "ret 2"), ("0, 3", "ret 3"), more=REGIONS + "fn g(q: fn(x: e(2)): ℕ failed ⇔ false, k: ℕ): ℕ\n    failed ⇔ false\n    pre k = 2\n≔ q(k)\n")]
         + [f("n: ℕ", "ℕ", "n", more=REGIONS + f"fn g(xs: Seq[ℕ], n: ℕ, i: {x}): ℕ\n    failed ⇔ false\n≔ 0\n", want="reject") for x in ("indices(n)", "indices(e(n))", "indices(xs + 1)", "h(xs)", "e(xs)", "dom(xs)")]),
+    # ∈ の右と量化の範囲に書いた型の中にも、集合を返す式と、名前のない部分型を書ける。
+    ("05§4", "式の中の型に書いた集合", [
+        f("xs: Seq[ℤ], k: ℤ", "Bool", x, (yes, "ret true"), (no, "ret false"), more=RANGES) for x, yes, no in (
+            ("xs ∈ Seq[{ n ∈ ℤ | n > 0 }]", "[1, 2], 0", "[0], 0"),
+            ("xs ∈ Seq[{ n ∈ ℤ | n > k }]", "[1, 2], 0", "[1], 1"),
+            ("xs ∈ Seq[e(k)]", "[1, 3], 1", "[2], 1"),
+            ("[xs] ∈ Seq[Seq[e(1)]]", "[1, 3], 1", "[2], 1"),
+            ("xs ∈ Seq[{1, k}]", "[1, 3], 3", "[2], 3"),
+            ("xs ∈ Seq[e(k) ∖ {1}]", "[3], 1", "[1], 1"),
+            ("xs ∈ Seq[indices(h(xs))]", "[0, 2], 1", "[2], 1"),
+            ("xs ∈ Seq[if k > 1 then {1} else {2}]", "[1], 2", "[1], 1"),
+            ("∀j ∈ indices(xs). [xs[j] + j] ∈ Seq[e(j + k)]", "[1, 3], 1", "[2], 1"),
+            ("xs ∈ Seq[{ n ∈ { m ∈ e(k) | m > 1 } | n < 9 }]", "[3], 1", "[1], 1"),
+        )] + [f("xs: Seq[ℤ], k: ℤ", "Bool", x, want="reject", more=RANGES) for x in ("xs ∈ Seq[xs]", "xs ∈ Seq[k]", "xs ∈ Seq[e(xs)]", "xs ∈ Seq[{\"a\"}]")]
+        + [f("xs: Seq[ℤ], k: ℤ", "Bool", "g(xs)", ("[1, 3], 1", "ret true"), ("[2], 1", "ret false"), more=RANGES + "fn g(xs: Seq[ℤ]): Bool\n    failed ⇔ false\n    post result ⇔ (xs ∈ Seq[e(1)])\n≔ xs ∈ Seq[e(1)]\n"),
+           f("xs: Seq[ℤ], k: ℤ", "Bool", "xs ∈ Q", ("[1, 3], 1", "ret true"), ("[2], 1", "ret false"), more=RANGES + "type Q ≔ { ys ∈ Seq[ℤ] | ys ∈ Seq[e(1)] }\n"),
+           f("k: ℤ", "ℤ", "k", ("1", "ret 1"), more=RANGES + "proof p(xs: Seq[ℤ], k: ℤ)\n    pre xs ∈ Seq[e(k)]\n    post ∀i ∈ indices(xs). xs[i] ∈ e(k)\n{ auto }\n"),
+           f("k: ℤ", "ℤ", "k", want="reject", more=RANGES + "proof p(k: ℤ)\n    post [k + 1] ∈ Seq[e(k)]\n{ auto }\n")]),
+    # 前に作った関数を、示せない契約を持つ型で受け取る。契約を検査する関数を作って渡す。
+    ("03§2", "契約を検査して受け取る関数の値", [
+        f("n: ℤ", "ℤ", "{\n    let g: Free ≔ Free { act ≔ x ↦ x + hidden(n) }\n    above(g.act) + g.act(0)\n}", ("7", "ret 15"), ("-3", "violation post"), more=OPEN),
+        f("n: ℤ", "ℤ", "above(shift(n))", ("7", "ret 8"), ("-3", "violation post"), more=OPEN),
+        f("n: ℤ", "ℤ", "above(if n > 0 then shift(n) else shift(n + 9))", ("7", "ret 8"), ("-3", "ret 7"), more=OPEN),
+        f("n: ℤ", "ℤ", "higher(n)(1)", ("7", "ret 8"), ("-3", "violation post"), more=OPEN),
+        f("n: ℤ", "ℤ", "{\n    let v: Fun ≔ Fun { k ≔ n, act ≔ x ↦ x + n }\n    held(v)\n}", ("5", "ret 6"), ("7", "violation post"), more=TIED + "fn held(v: Fun): ℤ\n    failed ⇔ false\n{\n    let w: Fun ≔ v with { k ≔ 5 }\n    w.act(1)\n}\n")]),
+    # 関数の契約がほかの項目を使うレコード。関数を作る前に、使う項目の値を決める。
+    ("05§4", "ほかの項目を使う契約を持つ関数の項目", [
+        f("n: ℤ", "ℤ", "{\n    let w: Fun ≔ Fun { k ≔ n, act ≔ if n > 0 then x ↦ x + n else x ↦ n + x }\n    w.act(1)\n}", ("7", "ret 8"), ("-3", "ret -2"), more=TIED),
+        f("n: ℤ", "ℤ", "{\n    let w: Fun ≔ Fun { act ≔ if n > 0 then x ↦ x + n else x ↦ n + x, k ≔ n }\n    w.act(1)\n}", ("7", "ret 8"), ("-3", "ret -2"), more=TIED),
+        f("n: ℤ", "ℤ", "{\n    let w: Fun ≔ Fun { k ≔ n, act ≔ if n > 0 then x ↦ x + hidden(n) else x ↦ x + hidden(1) }\n    w.act(1)\n}", ("7", "ret 8"), ("-3", "violation post"), more=TIED),
+        f("n: ℤ", "ℤ", "{\n    let w: Funs ≔ Funs { k ≔ n, acts ≔ [x ↦ x + n] ++ [x ↦ n + x] }\n    w.acts[1](1)\n}", ("7", "ret 8"), more=TIED),
+        f("n: ℤ", "ℤ", "{\n    let v: Fun ≔ Fun { k ≔ n, act ≔ x ↦ x + n }\n    let w: Fun ≔ v with { act ≔ if n > 0 then x ↦ x + 5 else x ↦ 5 + x, k ≔ 5 }\n    w.act(1)\n}", ("7", "ret 6"), more=TIED),
+        f("n: ℤ", "ℤ", "{\n    let v: Fun ≔ Fun { k ≔ n, act ≔ x ↦ x + n }\n    let w: Fun ≔ Fun { k ≔ n, act ≔ v.act }\n    w.act(1)\n}", ("7", "ret 8"), more=TIED),
+        f("n: ℤ", "ℤ", "{\n    let v: Fun ≔ Fun { k ≔ n, act ≔ x ↦ x + n }\n    let w: Fun ≔ v with { k ≔ 5 }\n    w.act(1)\n}", want="reject", more=TIED),
+        f("n: ℤ", "ℤ", "{\n    let v: Fun ≔ Fun { k ≔ n, act ≔ x ↦ x + n }\n    let w: Fun ≔ Fun { k ≔ 5, act ≔ v.act }\n    w.act(1)\n}", want="reject", more=TIED),
+        f("n: ℤ", "ℤ", "{\n    let w: Fun ≔ Fun { k ≔ n, act ≔ if n > 0 then x ↦ x + n else x ↦ x + 2 }\n    w.act(1)\n}", want="reject", more=TIED)]),
     ("05§4", "元の型を名前なしで書いた部分型", [
         f("k: ℕ", "ℕ", "{\n    let i: Q ≔ hidden(k)\n    i\n}", ("3", "ret 3"), ("6", "violation m.Q"), ("1", "violation m.Q"), more=REGIONS + "type Q ≔ { x ∈ { y ∈ ℕ | y < 5 } | x > 1 }\n"),
         f("k: ℤ", "ℕ", "{\n    let xs: Q ≔ [hidden(k)]\n    if 0 ∈ indices(xs) then xs[0] else 0\n}", ("3", "ret 3"), ("-3", "violation m.Q"), more=REGIONS.replace("hidden(k: ℕ): ℕ", "hidden(k: ℤ): ℤ").replace("total(s: Set[ℕ]): ℕ", "total(s: Set[ℤ]): ℤ") + "type Q ≔ { xs ∈ Seq[ℕ] | 0 ∈ indices(xs) }\n")]),
@@ -919,6 +968,10 @@ FEATURES = [
               m="on bank\n\nimpl fn ap(d: ledger.Ledger; g: fn(e: ledger.Ledger; x: ℕ): ℕ !{tx(e!add)}, n: ℕ): ℕ !{tx(d!add)} ≔ g!(d; n)\nimpl fn one(d: ledger.Ledger; n: ℕ): ℕ !{tx(d!add)}\n{\n    tx d as s { s!add(n) }\n}\n")]),
     ("09§5", "取引 tx", [
         files(ledger_tx=LEDGER, bank_platform="use ledger\n\nentry fn main(db: ledger.Ledger; n: ℕ): ℕ !{tx(db!add)}\n",
+              main_entry="on bank\n\nimpl fn main(db: ledger.Ledger; n: ℕ): ℕ !{tx(db!add)} {\n    tx db as s { s!add(n) }\n}\n"),
+        # 状態に、条件のある型を書く。
+        files(ledger_tx=LEDGER.replace("    total: ℕ\n", "    total: { n ∈ ℤ | n ≥ 0 }\n"),
+              bank_platform="use ledger\n\nentry fn main(db: ledger.Ledger; n: ℕ): ℕ !{tx(db!add)}\n",
               main_entry="on bank\n\nimpl fn main(db: ledger.Ledger; n: ℕ): ℕ !{tx(db!add)} {\n    tx db as s { s!add(n) }\n}\n"),
         files(ledger_tx=LEDGER, bank_platform="use ledger\n\nentry fn main(db: ledger.Ledger; n: ℕ): ℕ !{tx(db!add)}\n",
               main_entry="on bank\nuse moves\n\nimpl fn main(db: ledger.Ledger; n: ℕ): ℕ !{tx(db!add)} {\n    tx db as s { moves.twice!(s; n) }\n}\n",

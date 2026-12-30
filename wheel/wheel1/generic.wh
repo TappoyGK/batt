@@ -113,14 +113,14 @@ fn kindWith(x: typed.Expr, args: Seq[names.Term]): typed.Kind
     post typed.isFormed(result, x.parts)
 {
     match x.kind {
-        typed.Belongs(w, t) ↦ typed.Belongs(w, solve.instantiate(t, args))
+        typed.Belongs(w, t, promises) ↦ typed.Belongs(w, solve.instantiate(t, args), promises)
         typed.Lambda(needs) ↦ typed.Lambda(typesWith(needs, args))
         typed.Backs(types) ↦ typed.Backs(typesWith(types, args))
         typed.Invokes(entities, limit) ↦ typed.Invokes(entities, typesWith(limit, args))
         typed.Written(t) ↦ typed.Written(solve.instantiate(t, args))
         typed.Taken(t, promises) ↦ typed.Taken(solve.instantiate(t, args), promises)
         typed.Limited(limit) ↦ typed.Limited(typesWith(limit, args))
-        typed.TypeRange(t) ↦ typed.TypeRange(solve.instantiate(t, args))
+        typed.TypeRange(t, promises) ↦ typed.TypeRange(solve.instantiate(t, args), promises)
         typed.ChooseValue(p) ↦ typed.ChooseValue(patternWith(p, args))
         typed.LetOf(p, passes) ↦ typed.LetOf(patternWith(p, args), passes)
         typed.Repeats(w) ↦ typed.Repeats(w with { types ≔ typesWith(w.types, args) })

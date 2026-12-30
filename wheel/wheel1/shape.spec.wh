@@ -40,6 +40,9 @@ fn isLimit(x: scope.Signature, i: ℕ): Bool
 // 束縛を一つも使えない所に書いた型。中の集合の式を、その集合に属する値の部分型にする。
 fn closed(all: scope.Definitions, t: names.Term): names.Term
 
+// 型の位置に書いた、集合を返す式か。束縛と、レコード自身の項目は含まない。
+fn isRegion(t: names.Term): Bool
+
 // 型の位置に書いた集合が、束縛か項目そのもの、またはその indices か dom であること
 fn isPlainRegion(t: names.Term): Bool
 

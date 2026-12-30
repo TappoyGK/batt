@@ -26,8 +26,7 @@ fn resultOf(c: Context, x: typed.Expr, whole: Bool, reach: Reach, p: Path): Step
     else
         let d: Context ≔ hoping(calm(c), c.awaited[0])
         let One(y, q) ≔ reached(d, x, reach, p)?
-        let Next(r) ≔ receive(d, y, c.awaited[0], "let", x.at, [], q)?
-        One(y, r)
+        receivedOne(d, y, c.awaited[0], "let", x.at, q)
 }
 
 // 値を受け取る場所の型を忘れた文脈。選ぶ条件や、調べる値を計算するとき。
@@ -79,8 +78,7 @@ fn receivedAs(c: Context, x: typed.Expr, t: names.Term, env: Seq[Got], kind: Tex
     else
         let One(y, q0) ≔ reached(hoping(c, t), x, reach, p)?
         let Typed(u, q) ≔ settle(c, t, env, [], q0)?
-        let Next(r) ≔ receive(c, y, u, kind, x.at, [], q)?
-        One(y, r)
+        receivedOne(c, y, u, kind, x.at, q)
 }
 
 // 項目の値を、項目の型 t で受け取る。ほかの項目で決まる条件は、すべての項目がそろってから調べる。
@@ -88,7 +86,8 @@ fn receivedAs(c: Context, x: typed.Expr, t: names.Term, env: Seq[Got], kind: Tex
 fn receivedHere(c: Context, x: typed.Expr, t: names.Term, p: Path): Step
 {
     let item: names.Term ≔ heldIn(c, t)
-    if ¬isAwaiting(c, x) ∨ depends(if isMap(t) then item else t) ∨ ¬isPromised(c, item, p) then eval(hoping(c, t), x, p)
+    if ¬c.plain ∧ ¬depends(t) ∧ isPromised(c, t, p) ∧ isFunction(c, t) then receivedAs(c, x, t, [], "field", Pure, p)
+    else if ¬isAwaiting(c, x) ∨ depends(if isMap(t) then item else t) ∨ ¬isPromised(c, item, p) then eval(hoping(c, t), x, p)
     else receivedAs(c, x, if isMap(t) then names.Node("⇀", [keyType(shapeOf(c, t)), item]) else t, [], "field", Pure, p)
 }
 
@@ -263,9 +262,7 @@ fn takenAs(c: Context, y: Asked, at: source.Pos, p: Path): Step
 {
     let One(z, q) ≔ taking(y, [], p)?
     if 0 ∉ indices(c.awaited) then One(z, q)
-    else
-        let Next(r) ≔ receive(calm(c), z, c.awaited[0], "let", at, [], q)?
-        One(z, r)
+    else receivedOne(calm(c), z, c.awaited[0], "let", at, q)
 }
 
 // 値があるという条件

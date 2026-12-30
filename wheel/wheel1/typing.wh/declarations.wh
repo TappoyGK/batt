@@ -13,18 +13,27 @@ use typed
 
 // 宣言
 
-// 宣言と本体に書いた、関数型の契約のすべて
-fn promisedIn(xs: Seq[Routine], out: Seq[typed.Promise]): Seq[typed.Promise]
-≔ seqs.reduce(xs, out, (out, x) ↦ promisedBy(x.body, out ++ x.promises))
+// 宣言、契約、本体に書いた、関数型の契約と部分型の条件のすべて。start は、データの宣言に書いたもの
+fn promisedIn(xs: Seq[Routine], derived: Seq[Derived], start: Seq[typed.Promise]): Seq[typed.Promise]
+{
+    let first: Seq[typed.Promise] ≔ promisedBy(seqs.map(derived, x ↦ x.value), promisedAmong(start, []))
+    seqs.reduce(xs, first, (out, x) ↦ promisedBy(seqs.map(x.clauses ++ x.traces, y ↦ y.condition) ++ x.body, promisedAmong(x.promises, out)))
+}
+
+// 条件の中に書いた型の条件も加える。
+fn promisedAmong(xs: Seq[typed.Promise], out: Seq[typed.Promise]): Seq[typed.Promise]
+≔ seqs.reduce(xs, out, (out, x) ↦ promisedBy(seqs.map(x.clauses ++ x.traces, y ↦ y.condition), out ++ [x]))
 
 fn promisedBy(xs: Seq[typed.Expr], out: Seq[typed.Promise]): Seq[typed.Promise]
 {
     seqs.reduce(xs, out, (out, x) ↦
         let inner: Seq[typed.Promise] ≔ promisedBy(x.parts, out)
         match x.kind {
-            typed.LetOf(typed.Declared(_, _, more), _) ↦ inner ++ more
-            typed.ChooseValue(typed.Declared(_, _, more)) ↦ inner ++ more
-            typed.Taken(_, more) ↦ inner ++ more
+            typed.LetOf(typed.Declared(_, _, more), _) ↦ promisedAmong(more, inner)
+            typed.ChooseValue(typed.Declared(_, _, more)) ↦ promisedAmong(more, inner)
+            typed.Taken(_, more) ↦ promisedAmong(more, inner)
+            typed.Belongs(_, _, more) ↦ promisedAmong(more, inner)
+            typed.TypeRange(_, more) ↦ promisedAmong(more, inner)
             _ ↦ inner
         }
     )
@@ -90,9 +99,9 @@ fn declared(open: pairing.Linked, part: Bool, extent: Extent): Typed
             let whole: Seq[Routine] ≔ xs ++ seqs.map(inner, x ↦ Routine {
                 about ≔ x.routine.about, proves ≔ false, clauses ≔ x.clauses, body ≔ [x.body], needs ≔ needsWithin(all, x), gaps ≔ [], promises ≔ x.promises, traces ≔ x.traces
             })
-            Whole(start with { linked ≔ all, places ≔ directoryOf(all), derived ≔ derived, routines ≔ whole, promises ≔ promisedIn(whole, conditions) })
+            Whole(start with { linked ≔ all, places ≔ directoryOf(all), derived ≔ derived, routines ≔ whole, promises ≔ promisedIn(whole, derived, conditions) })
         Wrong(problem) ↦ Unfit(problem)
-        _ ↦ Whole(start with { linked ≔ linked, places ≔ directoryOf(linked), promises ≔ conditions, derived ≔ derived })
+        _ ↦ Whole(start with { linked ≔ linked, places ≔ directoryOf(linked), promises ≔ promisedIn([], derived, conditions), derived ≔ derived })
     }
 }
 
@@ -148,14 +157,18 @@ fn data(linked: pairing.Linked, s: scope.Scope, d: tree.Tree, out: Seq[typed.Pro
             else
                 let Shape(_) ≔ partsFrom(c, name.spelling)?
                 conditionsFrom(c, storedTypes(members), ownerLocals(s.file.module, name.spelling, generics, members), out)
-        tree.Effect(name, states) ↦
-            let c: Context ≔ plain(linked, s, name.start)
-            if storesEffect(c, name.spelling) then wrong(c, names.Effects, name.spelling, name.start)
-            else
-                let Shape(_) ≔ partsFrom(c, name.spelling)?
-                conditionsFrom(c, storedTypes(states), ownerLocals(s.file.module, name.spelling, [], states), out)
+        tree.Effect(name, states) ↦ statesIn(plain(linked, s, name.start), name, states, out)
+        tree.Lasting(name, states) ↦ statesIn(plain(linked, s, name.start), name, states, out)
         _ ↦ Conditions(out)
     }
+}
+
+fn statesIn(c: Context, name: lexer.Token, states: Seq[tree.Tree], out: Seq[typed.Promise]): Step
+{
+    if storesEffect(c, name.spelling) then wrong(c, names.Effects, name.spelling, name.start)
+    else
+        let Shape(_) ≔ partsFrom(c, name.spelling)?
+        conditionsFrom(c, storedTypes(states), ownerLocals(c.within.file.module, name.spelling, [], states), out)
 }
 
 fn storesEffect(c: Context, name: Text): Bool
@@ -233,7 +246,7 @@ fn checkedShape(c: Context, x: shape.Shaped): Step
         shape.One(t) ↦ regular(c, t, c.within.about)
         shape.Unclear(what) ↦ wrong(c, names.Domain, what, c.within.about)
         shape.Undecided(_) ↦ unsupported(c, waitsFor(), c.within.about)
-        shape.Circular(_) ↦ unsupported(c, waitsFor(), c.within.about)
+        shape.Circular(what) ↦ wrong(c, names.Domain, what, c.within.about)
         shape.Many(_) ↦ wrong(c, names.Domain, "", c.within.about)
     }
 }

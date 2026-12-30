@@ -90,6 +90,9 @@ fn domain(s: Scope, x: tree.Tree, e: Env): Found
 
 fn isRangeType(s: Scope, x: tree.Tree, e: Env): Bool
 
+// isRangeType の式を、型の構文で書いたときと同じ木に直す。
+fn asType(s: Scope, x: tree.Tree, e: Env): tree.Tree
+
 // 型の並び、または impl[…] に書いた型と作用の上限
 fn types(s: Scope, xs: Seq[tree.Tree]): Found
 

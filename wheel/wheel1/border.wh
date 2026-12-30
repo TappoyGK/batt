@@ -63,7 +63,7 @@ fn expanded(p: meaning.Program, ty: names.Term, given: Seq[names.Term]): names.T
             if tag ∈ {"subset", "where"} ∧ 0 ∈ indices(xs) then conditional(expanded(p, xs[0], given))
             else if tag = "in" ∧ 0 ∈ indices(xs) then
                 conditional(itemIn(p, xs[0], given) or (if 1 ∈ indices(xs) then expanded(p, xs[1], given) else names.Word("ℤ")))
-            else if tag ∈ {".", "call"} then conditional(itemIn(p, ty, given) or outlined(p, ty, given))
+            else if shape.isRegion(ty) then conditional(itemIn(p, ty, given) or outlined(p, ty, given))
             else names.Node(tag, allExpanded(p, xs, given))
         names.Local(_) ↦ conditional(itemIn(p, ty, given) or outlined(p, ty, given))
         names.Member(_, _, _) ↦ conditional(itemIn(p, ty, given) or outlined(p, ty, given))

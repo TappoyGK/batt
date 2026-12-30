@@ -67,7 +67,7 @@ fn evaluated(c: Context, x: typed.Expr, p: Path): Step
             else if w ∈ {"∈", "∉"} then within(c, x, w = "∈", p)
             else if 1 ∈ indices(x.parts) then binary(c, x, w, p)
             else unary(c, x, w, p)
-        typed.Belongs(w, t) ↦ belongsTo(c, x, w, t, p)
+        typed.Belongs(w, t, _) ↦ belongsTo(c, x, w, t, p)
         typed.SequenceOf ↦ sequenceWritten(c, x, p)
         typed.Choose ↦ pick(c, x, false, Pure, p)
         typed.Returns ↦ if c.static then endsIn(c, part(x, 0), p) else endsPlainly(c, part(x, 0), p)
@@ -139,8 +139,7 @@ fn takenValue(c: Context, x: typed.Expr, t: names.Term, p: Path): Step
     else
         let One(y, q) ≔ eval(c, part(x, 0), p)?
         let Typed(ty, r) ≔ settle(c, t, c.locals, [], q)?
-        let Next(s) ≔ receive(c, y, ty, "let", x.at, [], r)?
-        One(y, s)
+        receivedOne(c, y, ty, "let", x.at, r)
 }
 
 fn invokedValue(c: Context, x: typed.Expr, entities: Seq[ℕ], limit: Seq[names.Term], p: Path): Step
@@ -182,7 +181,7 @@ fn belongsTo(c: Context, x: typed.Expr, w: Text, t: names.Term, p: Path): Step
     pre 0 ∈ indices(x.parts)
 {
     let One(y, q0) ≔ eval(c, part(x, 0), p)?
-    if ¬depends(t) then
+    if ¬depends(t) ∧ ¬hasSubset(t) then
         let Holds(z, q) ≔ membership(c, y, t, q0)?
         let Holds(a, r) ≔ asked(y.value, t, z, q)?
         belongs(r, w = "∈", a, code.IsMember(t, y.term))
@@ -194,6 +193,10 @@ fn belongsTo(c: Context, x: typed.Expr, w: Text, t: names.Term, p: Path): Step
         let Holds(a, r) ≔ asked(one.value, u, z, q)?
         belongs(r, w = "∈", a, test.term)
 }
+
+// 名前を付けずに書いた部分型を含むか。C には、その検査だけをする関数がない。
+fn hasSubset(t: names.Term): Bool
+≔ isNode(t, "subset") ∨ (¬isNode(t, "fn") ∧ seqs.any(shape.partsOf(t), x ↦ hasSubset(x)))
 
 fn sequenceWritten(c: Context, x: typed.Expr, p: Path): Step
 {

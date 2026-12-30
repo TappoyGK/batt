@@ -654,10 +654,10 @@ fn binary(c: Context, at: source.Pos, op: lexer.Token, a: tree.Tree, b: tree.Tre
         simple(at, kind, bool, [x, y], st2)
     else if w ∈ {"∈", "∉"} ∧ scope.isRangeType(c.within, b, l.env) then
         let One(x, st1) ≔ value(c, a, l, st)?
-        let Shape(t) ≔ resolved(c, scope.domain(c.within, b, l.env))?
+        let Written(t, promises) ≔ annotation(c, scope.asType(c.within, b, l.env), l)?
         let Shape(s) ≔ shapeOf(c, l, t, place(c, b))?
         let Next(st2) ≔ meet(c, st1, x.ty, s, x.at)?
-        simple(at, typed.Belongs(w, t), bool, [x], st2)
+        simple(at, typed.Belongs(w, t, promises), bool, [x], st2)
     else
         let One(x, st1) ≔ value(c, a, l, st)?
         let One(y, st2) ≔ value(c, b, l, st1)?

@@ -4,6 +4,13 @@ use seqs
 use solve
 use spelling
 
+impl fn isRegion(t: names.Term): Bool {
+    match t {
+        names.Node(tag, _) ↦ tag ∈ {".", "call", "index", "set", "∪", "∩", "∖", "△", "⋃", "⋂", "if", "match", "body"}
+        _ ↦ false
+    }
+}
+
 impl fn isPlainRegion(t: names.Term): Bool {
     match t {
         names.Node(tag, xs) ↦ if tag = "call" then 1 ∈ indices(xs) ∧ xs[0] ∈ {names.Word("indices"), names.Word("dom")} ∧ isPlace(xs[1]) else isPlace(t)
@@ -15,7 +22,7 @@ impl fn isPlainRegion(t: names.Term): Bool {
 impl fn closed(all: scope.Definitions, t: names.Term): names.Term {
     match t {
         names.Node(tag, xs) ↦
-            if tag = "call" then (match of(all, [], t) {
+            if isRegion(t) then (match of(all, [], t) {
                 One(item) ↦ names.Node("subset", [item, names.Node("∈", [names.Local(0), t]), names.Count(0)])
                 _ ↦ t
             })
@@ -275,11 +282,13 @@ fn isFunction(k: Known, x: names.Term): Bool
 // ケースの値。型引数は、中身の型から決める。
 fn constructed(k: Known, module: Text, name: Text, args: Seq[names.Term]): Shaped
 {
-    if let d: scope.Definition ≔ scope.caseOf(k.all, module, name) then
+    let self: names.Term ≔ names.Named(names.ValueName, module, name)
+    if seenIn(k.opened, self) then Circular(name)
+    else if let d: scope.Definition ≔ scope.caseOf(k.all, module, name) then
         let ty: names.Term ≔ names.Named(names.TypeName, module, d.name)
         let n: ℕ ≔ parametersOf(k, ty)
         let whole: names.Term ≔ if n = 0 then ty else names.Node("apply", [ty] ++ solve.variables(solve.Solved { all ≔ [], next ≔ 0 }, n))
-        fitted(k, n, partsOf(d.body), args, whole) or Unclear("")
+        fitted(k with { opened ≔ k.opened ++ [self] }, n, partsOf(d.body), args, whole) or Unclear("")
     else Undecided("")
 }
 
@@ -417,7 +426,7 @@ fn fieldType(k: Known, x: names.Term, owner: names.Term, field: Text, seen: Seq[
 fn isQuestion(x: names.Term): Bool
 {
     match x {
-        names.Node(tag, _) ↦ tag ∈ {"=", "≠", "<", "≤", ">", "≥", "∈", "∉", "⊆", "∧", "∨", "⇒", "⇔", "¬", "∀", "∃"}
+        names.Node(tag, _) ↦ tag ∈ {"=", "≠", "<", "≤", ">", "≥", "∈", "∉", "⊆", "∧", "∨", "⇒", "⇔", "¬", "∀", "∃", "↓", "created"}
         _ ↦ false
     }
 }

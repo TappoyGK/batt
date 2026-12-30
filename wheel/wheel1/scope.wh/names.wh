@@ -300,7 +300,8 @@ fn binary(s: Scope, op: lexer.Token, a: tree.Tree, b: tree.Tree, e: Env, space: 
         let One(x) ≔ value(s, a, e)?
         let One(y) ≔ domain(s, b, e)?
         One(names.Node(op.spelling, [x, y]))
-    else node(s, op.spelling, [a, b], e, space)
+    // 型の中でも、写像と関数の型のほかは値の演算
+    else node(s, op.spelling, [a, b], e, if op.spelling ∈ {"→", "⇀"} then space else names.ValueName)
 }
 
 fn step(s: Scope, size: tree.Tree): Found
@@ -314,14 +315,24 @@ fn step(s: Scope, size: tree.Tree): Found
 
 // ∈ の右と量化の範囲には、型も値の集合も書ける。
 impl fn domain(s: Scope, x: tree.Tree, e: Env): Found {
+    if isRangeType(s, x, e) then annotation(s, asType(s, x, e), e) else value(s, x, e)
+}
+
+impl fn asType(s: Scope, x: tree.Tree, e: Env): tree.Tree {
     match x {
-        tree.Index(head, inner) ↦
-            if namesType(s, head, e) then
-                let One(f) ≔ typeHead(s, head, e, 1)?
-                let One(y) ≔ domain(s, inner, e)?
-                One(names.Node("apply", [f, y]))
-            else value(s, x, e)
-        _ ↦ if namesType(s, x, e) then typeHead(s, x, e, 0) else value(s, x, e)
+        tree.Index(head, inner) ↦ if namesType(s, head, e) then tree.Apply(head, [asType(s, inner, e)]) else x
+        tree.Tuple(xs) ↦ tree.Tuple(seqs.map(xs, y ↦ asType(s, y, e)))
+        tree.Chosen(tree.Set(xs), condition) ↦ if 0 ∈ indices(xs) then chosenType(s, xs[0], condition, e) or x else x
+        _ ↦ x
+    }
+}
+
+// { x ∈ T | 条件 } を部分型として読む。
+fn chosenType(s: Scope, x: tree.Tree, condition: tree.Tree, e: Env): tree.Tree or none
+{
+    match x {
+        tree.Binary(op, tree.Leaf(name), base) ↦ if op.spelling = "∈" ∧ name.kind = lexer.Name then tree.Subset(name, asType(s, base, e), condition) else none
+        _ ↦ none
     }
 }
 

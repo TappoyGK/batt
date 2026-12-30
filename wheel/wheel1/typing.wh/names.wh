@@ -262,14 +262,16 @@ fn conditionsIn(c: Context, x: tree.Tree, l: Locals, out: Seq[typed.Promise]): S
             Conditions(more ++ [own] ++ closedBy(c, l, own, shape.closed(c.linked.definitions, whole)))
         tree.Apply(_, xs) ↦ conditionsFrom(c, xs, l, out)
         tree.Tuple(xs) ↦ conditionsFrom(c, xs, l, out)
-        tree.Binary(op, a, b) ↦ if op.spelling = "×" then Conditions(out) else conditionsFrom(c, [a, b], l, out)
+        tree.Binary(op, a, b) ↦ if op.spelling = "×" then Conditions(out) else if op.spelling ∈ {"→", "⇀"} then conditionsFrom(c, [a, b], l, out) else regionIn(c, x, l, out)
         tree.FunctionType(f, clauses) ↦
             let Shape(t) ≔ resolved(c, scope.term(c.within, x, l.env, names.TypeName))?
             let Promises(local, promises) ≔ promise(c, f, clauses, t, l)?
             let Conditions(more) ≔ signatureConditions(c, f, local)?
             Conditions(out ++ more ++ promises)
-        tree.Call(_, _) ↦ regionIn(c, x, l, out)
-        _ ↦ Conditions(out)
+        tree.Leaf(_) ↦ Conditions(out)
+        _ ↦
+            let Shape(t) ≔ resolved(c, scope.term(c.within, x, l.env, names.TypeName))?
+            if shape.isRegion(t) then regionIn(c, x, l, out) else Conditions(out)
     }
 }
 

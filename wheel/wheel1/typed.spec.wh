@@ -12,7 +12,7 @@ fn isFormed(kind: Kind, xs: Seq[Expr]): Bool
         Taken(_, _) ↦ 0 ∈ indices(xs)
         Written(_) ↦ 0 ∈ indices(xs)
         FieldOf(_) ↦ 0 ∈ indices(xs)
-        Belongs(_, _) ↦ 0 ∈ indices(xs)
+        Belongs(_, _, _) ↦ 0 ∈ indices(xs)
         Lambda(_) ↦ 0 ∈ indices(xs)
         Invokes(_, _) ↦ 0 ∈ indices(xs)
         Operator(w) ↦ 0 ∈ indices(xs) ∧ (w ∉ {"¬", "−"} ⇒ 1 ∈ indices(xs))
@@ -80,7 +80,7 @@ type Kind ≔
     | FieldOf(Text)
     | IndexOf                             // 列か写像、添字
     | Operator(Text)
-    | Belongs(Text, names.Term)           // ∈ か ∉ と、右の型
+    | Belongs(Text, names.Term, Seq[Promise])    // ∈ か ∉ と、右の型。型の中の条件
     | Returns                             // f(x)↓
     | Bears                               // fresh T。ty は個体の種類
     | IsNew                               // created(x)
@@ -91,7 +91,7 @@ type Kind ≔
     | Combine(Text, Bool)                 // ∑ など。Bool は絞り込みの有無。範囲、絞り込み、項
     | Filter(Text)                        // 集まりの種類。範囲、条件
     | Build(Text, Bool)                   // 範囲、導入に続く条件、要素。写像ならキーと値
-    | TypeRange(names.Term)               // 量化の範囲に書いた型
+    | TypeRange(names.Term, Seq[Promise])        // 量化の範囲に書いた型。型の中の条件
     | Choose                              // 条件、二つの本体
     | ChooseValue(Pattern)                // if let の右辺、二つの本体
     | MatchOf(Seq[Pattern])               // 対象、各枝の本体

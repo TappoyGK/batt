@@ -607,11 +607,25 @@ fn linesFrom(out: Text, from: Seq[Part], at: Placing, settled: Bool): Seq[Line] 
                 let owner: names.Place ≔ (if 1 ∉ indices(some) then placeOf(some[0]) else if 0 ∈ indices(q) then ownerAmong(some, q[0], at) else none)?
                 let k: ℕ ≔ seqs.position(p.tokens, t ↦ t.start.byte = x.byte)?
                 if (owner ∈ at.settled) ≠ settled then go(i + 1, out)
+                // 同じ形の契約を持つ関数型が複数あると、行の位置は最初に書いたものを指す。宣言が増えると変わるので写さない。
+                else if settled ∧ isWithinType(p, k) ∧ isRepeated(at.parts, clauseAt(p, k)) then none
                 else if 0 ∉ indices(q) ∨ k ∉ indices(q[0].tokens) ∨ (q[0].face ≤ k ∧ bare(q[0].tokens) ≠ bare(p.tokens)) then none
                 else go(i + 1, out ++ [Line { owner ≔ owner, word ≔ wordOf(all[i], 0), text ≔ x.start ++ spelling.decimal(q[0].tokens[k].start.byte) ++ "\n" }])
     }
     go(0, [])
 }
+
+// 位置 k の節が、宣言の見出しの節でなく、括弧の中の関数型の節か
+fn isWithinType(p: Part, k: ℕ): Bool
+≔ (∑(i ∈ indices(p.tokens) | i < k ∧ p.tokens[i].spelling ∈ {"(", "[", "{"}) 1) > (∑(i ∈ indices(p.tokens) | i < k ∧ p.tokens[i].spelling ∈ {")", "]", "}"}) 1)
+
+// 位置 k から行の終わりまでの語
+fn clauseAt(p: Part, k: ℕ): Seq[Text]
+≔ [p.tokens[i].spelling | i ∈ indices(p.tokens) ∧ k ∈ indices(p.tokens) ∧ i ≥ k ∧ p.tokens[i].start.line = p.tokens[k].start.line]
+
+// 節 words と同じ語の並びで始まる所が二つ以上あるか
+fn isRepeated(all: Seq[Part], words: Seq[Text]): Bool
+≔ (∑(i ∈ indices(all)) (∑(k ∈ indices(all[i].tokens) | all[i].tokens[k].spelling ∈ {"post", "pre", "failed", "defined"} ∧ clauseAt(all[i], k) = words) 1)) > 1
 
 // 出力の行に name と書かれる関数。本体の中で宣言した関数の行も、囲む宣言のものとする。
 record Writer {

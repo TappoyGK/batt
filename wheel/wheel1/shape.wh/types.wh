@@ -137,8 +137,7 @@ fn element(k: Known, t: names.Term, seen: Seq[names.Term]): Shaped
 
 fn nodeShape(k: Known, t: names.Term, tag: Text, xs: Seq[names.Term], seen: Seq[names.Term]): Shaped
 {
-    if tag = "." then element(k, t, seen)
-    else if tag = "apply" ∧ 0 ∈ indices(xs) ∧ isAlias(k, xs[0]) then
+    if tag = "apply" ∧ 0 ∈ indices(xs) ∧ isAlias(k, xs[0]) then
         // 型引数を持つ部分型
         if seenIn(seen, t) then Unclear("type") else shape(k, solve.instantiate(aliasOf(k, xs[0]), restOf(xs, 1)), seen ++ [t])
     else if tag = "in" ∧ 1 ∈ indices(xs) then One(xs[1])
@@ -148,7 +147,7 @@ fn nodeShape(k: Known, t: names.Term, tag: Text, xs: Seq[names.Term], seen: Seq[
     else if tag = "fn" then One(t)
     else if tag = "closed" ∧ 0 ∈ indices(xs) then shape(k, xs[0], seen)
     else if tag = "call" ∧ 1 ∈ indices(xs) ∧ xs[0] = names.Word("indices") then One(names.Word("ℤ"))
-    else if tag = "call" then element(k, t, seen)
+    else if isRegion(t) then element(k, t, seen)
     else
         let Many(ys) ≔ shapes(k, xs, seen, [])?
         One(names.Node(if tag = "→" then "⇀" else tag, ys))

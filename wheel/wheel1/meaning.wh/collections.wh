@@ -47,7 +47,7 @@ fn keyType(t: names.Term): names.Term
 fn isTypeRange(kind: typed.Kind): Bool
 {
     match kind {
-        typed.TypeRange(_) ↦ true
+        typed.TypeRange(_, _) ↦ true
         _ ↦ false
     }
 }
@@ -103,7 +103,7 @@ fn depends(t: names.Term): Bool
     match t {
         names.Local(_) ↦ true
         names.Member(_, _, _) ↦ true
-        names.Node(tag, xs) ↦ if tag ∈ {".", "call"} then true else if tag = "subset" then usesOuter(t) ∨ (0 ∈ indices(xs) ∧ depends(xs[0])) else if tag = "fn" then hasMember(t) else if tag ∈ {"in", "where", "closed"} then false else anyDependent(xs)
+        names.Node(tag, xs) ↦ if shape.isRegion(t) then true else if tag = "subset" then usesOuter(t) ∨ (0 ∈ indices(xs) ∧ depends(xs[0])) else if tag = "fn" then hasMember(t) else if tag ∈ {"in", "where", "closed"} then false else anyDependent(xs)
         _ ↦ false
     }
 }
@@ -121,7 +121,7 @@ fn settle(c: Context, t: names.Term, inputs: Seq[Got], self: Seq[Got], p: Path):
     else if ¬depends(t) then Typed(t, p)
     else if isNode(t, "subset") then refining(c, t, inputs, self, p)
     else match t {
-        names.Node(tag, xs) ↦ if tag ∈ {".", "call"} then region(c, t, inputs, self, p) else settleFrom(c, tag, xs, inputs, self, p, [])
+        names.Node(tag, xs) ↦ if shape.isRegion(t) then region(c, t, inputs, self, p) else settleFrom(c, tag, xs, inputs, self, p, [])
         _ ↦ region(c, t, inputs, self, p)
     }
 }
@@ -161,7 +161,7 @@ fn region(c: Context, t: names.Term, inputs: Seq[Got], self: Seq[Got], p: Path):
 
 fn regionValue(c: Context, t: names.Term, inputs: Seq[Got], self: Seq[Got], p: Path): Step
 {
-    if isNode(t, "call") ∧ ¬shape.isPlainRegion(t) then computedRegion(c, t, if 0 ∈ indices(self) then self else inputs, p)
+    if shape.isRegion(t) ∧ ¬shape.isPlainRegion(t) then computedRegion(c, t, if 0 ∈ indices(self) then self else inputs, p)
     else match t {
         names.Local(i) ↦ if i ∈ indices(inputs) then One(inputs[i], p) else unsupported(c, "this type", c.routine.about.at.at)
         names.Member(_, _, name) ↦
@@ -226,6 +226,7 @@ fn isSameType(f: facts.Facts, a: names.Term, b: names.Term): Bool
 {
     if isNode(a, "in") ∧ isNode(b, "in") then facts.compare(f, regionOf(a), regionOf(b)) = facts.Equal
     else if isNode(a, "where") ∧ isNode(b, "where") then isSameRefined(f, shape.partsOf(a), shape.partsOf(b))
+    else if isNode(a, "closed") ∧ isNode(b, "closed") then isSameClosed(f, shape.partsOf(a), shape.partsOf(b))
     else match a {
         names.Node(tag, xs) ↦ isNode(b, tag) ∧ areSameTypes(f, xs, shape.partsOf(b))
         _ ↦ names.same(a, b)
@@ -242,6 +243,17 @@ fn isSameRefined(f: facts.Facts, xs: Seq[names.Term], ys: Seq[names.Term]): Bool
         let b: Seq[names.Term] ≔ shape.partsOf(ys[2])
         seqs.all([i | i ∈ indices(a)], i ↦ i ∈ indices(a) ∧ i ∈ indices(b)
             ∧ (facts.compare(f, countIn(a[i]), countIn(b[i])) = facts.Equal ∨ ¬(hasLocal(xs[1], i) ∨ hasMember(xs[1]))))
+}
+
+// 契約が同じで、契約の使う値がどれも等しいか。レコードの項目を使うなら、レコードが等しいか
+fn isSameClosed(f: facts.Facts, xs: Seq[names.Term], ys: Seq[names.Term]): Bool
+{
+    if 1 ∉ indices(xs) ∨ 1 ∉ indices(ys) then false
+    else
+        let a: Seq[names.Term] ≔ shape.partsOf(xs[1])
+        let b: Seq[names.Term] ≔ shape.partsOf(ys[1])
+        names.same(xs[0], ys[0]) ∧ seqs.all([i | i ∈ indices(a)], i ↦ i ∈ indices(a) ∧ i ∈ indices(b)
+            ∧ (a[i] = names.Word("entity") ∨ facts.compare(f, countIn(a[i]), countIn(b[i])) = facts.Equal ∨ ¬(hasLocal(xs[0], i) ∨ hasMember(xs[0]))))
 }
 
 fn hasLocal(t: names.Term, i: ℕ): Bool

@@ -1,0 +1,131 @@
+use code
+use facts
+use names
+use scope
+use seqs
+use shape
+use source
+use typed
+
+// 関数を持つ項目の型が、ほかの項目の値を使うレコードの組み立て。
+// 関数は、作る所で、受け取る型の契約を調べる。その契約が使う項目の値を先に決めておく。
+
+// 決めた項目。silent なら、その計算は違反も異常終了もしない。
+record Filled {
+    name: Text
+    value: Got
+    silent: Bool
+}
+
+// 作る前に、ほかの項目の値が要る項目か
+fn isLate(c: Context, t: names.Term): Bool
+≔ ¬c.plain ∧ hasArrow(t) ∧ depends(receivedType(t, names.Untyped))
+
+// 項目の型のうち、関数を作るときに要る部分。写像の鍵の条件は、すべての項目がそろってから調べる。key は鍵の型の形
+fn receivedType(t: names.Term, key: names.Term): names.Term
+{
+    let parts: Seq[names.Term] ≔ shape.partsOf(t)
+    if isMap(t) ∧ 1 ∈ indices(parts) then names.Node("⇀", [key, parts[1]]) else t
+}
+
+// レコードの値 v の項目 x が決まったことを加える。
+fn filling(v: ℕ, x: Filled, p: Path): Path
+{
+    let own: facts.Valued ≔ facts.build(p.known, facts.FieldOf(x.name), [v])
+    knowing(p, facts.unite(own.facts, own.value, x.value.value))
+}
+
+// 決めた項目だけを読めるレコード。ほかの項目は、使う前に isReady で除く。
+fn partly(c: Context, ty: names.Term, v: ℕ, done: Seq[Filled]): Got
+≔ plainGot(ty, v, code.Fields(ty, seqs.map(fieldNames(c.definitions, ty, []), w ↦
+    if let x: Filled ≔ seqs.first(done, x ↦ x.name = w) then x.value.term else code.Truth(false)
+)))
+
+fn membersIn(t: names.Term): Set[Text]
+≔ match t {
+    names.Member(_, _, w) ↦ {w}
+    names.Node(_, xs) ↦ ⋃(i ∈ indices(xs)) membersIn(xs[i])
+    names.Unordered(_, xs) ↦ ⋃(i ∈ indices(xs)) membersIn(xs[i])
+    _ ↦ ∅
+}
+
+// 型 t が使う項目をすべて決めたか。計算で決まる項目は、ほかのどの項目も使い得る。
+fn isReady(c: Context, ty: names.Term, name: Text, t: names.Term, done: Seq[Filled]): Bool
+{
+    let known: Set[Text] ≔ { done[i].name | i ∈ indices(done) }
+    let fields: Seq[Text] ≔ fieldNames(c.definitions, ty, [])
+    let every: Set[Text] ≔ { fields[i] | i ∈ indices(fields) }
+    let used: Set[Text] ≔ membersIn(t)
+    (used ∩ every) ⊆ known ∧ (used ⊆ every ∨ (every ∖ {name}) ⊆ known)
+}
+
+// 決めた項目を使う型 t で、式 x の値を受け取る。
+fn lateReceived(c: Context, ty: names.Term, v: ℕ, x: typed.Expr, t: names.Term, done: Seq[Filled], p: Path): Step
+{
+    let Typed(u, q) ≔ lateType(c, ty, v, x.ty, t, done, p)?
+    let One(y, r) ≔ receivedAs(c, x, u, [], "field", Pure, q)?
+    stored(c, y, r)
+}
+
+// 決めた項目を使う型 t で、前からある値 x を受け取る。
+fn lateHeld(c: Context, ty: names.Term, v: ℕ, x: Got, t: names.Term, at: source.Pos, done: Seq[Filled], p: Path): Step
+{
+    let Typed(u, q) ≔ lateType(c, ty, v, x.ty, t, done, p)?
+    let One(y, r) ≔ receivedOne(c, x, u, "field", at, q)?
+    stored(c, y, r)
+}
+
+// 組み立てているレコード v の項目の型 t。given は、受け取る値の型の形
+fn lateType(c: Context, ty: names.Term, v: ℕ, given: names.Term, t: names.Term, done: Seq[Filled], p: Path): Step
+{
+    let self: Got ≔ partly(c, ty, v, done)
+    // 同じレコードを前に読んだときより、読める項目が増えている。
+    let start: Path ≔ p with { regions ≔ seqs.keep(p.regions, y ↦ y.value ≠ v) }
+    settle(c, receivedType(t, keyType(given)), [], [self], start)
+}
+
+// 書いた順の項目の値。v は、組み立てているレコードの値
+fn filled(c: Context, x: typed.Expr, written: Seq[Text], v: ℕ, p: Path): Step
+    pre indices(written) = indices(x.parts)
+{
+    // skipped は、続けて後に回した項目の数
+    fn go(rest: Seq[ℕ], skipped: ℕ, done: Seq[Filled], p: Path): Step
+    {
+        if 0 ∉ indices(rest) then Many(seqs.flat(written, w ↦ seqs.map(seqs.keep(done, y ↦ y.name = w), y ↦ y.value)), p)
+        else if rest[0] ∉ indices(written) then Many([], p)
+        else
+            let i: ℕ ≔ rest[0]
+            let t: names.Term ≔ fieldType(c, wantedAs(c, x.ty), written[i])
+            let late: Bool ≔ isLate(c, t)
+            let ready: Bool ≔ late ∧ isReady(c, x.ty, written[i], t, done)
+            if late ∧ ¬ready ∧ skipped + 1 ∈ indices(rest) then go(seqs.tail(rest) ++ [i], skipped + 1, done, p)
+            else
+                let One(y, q) ≔ (if ready then lateReceived(c, x.ty, v, x.parts[i], t, done, p) else keptField(c, x.parts[i], t, p))?
+                let silent: Bool ≔ isSilent([q.steps[k] | k ∈ indices(q.steps) ∧ k ∉ indices(p.steps)])
+                // 書いた順に計算したときと、先に示す違反が変わらないこと
+                if ¬silent ∧ seqs.any(done, z ↦ ¬z.silent ∧ isAfter(written, z.name, i)) then unsupported(c, "a function chosen by this expression", x.parts[i].at)
+                else
+                    let one: Filled ≔ Filled { name ≔ written[i], value ≔ y, silent ≔ silent }
+                    go(seqs.tail(rest), 0, done ++ [one], filling(v, one, q))
+    }
+    go([i | i ∈ indices(written)], 0, [], p)
+}
+
+fn keptField(c: Context, x: typed.Expr, t: names.Term, p: Path): Step
+{
+    let One(y, q) ≔ receivedHere(c, x, t, p)?
+    stored(c, y, q)
+}
+
+fn isAfter(written: Seq[Text], name: Text, i: ℕ): Bool
+≔ if let k: ℕ ≔ place(written, name) then k > i else false
+
+// どの手順も、違反にも異常終了にもならないか。呼び出し先の中の検査は分からないので、呼び出しは含めない。
+fn isSilent(xs: Seq[code.Step]): Bool
+≔ seqs.all(xs, x ↦ match x {
+    code.Set(_, _) ↦ true
+    code.Here(_, _) ↦ true
+    code.Pick(_, _, a, b) ↦ isSilent(a.steps) ∧ isSilent(b.steps)
+    code.Loop(_, _, _, _, _, steps, _) ↦ isSilent(steps)
+    _ ↦ false
+})

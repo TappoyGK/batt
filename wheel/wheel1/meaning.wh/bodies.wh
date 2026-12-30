@@ -154,8 +154,8 @@ fn openedAs(c: Context, x: typed.Expr, y: Got, asked: Seq[Asked], pattern: typed
             else if 0 ∉ indices(types) ∨ 0 ∉ indices(flags) then unsupported(c, "this pattern", x.at)
             else
                 let Typed(t, q0) ≔ settle(c, types[0], c.locals, [], q)?
-                let Next(r) ≔ receive(c, y, t, "let", x.at, [], q0)?
-                if flags[0] ∧ ¬c.plain ∧ isFinite(c, t) then declaredAs(y, t, r) else bound(c, y, flags[0], r)
+                let One(z, r) ≔ receivedOne(c, y, t, "let", x.at, q0)?
+                if flags[0] ∧ ¬c.plain ∧ isFinite(c, t) then declaredAs(z, t, r) else bound(c, z, flags[0], r)
         typed.OfCode(ps) ↦
             let One(n, r) ≔ numberOf(y, q)?
             bound(c, n, 0 ∈ indices(ps) ∧ ps[0] = typed.Named, r)
@@ -329,8 +329,8 @@ fn opened(c: Context, x: Got, pattern: typed.Pattern, at: source.Pos, p: Path): 
             else if 0 ∉ indices(types) ∨ 0 ∉ indices(flags) then unsupported(c, "this pattern", at)
             else
                 let Typed(t, q) ≔ settle(c, types[0], c.locals, [], p)?
-                let Next(r) ≔ receive(c, x, t, "let", at, [], q)?
-                Opened(if flags[0] then [x] else [], r)
+                let One(y, r) ≔ receivedOne(c, x, t, "let", at, q)?
+                Opened(if flags[0] then [y] else [], r)
         typed.OfCode(ps) ↦
             let One(n, q) ≔ numberOf(x, p)?
             Opened(if 0 ∈ indices(ps) ∧ ps[0] = typed.Named then [n] else [], q)
@@ -488,12 +488,10 @@ fn tail(given: Context, x: typed.Expr, at: source.Pos, p: Path): Step
         typed.Performs(target, _) ↦ endCall(c, given, x, target, at, p)
         typed.Transacts(i, j) ↦
             let Called(y, q) ≔ transacted(c, x, i, j, c.routine.returns, p)?
-            let Next(r) ≔ handed(c, y, at, q)?
-            done(r, code.Return(y.exit.id))
+            passExit(c, y, at, q)
         typed.Invokes(entities, _) ↦
             let Called(y, q) ≔ callValue(c, x, entities, p)?
-            let Next(r) ≔ handed(c, y, at, q)?
-            done(r, code.Return(y.exit.id))
+            passExit(c, y, at, q)
         typed.Choose ↦
             let Took(asked, _, q) ≔ valueOf(unhoped(c), part(x, 0), p)?
             let d: Got ≔ foreseen(q, asked)
@@ -512,8 +510,7 @@ fn tail(given: Context, x: typed.Expr, at: source.Pos, p: Path): Step
             done(resumed(q, s), code.Branch(code.ExitDefined(y.exit.id), yes, no))
         typed.Converts(patterns, gone) ↦
             let Called(y, q) ≔ converted(c, x, patterns, gone, p)?
-            let Next(r) ≔ handed(c, y, at, q)?
-            done(r, code.Return(y.exit.id))
+            passExit(c, y, at, q)
         typed.MatchOf(patterns) ↦
             let Took(y, _, q) ≔ valueOf(unhoped(c), part(x, 0), p)?
             let One(z, r) ≔ stored(c, y, q)?
@@ -543,9 +540,9 @@ fn give(c: Context, x: typed.Expr, way: tree.Way, at: source.Pos, p: Path): Step
 }
 
 // 受け取った値を渡して、関数を終える。
-fn gave(c: Context, y: Got, way: tree.Way, at: source.Pos, p: Path): Step
+fn gave(c: Context, given: Got, way: tree.Way, at: source.Pos, p: Path): Step
 {
-    let Next(r) ≔ receive(c, y, c.routine.returns, wordOf(way), at, [], p)?
+    let One(y, r) ≔ receivedOne(c, given, c.routine.returns, wordOf(way), at, p)?
     let yes: facts.Valued ≔ facts.constant(r.known, facts.Truth(true))
     let fails: facts.Valued ≔ facts.constant(yes.facts, facts.Truth(way = tree.Fail))
     let s: Path ≔ numbered(knowing(r, fails.facts))
@@ -571,11 +568,26 @@ fn dropped(xs: Seq[code.Step], out: Seq[code.Step]): Seq[code.Step]
 fn handOn(c: Context, x: typed.Expr, target: names.Place, at: source.Pos, p: Path): Step
 {
     let Called(y, q) ≔ call(c, x, target, p)?
-    let Next(t) ≔ handed(c, y, at, q)?
     // 反復の一段の途中からは、関数の始めへ戻れない。
-    if ¬c.turning ∧ y.target = c.routine.own ∧ y.types = c.routine.args ∧ steps(t.steps) = steps(q.steps) then
-        done(withSteps(t, dropped(t.steps, [])), code.Again(y.entities, y.args))
-    else done(t, code.Return(y.exit.id))
+    if c.turning ∨ y.target ≠ c.routine.own ∨ y.types ≠ c.routine.args then passExit(c, y, at, q)
+    else
+        let Next(t) ≔ handed(c, y, at, q)?
+        if steps(t.steps) = steps(q.steps) then done(withSteps(t, dropped(t.steps, [])), code.Again(y.entities, y.args))
+        else done(t, code.Return(y.exit.id))
+}
+
+// 受け取った出口をそのまま渡して、関数を終える。渡す関数の契約を示せなければ、値を取り出し、契約を検査する関数で包んで渡す。
+fn passExit(c: Context, y: Asked, at: source.Pos, p: Path): Step
+{
+    match handed(c, y, at, p) {
+        Next(q) ↦ done(q, code.Return(y.exit.id))
+        Wrong(problem) ↦
+            if ¬c.plain ∧ isUnfit(problem) ∧ y.never ∧ ¬y.optional then
+                let One(z, q) ≔ take(c, y, p)?
+                gave(c, z, tree.Tail, at, q)
+            else Wrong(problem)
+        x ↦ x
+    }
 }
 
 // 受け取った出口をそのまま、この関数の出口として渡せること

@@ -6,6 +6,7 @@ use pairing
 use seqs
 use shape
 use source
+use tree
 use typed
 use typing
 use walk
@@ -343,7 +344,14 @@ fn assigned(c: Context, x: Got, t: names.Term, at: source.Pos, p: Path): Step
             match w.of.kind {
                 typed.Lambda(needs) ↦
                     if seqs.any(p.slots, y ↦ y.id = w.id) then
-                        if let s: Promised ≔ promisedFrom(c, k.types, p) then madeBefore(w, x, needs, s, want, t, at, p, q)
+                        if let s: Promised ≔ promisedFrom(c, k.types, p) then
+                            match madeBefore(w, x, needs, s, want, t, at, p, q) {
+                                // 本体から示せなくても、前に受け取った型の契約から示せることがある。
+                                Wrong(problem) ↦
+                                    if isUnfit(problem) then forwarded(c, x, calleeOf(x, s, []), s.ahead ++ receivers(s.effects), s.values, s.limit, want, t, at, p, q)
+                                    else Wrong(problem)
+                                y ↦ y
+                            }
                         else unsupported(c, "a function chosen by this expression", at)
                     else body(w, x, needs, want, t, at, p, q)
                 typed.FunctionOf(target) ↦
@@ -409,15 +417,103 @@ fn keeping(c: Context, own: names.Place, want: Promised, inputs: Seq[Got], retur
     }
 }
 
-// もう作った匿名関数を、別の契約の型 t で受け取る。前に受け取った型 own のときより検査が増えなければ、同じ値を使える。
+fn isFunction(c: Context, t: names.Term): Bool
+≔ if let _: names.Term ≔ functionType(c, t) then true else false
+
+// 関数型 t として受け取った値。契約を満たすと示せない関数は、契約を検査する関数で包む。
+fn functionReceived(c: Context, x: Got, t: names.Term, at: source.Pos, p: Path): Step
+{
+    match assigned(c, x, t, at, p) {
+        Next(q) ↦ One(x, q)
+        Wrong(problem) ↦
+            if ¬c.plain ∧ isUnfit(problem) then remade(c, x, t, at, p) or (wrapped(c, x, t, at, p) or Wrong(problem)) else Wrong(problem)
+        y ↦ y
+    }
+}
+
+// 型 t の場所で受け取った値
+fn receivedOne(c: Context, x: Got, t: names.Term, kind: Text, at: source.Pos, p: Path): Step
+{
+    if let f: names.Term ≔ functionType(c, t) then functionReceived(c, x, f, at, p)
+    else
+        let Next(q) ≔ receive(c, x, t, kind, at, [], p)?
+        One(x, q)
+}
+
+// 関数の契約を示せないだけで、違反するとも分かっていないか
+fn isUnfit(x: names.Problem): Bool
+≔ x.reason = names.Unsupported ∧ x.what = unfitting()
+
+fn unfitting(): Text
+≔ "deciding whether this function fits the type that receives it"
+
+// もう作った匿名関数の本体から、型 t の契約を検査する関数を新しく作る。前の関数に検査が残っていれば、その検査を落とすので作り直さない。
+fn remade(c: Context, x: Got, t: names.Term, at: source.Pos, p: Path): Step or none
+{
+    let w: Waiting ≔ waitingFor(p.waiting, x)?
+    let own: Promised ≔ promisedFrom(c, facts.classOf(p.known, x.value).types, p)?
+    let want: Promised ≔ promisedBy(c, t, p)?
+    match w.of.kind {
+        typed.Lambda(needs) ↦
+            match body(w, x, needs, own, t, at, p, p with { steps ≔ [], waiting ≔ [], checks ≔ [], kept ≔ [] }) {
+                Next(s) ↦
+                    if 0 ∈ indices(s.kept) ∨ 0 ∈ indices(s.checks) then none
+                    else
+                        let v: facts.Valued ≔ facts.any(p.known)
+                        let q: Path ≔ numbered(knowing(p, v.facts))
+                        let one: Waiting ≔ w with { value ≔ v.value, id ≔ q.numbers }
+                        let y: Got ≔ plainGot(x.ty, v.value, code.Variable(q.numbers))
+                        let start: Path ≔ q with { waiting ≔ q.waiting ++ [one] }
+                        match body(one, y, needs, want, t, at, start, start with { steps ≔ [], waiting ≔ [] }) {
+                            Next(r) ↦ One(y, r)
+                            Wrong(problem) ↦ if problem.reason = names.Unsupported then none else Wrong(problem)
+                            z ↦ z
+                        }
+                _ ↦ none
+            }
+        _ ↦ none
+    }
+}
+
+// 関数 x を呼ぶだけの匿名関数を、型 t で受け取る。実体を渡す関数は包まない。
+fn wrapped(c: Context, x: Got, t: names.Term, at: source.Pos, p: Path): Step or none
+{
+    let own: Promised ≔ promisedFrom(c, facts.classOf(p.known, x.value).types, p)?
+    let groups: Seq[names.Term] ≔ shape.partsOf(x.ty)
+    if 0 ∈ indices(own.effects) ∨ 0 ∈ indices(own.limit) ∨ 1 ∉ indices(groups) ∨ 2 ∉ indices(groups) then none
+    else
+        let n: ℕ ≔ countGots(c.locals)
+        let types: Seq[names.Term] ≔ shape.partsOf(groups[1])
+        let args: Seq[typed.Expr] ≔ [expr(at, typed.LocalValue(n + 1 + i), types[i], []) | i ∈ indices(types)]
+        let call: typed.Expr ≔ expr(at, typed.Invokes([], []), groups[2], [expr(at, typed.LocalValue(n), x.ty, [])] ++ args) with { absent ≔ own.optional }
+        let exit: typed.Expr ≔ expr(at, typed.ExitOf(tree.Tail), groups[2], [call]) with { absent ≔ own.optional }
+        let whole: typed.Expr ≔ expr(at, typed.BodyOf, groups[2], [exit]) with { absent ≔ own.optional }
+        let One(held, q) ≔ stored(c, x, p)?
+        let d: Context ≔ withLocals(c, [held])
+        let One(y, r) ≔ lambda(d, expr(at, typed.Lambda([]), x.ty, [whole]), q)?
+        let Next(s) ≔ assigned(d, y, t, at, r)?
+        One(y, s)
+}
+
+// もう作った匿名関数を、別の契約の型 t で受け取る。作った関数の中には、前に受け取った型 own の検査しかない。
+// t の契約をすべて示せて、残る検査がどれも own のときにもあったものなら、同じ値を使える。
 fn madeBefore(w: Waiting, x: Got, needs: Seq[names.Term], own: Promised, want: Promised, t: names.Term, at: source.Pos, p: Path, start: Path): Step
     pre 0 ∈ indices(w.of.parts)
 {
-    let Next(r) ≔ body(w, x, needs, want, t, at, p, start)?
-    let Next(s) ≔ body(w, x, needs, own, t, at, p, start)?
-    if (∑(i ∈ indices(r.checks)) 1) > (∑(i ∈ indices(s.checks)) 1) then unsupported(w.within, "deciding whether this function fits the type that receives it", at)
+    // 前に残した検査と混ざらないように、空から集める。
+    let empty: Path ≔ start with { checks ≔ [], kept ≔ [] }
+    let Next(r) ≔ body(w, x, needs, want, t, at, p, empty)?
+    let Next(s) ≔ body(w, x, needs, own, t, at, p, empty)?
+    if 0 ∈ indices(r.kept) ∨ seqs.any(r.checks, y ↦ hasValue(y.ty) ∨ ¬seqs.any(s.checks, z ↦ z = y)) then unsupported(w.within, unfitting(), at)
     else learn(w.within, x.value, t, p with { numbers ≔ r.numbers, wanted ≔ r.wanted })
 }
+
+// 型の条件が、その場所での値を使うか。同じ書き方でも、値が違えば別の検査になる。
+fn hasValue(t: names.Term): Bool
+≔ depends(t) ∨ (match t {
+    names.Node(tag, xs) ↦ tag ∈ {"in", "where", "closed"} ∨ seqs.any(xs, x ↦ hasValue(x))
+    _ ↦ false
+})
 
 fn body(w: Waiting, x: Got, needs: Seq[names.Term], want: Promised, t: names.Term, at: source.Pos, p: Path, start: Path): Step
     pre 0 ∈ indices(w.of.parts)
@@ -530,7 +626,7 @@ fn forwarded(c: Context, x: Got, f: Callee, first: Seq[Got], types: Seq[names.Te
         let Called(y, s) ≔ calling(inner, ty, at, f, xs, r)?
         let Next(z) ≔ handed(inner, y, at, s)?
         let Next(_) ≔ sameTrace(inner, f, want, inputs, xs, at, z)?
-        if hasCheck(z.steps) then unsupported(c, "deciding whether this function fits the type that receives it", at)
+        if hasCheck(z.steps) then unsupported(c, unfitting(), at)
         else learn(c, x.value, t, resumed(p, z))
 }
 

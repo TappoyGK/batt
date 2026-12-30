@@ -108,8 +108,23 @@ fn ordered(fields: Seq[Text], written: Seq[Text], xs: Seq[Got], out: Seq[Got]): 
 fn recordOf(c: Context, x: typed.Expr, written: Seq[Text], p: Path): Step
     pre indices(written) = indices(x.parts)
 {
-    let Many(xs, q) ≔ fieldsMade(c, x, written, 0, p, [])?
     let fields: Seq[Text] ≔ fieldNames(c.definitions, x.ty, [])
+    if seqs.any(fields, w ↦ isLate(c, fieldType(c, wantedAs(c, x.ty), w))) then
+        let v: facts.Valued ≔ facts.any(p.known)
+        let Many(zs, q) ≔ filled(c, x, written, v.value, knowing(p, v.facts))?
+        let ys: Seq[Got] ≔ ordered(fields, written, zs, [])
+        let whole: facts.Valued ≔ facts.build(q.known, facts.RecordOf(moduleOf(x.ty), nameOf(x.ty)), valuesOf(ys))
+        let y: Got ≔ plainGot(x.ty, v.value, code.Fields(x.ty, codesOf(ys)))
+        let start: Path ≔ knowing(q, facts.unite(whole.facts, v.value, whole.value)) with { regions ≔ seqs.keep(q.regions, r ↦ r.value ≠ v.value) }
+        let Next(r) ≔ partsReceived(c, x.parts, written, zs, y, start)?
+        stored(c, y, r)
+    else recordFrom(c, x, written, fields, p)
+}
+
+fn recordFrom(c: Context, x: typed.Expr, written: Seq[Text], fields: Seq[Text], p: Path): Step
+    pre indices(written) = indices(x.parts)
+{
+    let Many(xs, q) ≔ fieldsMade(c, x, written, 0, p, [])?
     if anyDepends(c, x.ty, fields) then
         // 項目の値を先に決め、型の中で使う。関数の値は型を受け取ってから作るので、レコードはすべての項目を調べた後に置く。
         let Many(zs, q) ≔ storedAll(c, xs, q, [])?
@@ -180,8 +195,20 @@ fn field(c: Context, ty: names.Term, y: Got, name: Text, at: source.Pos, p: Path
         let Next(r) ≔ learn(c, v.value, s, q)?
         let k: facts.Class ≔ facts.classOf(r.known, y.value)
         let Next(u) ≔ learnField(c, v.value, name, k.types, r)?
-        One(plainGot(ty, v.value, code.FieldAt(y.ty, y.term, name)), u)
+        One(plainGot(ty, v.value, fieldCode(c, y, name)), u)
     else computedField(c, ty, y, name, at, p)
+}
+
+// 項目を読む式。組み立てたばかりのレコードなら、その項目に入れた変数を直接読む。
+fn fieldCode(c: Context, y: Got, name: Text): code.Value
+{
+    let whole: code.Value ≔ code.FieldAt(y.ty, y.term, name)
+    match y.term {
+        code.Fields(_, xs) ↦
+            let i: ℕ ≔ if let k: ℕ ≔ place(fieldNames(c.definitions, y.ty, []), name) then k else ret whole
+            if i ∈ indices(xs) ∧ isSimple(xs[i]) then xs[i] else whole
+        _ ↦ whole
+    }
 }
 
 // 値の型の形からは消えている、型引数の条件
@@ -904,8 +931,8 @@ fn pushedKind(x: typed.Expr, from: ℕ): typed.Kind
     typed.Invokes(xs, limits) ↦ typed.Invokes(seqs.map(xs, i ↦ next(i, from)), seqs.map(limits, t ↦ pushedTerm(t, from)))
     typed.Written(t) ↦ typed.Written(pushedTerm(t, from))
     typed.Taken(t, promises) ↦ typed.Taken(pushedTerm(t, from), promises)
-    typed.Belongs(w, t) ↦ typed.Belongs(w, pushedTerm(t, from))
-    typed.TypeRange(t) ↦ typed.TypeRange(pushedTerm(t, from))
+    typed.Belongs(w, t, promises) ↦ typed.Belongs(w, pushedTerm(t, from), promises)
+    typed.TypeRange(t, promises) ↦ typed.TypeRange(pushedTerm(t, from), promises)
     _ ↦ x.kind
 }
 
@@ -1022,7 +1049,7 @@ fn quantify(c: Context, x: typed.Expr, op: Text, among: Text, n: ℕ, p: Path): 
     let inner: typed.Expr ≔ withinName(c, x, op, among, n)
     let r: typed.Expr ≔ part(x, 0)
     match r.kind {
-        typed.TypeRange(t) ↦ everyValue(c, op, if among = "⊆" then setOf(t) else t, inner, x.at, p)
+        typed.TypeRange(t, _) ↦ everyValue(c, op, if among = "⊆" then setOf(t) else t, inner, x.at, p)
         _ ↦
             let One(s, q) ≔ eval(c, r, p)?
             if among ≠ "⊆" then gather(c, op, s, [inner], x.ty, q)

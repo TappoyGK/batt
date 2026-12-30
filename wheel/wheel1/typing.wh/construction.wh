@@ -231,9 +231,9 @@ fn range(c: Context, x: tree.Tree, l: Locals, st: State, types: Bool): Step
 {
     let at: source.Pos ≔ place(c, x)
     if types ∧ scope.isRangeType(c.within, x, l.env) then
-        let Shape(t) ≔ resolved(c, scope.domain(c.within, x, l.env))?
+        let Written(t, promises) ≔ annotation(c, scope.asType(c.within, x, l.env), l)?
         let Shape(s) ≔ shapeOf(c, l, t, at)?
-        simple(at, typed.TypeRange(t), listOf("Set", s), [], st)
+        simple(at, typed.TypeRange(t, promises), listOf("Set", s), [], st)
     else
         let One(y, more) ≔ value(c, x, l, st)?
         let ty: names.Term ≔ known(more, y.ty)
