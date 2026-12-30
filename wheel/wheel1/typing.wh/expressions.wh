@@ -624,7 +624,7 @@ fn unary(c: Context, op: lexer.Token, x: tree.Tree, l: Locals, st: State): Step
         let ty: names.Term ≔ known(more, y.ty)
         if isVar(ty) then wrong(c, names.NeedType, "", y.at)
         else if ¬isNumber(ty) then wrong(c, names.TypeMismatch, op.spelling, y.at)
-        else simple(op.start, typed.Operator(op.spelling), ty, [y], more)
+        else simple(op.start, typed.Operator("−"), ty, [y], more)
 }
 
 fn isNumber(t: names.Term): Bool

@@ -412,8 +412,10 @@ fn scopeOf(parts: Seq[Part], touched: Seq[names.Place], changed: Names, every: B
     let claimed: Seq[Part] ≔ seqs.keep(parts, p ↦ p.public ∧ judges(p))
     let owners: Set[Owned] ≔ { ownedBy(claimed[i]) | i ∈ indices(claimed) }
     let judging: Seq[Part] ≔ seqs.keep(bodied, p ↦ judges(p) ∨ ownedBy(p) ∈ owners ∨ mentions(p, sizeOf(p), asking))
-    let common: Set[names.Place] ≔ if seqs.any(askers, p ↦ p.kind ∉ {"fn", "proof"}) then sighted(parts, words) else ∅
-    let sights: names.Place ⇀ Set[names.Place] ≔ { placeOf(judging[i]) ↦ common ∪ sightOf(parts, judging[i], words) | i ∈ indices(judging) }
+    let common: Set[names.Place] ≔ if seqs.any(askers, p ↦ p.kind ∉ {"fn", "proof"}) then sharedBy(parts, words).places else ∅
+    let modules: Set[Text] ≔ { judging[i].module | i ∈ indices(judging) }
+    let shared: modules → Shared ≔ { m ↦ sharedBy(seqs.keep(parts, x ↦ x.module = m), words) | m ∈ modules }
+    let sights: names.Place ⇀ Set[names.Place] ≔ { placeOf(judging[i]) ↦ common ∪ sightOf(parts, shared[judging[i].module], judging[i]) | i ∈ indices(judging) }
     let news: Set[names.Place] ≔ { touched[i] | i ∈ indices(touched) }
     let wide: Names ≔ spread(parts, changed, changed, true)
     // 変わったものの影響を受ける関数
@@ -475,20 +477,52 @@ fn asks(p: Part, operators: Set[Text]): Bool
 fn judgedAt(p: Part): Seq[Bool]
 ≔ [isJudging(p, i) | i ∈ indices(p.tokens)]
 
-// p を調べるときに本体を見る関数。words は、契約や条件に書いてある名前。
-fn sightOf(all: Seq[Part], p: Part, words: Set[Text]): Set[names.Place]
-{
-    let own: Seq[Part] ≔ seqs.keep(all, x ↦ x.module = p.module)
-    let faces: Seq[Part] ≔ seqs.keep(own, x ↦ x.name.spelling = p.name.spelling)
-    sighted(own, words ∪ wordsIn(p.tokens) ∪ ⋃(i ∈ indices(faces)) wordsIn(faceOf(faces[i])))
+// 名前ごとの、同じ名前の宣言が使う名前と、そのうち本体のある宣言の位置。使う名前には、宣言した名前だけを残す。
+record Uses {
+    known: Set[Text]
+    uses: known → Set[known]
+    places: known → Set[names.Place]
 }
 
-// words から本体の名前をたどって届く関数
-fn sighted(all: Seq[Part], words: Set[Text]): Set[names.Place]
+fn usesOf(all: Seq[Part]): Uses
 {
-    let near: Seq[Part] ≔ seqs.keep(all, x ↦ x.name.spelling ∈ words)
-    let more: Set[Text] ≔ words ∪ ⋃(i ∈ indices(near)) wordsIn(near[i].tokens)
-    if more = words then placesOf(seqs.keep(near, x ↦ hasBody(x))) else sighted(all, more)
+    let known: Set[Text] ≔ { all[i].name.spelling | i ∈ indices(all) }
+    let same: known → Seq[Part] ≔ { w ↦ seqs.keep(all, x ↦ x.name.spelling = w) | w ∈ known }
+    Uses {
+        known ≔ known
+        uses ≔ { w ↦ ⋃(i ∈ indices(same[w])) (wordsIn(same[w][i].tokens) ∩ known) | w ∈ known }
+        places ≔ { w ↦ placesOf(seqs.keep(same[w], x ↦ hasBody(x))) | w ∈ known }
+    }
+}
+
+// 契約や条件に書いてある名前から届くもの。どの宣言を調べるときにも見るので、一度だけたどる。
+record Shared {
+    uses: Uses
+    reached: Set[uses.known]
+    places: Set[names.Place]
+}
+
+fn sharedBy(all: Seq[Part], words: Set[Text]): Shared
+{
+    let u: Uses ≔ usesOf(all)
+    let found: Set[u.known] ≔ spreadOn(u, ∅, words ∩ u.known)
+    Shared { uses ≔ u, reached ≔ found, places ≔ ⋃(w ∈ found) u.places[w] }
+}
+
+// p を調べるときに本体を見る関数。s は、p のモジュールの宣言について求めたもの。
+fn sightOf(all: Seq[Part], s: Shared, p: Part): Set[names.Place]
+{
+    let faces: Seq[Part] ≔ seqs.keep(all, x ↦ x.name.spelling = p.name.spelling ∧ x.module = p.module)
+    let own: Set[Text] ≔ wordsIn(p.tokens) ∪ ⋃(i ∈ indices(faces)) wordsIn(faceOf(faces[i]))
+    let more: Set[s.uses.known] ≔ spreadOn(s.uses, s.reached, (own ∩ s.uses.known) ∖ s.reached) ∖ s.reached
+    s.places ∪ ⋃(w ∈ more) s.uses.places[w]
+}
+
+// done は使う名前をたどり終えたもの、latest は届いたばかりのもの
+fn spreadOn(u: Uses, done: Set[u.known], latest: Set[u.known]): Set[u.known]
+{
+    let all: Set[u.known] ≔ done ∪ latest
+    if latest = ∅ then all else spreadOn(u, all, (⋃(w ∈ latest) u.uses[w]) ∖ all)
 }
 
 // 出力の行

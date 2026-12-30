@@ -106,6 +106,7 @@ fn ordered(fields: Seq[Text], written: Seq[Text], xs: Seq[Got], out: Seq[Got]): 
 
 // 項目の条件は、すべての値がそろってから調べる。
 fn recordOf(c: Context, x: typed.Expr, written: Seq[Text], p: Path): Step
+    pre indices(written) = indices(x.parts)
 {
     let Many(xs, q) ≔ evals(c, x.parts, p, [])?
     let fields: Seq[Text] ≔ fieldNames(c.definitions, x.ty, [])
@@ -133,6 +134,7 @@ fn storedAll(c: Context, xs: Seq[Got], p: Path, out: Seq[Got]): Step
 }
 
 fn recordMade(c: Context, x: typed.Expr, written: Seq[Text], xs: Seq[Got], ys: Seq[Got], q: Path): Step
+    pre indices(written) = indices(x.parts)
 {
     let Next(r) ≔ fieldsReceived(c, x, written, xs, q)?
     made(r, facts.build(r.known, facts.RecordOf(moduleOf(x.ty), nameOf(x.ty)), valuesOf(ys)), x.ty, code.Fields(x.ty, codesOf(ys)))
@@ -442,6 +444,13 @@ fn asked(x: ℕ, t: names.Term, y: facts.Formula, p: Path): Step
     }
 }
 
+// 右の途中で残った場合分けは、右を評価したなら成り立つ。skipped は、右を評価しない条件
+fn learntWithin(p: Path, skipped: facts.Formula, start: Path, inner: Path): Path
+{
+    let more: facts.Formula ≔ facts.undecided(start.known, inner.known)
+    if more = facts.Always(true) ∨ inner.known.impossible then p else knowing(p, facts.assume(p.known, facts.either(skipped, more)))
+}
+
 // 右は、左だけで決まらないときに評価する。
 fn shortOf(c: Context, x: typed.Expr, w: Text, p: Path): Step
     pre 1 ∈ indices(x.parts)
@@ -453,7 +462,7 @@ fn shortOf(c: Context, x: typed.Expr, w: Text, p: Path): Step
     let One(b, inner) ≔ eval(c, part(x, 1), guarded)?
     // 左だけで決まると分かっていれば、右の呼び出しは起きない。
     // 条件が成り立てば右の値を使えることがあるので、右で作った集合の定義を残す。
-    let ended: Path ≔ if c.plain then left(q, inner) with { sets ≔ q.sets ++ loosened(inner.sets, q.sets) } else left(q, inner)
+    let ended: Path ≔ if c.plain then left(q, inner) with { sets ≔ q.sets ++ loosened(inner.sets, q.sets) } else learntWithin(left(q, inner), if w = "∨" then a.formula else not, guarded, inner)
     let r: Path ≔ marked(ended, ended.reached ∨ isSure(q, facts.negation(if w = "∨" then not else a.formula)), ended.asked)
     // 右の中だけで分かることを使って示せる結論は、出る前に確かめる。
     let right: facts.Formula ≔ if (c.plain ∨ inner.known.thorough) ∧ shows(inner, b.formula) then facts.Always(true) else b.formula
@@ -906,6 +915,7 @@ fn pushedTerm(t: names.Term, from: ℕ): names.Term
 
 // 量化。名前が複数なら、同じ範囲についての量化を重ねる。
 fn quantify(c: Context, x: typed.Expr, op: Text, among: Text, n: ℕ, p: Path): Step
+    pre 1 ∈ indices(x.parts)
     pre 0 ∈ indices(x.parts)
 {
     let inner: typed.Expr ≔ withinName(c, x, op, among, n)

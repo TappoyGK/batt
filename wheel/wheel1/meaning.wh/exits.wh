@@ -113,7 +113,19 @@ fn absentAfter(x: Asked, p: Path): Path
 // 二つに分かれた道のもう一方。Whole は式、Body は本体、Cases は i 番から後の枝。
 type Other ≔ Whole(typed.Expr) | Body(typed.Expr) | Cases(Got, Seq[typed.Pattern], ℕ)
 
+// 残りの枝の本体が、どれも x の部分にあること
+fn leadsOn(x: typed.Expr, other: Other): Bool
+    post result = (match other {
+        Cases(_, patterns, _) ↦ ∀i ∈ indices(patterns). i + 1 ∈ indices(x.parts)
+        _ ↦ true
+    })
+≔ match other {
+    Cases(_, patterns, _) ↦ ∀i ∈ indices(patterns). i + 1 ∈ indices(x.parts)
+    _ ↦ true
+}
+
 fn restOf(c: Context, x: typed.Expr, other: Other, whole: Bool, reach: Reach, p: Path): Step
+    pre leadsOn(x, other)
 {
     match other {
         Whole(y) ↦ resultOf(c, y, whole, reach, p)
@@ -151,11 +163,27 @@ fn branchOf(c: Context, xs: Seq[typed.Expr], whole: Bool, reach: Reach, p: Path)
     go(0, c, p)
 }
 
+// 分岐の条件 x の真偽がここで決まっていれば、実行時に調べず、その真偽を使う。どちらの枝も、検査はこれまでどおり受ける。
+// Always(true) は、条件が推論に使えないことも表すので、根拠にしない。
+fn foreseen(p: Path, x: Got): Got
+≔ match x.formula {
+    facts.Always(_) ↦ x
+    _ ↦
+        // 添字の範囲は大小の条件になるので、推論して決める。ほかは、もう分かっていることを見るだけにする。
+        let not: facts.Formula ≔ facts.negation(x.formula)
+        let deep: Bool ≔ facts.measures(x.formula)
+        if p.known.impossible then x
+        else if facts.isPlainlyFalse(p.known, not) ∨ (deep ∧ facts.proves(p.known, x.formula)) then x with { term ≔ code.Truth(true) }
+        else if facts.isPlainlyFalse(p.known, x.formula) ∨ (deep ∧ facts.proves(p.known, not)) then x with { term ≔ code.Truth(false) }
+        else x
+}
+
 // 値を選ぶ if
 fn pick(c: Context, x: typed.Expr, whole: Bool, reach: Reach, p: Path): Step
     pre 2 ∈ indices(x.parts)
 {
-    let One(d, q) ≔ reached(calm(c), part(x, 0), reach, p)?
+    let One(asked, q) ≔ reached(calm(c), part(x, 0), reach, p)?
+    let d: Got ≔ if c.plain then asked else foreseen(q, asked)
     let not: facts.Formula ≔ facts.negation(d.formula)
     // 条件の中では、この経路で使う枝が決まっていればその値を使う。
     if c.plain ∧ shows(q, d.formula) then restOf(c, x, Body(part(x, 1)), whole, reach, q)
@@ -166,6 +194,7 @@ fn pick(c: Context, x: typed.Expr, whole: Bool, reach: Reach, p: Path): Step
 }
 
 fn pickCase(c: Context, x: typed.Expr, patterns: Seq[typed.Pattern], whole: Bool, reach: Reach, p: Path): Step
+    pre ∀i ∈ indices(patterns). i + 1 ∈ indices(x.parts)
     pre 0 ∈ indices(x.parts)
 {
     let One(y, q) ≔ reached(calm(c), part(x, 0), reach, p)?
@@ -247,6 +276,7 @@ fn orElse(c: Context, x: typed.Expr, whole: Bool, reach: Reach, p: Path): Step
 // 条件 d で分かれる二つの道の結果を合わせる。first は d が真の道の結果、p は分かれる前の経路。
 // 片方が関数から出るなら、もう片方だけがその後に続く。
 fn parted(c: Context, x: typed.Expr, d: Got, first: Step, other: Other, whole: Bool, reach: Reach, p: Path): Step
+    pre leadsOn(x, other)
 {
     let not: facts.Formula ≔ facts.negation(d.formula)
     match first {
@@ -260,6 +290,7 @@ fn parted(c: Context, x: typed.Expr, d: Got, first: Step, other: Other, whole: B
 }
 
 fn partedFrom(c: Context, x: typed.Expr, d: Got, first: Step, one: Path, other: Other, whole: Bool, reach: Reach, p: Path): Step
+    pre leadsOn(x, other)
 {
     // 枝の条件が推論に使えないときは、反対の条件も使わない。
     let not: facts.Formula ≔ if d.formula = facts.Always(true) then d.formula else facts.negation(d.formula)
@@ -279,13 +310,31 @@ fn partedFrom(c: Context, x: typed.Expr, d: Got, first: Step, one: Path, other: 
             // 真偽値は、どちらの枝でも真と分かれば真。枝の中で分かったことは、合流した後には残らない。
             if c.plain ∧ x.ty = names.Word("Bool") ∧ shows(one, a.formula) ∧ shows(two, b.formula) then truth(s, true, v.term)
             // 取引の状態の契約と停止の検査では、match の枝も覚える。呼び出しの契約を仮定するときは、ケースが分かった所で枝を調べ直すので要らない。
-            else if ¬isBody(other) ∧ (c.routine.stopping = ∅ ∨ c.mode = Assuming) ∧ ¬(c.plain ∧ s.known.thorough) then One(v, s)
+            else if ¬isBody(other) ∧ (c.plain ∨ x.ty ≠ names.Word("Bool")) ∧ (c.routine.stopping = ∅ ∨ c.mode = Assuming) ∧ ¬(c.plain ∧ s.known.thorough) then One(v, s)
             else
-                let Next(t) ≔ oneOfBranches(c, v, Side { given ≔ a, here ≔ d.formula, path ≔ one }, Side { given ≔ b, here ≔ not, path ≔ two }, r, s)?
+                let Holds(here, u) ≔ takenAs(other, d.formula, one, s)?
+                let Next(t) ≔ oneOfBranches(c, v, Side { given ≔ a, here ≔ here, path ≔ one }, Side { given ≔ b, here ≔ not, path ≔ two }, r, u)?
                 One(v, t)
         (Called(a, _), Called(b, two)) ↦ pickedExit(c, x.ty, d.term, d.formula, not, a, one, b, two, r)
         _ ↦ second
     }
+}
+
+// other の手前の枝に進む条件。match の枝なら、分けた値がその枝のケースの値であること。one は、その枝の終わり
+fn takenAs(other: Other, test: facts.Formula, one: Path, p: Path): Step
+≔ match other {
+    Cases(z, patterns, i) ↦
+        if i − 1 ∉ indices(patterns) then Holds(test, p)
+        else match patterns[i − 1] {
+            typed.OfCase(module, ty, name, _) ↦
+                let how: facts.How ≔ facts.CaseOf(module, ty, name)
+                if let xs: Seq[ℕ] ≔ facts.partsOf(one.known, z.value, how) then
+                    let w: facts.Valued ≔ facts.build(p.known, how, xs)
+                    Holds(facts.Same(z.value, w.value, true, false), knowing(p, w.facts))
+                else Holds(test, p)
+            _ ↦ Holds(test, p)
+        }
+    _ ↦ Holds(test, p)
 }
 
 // 合流する枝の値と、枝に進む条件、枝の終わりで分かっていること
@@ -471,6 +520,8 @@ fn failsNever(x: Asked): Bool
 
 // 失敗だけを詰め替えて関数から出る。続く経路では、失敗していない。
 fn converted(c: Context, x: typed.Expr, patterns: Seq[typed.Pattern], gone: Seq[typed.Pattern], p: Path): Step
+    pre ∀i ∈ indices(patterns). i + 1 ∈ indices(x.parts)
+    pre 0 ∈ indices(gone) ⇒ (∑(i ∈ indices(patterns)) 1) + 1 ∈ indices(x.parts)
     pre 0 ∈ indices(x.parts)
 {
     // 詰め替えは、そのまま渡す規則より先に決まる。
@@ -554,6 +605,7 @@ fn chooseCase(c: Context, x: typed.Expr, z: Got, patterns: Seq[typed.Pattern], i
 
 // どの値がこの枝に合わないかは、推論に使わない。
 fn partedCase(c: Context, x: typed.Expr, d: Got, first: Step, rest: Other, whole: Bool, reach: Reach, p: Path): Step
+    pre leadsOn(x, rest)
 {
     match first {
         Done(b, one) ↦

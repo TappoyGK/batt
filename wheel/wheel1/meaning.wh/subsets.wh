@@ -360,7 +360,7 @@ fn takeMonotone(c: Context, k: typed.Expr, p: Path): Step
     let within: Context ≔ inside(c, c.routine.contract.file, c.routine.inputs, [])
     let Pledged(_, x, inner, q) ≔ allOpened(within, k, [], enter(p, facts.Always(true)))?
     // 全称を外した残りは s ⊆ t ⇒ f(s) ⊆ f(t)
-    if x.kind ≠ typed.Operator("⇒") ∨ part(x, 1).kind ≠ typed.Operator("⊆") then unsupported(c, "this body in a proof", k.at)
+    if x.kind ≠ typed.Operator("⇒") ∨ part(x, 1).kind ≠ typed.Operator("⊆") ∨ 0 ∉ indices(part(part(x, 1), 0).parts) ∨ 0 ∉ indices(part(part(x, 1), 1).parts) then unsupported(c, "this body in a proof", k.at)
     else
         let Many(_, r) ≔ appliedTo(inner, part(part(x, 1), 0), q)?
         let Many(_, s) ≔ appliedTo(inner, part(part(x, 1), 1), r)?

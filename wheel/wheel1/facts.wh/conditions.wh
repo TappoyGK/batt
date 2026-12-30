@@ -144,6 +144,52 @@ fn narrowed(f: Facts, todo: Choices, kept: Choices): Facts
     }
 }
 
+impl fn simplified(f: Facts): Facts {
+    if f.impossible then f else plainChoices(withChoices(f, NoChoice), f.choices, NoChoice)
+}
+
+// f には選択がない。一つ決まれば、そこから決まるものがあるので、残りを初めから見直す。
+fn plainChoices(f: Facts, todo: Choices, kept: Choices): Facts
+{
+    match todo {
+        NoChoice ↦ withChoices(f, kept)
+        Choice(a, b, others) ↦
+            if isPlainlyFalse(f, a) then simplified(stated(withChoices(f, together(others, kept)), b))
+            else if isPlainlyFalse(f, b) then simplified(stated(withChoices(f, together(others, kept)), a))
+            else plainChoices(f, others, Choice(a, b, kept))
+    }
+}
+
+impl fn measures(x: Formula): Bool {
+    match x {
+        AtLeast(_) ↦ true
+        Both(a, b) ↦ measures(a) ∨ measures(b)
+        Either(a, b) ↦ measures(a) ∨ measures(b)
+        _ ↦ false
+    }
+}
+
+impl fn isPlainlyFalse(f: Facts, x: Formula): Bool {
+    match x {
+        Always(b) ↦ ¬b
+        Is(v, b) ↦ classOf(f, v).constant = Truth(¬b)
+        Both(a, b) ↦ isPlainlyFalse(f, a) ∨ isPlainlyFalse(f, b)
+        Either(a, b) ↦ isPlainlyFalse(f, a) ∧ isPlainlyFalse(f, b)
+        Same(a, b, same, _) ↦ if same then arePlainlyApart(f, a, b) else find(f, a) = find(f, b)
+        AtLeast(_) ↦ false
+    }
+}
+
+// 別の定数か、別のケースの値と分かっているか
+fn arePlainlyApart(f: Facts, a: ℕ, b: ℕ): Bool
+{
+    let x: Constant ≔ classOf(f, a).constant
+    let y: Constant ≔ classOf(f, b).constant
+    if x ≠ Unknown ∧ y ≠ Unknown then x ≠ y
+    else if let name: Text ≔ caseOf(f, find(f, a)) then isOther(f, b, name)
+    else false
+}
+
 // 違うとされた二つの値が、部分ごとに同じか
 fn isAlikePair(f: Facts, x: Formula): Bool
 {
@@ -329,5 +375,5 @@ fn isAbsurd(f: Facts): Bool
 }
 
 impl fn proves(f: Facts, x: Formula): Bool {
-    x = Always(true) ∨ (if f.thorough then isRefuted(assume(f, negation(x)), 0) else isAbsurd(stated(f, negation(x))))
+    x = Always(true) ∨ isPlainlyFalse(f, negation(x)) ∨ (if f.thorough then isRefuted(assume(f, negation(x)), 0) else isAbsurd(stated(f, negation(x))))
 }

@@ -18,6 +18,7 @@ fn rangeOf(c: Context, x: typed.Expr, more: Bool, p: Path): Step
 
 fn filtered(c: Context, x: typed.Expr, kind: Text, p: Path): Step
     pre 0 ∈ indices(x.parts)
+    pre 1 ∈ indices(x.parts)
 {
     let One(s, q) ≔ rangeOf(c, x, true, p)?
     if kind = "Set" then One(s, q)
@@ -180,7 +181,7 @@ fn shorter(c: Context, x: typed.Expr, range: ℕ, value: ℕ, p: Path): Path
                     if cond.kind ≠ typed.Operator("<") ∨ part(cond, 0).kind ≠ typed.LocalValue(pos) then p
                     else
                         let u: typed.Expr ≔ part(cond, 1)
-                        let minus: Bool ≔ u.kind = typed.Operator("−") ∧ part(u, 1).kind = typed.Literal("1")
+                        let minus: Bool ≔ u.kind = typed.Operator("−") ∧ 1 ∈ indices(u.parts) ∧ part(u, 1).kind = typed.Literal("1")
                         let bound: typed.Expr ≔ if minus then part(u, 0) else u
                         match bound.kind {
                             typed.LocalValue(k) ↦
@@ -566,8 +567,16 @@ fn updated(c: Context, x: typed.Expr, p: Path): Step
     One(whole, z)
 }
 
+// 変えた後の値を書いた式。キーか範囲を書いたなら、その次にある。
+fn valueWritten(x: typed.Expr): typed.Expr or none
+≔ match x.kind {
+    typed.Change(_, way) ↦ part(x, if way = typed.Whole then 0 else 1)
+    _ ↦ none
+}
+
 // 変える項目の名前
 fn changeName(x: typed.Expr): Text or none
+    post 0 ∈ indices(x.parts)
 {
     match x.kind {
         typed.Change(name, _) ↦ name
@@ -576,6 +585,7 @@ fn changeName(x: typed.Expr): Text or none
 }
 
 fn isWay(x: typed.Expr, way: typed.Way): Bool
+    post result ⇒ 0 ∈ indices(x.parts)
 {
     match x.kind {
         typed.Change(_, other) ↦ other = way
@@ -591,9 +601,9 @@ fn targetsFrom(c: Context, xs: Seq[typed.Expr], base: Got, from: ℕ, p: Path, o
         else if i < from then go(i + 1, p, out)
         else if isWay(xs[i], typed.Whole) then go(i + 1, p, out ++ [base])
         else
+            let name: Text ≔ if let w: Text ≔ changeName(xs[i]) then w else ret unsupported(c, "this update", xs[i].at)
             let One(y, q) ≔ eval(c, part(xs[i], 0), p)?
             let One(z, r) ≔ stored(c, y, q)?
-            let name: Text ≔ if let w: Text ≔ changeName(xs[i]) then w else ret unsupported(c, "this update", xs[i].at)
             let One(old, s) ≔ field(c, xs[i].ty, base, name, c.routine.about.at.at, r)?
             let row: Bool ≔ isRow(old.ty)
             let d: facts.Valued ≔ facts.build(s.known, if row then facts.IndicesOf else facts.DomainOf, [old.value])
@@ -674,11 +684,12 @@ fn changedFrom(c: Context, xs: Seq[typed.Expr], base: Got, targets: Seq[Got], fr
         else
             let target: Got ≔ targets[i − 1]
             let t: names.Term ≔ declaredField(c, base, xs[i], p)
+            let value: typed.Expr ≔ if let v: typed.Expr ≔ valueWritten(xs[i]) then v else ret unsupported(c, "this update", xs[i].at)
             // 項目に関数を持つなら、更新する値をその場で受け取る。
             let holds: Bool ≔ hasArrow(xs[i].ty) ∧ ¬depends(t)
-            let One(y, q) ≔ (if isWay(xs[i], typed.EachKey) then gather(if holds then c with { awaited ≔ [t] } else c, "→", target, [part(xs[i], 1)], changesType(xs[i].ty), p)
-                else if holds then receivedAs(c, part(xs[i], if isWay(xs[i], typed.Whole) then 0 else 1), if isWay(xs[i], typed.Whole) then t else heldIn(c, t), [], "field", Pure, p)
-                else eval(c, part(xs[i], if isWay(xs[i], typed.Whole) then 0 else 1), p))?
+            let One(y, q) ≔ (if isWay(xs[i], typed.EachKey) then gather(if holds then c with { awaited ≔ [t] } else c, "→", target, [value], changesType(xs[i].ty), p)
+                else if holds then receivedAs(c, value, if isWay(xs[i], typed.Whole) then t else heldIn(c, t), [], "field", Pure, p)
+                else eval(c, value, p))?
             if isWay(xs[i], typed.OneKey) ∧ isRow(xs[i].ty) then
                 let One(z, r) ≔ stored(c, y, q)?
                 go(i + 1, r, out ++ [z])

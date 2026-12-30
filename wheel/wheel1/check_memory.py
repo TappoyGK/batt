@@ -5,6 +5,7 @@
 CASES の関数を、片付けを始める量を 1 MB に下げた版と、片付けない版で動かす。
 答えはどちらも、Python で計算したものと同じであること。片付けない版は 100 MB 以上を使い（例が十分に大きいことの確認）、
 片付ける版は、例ごとに決めた上限を超えないこと。
+コンパイラ自身も調べる。契約のある関数を多く並べたモジュールを emit --parts で分けて出し、使用量が関数の数の二乗で増えないこと。
 再帰の一段ごとに、呼び出しの時点で使いかけの塊一つ（64 KB）までは残る。calls の上限はその分だけ大きい。
 移した値を後で壊していないことは、check_all.py の stress の組が、呼び出しのたびに片付けて確かめる。
 """
@@ -79,6 +80,10 @@ fn applying(n: ℕ, f: fn(x: ℕ): ℤ, sum: ℤ): ℤ
 """
 
 
+# emit --parts を調べるモジュールの関数の数と、使用量の上限（MB）
+COUNT, MOST = 400, 400
+
+
 def row(n):
     return sum(x + n for x in range(256))
 
@@ -105,6 +110,21 @@ def peak(program, *args):
     _, status, usage = os.wait4(child.pid, 0)
     child.returncode = os.waitstatus_to_exitcode(status)
     return out.strip(), usage.ru_maxrss / (1 << 20 if sys.platform == "darwin" else 1 << 10)
+
+
+def split(compiler, folder):
+    """契約のある関数を COUNT 個、前の関数を呼ぶ形で並べ、emit --parts の最大の使用量（MB）を返す。"""
+    base = Path(folder, "many")
+    base.mkdir()
+    (base / "m.spec.wh").write_text(f"fn f{COUNT}(n: ℕ): ℕ\n    pre n > {COUNT}\n")
+    more = "".join(f"fn f{i}(n: ℕ): ℕ\n    pre n > {i}\n≔ {f'f{i - 1}(n)' if i else 'n'}\n\n" for i in range(COUNT))
+    (base / "m.wh").write_text(f"{more}impl fn f{COUNT}(n: ℕ): ℕ ≔ f{COUNT - 1}(n)\n")
+    out = Path(folder, "parts")
+    out.mkdir()
+    said, used = peak(compiler, "emit", "--parts", out, base)
+    if not list(out.glob("*.c")):
+        sys.exit(f"emit --parts: {said}")
+    return used
 
 
 def main():
@@ -136,6 +156,10 @@ def main():
                     wrong.append(f"{name}: {used:.0f} MB, at most {most}")
                 if way == "keeps" and used < 100:
                     wrong.append(f"{name}: only {used:.0f} MB without giving back")
+        used = split(compiler, folder)
+        seen.append(f"emit --parts {used:.0f}")
+        if used > MOST:
+            wrong.append(f"emit --parts: {used:.0f} MB, at most {MOST}")
     print("\n".join(wrong + [f"wheel1 memory: {len(CASES)} functions, MB: {', '.join(seen)}"]))
     sys.exit(1 if wrong else 0)
 

@@ -494,7 +494,8 @@ fn tail(given: Context, x: typed.Expr, at: source.Pos, p: Path): Step
             let Next(r) ≔ handed(c, y, at, q)?
             done(r, code.Return(y.exit.id))
         typed.Choose ↦
-            let Took(d, _, q) ≔ valueOf(c, part(x, 0), p)?
+            let Took(asked, _, q) ≔ valueOf(c, part(x, 0), p)?
+            let d: Got ≔ foreseen(q, asked)
             let not: facts.Formula ≔ facts.negation(d.formula)
             let Next(start) ≔ follow(c, d.formula, assume(withSteps(q, []), d.formula))?
             let Done(yes, r) ≔ block(c, part(x, 1), start)?

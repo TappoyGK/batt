@@ -15,6 +15,7 @@ use typing
 
 fn part(x: typed.Expr, i: ℕ): typed.Expr
     pre i ∈ indices(x.parts)
+    post result = x.parts[i]
 ≔ x.parts[i]
 
 fn evals(c: Context, xs: Seq[typed.Expr], p: Path, out: Seq[Got]): Step
@@ -123,6 +124,7 @@ fn takenValue(c: Context, x: typed.Expr, t: names.Term, p: Path): Step
 }
 
 fn invokedValue(c: Context, x: typed.Expr, entities: Seq[ℕ], limit: Seq[names.Term], p: Path): Step
+    pre 0 ∈ indices(x.parts)
 {
     if 0 ∈ indices(entities) ∨ 0 ∈ indices(limit) then wrong(c, names.Effects, "!", x.at)
     else if c.static ∨ c.plain then valueApplied(c, x, p)
@@ -181,11 +183,15 @@ fn sequenceWritten(c: Context, x: typed.Expr, p: Path): Step
 }
 
 fn matchedValue(c: Context, x: typed.Expr, patterns: Seq[typed.Pattern], p: Path): Step
+    pre ∀i ∈ indices(patterns). i + 1 ∈ indices(x.parts)
     pre 0 ∈ indices(x.parts)
 {
     let One(y, q) ≔ eval(calm(c), part(x, 0), p)?
-    let One(z, r) ≔ stored(c, y, q)?
-    if c.waits ∧ c.plain ∧ x.ty = names.Word("Bool") ∧ 0 ∈ indices(patterns) ∧ isCase(patterns[0]) ∧ ¬facts.hasCase(r.known, z.value) then
+    let One(z, r1) ≔ stored(c, y, q)?
+    let waits: Bool ≔ c.waits ∧ c.plain ∧ x.ty = names.Word("Bool") ∧ 0 ∈ indices(patterns) ∧ isCase(patterns[0])
+    // ケースは、前に仮定した条件の選択が決まって初めて分かることがある。
+    let r: Path ≔ if waits ∧ ¬facts.hasCase(r1.known, z.value) then knowing(r1, facts.simplified(r1.known)) else r1
+    if waits ∧ ¬facts.hasCase(r.known, z.value) then
         // 値が真か偽かは、ケースが分かった所で決まる。
         let v: facts.Valued ≔ facts.any(r.known)
         One(plainGot(x.ty, v.value, code.Truth(false)) with { formula ≔ facts.Is(v.value, true) }, waiting(c, x, z, v.value, knowing(r, v.facts)))
@@ -210,10 +216,17 @@ fn isCase(x: typed.Pattern): Bool
 fn matchesLearnt(v: ℕ, p: Path): Path
 ≔ seqs.reduce(p.sets, p, (q, d) ↦
     if d.kind ≠ "match" ∨ ¬isSame(q, d.range, v) ∨ 0 ∉ indices(d.exprs) then q
-    else match eval(d.inner, d.exprs[0], q with { sets ≔ seqs.keep(q.sets, e ↦ e.kind ≠ "match" ∨ ¬isSame(q, e.range, v)) }) {
-        One(y, r) ↦ knowing(quiet(q, r), facts.assume(r.known, facts.iff(facts.Is(d.value, true), y.formula)))
-        _ ↦ q
-    })
+    else
+        let others: Seq[Described] ≔ seqs.keep(q.sets, e ↦ e.kind ≠ "match" ∨ ¬isSame(q, e.range, v))
+        match eval(d.inner, d.exprs[0], q with { sets ≔ others }) {
+            One(y, r) ↦
+                match followMade(atDepth(d.inner, 0), others, knowing(quiet(q, r), facts.assume(r.known, facts.iff(facts.Is(d.value, true), y.formula)))) {
+                    Next(t) ↦ t
+                    _ ↦ q
+                }
+            _ ↦ q
+        }
+)
 
 // 直和型の値を、ケース how の部分に分ける。
 fn caseOpened(c: Context, x: Got, how: facts.How, types: Seq[names.Term], p: Path): Step

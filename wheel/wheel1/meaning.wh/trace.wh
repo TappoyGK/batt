@@ -91,10 +91,12 @@ fn pieces(c: Context, file: Text, x: typed.Expr, inputs: Seq[Got], entities: Seq
 {
     let plain: Context ≔ inside(c, file, inputs, [])
     match x.kind {
-        typed.Operator(_) ↦
-            let Pieces(a, q) ≔ pieces(c, file, part(x, 0), inputs, entities, p)?
-            let Pieces(b, r) ≔ pieces(c, file, part(x, 1), inputs, entities, q)?
-            Pieces(a ++ b, r)
+        typed.Operator(w) ↦
+            if w ≠ "++" then unsupported(c, "this trace", x.at)
+            else
+                let Pieces(a, q) ≔ pieces(c, file, part(x, 0), inputs, entities, p)?
+                let Pieces(b, r) ≔ pieces(c, file, part(x, 1), inputs, entities, q)?
+                Pieces(a ++ b, r)
         typed.SequenceOf ↦ if 0 ∉ indices(x.parts) then Pieces([], p) else piece(plain, x.parts[0], [], entities, p)
         typed.Build(_, more) ↦
             let range: typed.Expr ≔ part(x, 0)

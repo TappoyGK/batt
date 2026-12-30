@@ -213,6 +213,15 @@ fn compare(f: Facts, a: ℕ, b: ℕ): Relation
 // 直和型の値 v が、この名前のケースではない。
 fn outside(f: Facts, v: ℕ, name: Text): Facts
 
+// 片方が定数だけから偽と分かる選択を、もう片方に決めたもの。推論はしないので、安く済む。
+fn simplified(f: Facts): Facts
+
+// 推論をしなくても、分かっている真偽、等しさ、ケースだけから偽と決まるか
+fn isPlainlyFalse(f: Facts, x: Formula): Bool
+
+// 大小の条件を含むか
+fn measures(x: Formula): Bool
+
 // v のケースが、もう分かっているか。
 fn hasCase(f: Facts, v: ℕ): Bool
 

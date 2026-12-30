@@ -495,6 +495,18 @@ fn follow(c: Context, x: facts.Formula, p: Path): Step
     }
 }
 
+// 成り立つと決めた条件を計算する間に作った量化のうち、真と決まったものから、さらに分かること。
+// 呼び出しの契約や match の中にある量化は、決めた条件そのものには現れない。from は、計算する前の集まり
+fn followMade(c: Context, from: Seq[Described], p: Path): Step
+{
+    let q: Path ≔ knowing(p, facts.simplified(p.known))
+    let made: Seq[Described] ≔ [q.sets[i] | i ∈ indices(q.sets) ∧ i ∉ indices(from) ∧ q.sets[i].kind ∈ {"∀", "∃"}]
+    seqs.reduce(made, Next(q), (out, d) ↦ match out {
+        Next(r) ↦ if isTrue(r, d.value) then follow(c, facts.Is(d.value, true), r) else out
+        _ ↦ out
+    })
+}
+
 // 添字の範囲が s になる列は、どれも同じ長さになる。
 fn sameLengths(s: ℕ, p: Path): Path
 {

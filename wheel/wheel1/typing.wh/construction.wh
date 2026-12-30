@@ -440,6 +440,7 @@ fn isNone(x: tree.Tree): Bool
 }
 
 fn absence(c: Context, at: source.Pos, kind: typed.Kind, ty: names.Term, allowed: Bool, absent: Bool, st: State): Step
+    pre typed.isFormed(kind, [])
 {
     if allowed then One(branching(at, kind, ty, [], absent), st) else wrong(c, names.NoAbsence, "none", at)
 }

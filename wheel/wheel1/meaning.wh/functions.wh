@@ -407,6 +407,7 @@ fn keeping(c: Context, own: names.Place, want: Promised, inputs: Seq[Got], retur
 
 // もう作った匿名関数を、別の契約の型 t で受け取る。前に受け取った型 own のときより検査が増えなければ、同じ値を使える。
 fn madeBefore(w: Waiting, x: Got, needs: Seq[names.Term], own: Promised, want: Promised, t: names.Term, at: source.Pos, p: Path, start: Path): Step
+    pre 0 ∈ indices(w.of.parts)
 {
     let Next(r) ≔ body(w, x, needs, want, t, at, p, start)?
     let Next(s) ≔ body(w, x, needs, own, t, at, p, start)?
@@ -415,6 +416,7 @@ fn madeBefore(w: Waiting, x: Got, needs: Seq[names.Term], own: Promised, want: P
 }
 
 fn body(w: Waiting, x: Got, needs: Seq[names.Term], want: Promised, t: names.Term, at: source.Pos, p: Path, start: Path): Step
+    pre 0 ∈ indices(w.of.parts)
 {
     let c: Context ≔ w.within with { plain ≔ false, mode ≔ Running, within ≔ false }
     let skipped: Seq[Got] ≔ want.ahead ++ receivers(want.effects)

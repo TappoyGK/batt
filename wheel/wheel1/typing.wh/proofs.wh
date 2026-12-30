@@ -54,7 +54,7 @@ fn proofStep(c: Context, x: tree.Tree, l: Locals): Step
         tree.Match(at, y, arms) ↦
             let One(z, st) ≔ value(c, y, l, begin())?
             let Finished(v) ≔ finish(c, z, st)?
-            proofArms(c, at, v, arms, l, [], [])
+            proofArms(c, at, v, arms, l)
         tree.Call(f, args) ↦
             let One(z, st) ≔ applied(c, f, args, l, begin())?
             finish(c, z, st)
@@ -137,9 +137,10 @@ fn headedIn(c: Context, xs: Seq[tree.Tree], l: Locals, n: ℕ): Step
     }) or Limits([])
 }
 
-fn proofArms(c: Context, at: source.Pos, x: typed.Expr, arms: Seq[tree.Tree], l: Locals, patterns: Seq[typed.Pattern], out: Seq[typed.Expr]): Step
+fn proofArms(c: Context, at: source.Pos, x: typed.Expr, arms: Seq[tree.Tree], l: Locals): Step
 {
     fn go(i: ℕ, patterns: Seq[typed.Pattern], out: Seq[typed.Expr]): Step
+        pre indices(patterns) = indices(out)
     {
         if i ∉ indices(arms) then
             if let p: typed.Pattern ≔ uncovered(c, patterns, x.ty) then wrong(c, names.LeavesOut, patternText(p), at)
@@ -149,7 +150,7 @@ fn proofArms(c: Context, at: source.Pos, x: typed.Expr, arms: Seq[tree.Tree], l:
             let Finished(y) ≔ proofStep(c, armBody(arms[i]), local)?
             go(i + 1, patterns ++ [p], out ++ [y])
     }
-    go(0, patterns, out)
+    go(0, [], [])
 }
 
 fn signatureConditions(c: Context, x: tree.Tree, l: Locals): Step

@@ -42,7 +42,7 @@ record Exit {
 // by で証明を付けた呼び出しの式と、その証明
 record Backing {
     call: typed.Expr
-    proves: typed.Expr
+    proves: {e ∈ typed.Expr | 0 ∈ indices(e.parts)}
 }
 
 // 契約の節と、それを宣言したファイル。backing は、by で証明を付けた呼び出しでなければ空。
