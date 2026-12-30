@@ -24,7 +24,7 @@ fn step(c: Context, x: code.Step, d: ℕ, out: Text): Text
                 let g: Text ≔ value(c, args[0])
                 let head: Text ≔ "[[maybe_unused]] " ++ exitOf(c, slot.ty) ++ " " ++ exit(slot.id) ++ " = ((" ++ runType(c, types[0]) ++ ")" ++ g ++ ".run)("
                 line(out, d, head ++ valuesFrom(c, [args[k] | k ∈ indices(args) ∧ k > 0], entitiesFrom(entities, g ++ ".env, " ++ joining(types))) ++ ");")
-            else line(out, d, "[[maybe_unused]] " ++ exitOf(c, slot.ty) ++ " " ++ exit(slot.id) ++ " = " ++ targetOf(c.targets, target, types, 0) ++ (if isHanded(args, 0) then "own(" else "(")
+            else line(out, d, "[[maybe_unused]] " ++ exitOf(c, slot.ty) ++ " " ++ exit(slot.id) ++ " = " ++ targetOf(c.targets, target, types) ++ (if isHanded(args) then "own(" else "(")
                 ++ valuesFrom(c, args, entitiesFrom(entities, "")) ++ ");")
         code.Set(slot, code.Closure(ty, target, types, xs)) ↦
             if 0 ∈ indices(xs) ∧ seqs.any(c.near, n ↦ n = slot.id) then nearby(c, slot, code.Closure(ty, target, types, []), xs, d, out) else line(out, d, declared(c, slot) ++ " = " ++ value(c, code.Closure(ty, target, types, xs)) ++ ";")
@@ -108,12 +108,13 @@ fn movesOf(c: Context, kept: Seq[Held]): Text
     else out ++ (if h.exit then "WH_MOVED_EXIT(" else "WH_MOVED(") ++ keyOf(c, h.ty) ++ ", " ++ (if h.exit then exit(h.id) else variable(h.id)) ++ ") "
 }
 
-fn isHanded(xs: Seq[code.Value], i: ℕ): Bool
+fn isHanded(xs: Seq[code.Value]): Bool
 {
-    if i ∉ indices(xs) then false
-    else match xs[i] {
-        code.Given(_) ↦ true
-        _ ↦ isHanded(xs, i + 1)
+    fold (found: Bool ≔ false) (i ∈ indices(xs)) {
+        match xs[i] {
+            code.Given(_) ↦ ret true
+            _ ↦ found
+        }
     }
 }
 
@@ -141,12 +142,12 @@ record Look {
     key: code.Value
 }
 
-fn looksFrom(c: Context, inside: Set[ℕ], xs: Seq[code.Value], i: ℕ, out: Seq[Look]): Seq[Look]
+fn looksFrom(c: Context, inside: Set[ℕ], xs: Seq[code.Value], out: Seq[Look]): Seq[Look]
 {
-    if i ∉ indices(xs) then out
-    else
+    fold (out: Seq[Look] ≔ out) (i ∈ indices(xs)) {
         let more: Seq[Look] ≔ lookedAt(c, inside, xs[i], out)
-        looksFrom(c, inside, xs, i + 1, looksFrom(c, inside, walk.childrenOf(xs[i]), 0, more))
+        looksFrom(c, inside, walk.childrenOf(xs[i]), more)
+    }
 }
 
 fn lookedAt(c: Context, inside: Set[ℕ], x: code.Value, out: Seq[Look]): Seq[Look]
@@ -188,7 +189,7 @@ fn directFrom(xs: Seq[code.Step], out: Seq[code.Value]): Seq[code.Value]
 fn rowLooks(c: Context, r: code.Rows): Seq[Look]
 {
     let steps: Seq[code.Step] ≔ r.steps ++ r.inner
-    looksFrom(c, {r.item.id} ∪ { walk.definedBy(steps[i]) | i ∈ indices(steps) }, directFrom(steps, []) ++ [r.test, r.key, r.amount], 0, [])
+    looksFrom(c, {r.item.id} ∪ { walk.definedBy(steps[i]) | i ∈ indices(steps) }, directFrom(steps, []) ++ [r.test, r.key, r.amount], [])
 }
 
 fn isItem(x: code.Value, item: ℕ): Bool
@@ -256,9 +257,9 @@ fn spread(whole: Context, slot: code.Slot, op: Text, r: code.Rows, d: ℕ, out: 
     let index: Text ≔ "i" ++ spelling.decimal(slot.id)
     let range: Text ≔ "r" ++ spelling.decimal(slot.id)
     let head: Text ≔ rowsHead(whole, slot.id, r, some, d, out)
-    if areDirect(r.steps ++ r.inner, 0) ∧ areCounted(c, some, r.item.id) ∧ canCount(c, r.key, keyOf(c, slot.ty)) then
+    if areDirect(r.steps ++ r.inner) ∧ areCounted(c, some, r.item.id) ∧ canCount(c, r.key, keyOf(c, slot.ty)) then
         let own: Text ≔ spelling.decimal(slot.id)
-        let ready: Text ≔ narrowedFrom(c, some, r.item.id, slot.id, r.key, d, limited(c, some, r.item.id, slot.id, 0, d, head))
+        let ready: Text ≔ narrowedFrom(c, some, r.item.id, slot.id, r.key, d, limited(c, some, r.item.id, slot.id, d, head))
         let run: Text ≔ line(ready, d, "[[maybe_unused]] const wh_run u" ++ own ++ " = " ++ narrowed(some, r.item.id, slot.id, r.key, "s" ++ own) ++ ";")
         let start: Text ≔ line(line(run, d, "for (size_t " ++ index ++ " = 0;; " ++ index ++ "++) {"), d + 1, "for (; " ++ index ++ " < l" ++ own ++ "; " ++ index ++ "++) {")
         let first: Text ≔ line(updated(quickly(c, if op = "∸" then [r.amount] else [], false), slot, op, r, some, d + 2, start), d + 1, "}")
@@ -281,10 +282,10 @@ fn updated(c: Context, slot: code.Slot, op: Text, r: code.Rows, some: Seq[Look],
 }
 
 // 要素の位置から見る集合と写像の、どれにもある位置の上限
-fn limited(c: Context, xs: Seq[Look], item: ℕ, id: ℕ, i: ℕ, d: ℕ, out: Text): Text
+fn limited(c: Context, xs: Seq[Look], item: ℕ, id: ℕ, d: ℕ, out: Text): Text
 {
     let n: Text ≔ spelling.decimal(id)
-    if i ∉ indices(xs) then line(out, d, "const size_t l" ++ n ++ " = " ++ leastOf(c, xs, item, "r" ++ n ++ ".len") ++ ";") else limited(c, xs, item, id, i + 1, d, out)
+    line(out, d, "const size_t l" ++ n ++ " = " ++ leastOf(c, xs, item, "r" ++ n ++ ".len") ++ ";")
 }
 
 fn leastOf(c: Context, xs: Seq[Look], item: ℕ, out: Text): Text
@@ -315,14 +316,15 @@ fn narrowedFrom(c: Context, xs: Seq[Look], item: ℕ, id: ℕ, key: code.Value, 
 }
 
 // 途中で抜けてやり直せる命令だけか
-fn areDirect(xs: Seq[code.Step], i: ℕ): Bool
+fn areDirect(xs: Seq[code.Step]): Bool
 {
-    if i ∉ indices(xs) then true
-    else match xs[i] {
-        code.Set(_, _) ↦ areDirect(xs, i + 1)
-        code.Refuse(_) ↦ areDirect(xs, i + 1)
-        code.Here(_, _) ↦ areDirect(xs, i + 1)
-        _ ↦ false
+    fold (agreed: Bool ≔ true) (i ∈ indices(xs)) {
+        match xs[i] {
+            code.Set(_, _) ↦ agreed
+            code.Refuse(_) ↦ agreed
+            code.Here(_, _) ↦ agreed
+            _ ↦ ret false
+        }
     }
 }
 
@@ -333,17 +335,18 @@ fn areCounted(c: Context, xs: Seq[Look], item: ℕ): Bool
 // key は集合か写像の型の名前
 fn canCount(c: Context, x: code.Value, key: Text): Bool
 {
-    countsFrom(c, c.plan.kinds, key, 0)
+    countsFrom(c, c.plan.kinds, key)
 }
 
-fn countsFrom(c: Context, xs: Seq[layout.Kind], key: Text, i: ℕ): Bool
+fn countsFrom(c: Context, xs: Seq[layout.Kind], key: Text): Bool
 {
-    if i ∉ indices(xs) then false
-    else if ¬xs[i].own ∨ xs[i].key ≠ key then countsFrom(c, xs, key, i + 1)
-    else match xs[i].form {
-        layout.Elements(item) ↦ keyOf(c, item) ∈ {"int", "entity"}
-        layout.Pairs(item, _) ↦ keyOf(c, item) ∈ {"int", "entity"}
-        _ ↦ false
+    fold (found: Bool ≔ false) (i ∈ indices(xs)) {
+        if ¬xs[i].own ∨ xs[i].key ≠ key then found
+        else match xs[i].form {
+            layout.Elements(item) ↦ ret keyOf(c, item) ∈ {"int", "entity"}
+            layout.Pairs(item, _) ↦ ret keyOf(c, item) ∈ {"int", "entity"}
+            _ ↦ ret false
+        }
     }
 }
 
@@ -369,7 +372,7 @@ fn loop(whole: Context, slot: code.Slot, kind: Text, ty: names.Term, range: code
     let n: Text ≔ spelling.decimal(slot.id)
     // 定義域を調べる写像では、要素の位置がキーの位置になる。
     let own: Seq[Found] ≔ if part ≠ "" ∧ isPath(whole, range) then [Found { all ≔ range, key ≔ code.Variable(item.id), run ≔ false, name ≔ "i" ++ n }] else []
-    let some: Seq[Look] ≔ besides(looksFrom(whole, {item.id} ∪ { walk.definedBy(inner[i]) | i ∈ indices(inner) }, directFrom(inner, []) ++ xs, 0, []), own)
+    let some: Seq[Look] ≔ besides(looksFrom(whole, {item.id} ∪ { walk.definedBy(inner[i]) | i ∈ indices(inner) }, directFrom(inner, []) ++ xs, []), own)
     let c: Context ≔ placedIn(whole, own ++ foundFrom(some, item.id, slot.id, []) ++ whole.places)
     let unit: Text ≔ if keyOf(whole, slot.ty) = "ratio" then "wh_ratio_of(wh_small(" else "(wh_small("
     let start: Text ≔ if kind = "∑" then unit ++ "0))" else if kind = "∏" then unit ++ "1))" else if kind = "∀" then "true"
@@ -410,10 +413,10 @@ fn loop(whole: Context, slot: code.Slot, kind: Text, ty: names.Term, range: code
     let to: Text ≔ variable(slot.id)
     let x: Text ≔ valuesFrom(c, xs, "")
     if shares then
-        let direct: Bool ≔ areDirect(inner, 0) ∧ areCounted(c, some, item.id)
+        let direct: Bool ≔ areDirect(inner) ∧ areCounted(c, some, item.id)
         let opened: Text ≔ if ¬direct then line(made, d, "for (size_t " ++ index ++ " = 0; " ++ index ++ " < r" ++ n ++ ".len; " ++ index ++ "++) {")
             else
-                let limit: Text ≔ narrowedFrom(c, some, item.id, slot.id, code.Truth(false), d, limited(c, some, item.id, slot.id, 0, d, made))
+                let limit: Text ≔ narrowedFrom(c, some, item.id, slot.id, code.Truth(false), d, limited(c, some, item.id, slot.id, d, made))
                 let first: Text ≔ line(limit, d, "size_t " ++ index ++ " = 0;")
                 let ahead: Text ≔ if seqs.all(inner, x ↦ isPlace(x)) ∧ allNear(some, item.id) ∧ areFlat(c, xs) then alike(quickly(c, [], true), slot, item, key, some, d, first, xs) else first
                 let start: Text ≔ line(line(ahead, d, "for (;; " ++ index ++ "++) {"), d + 1, "for (; " ++ index ++ " < l" ++ n ++ "; " ++ index ++ "++) {")
@@ -594,7 +597,7 @@ fn lastCall(c: Context, b: code.Block, d: ℕ, out: Text): Text
     let k: ℕ ≔ ∑(i ∈ indices(xs)) 1
     if k = 0 then out
     else
-        let start: Text ≔ along(c, b, 0, k − 1, d, out)
+        let start: Text ≔ along(c, b, k − 1, d, out)
         let plain: Text ≔ step(c, xs[k − 1], d, start)
         match xs[k − 1] {
             code.Call(_, target, types, entities, args) ↦
@@ -610,7 +613,7 @@ fn lastCall(c: Context, b: code.Block, d: ℕ, out: Text): Text
                         if i ∈ indices(args) ∧ i ∈ indices(takes) then line(out, d + 1, typeOf(c, takes[i]) ++ " a" ++ spelling.decimal(i) ++ " = " ++ value(c, args[i]) ++ ";") else out
                     }
                     let ready: Text ≔ line(given, d + 1, "wh_open(wh_from); " ++ partsMoved(c, "a", takes, "") ++ "wh_close();")
-                    let called: Text ≔ if applied then "((" ++ (if 0 ∈ indices(types) then runType(c, types[0]) else "") ++ ")a0.run)(" else targetOf(c.targets, target, types, 0) ++ (if isHanded(args, 0) then "own(" else "(")
+                    let called: Text ≔ if applied then "((" ++ (if 0 ∈ indices(types) then runType(c, types[0]) else "") ++ ")a0.run)(" else targetOf(c.targets, target, types) ++ (if isHanded(args) then "own(" else "(")
                     let first: Text ≔ entitiesFrom(entities, if applied then "a0.env, " ++ joining(types) else "")
                     let rest: Text ≔ seqs.reduce([i | i ∈ indices(args) ∧ (¬applied ∨ i > 0)], first, (out, i) ↦ out ++ (if out = "" then "" else ", ") ++ "a" ++ spelling.decimal(i))
                     step(c, xs[k − 1], d, line(line(ready, d + 1, "return " ++ called ++ rest ++ ");"), d, "}"))
@@ -800,26 +803,29 @@ fn side(c: Context, x: code.Side, to: Text, d: ℕ, out: Text): Text
 {
     // 値を最後に使う本体とみなす。
     let b: code.Block ≔ code.Block { steps ≔ x.steps, end ≔ code.Again([], [x.value]) }
-    line(along(c, b, 0, ∑(i ∈ indices(x.steps)) 1, d, out), d, to ++ " = " ++ value(c, x.value) ++ ";")
+    line(along(c, b, ∑(i ∈ indices(x.steps)) 1, d, out), d, to ++ " = " ++ value(c, x.value) ++ ";")
 }
 
 // 本体の i 番から size 番の前までの命令。呼び出しの前には、使い終わった値を片付ける。
-fn along(c: Context, b: code.Block, i: ℕ, size: ℕ, d: ℕ, out: Text): Text
+fn along(c: Context, b: code.Block, size: ℕ, d: ℕ, out: Text): Text
 {
-    if i ≥ size ∨ i ∉ indices(b.steps) then out
-    else
-        let x: code.Step ≔ b.steps[i]
-        let inside: Context ≔ match x {
-            code.Pick(_, _, _, _) ↦ if c.clears then c with { later ≔ { c.live[k].id | k ∈ indices(c.live) ∧ isLater(c, b, i + 1, c.live[k].id) } } else c
-            code.Loop(_, _, _, _, _, _, _) ↦ c with { clears ≔ false }
-            // 後の段でも使う値は、一段の終わりでも残す。
-            code.Fold(_, _, _, _, _, _, body) ↦ if c.clears then c with {
-                later ≔ { c.live[k].id | k ∈ indices(c.live) ∧ (isLater(c, b, i + 1, c.live[k].id) ∨ walk.laterUses(body, 0, c.live[k].id)) }, made ≔ c.made ∨ stepMakes(x, false)
-            } else c
-            _ ↦ c
-        }
-        let text: Text ≔ step(inside, x, d, cleared(c, b, i, d, out))
-        along(if c.clears then c with { live ≔ c.live ++ heldBy(x), made ≔ c.made ∨ stepMakes(x, false) } else c, b, i + 1, size, d, text)
+    let (_: Context, out: Text) ≔ fold (c: Context ≔ c, out: Text ≔ out) (i ∈ indices(b.steps)) {
+        if i ≥ size then ret out
+        else
+            let x: code.Step ≔ b.steps[i]
+            let inside: Context ≔ match x {
+                code.Pick(_, _, _, _) ↦ if c.clears then c with { later ≔ { c.live[k].id | k ∈ indices(c.live) ∧ isLater(c, b, i + 1, c.live[k].id) } } else c
+                code.Loop(_, _, _, _, _, _, _) ↦ c with { clears ≔ false }
+                // 後の段でも使う値は、一段の終わりでも残す。
+                code.Fold(_, _, _, _, _, _, body) ↦ if c.clears then c with {
+                    later ≔ { c.live[k].id | k ∈ indices(c.live) ∧ (isLater(c, b, i + 1, c.live[k].id) ∨ walk.laterUses(body, 0, c.live[k].id)) }, made ≔ c.made ∨ stepMakes(x, false)
+                } else c
+                _ ↦ c
+            }
+            let text: Text ≔ step(inside, x, d, cleared(c, b, i, d, out))
+            (if c.clears then c with { live ≔ c.live ++ heldBy(x), made ≔ c.made ∨ stepMakes(x, false) } else c, text)
+    }
+    out
 }
 
 fn isLater(c: Context, b: code.Block, i: ℕ, id: ℕ): Bool
@@ -863,15 +869,15 @@ fn block(c: Context, b: code.Block, d: ℕ, out: Text): Text
 {
     let size: ℕ ≔ ∑(i ∈ indices(b.steps)) 1
     let start: Text ≔ match b.end {
-        code.Return(n) ↦ if c.keeps ≠ "" ∧ endsWithCall(b.steps, n) then lastCall(c, b, d, out) else along(c, b, 0, size, d, out)
-        _ ↦ along(c, b, 0, size, d, out)
+        code.Return(n) ↦ if c.keeps ≠ "" ∧ endsWithCall(b.steps, n) then lastCall(c, b, d, out) else along(c, b, size, d, out)
+        _ ↦ along(c, b, size, d, out)
     }
     match b.end {
         // 最後の呼び出しの結果をそのまま返すなら、呼び先が既に片付けている。
         code.Return(n) ↦ line(start, d, if c.keeps = "" ∨ endsWithCall(b.steps, n) then "return " ++ exit(n) ++ ";" else "WH_GIVE(" ++ exit(n) ++ ", " ++ c.keeps ++ ");")
         code.Again(entities, args) ↦
             // すべて計算してから置き換える。
-            let given: Text ≔ givenFrom(c, args, d + 1, 0, movedFrom(entities, false, d + 1, line(start, d, "{")))
+            let given: Text ≔ givenFrom(c, args, d + 1, movedFrom(entities, false, d + 1, line(start, d, "{")))
             let ready: Text ≔ replacedFrom(c.params, d + 1, movedFrom(entities, true, d + 1, given))
             let moves: Text ≔ fold (out: Text ≔ "") (j ∈ indices(c.params)) {
                 let x: code.Slot ≔ c.params[j]
@@ -902,11 +908,12 @@ fn movedFrom(xs: Seq[ℕ], replaces: Bool, d: ℕ, out: Text): Text
     }
 }
 
-fn givenFrom(c: Context, args: Seq[code.Value], d: ℕ, i: ℕ, out: Text): Text
+fn givenFrom(c: Context, args: Seq[code.Value], d: ℕ, out: Text): Text
 {
-    if i ∉ indices(args) ∨ i ∉ indices(c.params) then out
-    else givenFrom(c, args, d, i + 1,
-        line(out, d, typeOf(c, c.params[i].ty) ++ " a" ++ spelling.decimal(i) ++ " = " ++ value(c, args[i]) ++ ";"))
+    fold (out: Text ≔ out) (i ∈ indices(args)) {
+        if i ∉ indices(c.params) then ret out
+        else line(out, d, typeOf(c, c.params[i].ty) ++ " a" ++ spelling.decimal(i) ++ " = " ++ value(c, args[i]) ++ ";")
+    }
 }
 
 fn replacedFrom(xs: Seq[code.Slot], d: ℕ, out: Text): Text

@@ -216,8 +216,8 @@ fn refinedBy(c: Context, base: names.Term, written: names.Term, ahead: Seq[Got])
     let n: ℕ ≔ levelOf(written)
     let outer: Bool ≔ usesOuter(written)
     let x: typed.Promise ≔ (if outer then conditionOf(c.whole.promises, written, [if ahead[i].value = entityValue() then names.Word("") else ahead[i].ty | i ∈ indices(ahead)])
-        else promiseOf(c.whole.promises, written, 0) or promiseWith(c.whole.promises, written, 0))?
-    if outer ∧ countGots(ahead, 0) ≠ n then none
+        else promiseOf(c.whole.promises, written) or promiseWith(c.whole.promises, written))?
+    if outer ∧ countGots(ahead) ≠ n then none
     else Refined { base ≔ base, written ≔ written, ahead ≔ if outer then ahead else repeated(plainGot(names.Word(""), 0, code.Truth(false)), n, []), of ≔ x }
 }
 
@@ -229,15 +229,17 @@ fn conditionOf(every: Seq[typed.Promise], t: names.Term, shapes: Seq[names.Term]
     let all: Seq[typed.Promise] ≔ seqs.map(every, x ↦ x with { shapes ≔ [if i ∈ indices(shapes) ∧ shapes[i] = hidden then hidden else x.shapes[i] | i ∈ indices(x.shapes)] })
     let whole: names.Term ≔ names.Node("", [t] ++ shapes)
     if let x: typed.Promise ≔ seqs.first(all, x ↦ names.same(names.Node("", [x.ty] ++ x.shapes), whole)) then x
-    else conditionWith(all, whole, t, 0)
+    else conditionWith(all, whole, t)
 }
 
-fn conditionWith(all: Seq[typed.Promise], whole: names.Term, t: names.Term, i: ℕ): typed.Promise or none
+fn conditionWith(all: Seq[typed.Promise], whole: names.Term, t: names.Term): typed.Promise or none
 {
-    if i ∉ indices(all) then none
-    else if let args: Seq[names.Term] ≔ generic.matched(names.Node("", [all[i].ty] ++ all[i].shapes), whole) then
-        all[i] with { ty ≔ t, clauses ≔ generic.promised(all[i].clauses, args), traces ≔ generic.promised(all[i].traces, args) }
-    else conditionWith(all, whole, t, i + 1)
+    let _: ℕ ≔ fold (passed: ℕ ≔ 0) (i ∈ indices(all)) {
+        if let args: Seq[names.Term] ≔ generic.matched(names.Node("", [all[i].ty] ++ all[i].shapes), whole) then
+            ret all[i] with { ty ≔ t, clauses ≔ generic.promised(all[i].clauses, args), traces ≔ generic.promised(all[i].traces, args) }
+        else passed + 1
+    }
+    none
 }
 
 // 部分型の値の束縛の番号。それより前は、型を書いた場所の束縛。
@@ -330,7 +332,7 @@ fn learn(c: Context, v: ℕ, t: names.Term, p: Path): Step
         let q: Path ≔ knowing(p, facts.asMember(p.known, v, t))
         if isNode(t, "tuple") then
             let Many(xs, r) ≔ partsOf(c, plainGot(shapeOf(c, t), v, code.Truth(false)), facts.RecordOf("", "tuple"), "", shape.partsOf(t), q)?
-            allLearnt(c, shape.partsOf(t), xs, 0, r)
+            allLearnt(c, shape.partsOf(t), xs, r)
         else if let base: names.Term ≔ baseOf(c, t) then
             let Next(r) ≔ learn(c, v, base, q)?
             if isOpened(c, t, r) then Next(r)
@@ -385,7 +387,7 @@ fn membership(c: Context, x: Got, t: names.Term, p: Path): Step
     else if 0 ∈ indices(shape.argumentsOf(t)) then
         let fields: Seq[Text] ≔ fieldNames(c.definitions, t, [])
         if 0 ∈ indices(fields) then fieldsMembership(c, x, t, fields, facts.Always(true), p)
-        else casesMembership(c, x, t, 0, p)
+        else casesMembership(c, x, t, p)
     else if let u: names.Term ≔ functionType(c, t) then
         // 契約が合えば、同じ関数の値をそのまま使える。
         let Next(q) ≔ assigned(c, x, u, c.routine.about.at.at, p)?
@@ -441,7 +443,7 @@ fn allTyped(c: Context, types: Seq[names.Term], t: names.Term, p: Path): Step
 
 fn itemsMade(c: Context, x: Got, item: names.Term, v: facts.Valued, p: Path): Step
 {
-    let Proven(yes, q) ≔ allMade(c, x.value, item, 0, p)?
+    let Proven(yes, q) ≔ allMade(c, x.value, item, p)?
     if yes then Holds(facts.Always(true), q) else Holds(facts.Is(v.value, true), knowing(p, v.facts))
 }
 
@@ -470,35 +472,38 @@ fn functionsTaken(c: Context, v: ℕ, t: names.Term, at: source.Pos, p: Path): S
     else if let u: names.Term ≔ aliasOf(c, t) then functionsTaken(c, v, u, at, p)
     else if let u: names.Term ≔ baseOf(c, t) then functionsTaken(c, v, u, at, p)
     else if let item: names.Term ≔ itemOf(t) then
-        if let xs: Seq[ℕ] ≔ facts.partsOf(p.known, v, facts.ListOf) then eachTaken(c, xs, seqs.map(xs, x ↦ item), 0, at, p)
-        else if let xs: Seq[ℕ] ≔ facts.partsOf(p.known, v, facts.JoinOf) then eachTaken(c, xs, seqs.map(xs, x ↦ t), 0, at, p)
+        if let xs: Seq[ℕ] ≔ facts.partsOf(p.known, v, facts.ListOf) then eachTaken(c, xs, seqs.map(xs, x ↦ item), at, p)
+        else if let xs: Seq[ℕ] ≔ facts.partsOf(p.known, v, facts.JoinOf) then eachTaken(c, xs, seqs.map(xs, x ↦ t), at, p)
         else Next(p)
     else if isNode(t, "tuple") then
-        if let xs: Seq[ℕ] ≔ facts.partsOf(p.known, v, facts.RecordOf("", "tuple")) then eachTaken(c, xs, shape.partsOf(t), 0, at, p) else Next(p)
+        if let xs: Seq[ℕ] ≔ facts.partsOf(p.known, v, facts.RecordOf("", "tuple")) then eachTaken(c, xs, shape.partsOf(t), at, p) else Next(p)
     else if isMap(t) then
         let parts: Seq[names.Term] ≔ shape.partsOf(t)
         if 1 ∉ indices(parts) then Next(p)
         else if let xs: Seq[ℕ] ≔ facts.partsOf(p.known, v, facts.PairsOf) then
             let values: Seq[ℕ] ≔ everySecond(xs, 1, [])
-            eachTaken(c, values, seqs.map(values, x ↦ parts[1]), 0, at, p)
+            eachTaken(c, values, seqs.map(values, x ↦ parts[1]), at, p)
         else Next(p)
-    else if let k: scope.Definition ≔ caseOf(c, v, t, 0, p) then
+    else if let k: scope.Definition ≔ caseOf(c, v, t, p) then
         if let xs: Seq[ℕ] ≔ facts.partsOf(p.known, v, facts.CaseOf(moduleOf(t), nameOf(t), k.field)) then
-            eachTaken(c, xs, payload(c, t, moduleOf(t), nameOf(t), k.field), 0, at, p)
+            eachTaken(c, xs, payload(c, t, moduleOf(t), nameOf(t), k.field), at, p)
         else Next(p)
     else if let xs: Seq[ℕ] ≔ facts.partsOf(p.known, v, facts.RecordOf(moduleOf(t), nameOf(t))) then
         let fields: Seq[Text] ≔ fieldNames(c.definitions, t, [])
         if seqs.any(fields, name ↦ depends(fieldType(c, t, name))) then Next(p)
-        else eachTaken(c, xs, seqs.map(fields, name ↦ fieldType(c, t, name)), 0, at, p)
+        else eachTaken(c, xs, seqs.map(fields, name ↦ fieldType(c, t, name)), at, p)
     else Next(p)
 }
 
-fn eachTaken(c: Context, xs: Seq[ℕ], types: Seq[names.Term], i: ℕ, at: source.Pos, p: Path): Step
+fn eachTaken(c: Context, xs: Seq[ℕ], types: Seq[names.Term], at: source.Pos, p: Path): Step
 {
-    if i ∉ indices(xs) ∨ i ∉ indices(types) then Next(p)
-    else
-        let Next(q) ≔ functionsTaken(c, xs[i], types[i], at, p)?
-        eachTaken(c, xs, types, i + 1, at, q)
+    let p: Path ≔ fold (p: Path ≔ p) (i ∈ indices(xs)) {
+        if i ∉ indices(types) then ret Next(p)
+        else
+            let Next(q) ≔ functionsTaken(c, xs[i], types[i], at, p)?
+            q
+    }
+    Next(p)
 }
 
 fn everySecond(xs: Seq[ℕ], i: ℕ, out: Seq[ℕ]): Seq[ℕ]
@@ -507,13 +512,10 @@ fn everySecond(xs: Seq[ℕ], i: ℕ, out: Seq[ℕ]): Seq[ℕ]
 }
 
 // 値がどのケースか分かっていれば、その宣言
-fn caseOf(c: Context, v: ℕ, t: names.Term, i: ℕ, p: Path): scope.Definition or none
+fn caseOf(c: Context, v: ℕ, t: names.Term, p: Path): scope.Definition or none
 {
-    let all: Seq[scope.Definition] ≔ c.definitions
-    if i ∉ indices(all) then none
-    else if all[i].meaning = scope.CaseOf ∧ all[i].name = nameOf(t) ∧ all[i].module = moduleOf(t)
-        ∧ (if let _: Seq[ℕ] ≔ facts.partsOf(p.known, v, facts.CaseOf(moduleOf(t), nameOf(t), all[i].field)) then true else false) then all[i]
-    else caseOf(c, v, t, i + 1, p)
+    seqs.first(c.definitions, d ↦ d.meaning = scope.CaseOf ∧ d.name = nameOf(t) ∧ d.module = moduleOf(t)
+        ∧ (if let _: Seq[ℕ] ≔ facts.partsOf(p.known, v, facts.CaseOf(moduleOf(t), nameOf(t), d.field)) then true else false))
 }
 
 fn receiveData(c: Context, x: Got, t: names.Term, kind: Text, at: source.Pos, exit: Seq[ℕ], p0: Path): Step

@@ -157,12 +157,15 @@ fn isAlike(f: Facts, a: ℕ, b: ℕ, depth: ℕ): Bool
     else if depth ≥ 5 then false
     else if hasForm(f, a) ∨ hasForm(f, b) then isImpossible(stated(f, above(f, a, b))) ∧ isImpossible(stated(f, above(f, b, a)))
     else anyMade(f, find(f, a), x ↦ ¬isCall(x.how)
-        ∧ anyMade(f, find(f, b), y ↦ y.how = x.how ∧ areAlike(f, x.args, y.args, 0, depth + 1)))
+        ∧ anyMade(f, find(f, b), y ↦ y.how = x.how ∧ areAlike(f, x.args, y.args, depth + 1)))
 }
 
-fn areAlike(f: Facts, xs: Seq[ℕ], ys: Seq[ℕ], i: ℕ, depth: ℕ): Bool
+fn areAlike(f: Facts, xs: Seq[ℕ], ys: Seq[ℕ], depth: ℕ): Bool
 {
-    if i ∈ indices(xs) ∧ i ∈ indices(ys) then isAlike(f, xs[i], ys[i], depth) ∧ areAlike(f, xs, ys, i + 1, depth) else i ∉ indices(xs) ∧ i ∉ indices(ys)
+    let passed: ℕ ≔ fold (passed: ℕ ≔ 0) (i ∈ indices(xs)) {
+        if i ∉ indices(ys) then ret false else if isAlike(f, xs[i], ys[i], depth) then passed + 1 else ret false
+    }
+    passed ∉ indices(ys)
 }
 
 fn together(xs: Choices, out: Choices): Choices
@@ -187,7 +190,7 @@ fn opened(f: Facts, i: ℕ): Facts
     if i ∉ indices(f.made) ∨ f.impossible then f
     else if ¬isStructure(f.made[i].how) then opened(f, i + 1)
     else if let j: ℕ ≔ samePlace(f, f.made[i], i) then
-        if j ∈ indices(f.made) then opened(unitedAll(f, f.made[i].args, f.made[j].args, 0), 0) else f
+        if j ∈ indices(f.made) then opened(unitedAll(f, f.made[i].args, f.made[j].args), 0) else f
     else opened(f, i + 1)
 }
 
@@ -203,12 +206,14 @@ fn isStructure(how: How): Bool
 fn samePlace(f: Facts, x: Made, i: ℕ): ℕ or none
 {
     let later: Seq[ℕ] ≔ seqs.keep(linksOf(f, find(f, x.value)).made, j ↦ j > i)
-    chosen(f, later, y ↦ y.how = x.how ∧ ¬sameArgs(f, x.args, y.args, 0))
+    chosen(f, later, y ↦ y.how = x.how ∧ ¬sameArgs(f, x.args, y.args))
 }
 
-fn unitedAll(f: Facts, xs: Seq[ℕ], ys: Seq[ℕ], i: ℕ): Facts
+fn unitedAll(f: Facts, xs: Seq[ℕ], ys: Seq[ℕ]): Facts
 {
-    if i ∉ indices(xs) ∨ i ∉ indices(ys) then f else unitedAll(unite(f, xs[i], ys[i]), xs, ys, i + 1)
+    fold (f: Facts ≔ f) (i ∈ indices(xs)) {
+        if i ∉ indices(ys) then ret f else unite(f, xs[i], ys[i])
+    }
 }
 
 // どの選び方も不可能なこと。選ぶたびに、決まるものを決める。

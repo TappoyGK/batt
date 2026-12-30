@@ -31,14 +31,16 @@ impl fn empty(): Env {
 
 fn find(all: Seq[Binding], name: Text): names.Term or none
 {
-    findFrom(all, name, 0, [])
+    findFrom(all, name, [])
 }
 
 // 最後に見つけたものが一番内側の束縛
-fn findFrom(all: Seq[Binding], name: Text, i: ℕ, last: Seq[names.Term]): names.Term or none
+fn findFrom(all: Seq[Binding], name: Text, last: Seq[names.Term]): names.Term or none
 {
-    if i ∈ indices(all) then findFrom(all, name, i + 1, if all[i].name = name then [all[i].value] else last)
-    else if 0 ∈ indices(last) then last[0]
+    let last: Seq[names.Term] ≔ fold (last: Seq[names.Term] ≔ last) (i ∈ indices(all)) {
+        if all[i].name = name then [all[i].value] else last
+    }
+    if 0 ∈ indices(last) then last[0]
     else none
 }
 
@@ -47,11 +49,10 @@ fn isBound(e: Env, name: Text): Bool
     if let _: names.Term ≔ find(e.bindings, name) then true else false
 }
 
-fn typeOf(all: Seq[Binding], x: names.Term, i: ℕ): names.Term or none
+fn typeOf(all: Seq[Binding], x: names.Term): names.Term or none
 {
-    if i ∉ indices(all) then none
-    else if all[i].value = x ∧ 0 ∈ indices(all[i].ty) then all[i].ty[0]
-    else typeOf(all, x, i + 1)
+    let i: ℕ ≔ seqs.position(all, y ↦ y.value = x ∧ 0 ∈ indices(y.ty))
+    if i ∈ indices(all) then all[i].ty[0] else none
 }
 
 fn has(xs: Seq[Text], x: Text): Bool
@@ -154,7 +155,7 @@ fn started(t: names.Term): names.Term
 fn transaction(s: Scope, x: tree.Tree, name: tree.Tree, y: tree.Tree, e: Env): Found
 {
     let One(owner) ≔ value(s, x, e)?
-    let ty: names.Term ≔ names.Node("active", [typeOf(e.bindings, owner, 0) or names.Word("")])
+    let ty: names.Term ≔ names.Node("active", [typeOf(e.bindings, owner) or names.Word("")])
     let One(b) ≔ value(s, y, bind(e, spelling(name), names.Local(e.next), [ty]))?
     One(names.Node("tx", [owner, b]))
 }
@@ -163,7 +164,7 @@ fn transaction(s: Scope, x: tree.Tree, name: tree.Tree, y: tree.Tree, e: Env): F
 fn operation(s: Scope, x: tree.Tree, t: lexer.Token, e: Env): Found
 {
     let One(y) ≔ value(s, x, e)?
-    let offered: Bool ≔ match started(typeOf(e.bindings, y, 0) or names.Word("")) {
+    let offered: Bool ≔ match started(typeOf(e.bindings, y) or names.Word("")) {
         names.Named(_, module, receiver) ↦ package.hasOperation(s.whole, module, receiver, t.spelling)
         _ ↦ false
     }

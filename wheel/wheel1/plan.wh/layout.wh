@@ -16,21 +16,20 @@ fn anySpread(xs: Seq[code.Function]): Bool
 
 fn spreads(b: code.Block): Bool
 {
-    if spreadsIn(b.steps, 0) then true
+    if spreadsIn(b.steps) then true
     else match b.end {
         code.Branch(_, yes, no) ↦ spreads(yes) ∨ spreads(no)
         _ ↦ false
     }
 }
 
-fn spreadsIn(xs: Seq[code.Step], i: ℕ): Bool
+fn spreadsIn(xs: Seq[code.Step]): Bool
 {
-    if i ∉ indices(xs) then false
-    else match xs[i] {
+    seqs.any(xs, x ↦ match x {
         code.Spread(_, _, _, _, _) ↦ true
-        code.Fold(_, _, _, _, _, _, y) ↦ spreads(y) ∨ spreadsIn(xs, i + 1)
-        _ ↦ spreadsIn(xs, i + 1)
-    }
+        code.Fold(_, _, _, _, _, _, y) ↦ spreads(y)
+        _ ↦ false
+    })
 }
 
 // used は、領域を引き継いだ引数の変数の番号
@@ -170,16 +169,16 @@ fn placedStep(x: Placing, past: Seq[code.Step], i: ℕ): Placing
     if i ∉ indices(b.steps) then x
     else match b.steps[i] {
         code.Spread(slot, a, _, op, r) ↦
-            let why: Text ≔ obstacle(x, a, [code.Tally(slot, r)], past ++ part(b.steps, 0, i, []), i)
+            let why: Text ≔ obstacle(x, a, [code.Tally(slot, r)], past ++ part(b.steps, 0, i), i)
             let y: Placing ≔ if why = "" then withUsed(x, rootOf(x, a)) else x
             let z: Placing ≔ withBlock(y, replacedAt(b, i, [code.Spread(slot, a, why = "", op, r)]))
-            spreadNoted(z, placeOf(b.steps, 0, slot.id), slot.id, a, op, why)
+            spreadNoted(z, placeOf(b.steps, slot.id), slot.id, a, op, why)
         code.Fold(slot, states, starts, ty, a, item, y) ↦
             // 外の値は次の段でも読めるので、段の中で作った値だけを引き継ぐ。0 は、どの変数の番号でもない。
             let inner: Placing ≔ placedBlock(withBlock(x, y) with { owned ≔ if 0 ∈ indices(x.owned) then [0] else [] }, [], 0)
             withBlock(inner with { owned ≔ x.owned }, replacedAt(b, i, [code.Fold(slot, states, starts, ty, a, item, inner.block)]))
         code.Tally(slot, _) ↦
-            withNote(x, Code, placeOf(b.steps, 0, slot.id), "\"plan " ++ mark(x, slot.id)
+            withNote(x, Code, placeOf(b.steps, slot.id), "\"plan " ++ mark(x, slot.id)
                 ++ "\" in the C: one loop over the rows makes the table of sums; a key finds its entry by its hash")
         code.Call(slot, target, types, entities, xs) ↦
             let k: ℕ ≔ algebra.functionAt(x.functions, target, types, 0)
@@ -187,7 +186,7 @@ fn placedStep(x: Placing, past: Seq[code.Step], i: ℕ): Placing
             else if 0 ∉ indices(x.functions[k].owned) then x
             else
                 let wanted: Seq[ℕ] ≔ x.functions[k].owned[0].params
-                let why: Text ≔ obstacles(x, xs, wanted, past ++ part(b.steps, 0, i, []), i, 0)
+                let why: Text ≔ obstacles(x, xs, wanted, past ++ part(b.steps, 0, i), i)
                 let name: Text ≔ x.functions[k].name
                 if why ≠ "" then withNote(x, Layout, target, "lends the arguments of this " ++ name ++ ", which copies: " ++ why)
                 else
@@ -220,19 +219,22 @@ fn usedFrom(x: Placing, xs: Seq[code.Value], wanted: Seq[ℕ]): Placing
     }
 }
 
-fn obstacles(x: Placing, xs: Seq[code.Value], wanted: Seq[ℕ], past: Seq[code.Step], i: ℕ, k: ℕ): Text
+fn obstacles(x: Placing, xs: Seq[code.Value], wanted: Seq[ℕ], past: Seq[code.Step], i: ℕ): Text
 {
-    if k ∉ indices(wanted) then ""
-    else if wanted[k] ∉ indices(xs) then "an argument is missing"
-    else
-        let others: code.Step ≔ code.Call(code.Slot { id ≔ 0, ty ≔ names.Word("ℤ") }, names.Place { file ≔ "", at ≔ source.start() }, [], [], without(xs, wanted[k], 0, []))
-        let why: Text ≔ obstacle(x, xs[wanted[k]], [others], past, i)
-        if why ≠ "" then why else obstacles(x, xs, wanted, past, i, k + 1)
+    fold (found: Text ≔ "") (k ∈ indices(wanted)) {
+        if wanted[k] ∉ indices(xs) then ret "an argument is missing"
+        else
+            let others: code.Step ≔ code.Call(code.Slot { id ≔ 0, ty ≔ names.Word("ℤ") }, names.Place { file ≔ "", at ≔ source.start() }, [], [], without(xs, wanted[k], []))
+            let why: Text ≔ obstacle(x, xs[wanted[k]], [others], past, i)
+            if why ≠ "" then ret why else found
+    }
 }
 
-fn without(xs: Seq[code.Value], n: ℕ, i: ℕ, out: Seq[code.Value]): Seq[code.Value]
+fn without(xs: Seq[code.Value], n: ℕ, out: Seq[code.Value]): Seq[code.Value]
 {
-    if i ∉ indices(xs) then out else without(xs, n, i + 1, if i = n then out else out ++ [xs[i]])
+    fold (out: Seq[code.Value] ≔ out) (i ∈ indices(xs)) {
+        if i = n then out else out ++ [xs[i]]
+    }
 }
 
 // 値 a の写像を上書きできない理由。できれば空。same は同じ命令の中の、ほかの読み取り。
@@ -244,10 +246,10 @@ fn obstacle(x: Placing, a: code.Value, same: Seq[code.Step], past: Seq[code.Step
     else
         let hidden: Seq[code.Value] ≔ separate(x, a, 0, [])
         let ids: Seq[ℕ] ≔ aliases(past, hidden, [root])
-        let tail: code.Block ≔ code.Block { steps ≔ part(x.block.steps, i + 1, stepCount(x.block.steps, 0), []), end ≔ x.block.end }
+        let tail: code.Block ≔ code.Block { steps ≔ part(x.block.steps, i + 1, stepCount(x.block.steps)), end ≔ x.block.end }
         if usesAny(code.Block { steps ≔ same, end ≔ code.Again([], []) }, hidden, ids) then "the same step also reads " ++ name
         else if usesAny(tail, hidden, ids) then name ++ " is used later"
-        else if ¬isIn(x.owned, root) ∧ ¬isFresh(past, root, 0) then name ++ " may be held by the caller or by another value"
+        else if ¬isIn(x.owned, root) ∧ ¬isFresh(past, root) then name ++ " may be held by the caller or by another value"
         else ""
 }
 
@@ -262,18 +264,15 @@ fn rootOf(x: Placing, a: code.Value): ℕ
 {
     match a {
         code.Variable(n) ↦ n
-        code.FieldAt(ty, b, label) ↦ if isStored(x.definitions, ty, label, 0) then rootOf(x, b) else 0
+        code.FieldAt(ty, b, label) ↦ if isStored(x.definitions, ty, label) then rootOf(x, b) else 0
         _ ↦ 0
     }
 }
 
-fn isStored(all: Seq[scope.Definition], ty: names.Term, label: Text, i: ℕ): Bool
+fn isStored(all: Seq[scope.Definition], ty: names.Term, label: Text): Bool
 {
     match shape.headOf(ty) {
-        names.Named(_, module, name) ↦
-            if i ∉ indices(all) then false
-            else if all[i].module = module ∧ all[i].name = name ∧ all[i].meaning = scope.Stored ∧ all[i].field = label then true
-            else isStored(all, ty, label, i + 1)
+        names.Named(_, module, name) ↦ seqs.any(all, d ↦ d.module = module ∧ d.name = name ∧ d.meaning = scope.Stored ∧ d.field = label)
         _ ↦ true
     }
 }
@@ -289,12 +288,12 @@ fn makes(x: code.Step, id: ℕ): Bool
     }
 }
 
-fn isFresh(xs: Seq[code.Step], id: ℕ, i: ℕ): Bool
+fn isFresh(xs: Seq[code.Step], id: ℕ): Bool
 {
-    if i ∉ indices(xs) then false
-    else
+    fold (found: Bool ≔ false) (i ∈ indices(xs)) {
         let one: Bool ≔ makes(xs[i], id)
-        if one then true else isFresh(xs, id, i + 1)
+        if one then ret true else found
+    }
 }
 
 // 同じ変数の、別の格納した項目。引き継げる値は、入口で読んだ引数か、その部分か、新しく作った写像なので、
@@ -302,21 +301,18 @@ fn isFresh(xs: Seq[code.Step], id: ℕ, i: ℕ): Bool
 fn separate(x: Placing, a: code.Value, i: ℕ, out: Seq[code.Value]): Seq[code.Value]
 {
     match a {
-        code.FieldAt(ty, code.Variable(n), label) ↦ separateFrom(x.definitions, ty, code.Variable(n), label, 0, [])
+        code.FieldAt(ty, code.Variable(n), label) ↦ separateFrom(x.definitions, ty, code.Variable(n), label)
         code.FieldAt(_, base, _) ↦ separate(x, base, i, out)
         _ ↦ out
     }
 }
 
-fn separateFrom(all: Seq[scope.Definition], ty: names.Term, root: code.Value, label: Text, i: ℕ, out: Seq[code.Value]): Seq[code.Value]
+fn separateFrom(all: Seq[scope.Definition], ty: names.Term, root: code.Value, label: Text): Seq[code.Value]
 {
     match shape.headOf(ty) {
         names.Named(_, module, name) ↦
-            if i ∉ indices(all) then out
-            else if all[i].module = module ∧ all[i].name = name ∧ all[i].meaning = scope.Stored ∧ all[i].field ≠ label then
-                separateFrom(all, ty, root, label, i + 1, out ++ [code.FieldAt(ty, root, all[i].field)])
-            else separateFrom(all, ty, root, label, i + 1, out)
-        _ ↦ out
+            [code.FieldAt(ty, root, all[i].field) | i ∈ indices(all) ∧ all[i].module = module ∧ all[i].name = name ∧ all[i].meaning = scope.Stored ∧ all[i].field ≠ label]
+        _ ↦ []
     }
 }
 
@@ -369,7 +365,7 @@ fn mark(x: Placing, id: ℕ): Text
 
 impl fn report(x: Improved): Text {
     // 層の順に並べる。
-    reportFrom(x, Code, 0, reportFrom(x, Layout, 0, reportFrom(x, Plan, 0, reportFrom(x, Algebra, 0, reportFrom(x, Meaning, 0, "")))))
+    reportFrom(x, Code, reportFrom(x, Layout, reportFrom(x, Plan, reportFrom(x, Algebra, reportFrom(x, Meaning, "")))))
 }
 
 fn layerName(x: Layer): Text
@@ -383,11 +379,12 @@ fn layerName(x: Layer): Text
     }
 }
 
-fn reportFrom(x: Improved, layer: Layer, i: ℕ, out: Text): Text
+fn reportFrom(x: Improved, layer: Layer, out: Text): Text
 {
-    if i ∉ indices(x.notes) then out
-    else if x.notes[i].layer ≠ layer then reportFrom(x, layer, i + 1, out)
-    else reportFrom(x, layer, i + 1, out ++ lineOf(x.program.functions, x.notes[i]))
+    fold (out: Text ≔ out) (i ∈ indices(x.notes)) {
+        if x.notes[i].layer ≠ layer then out
+        else out ++ lineOf(x.program.functions, x.notes[i])
+    }
 }
 
 fn lineOf(xs: Seq[code.Function], n: Note): Text

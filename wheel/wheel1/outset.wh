@@ -75,15 +75,15 @@ fn stagesFrom(steps: Seq[code.Step], all: Seq[code.Value], done: Seq[ℕ], out: 
     out
 }
 
-fn countOf(xs: Seq[code.Step], i: ℕ): ℕ
+fn countOf(xs: Seq[code.Step]): ℕ
 {
-    if i ∈ indices(xs) then countOf(xs, i + 1) else i
+    ∑(i ∈ indices(xs)) 1
 }
 
 // x が直接か間接に使う命令の番号。done にあるものは除く。
 fn neededFor(steps: Seq[code.Step], x: code.Step, done: Seq[ℕ]): Seq[ℕ]
 {
-    neededFrom(steps, countOf(steps, 0), [x], done, [])
+    neededFrom(steps, countOf(steps), [x], done, [])
 }
 
 fn neededFrom(steps: Seq[code.Step], left: ℕ, users: Seq[code.Step], done: Seq[ℕ], out: Seq[ℕ]): Seq[ℕ]
@@ -121,19 +121,20 @@ fn taken(steps: Seq[code.Step], at: Seq[ℕ], out: Seq[code.Step]): Seq[code.Ste
 fn isStraight(b: code.Block): Bool
 {
     match b.end {
-        code.Return(_) ↦ allStraight(b.steps, 0)
+        code.Return(_) ↦ allStraight(b.steps)
         _ ↦ false
     }
 }
 
-fn allStraight(xs: Seq[code.Step], i: ℕ): Bool
+fn allStraight(xs: Seq[code.Step]): Bool
 {
-    if i ∉ indices(xs) then true
-    else match xs[i] {
-        code.Leave(_, _) ↦ false
-        code.Fold(_, _, _, _, _, _, _) ↦ false
-        code.Take(_, _, absent) ↦ 0 ∉ indices(absent) ∧ allStraight(xs, i + 1)
-        _ ↦ allStraight(xs, i + 1)
+    fold (agreed: Bool ≔ true) (i ∈ indices(xs)) {
+        match xs[i] {
+            code.Leave(_, _) ↦ ret false
+            code.Fold(_, _, _, _, _, _, _) ↦ ret false
+            code.Take(_, _, absent) ↦ if 0 ∈ indices(absent) then ret false else agreed
+            _ ↦ agreed
+        }
     }
 }
 
@@ -147,7 +148,7 @@ fn opened(functions: Seq[code.Function], b: code.Block, i: ℕ, depth: ℕ): cod
             if k ∉ indices(functions) ∨ 0 ∈ indices(entities) then opened(functions, b, i + 1, depth)
             else
                 let f: code.Function ≔ functions[k]
-                let inner: code.Block ≔ opened(functions, if anyGiven(xs, 0) ∧ 0 ∈ indices(f.owned) then f.owned[0].body else f.body, 0, depth − 1)
+                let inner: code.Block ≔ opened(functions, if anyGiven(xs) ∧ 0 ∈ indices(f.owned) then f.owned[0].body else f.body, 0, depth − 1)
                 let n: ℕ ≔ match inner.end {
                     code.Return(n) ↦ n
                     _ ↦ ret opened(functions, b, i + 1, depth)
@@ -155,20 +156,21 @@ fn opened(functions: Seq[code.Function], b: code.Block, i: ℕ, depth: ℕ): cod
                 if ¬isStraight(inner) then opened(functions, b, i + 1, depth)
                 else
                     let r: walk.Renaming ≔ walk.Renaming { kept ≔ 0, shift ≔ higher(walk.topOfBlock(b), topOfValues(xs, 0)), from ≔ n, to ≔ slot.id }
-                    let body: code.Block ≔ bound(walk.renamed(inner, r), f.params, xs, r.shift, 0)
-                    let count: ℕ ≔ countOf(body.steps, 0)
-                    let more: code.Block ≔ code.Block { steps ≔ part(b.steps, 0, i, []) ++ body.steps ++ part(b.steps, i + 1, countOf(b.steps, 0), []), end ≔ b.end }
+                    let body: code.Block ≔ bound(walk.renamed(inner, r), f.params, xs, r.shift)
+                    let count: ℕ ≔ countOf(body.steps)
+                    let more: code.Block ≔ code.Block { steps ≔ part(b.steps, 0, i) ++ body.steps ++ part(b.steps, i + 1, countOf(b.steps)), end ≔ b.end }
                     opened(functions, more, i + count, depth)
         _ ↦ opened(functions, b, i + 1, depth)
     }
 }
 
-fn anyGiven(xs: Seq[code.Value], i: ℕ): Bool
+fn anyGiven(xs: Seq[code.Value]): Bool
 {
-    if i ∉ indices(xs) then false
-    else match xs[i] {
-        code.Given(_) ↦ true
-        _ ↦ anyGiven(xs, i + 1)
+    fold (found: Bool ≔ false) (i ∈ indices(xs)) {
+        match xs[i] {
+            code.Given(_) ↦ ret true
+            _ ↦ found
+        }
     }
 }
 
@@ -192,21 +194,23 @@ fn topOfValues(xs: Seq[code.Value], out: ℕ): ℕ
 }
 
 // 仮引数を実引数で置き換える。変数でない実引数は、先に変数に入れる。
-fn bound(b: code.Block, params: Seq[code.Slot], xs: Seq[code.Value], shift: ℕ, i: ℕ): code.Block
+fn bound(b: code.Block, params: Seq[code.Slot], xs: Seq[code.Value], shift: ℕ): code.Block
 {
-    if i ∉ indices(params) ∨ i ∉ indices(xs) then b
-    else
-        let id: ℕ ≔ params[i].id + shift
-        let a: code.Value ≔ ungiven(xs[i])
-        match a {
-            code.Variable(_) ↦ bound(walk.swapBlock(b, code.Variable(id), a), params, xs, shift, i + 1)
-            _ ↦ bound(code.Block { steps ≔ [code.Set(code.Slot { id ≔ id, ty ≔ params[i].ty }, a)] ++ b.steps, end ≔ b.end }, params, xs, shift, i + 1)
-        }
+    fold (b: code.Block ≔ b) (i ∈ indices(params)) {
+        if i ∉ indices(xs) then ret b
+        else
+            let id: ℕ ≔ params[i].id + shift
+            let a: code.Value ≔ ungiven(xs[i])
+            match a {
+                code.Variable(_) ↦ walk.swapBlock(b, code.Variable(id), a)
+                _ ↦ code.Block { steps ≔ [code.Set(code.Slot { id ≔ id, ty ≔ params[i].ty }, a)] ++ b.steps, end ≔ b.end }
+            }
+    }
 }
 
-fn part(xs: Seq[code.Step], from: ℕ, to: ℕ, out: Seq[code.Step]): Seq[code.Step]
+fn part(xs: Seq[code.Step], from: ℕ, to: ℕ): Seq[code.Step]
 {
-    if from ≥ to ∨ from ∉ indices(xs) then out else part(xs, from + 1, to, out ++ [xs[from]])
+    [xs[i] | i ∈ indices(xs) ∧ from ≤ i ∧ i < to]
 }
 
 // ループに合わせる
@@ -217,19 +221,19 @@ impl fn joined(definitions: Seq[scope.Definition], functions: Seq[code.Function]
     if ¬isStraight(first) ∨ ¬allDefine(s.steps) then none
     else
         let b: code.Block ≔ walk.renamed(first, walk.Renaming { kept ≔ topOfSlots(f.params, 0), shift ≔ walk.topOf(s.steps), from ≔ 0, to ≔ 0 })
-        let k: ℕ ≔ updateAt(b.steps, 0)
+        let k: ℕ ≔ updateAt(b.steps)
         if k ∉ indices(b.steps) then none
         else match b.steps[k] {
             code.Spread(slot, a, own, op, r) ↦
                 let all: Seq[code.Value] ≔ conditionsOf(s.value)
-                let j: ℕ ≔ movedFrom(Checks { definitions ≔ definitions, steps ≔ s.steps, all ≔ all, range ≔ r.range, root ≔ if own then rootOf(a) else 0 }, valueCount(all, 0))
+                let j: ℕ ≔ movedFrom(Checks { definitions ≔ definitions, steps ≔ s.steps, all ≔ all, range ≔ r.range, root ≔ if own then rootOf(a) else 0 }, valueCount(all))
                 if j ∉ indices(all) then none
                 else
-                    let start: Moved ≔ Moved { ahead ≔ stagesFrom(s.steps, values(all, 0, j, []), [], []), within ≔ [], done ≔ stagedBy(s.steps, all, j, 0, []) }
+                    let start: Moved ≔ Moved { ahead ≔ stagesFrom(s.steps, values(all, j, []), [], []), within ≔ [], done ≔ stagedBy(s.steps, all, j, []) }
                     let m: Moved ≔ moving(s.steps, all, r, j, start)
                     let rows: code.Rows ≔ r with { steps ≔ m.within ++ r.steps }
                     code.Block {
-                        steps ≔ m.ahead ++ part(b.steps, 0, k, []) ++ [code.Spread(slot, a, own, op, rows)] ++ part(b.steps, k + 1, countOf(b.steps, 0), [])
+                        steps ≔ m.ahead ++ part(b.steps, 0, k) ++ [code.Spread(slot, a, own, op, rows)] ++ part(b.steps, k + 1, countOf(b.steps))
                         end ≔ b.end
                     }
             _ ↦ none
@@ -237,14 +241,15 @@ impl fn joined(definitions: Seq[scope.Definition], functions: Seq[code.Function]
 }
 
 // 変数を決めるだけの命令の後の、最初の更新
-fn updateAt(xs: Seq[code.Step], i: ℕ): ℕ
+fn updateAt(xs: Seq[code.Step]): ℕ
 {
-    if i ∉ indices(xs) then i
-    else match xs[i] {
-        code.Set(_, _) ↦ updateAt(xs, i + 1)
-        code.Here(_, _) ↦ updateAt(xs, i + 1)
-        code.Spread(_, _, _, _, _) ↦ i
-        _ ↦ countOf(xs, 0)
+    fold (passed: ℕ ≔ 0) (i ∈ indices(xs)) {
+        match xs[i] {
+            code.Set(_, _) ↦ passed + 1
+            code.Here(_, _) ↦ passed + 1
+            code.Spread(_, _, _, _, _) ↦ ret i
+            _ ↦ ret countOf(xs)
+        }
     }
 }
 
@@ -257,19 +262,23 @@ fn rootOf(x: code.Value): ℕ
     }
 }
 
-fn valueCount(xs: Seq[code.Value], i: ℕ): ℕ
+fn valueCount(xs: Seq[code.Value]): ℕ
 {
-    if i ∈ indices(xs) then valueCount(xs, i + 1) else i
+    ∑(i ∈ indices(xs)) 1
 }
 
-fn values(xs: Seq[code.Value], from: ℕ, to: ℕ, out: Seq[code.Value]): Seq[code.Value]
+fn values(xs: Seq[code.Value], to: ℕ, out: Seq[code.Value]): Seq[code.Value]
 {
-    if from ≥ to ∨ from ∉ indices(xs) then out else values(xs, from + 1, to, out ++ [xs[from]])
+    fold (out: Seq[code.Value] ≔ out) (from ∈ indices(xs)) {
+        if from ≥ to then ret out else out ++ [xs[from]]
+    }
 }
 
-fn stagedBy(steps: Seq[code.Step], all: Seq[code.Value], to: ℕ, i: ℕ, done: Seq[ℕ]): Seq[ℕ]
+fn stagedBy(steps: Seq[code.Step], all: Seq[code.Value], to: ℕ, done: Seq[ℕ]): Seq[ℕ]
 {
-    if i ≥ to ∨ i ∉ indices(all) then done else stagedBy(steps, all, to, i + 1, done ++ neededFor(steps, code.Refuse(all[i]), done))
+    fold (done: Seq[ℕ] ≔ done) (i ∈ indices(all)) {
+        if i ≥ to then ret done else done ++ neededFor(steps, code.Refuse(all[i]), done)
+    }
 }
 
 // 条件の形。Covers は、写像の定義域が更新の範囲に等しいこと。
@@ -340,7 +349,7 @@ fn isEverywhere(x: Checks, k: ℕ): Bool
     else match x.steps[k] {
         code.Loop(_, _, _, a, _, inner, xs) ↦
             let body: code.Step ≔ code.Loop(code.Slot { id ≔ 0, ty ≔ names.Word("Bool") }, "∀", names.Word("Bool"), code.Truth(true), code.Slot { id ≔ 0, ty ≔ names.Word("Bool") }, inner, xs)
-            isWhole(x, a) ∧ 0 ∈ indices(xs) ∧ (x.root = 0 ∨ (¬walk.stepUses(body, x.root) ∧ areApart(x, neededFor(x.steps, body, []), 0)))
+            isWhole(x, a) ∧ 0 ∈ indices(xs) ∧ (x.root = 0 ∨ (¬walk.stepUses(body, x.root) ∧ areApart(x, neededFor(x.steps, body, []))))
         _ ↦ false
     }
 }
@@ -349,27 +358,29 @@ fn isEverywhere(x: Checks, k: ℕ): Bool
 fn isWhole(x: Checks, a: code.Value): Bool
 {
     match a {
-        code.KeysOf(_, m) ↦ isCovered(x.steps, x.all, x.range, m, 0)
+        code.KeysOf(_, m) ↦ isCovered(x.steps, x.all, x.range, m)
         _ ↦ a = x.range
     }
 }
 
-fn isCovered(steps: Seq[code.Step], all: Seq[code.Value], range: code.Value, m: code.Value, i: ℕ): Bool
+fn isCovered(steps: Seq[code.Step], all: Seq[code.Value], range: code.Value, m: code.Value): Bool
 {
-    if i ∉ indices(all) then false
-    else match shapeOf(steps, all[i], range) {
-        Covers(x, _, _) ↦ if x = m then true else isCovered(steps, all, range, m, i + 1)
-        _ ↦ isCovered(steps, all, range, m, i + 1)
+    fold (found: Bool ≔ false) (i ∈ indices(all)) {
+        match shapeOf(steps, all[i], range) {
+            Covers(x, _, _) ↦ if x = m then ret true else found
+            _ ↦ found
+        }
     }
 }
 
 // 上書きする写像から先に計算する値が、その領域を持たないか。集合か、数と真偽に限る。
-fn areApart(x: Checks, at: Seq[ℕ], i: ℕ): Bool
+fn areApart(x: Checks, at: Seq[ℕ]): Bool
 {
-    if i ∉ indices(at) then true
-    else if at[i] ∉ indices(x.steps) then areApart(x, at, i + 1)
-    else if isApart(x.definitions, x.steps[at[i]]) then areApart(x, at, i + 1)
-    else false
+    fold (agreed: Bool ≔ true) (i ∈ indices(at)) {
+        if at[i] ∉ indices(x.steps) then agreed
+        else if isApart(x.definitions, x.steps[at[i]]) then agreed
+        else ret false
+    }
 }
 
 fn isApart(definitions: Seq[scope.Definition], x: code.Step): Bool

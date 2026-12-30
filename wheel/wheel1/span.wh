@@ -195,7 +195,7 @@ fn compared(op: Text, n: End): Span
 fn literal(x: names.Term): End
 {
     match x {
-        names.Word(w) ↦ if areDigits(w, 0) then At(ofDigits(w)) else Open
+        names.Word(w) ↦ if areDigits(w) then At(ofDigits(w)) else Open
         names.Node(tag, xs) ↦ if tag = "−" ∧ 0 ∈ indices(xs) ∧ 1 ∉ indices(xs) then endTimes(literal(xs[0]), −1) else Open
         _ ↦ Open
     }
@@ -207,20 +207,24 @@ fn isDigit(c: Char): Bool
     48 ≤ n ∧ n ≤ 57
 }
 
-fn areDigits(s: Text, i: ℕ): Bool
+fn areDigits(s: Text): Bool
 {
-    if i ∉ indices(s) then i > 0
-    else if isDigit(s[i]) then areDigits(s, i + 1)
-    else false
+    let passed: ℕ ≔ fold (passed: ℕ ≔ 0) (i ∈ indices(s)) {
+        if isDigit(s[i]) then passed + 1
+        else ret false
+    }
+    passed > 0
 }
 
 impl fn ofDigits(digits: Text): ℕ {
-    digitsFrom(digits, 0, 0)
+    digitsFrom(digits, 0)
 }
 
-fn digitsFrom(s: Text, i: ℕ, out: ℕ): ℕ
+fn digitsFrom(s: Text, out: ℕ): ℕ
 {
-    if i ∉ indices(s) then out else digitsFrom(s, i + 1, if isDigit(s[i]) then 10 × out + digit(s[i]) else out)
+    fold (out: ℕ ≔ out) (i ∈ indices(s)) {
+        if isDigit(s[i]) then 10 × out + digit(s[i]) else out
+    }
 }
 
 fn digit(c: Char): ℕ

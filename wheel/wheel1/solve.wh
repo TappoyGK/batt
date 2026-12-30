@@ -3,7 +3,7 @@ use seqs
 
 impl fn known(s: Solved, t: names.Term): names.Term {
     match t {
-        names.Var(i) ↦ if let x: names.Term ≔ valueOf(s.all, i, 0) then known(s, x) else t
+        names.Var(i) ↦ if let x: names.Term ≔ valueOf(s.all, i) then known(s, x) else t
         names.Node(tag, xs) ↦ names.Node(tag, knownAll(s, xs))
         _ ↦ t
     }
@@ -12,11 +12,10 @@ impl fn known(s: Solved, t: names.Term): names.Term {
 fn knownAll(s: Solved, xs: Seq[names.Term]): Seq[names.Term]
 ≔ seqs.map(xs, x ↦ known(s, x))
 
-fn valueOf(all: Seq[Solution], var: ℕ, i: ℕ): names.Term or none
+fn valueOf(all: Seq[Solution], var: ℕ): names.Term or none
 {
-    if i ∉ indices(all) then none
-    else if all[i].var = var then all[i].value
-    else valueOf(all, var, i + 1)
+    let i: ℕ ≔ seqs.position(all, x ↦ x.var = var)
+    if i ∈ indices(all) then all[i].value else none
 }
 
 impl fn isOpen(t: names.Term): Bool {
@@ -40,18 +39,20 @@ fn unifyKnown(s: Solved, a: names.Term, b: names.Term): Solved or none
     else match (a, b) {
         (names.Var(i), _) ↦ assign(s, i, b)
         (_, names.Var(i)) ↦ assign(s, i, a)
-        (names.Node(tag, xs), names.Node(other, ys)) ↦ if tag = other then unifyParts(s, xs, ys, 0) else none
+        (names.Node(tag, xs), names.Node(other, ys)) ↦ if tag = other then unifyParts(s, xs, ys) else none
         _ ↦ none
     }
 }
 
-fn unifyParts(s: Solved, xs: Seq[names.Term], ys: Seq[names.Term], i: ℕ): Solved or none
+fn unifyParts(s: Solved, xs: Seq[names.Term], ys: Seq[names.Term]): Solved or none
 {
-    if i ∉ indices(xs) ∧ i ∉ indices(ys) then s
-    else if i ∉ indices(xs) ∨ i ∉ indices(ys) then none
-    else
-        let more: Solved ≔ unify(s, xs[i], ys[i])?
-        unifyParts(more, xs, ys, i + 1)
+    let (s: Solved, passed: ℕ) ≔ fold (s: Solved ≔ s, passed: ℕ ≔ 0) (i ∈ indices(xs)) {
+        if i ∉ indices(ys) then ret none
+        else
+            let more: Solved ≔ unify(s, xs[i], ys[i])?
+            (more, passed + 1)
+    }
+    if passed ∈ indices(ys) then none else s
 }
 
 // 自身を含む型は代入しない。

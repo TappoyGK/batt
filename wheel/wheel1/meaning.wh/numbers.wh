@@ -41,12 +41,15 @@ fn isPromised(c: Context, t: names.Term, p: Path): Bool
     else false
 }
 
-fn keptFrom(c: Context, xs: Seq[typed.Expr], types: Seq[names.Term], i: ℕ, p: Path, out: Seq[Got]): Step
+fn keptFrom(c: Context, xs: Seq[typed.Expr], types: Seq[names.Term], p: Path, out: Seq[Got]): Step
 {
-    if i ∉ indices(xs) ∨ i ∉ indices(types) then Many(out, p)
-    else
-        let One(x, q) ≔ (if isPromised(c, types[i], p) then receivedAs(c, xs[i], types[i], out, "argument", Pure, p) else eval(c, xs[i], p))?
-        keptFrom(c, xs, types, i + 1, q, out ++ [x])
+    let (p: Path, out: Seq[Got]) ≔ fold (p: Path ≔ p, out: Seq[Got] ≔ out) (i ∈ indices(xs)) {
+        if i ∉ indices(types) then ret Many(out, p)
+        else
+            let One(x, q) ≔ (if isPromised(c, types[i], p) then receivedAs(c, xs[i], types[i], out, "argument", Pure, p) else eval(c, xs[i], p))?
+            (q, out ++ [x])
+    }
+    Many(out, p)
 }
 
 fn received(c: Context, xs: Seq[typed.Expr], types: Seq[names.Term], kind: Text, p: Path, out: Seq[Got]): Step
@@ -109,7 +112,7 @@ fn recordOf(c: Context, x: typed.Expr, written: Seq[Text], p: Path): Step
         let ys: Seq[Got] ≔ ordered(fields, written, zs, [])
         let v: facts.Valued ≔ facts.build(q.known, facts.RecordOf(moduleOf(x.ty), nameOf(x.ty)), valuesOf(ys))
         let y: Got ≔ plainGot(x.ty, v.value, code.Fields(x.ty, codesOf(ys)))
-        let Next(r) ≔ partsReceived(c, x.parts, written, zs, y, 0, knowing(q, v.facts))?
+        let Next(r) ≔ partsReceived(c, x.parts, written, zs, y, knowing(q, v.facts))?
         stored(c, y, r)
     else recordMade(c, x, written, xs, ordered(fields, written, xs, []), q)
 }
@@ -125,19 +128,22 @@ fn storedAll(c: Context, xs: Seq[Got], p: Path, out: Seq[Got]): Step
 
 fn recordMade(c: Context, x: typed.Expr, written: Seq[Text], xs: Seq[Got], ys: Seq[Got], q: Path): Step
 {
-    let Next(r) ≔ fieldsReceived(c, x, written, xs, 0, q)?
+    let Next(r) ≔ fieldsReceived(c, x, written, xs, q)?
     made(r, facts.build(r.known, facts.RecordOf(moduleOf(x.ty), nameOf(x.ty)), valuesOf(ys)), x.ty, code.Fields(x.ty, codesOf(ys)))
 }
 
-fn fieldsReceived(c: Context, x: typed.Expr, written: Seq[Text], xs: Seq[Got], i: ℕ, p: Path): Step
+fn fieldsReceived(c: Context, x: typed.Expr, written: Seq[Text], xs: Seq[Got], p: Path): Step
 {
-    if i ∉ indices(xs) ∨ i ∉ indices(written) then Next(p)
-    else
-        let at: typed.Expr ≔ part(x, i)
-        let t: names.Term ≔ fieldType(c, x.ty, written[i])
-        // 型引数に渡した関数型の契約は、受け取る場所の型にしかない。そこで受け取るまで残しておく。
-        let Next(q) ≔ (if seqs.any(shape.argumentsOf(x.ty), t ↦ hasArrow(t)) ∧ ¬isPromised(c, t, p) then Next(p) else receive(c, xs[i], t, "field", at.at, [], p))?
-        fieldsReceived(c, x, written, xs, i + 1, q)
+    let p: Path ≔ fold (p: Path ≔ p) (i ∈ indices(xs)) {
+        if i ∉ indices(written) then ret Next(p)
+        else
+            let at: typed.Expr ≔ part(x, i)
+            let t: names.Term ≔ fieldType(c, x.ty, written[i])
+            // 型引数に渡した関数型の契約は、受け取る場所の型にしかない。そこで受け取るまで残しておく。
+            let Next(q) ≔ (if seqs.any(shape.argumentsOf(x.ty), t ↦ hasArrow(t)) ∧ ¬isPromised(c, t, p) then Next(p) else receive(c, xs[i], t, "field", at.at, [], p))?
+            q
+    }
+    Next(p)
 }
 
 // ty は項目の型の形
@@ -213,7 +219,7 @@ fn index(c: Context, x: typed.Expr, p: Path): Step
     else
         let d: facts.Valued ≔ facts.build(r.known, facts.DomainOf, [xs.value])
         let Proven(within, s0) ≔ proveIn(c, i.value, d.value, knowing(r, d.facts))?
-        let Proven(yes, s) ≔ (if within then Proven(true, s0) else isTotalAt(c, xs, i, 0, s0))?
+        let Proven(yes, s) ≔ (if within then Proven(true, s0) else isTotalAt(c, xs, i, s0))?
         let Many(both, s1) ≔ (if yes then Many([xs, i], s) else storedAll(c, [xs, i], s, []))?
         let m: code.Value ≔ termAt(both, 0)
         let k: code.Value ≔ termAt(both, 1)
@@ -360,7 +366,7 @@ fn within(c: Context, x: typed.Expr, positive: Bool, p: Path): Step
         belongs(s, positive, z, code.IsIndex(xs.ty, xs.term, y.term))
     else if set.kind = typed.SetOf then
         let One(z, r) ≔ stored(c, y, q)?
-        among(c, z, set.parts, 0, positive, false, false, code.Truth(false), r)
+        among(c, z, set.parts, positive, false, false, code.Truth(false), r)
     else
         let One(s, r) ≔ eval(c, set, q)?
         let Proven(yes, t) ≔ proveIn(c, y.value, s.value, r)?
@@ -374,18 +380,17 @@ fn belongs(p: Path, positive: Bool, x: facts.Formula, y: code.Value): Step
     if positive then condition(p, x, y) else condition(p, facts.negation(x), code.Not(y))
 }
 
-fn among(c: Context, x: Got, xs: Seq[typed.Expr], i: ℕ, positive: Bool, found: Bool, open: Bool, out: code.Value, p: Path): Step
+fn among(c: Context, x: Got, xs: Seq[typed.Expr], positive: Bool, found: Bool, open: Bool, out: code.Value, p: Path): Step
 {
-    if i ∉ indices(xs) then
-        if found ∨ ¬open then belongs(p, positive, facts.Always(found), out)
+    let (found: Bool, open: Bool, out: code.Value, p: Path) ≔ fold (found: Bool ≔ found, open: Bool ≔ open, out: code.Value ≔ out, p: Path ≔ p) (i ∈ indices(xs)) {
+        let One(y, q) ≔ eval(c, xs[i], p)?
+        let same: facts.Relation ≔ facts.compare(q.known, x.value, y.value)
+        (found ∨ same = facts.Equal, open ∨ same = facts.Open, code.Operation("∨", names.Word("Bool"), out, code.Operation("=", x.ty, x.term, y.term)), q)
+    }
+    if found ∨ ¬open then belongs(p, positive, facts.Always(found), out)
         else
             let v: facts.Valued ≔ facts.opaque(p.known)
             belongs(knowing(p, v.facts), positive, facts.Is(v.value, true), out)
-    else
-        let One(y, q) ≔ eval(c, xs[i], p)?
-        let same: facts.Relation ≔ facts.compare(q.known, x.value, y.value)
-        among(c, x, xs, i + 1, positive, found ∨ same = facts.Equal, open ∨ same = facts.Open,
-            code.Operation("∨", names.Word("Bool"), out, code.Operation("=", x.ty, x.term, y.term)), q)
 }
 
 fn binary(c: Context, x: typed.Expr, w: Text, p: Path): Step
@@ -614,7 +619,7 @@ fn withinName(c: Context, x: typed.Expr, op: Text, among: Text, n: ℕ): typed.E
 {
     if n ≤ 1 then part(x, 1)
     else
-        let from: ℕ ≔ countGots(c.locals, 0)
+        let from: ℕ ≔ countGots(c.locals)
         x with { kind ≔ typed.Quantify(op, among, n − 1), parts ≔ [if i = 0 then pushed(x.parts[i], from) else x.parts[i] | i ∈ indices(x.parts)] }
 }
 
@@ -889,7 +894,7 @@ fn passFailure(c: Context, x: typed.Expr, y: Asked, p: Path): Step
     if ¬c.within ∨ c.mended then Called(y, p)
     else
         let failing: typed.Expr ≔ x with { kind ≔ typed.ExitOf(tree.Fail), absent ≔ true, parts ≔ [], evidence ≔ [] }
-        let whole: typed.Expr ≔ failing with { absent ≔ false, parts ≔ [failing with { kind ≔ typed.LocalValue(countGots(c.locals, 0)), absent ≔ false }] }
+        let whole: typed.Expr ≔ failing with { absent ≔ false, parts ≔ [failing with { kind ≔ typed.LocalValue(countGots(c.locals)), absent ≔ false }] }
         let same: Bool ≔ names.same(shapeOf(c, writtenIn(c.routine.returns)), shapeOf(c, x.ty))
         let gone: Seq[typed.Pattern] ≔ if ¬x.absent then [] else [if c.routine.optional then typed.NoValue else typed.Excluded(typed.NoValue)]
         let all: typed.Expr ≔ x with { parts ≔ [x, if same then whole else failing] ++ (if x.absent then [failing] else []), evidence ≔ [] }

@@ -52,7 +52,7 @@ fn proofStep(c: Context, x: tree.Tree, l: Locals): Step
         tree.Match(at, y, arms) ↦
             let One(z, st) ≔ value(c, y, l, begin())?
             let Finished(v) ≔ finish(c, z, st)?
-            proofArms(c, at, v, arms, 0, l, [], [])
+            proofArms(c, at, v, arms, l, [], [])
         tree.Call(f, args) ↦
             let One(z, st) ≔ applied(c, f, args, l, begin())?
             finish(c, z, st)
@@ -76,7 +76,7 @@ fn backed(c: Context, at: source.Pos, x: typed.Expr, evidence: tree.Tree, l: Loc
         tree.Lambda(xs, tree.Body(_, tree.Exit(_, _, y))) ↦ (xs, y)
         _ ↦ ([], evidence)
     }
-    let n: ℕ ≔ countNames(xs, 0)
+    let n: ℕ ≔ countNames(xs)
     let Headed(types, ready) ≔ (match x.kind {
         typed.CallOf(target) ↦ headed(c, x, target, n, at, st)
         typed.Performs(target, _) ↦ headed(c, x, target, n, at, st)
@@ -86,7 +86,7 @@ fn backed(c: Context, at: source.Pos, x: typed.Expr, evidence: tree.Tree, l: Loc
     })?
     match y {
         tree.Call(f, args) ↦
-            let One(z, more) ≔ applied(c, f, args, introduceNames(l, xs, types, [], 0), ready)?
+            let One(z, more) ≔ applied(c, f, args, introduceNames(l, xs, types, []), ready)?
             One(x with { evidence ≔ [expr(at, typed.Backs(seqs.map(types, t ↦ known(more, t))), word(""), [z])] }, more)
         _ ↦ wrong(c, names.WrongKind, "by", at)
     }
@@ -101,32 +101,33 @@ fn headed(c: Context, x: typed.Expr, target: names.Place, n: ℕ, at: source.Pos
     else
         let r: pairing.Routine ≔ c.linked.routines[k]
         let outer: Context ≔ inClause(plain(c.linked, r.within, r.about.at.at), "pre")
-        let m: ℕ ≔ count(r.about.signature.generics, 0)
+        let m: ℕ ≔ count(r.about.signature.generics)
         let vars: Seq[names.Term] ≔ solve.variables(st.solved, m)
         let given: names.Term ≔ names.Node("", typesOf(x.parts))
         let some: solve.Solved ≔ solve.unify(solve.advance(st.solved, m), given, solve.instantiate(valuesOf(r.about.inputs), vars)) or st.solved
-        let Limits(types) ≔ headedIn(outer, r.clauses, 0, Locals { env ≔ r.env, shapes ≔ allOf(r.about.inputs) }, n)?
+        let Limits(types) ≔ headedIn(outer, r.clauses, Locals { env ≔ r.env, shapes ≔ allOf(r.about.inputs) }, n)?
         if 0 ∉ indices(types) then wrong(c, names.Contract, "by", at)
         else Headed([solve.known(some, solve.instantiate(types[i], vars)) | i ∈ indices(types)], st with { solved ≔ some })
 }
 
-fn headedIn(c: Context, xs: Seq[tree.Tree], i: ℕ, l: Locals, n: ℕ): Step
+fn headedIn(c: Context, xs: Seq[tree.Tree], l: Locals, n: ℕ): Step
 {
-    if i ∉ indices(xs) then Limits([])
-    else match xs[i] {
-        tree.Clause(name, y) ↦
-            if name.spelling ≠ "pre" then headedIn(c, xs, i + 1, l, n)
-            else
-                let Limits(types) ≔ boundIn(c, y, l, n, [])?
-                if 0 ∈ indices(types) then Limits(types) else headedIn(c, xs, i + 1, l, n)
-        _ ↦ headedIn(c, xs, i + 1, l, n)
+    fold (found: Step ≔ Limits([])) (i ∈ indices(xs)) {
+        match xs[i] {
+            tree.Clause(name, y) ↦
+                if name.spelling ≠ "pre" then found
+                else
+                    let Limits(types) ≔ boundIn(c, y, l, n, [])?
+                    if 0 ∈ indices(types) then ret Limits(types) else found
+            _ ↦ found
+        }
     }
 }
 
 // 先頭の全称に、変数がちょうど n 個に届くところまで。足りなければ空。
 fn boundIn(c: Context, x: tree.Tree, l: Locals, n: ℕ, out: Seq[names.Term]): Step
 {
-    let done: ℕ ≔ length(out, 0)
+    let done: ℕ ≔ length(out)
     if done ≥ n then Limits([out[i] | i ∈ indices(out) ∧ i < n])
     else match x {
         tree.Quantified(op, xs, among, d, y) ↦
@@ -139,15 +140,15 @@ fn boundIn(c: Context, x: tree.Tree, l: Locals, n: ℕ, out: Seq[names.Term]): S
     }
 }
 
-fn proofArms(c: Context, at: source.Pos, x: typed.Expr, arms: Seq[tree.Tree], i: ℕ, l: Locals, patterns: Seq[typed.Pattern], out: Seq[typed.Expr]): Step
+fn proofArms(c: Context, at: source.Pos, x: typed.Expr, arms: Seq[tree.Tree], l: Locals, patterns: Seq[typed.Pattern], out: Seq[typed.Expr]): Step
 {
-    if i ∉ indices(arms) then
-        if let p: typed.Pattern ≔ uncovered(c, patterns, x.ty) then wrong(c, names.LeavesOut, patternText(p), at)
-        else Finished(expr(at, typed.MatchOf(patterns), word(""), [x] ++ out))
-    else
+    let (patterns: Seq[typed.Pattern], out: Seq[typed.Expr]) ≔ fold (patterns: Seq[typed.Pattern] ≔ patterns, out: Seq[typed.Expr] ≔ out) (i ∈ indices(arms)) {
         let Taken(p, local) ≔ arm(c, arms[i], x.ty, writtenOf(c, l, x), l, patterns)?
         let Finished(y) ≔ proofStep(c, armBody(arms[i]), local)?
-        proofArms(c, at, x, arms, i + 1, l, patterns ++ [p], out ++ [y])
+        (patterns ++ [p], out ++ [y])
+    }
+    if let p: typed.Pattern ≔ uncovered(c, patterns, x.ty) then wrong(c, names.LeavesOut, patternText(p), at)
+        else Finished(expr(at, typed.MatchOf(patterns), word(""), [x] ++ out))
 }
 
 fn signatureConditions(c: Context, x: tree.Tree, l: Locals): Step
@@ -242,18 +243,19 @@ fn selections(routines: Seq[Routine], out: Seq[Selection]): Seq[Selection]
     fold (out: Seq[Selection] ≔ out) (i ∈ indices(routines)) {
         let x: Routine ≔ routines[i]
         let file: Text ≔ x.about.at.file
-        let more: Seq[Selection] ≔ selectionsIn(file, conditionsOf(x.clauses), 0, out)
-        selectionsIn(file, x.body, 0, more)
+        let more: Seq[Selection] ≔ selectionsIn(file, conditionsOf(x.clauses), out)
+        selectionsIn(file, x.body, more)
     }
 }
 
 fn conditionsOf(xs: Seq[typed.Clause]): Seq[typed.Expr]
 ≔ seqs.map(xs, x ↦ x.condition)
 
-fn selectionsIn(file: Text, xs: Seq[typed.Expr], i: ℕ, out: Seq[Selection]): Seq[Selection]
+fn selectionsIn(file: Text, xs: Seq[typed.Expr], out: Seq[Selection]): Seq[Selection]
 {
-    if i ∉ indices(xs) then out
-    else selectionsIn(file, xs, i + 1, selection(file, xs[i], selectionsIn(file, xs[i].evidence, 0, selectionsIn(file, xs[i].parts, 0, out))))
+    fold (out: Seq[Selection] ≔ out) (i ∈ indices(xs)) {
+        selection(file, xs[i], selectionsIn(file, xs[i].evidence, selectionsIn(file, xs[i].parts, out)))
+    }
 }
 
 fn selection(file: Text, x: typed.Expr, out: Seq[Selection]): Seq[Selection]

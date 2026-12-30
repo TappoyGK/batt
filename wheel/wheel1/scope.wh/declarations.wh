@@ -38,18 +38,18 @@ fn header(s: Scope, x: tree.Tree, e: Env): Found
             // 作用と値は一つの並びとして名前を導入する。
             let Given(all, local) ≔ parameters(s, effects ++ given, e, [], [])?
             let Many(rest) ≔ many(s, returns, local, names.TypeName, [])?
-            let n: ℕ ≔ count(effects, 0)
+            let n: ℕ ≔ count(effects)
             Signed(Signature {
-                generics ≔ requirements(generics), effects ≔ part(all, 0, n, []), values ≔ part(all, n, n + count(given, 0), [])
+                generics ≔ requirements(generics), effects ≔ part(all, 0, n), values ≔ part(all, n, n + count(given))
                 returned ≔ returned(rest)
             }, local)
         _ ↦ vague(s, names.WrongKind, "")
     }
 }
 
-fn part(xs: Seq[names.Term], i: ℕ, end: ℕ, out: Seq[names.Term]): Seq[names.Term]
+fn part(xs: Seq[names.Term], from: ℕ, end: ℕ): Seq[names.Term]
 {
-    if i < end ∧ i ∈ indices(xs) then part(xs, i + 1, end, out ++ [xs[i]]) else out
+    [xs[i] | i ∈ indices(xs) ∧ from ≤ i ∧ i < end]
 }
 
 fn returned(xs: Seq[names.Term]): Seq[names.Term]
@@ -146,7 +146,7 @@ impl fn define(s: Scope, d: tree.Tree): Found {
 
 fn parametersOf(s: Scope, name: Text, generics: Seq[tree.Tree]): Seq[Definition]
 {
-    [Definition { module ≔ s.file.module, name ≔ name, field ≔ "", meaning ≔ Parameters, body ≔ names.Count(count(generics, 0)) }]
+    [Definition { module ≔ s.file.module, name ≔ name, field ≔ "", meaning ≔ Parameters, body ≔ names.Count(count(generics)) }]
 }
 
 fn definition(s: Scope, name: Text, x: tree.Tree, e: Env, out: Seq[Definition]): Found

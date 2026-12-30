@@ -18,7 +18,7 @@ fn followsTrace(c: Context, v: ℕ, fails: Bool, at: source.Pos, p: Path): Step
         let Pieces(all, q) ≔ pieces(c, c.routine.contract.file, traceOf(c.routine.traces, at), c.routine.inputs, [], p)?
         let Matched(tokens, r) ≔ matchedCalls(c, all, 0, all, 0, at, q, [])?
         let shown: Seq[Token] ≔ tokensOf(r.known, v)
-        if areSameTokens(r.known, shown, tokens, 0) then Next(p)
+        if areSameTokens(r.known, shown, tokens) then Next(p)
         else if areAmong(r.known, shown, tokens) then wrong(c, names.Contract, "trace", at)
         else wrong(c, names.Contract, "trace", at)
 }
@@ -412,12 +412,14 @@ fn isSameToken(f: facts.Facts, a: Token, b: Token): Bool
     }
 }
 
-fn areSameTokens(f: facts.Facts, xs: Seq[Token], ys: Seq[Token], i: ℕ): Bool
+fn areSameTokens(f: facts.Facts, xs: Seq[Token], ys: Seq[Token]): Bool
 {
-    if i ∉ indices(xs) then i ∉ indices(ys)
-    else if i ∉ indices(ys) then false
-    else if isSameToken(f, xs[i], ys[i]) then areSameTokens(f, xs, ys, i + 1)
-    else false
+    let passed: ℕ ≔ fold (passed: ℕ ≔ 0) (i ∈ indices(xs)) {
+        if i ∉ indices(ys) then ret false
+        else if isSameToken(f, xs[i], ys[i]) then passed + 1
+        else ret false
+    }
+    passed ∉ indices(ys)
 }
 
 fn areAmong(f: facts.Facts, xs: Seq[Token], ys: Seq[Token]): Bool
@@ -435,28 +437,28 @@ fn plainSteps(c: Context, b: code.Block, p: Path): Step
 
 fn isPlainBlock(b: code.Block): Bool
 {
-    arePlain(b.steps, true, 0) ∧ (match b.end {
+    arePlain(b.steps, true) ∧ (match b.end {
         code.Branch(_, yes, no) ↦ isPlainBlock(yes) ∧ isPlainBlock(no)
         _ ↦ true
     })
 }
 
-fn arePlain(xs: Seq[code.Step], calls: Bool, i: ℕ): Bool
+fn arePlain(xs: Seq[code.Step], calls: Bool): Bool
 {
-    if i ∉ indices(xs) then true
-    else
+    fold (agreed: Bool ≔ true) (i ∈ indices(xs)) {
         let one: Bool ≔ match xs[i] {
             code.Call(_, _, _, _, _) ↦ calls
             code.Take(_, _, absent) ↦ calls ∧ 0 ∉ indices(absent)
             code.Make(_, _, _) ↦ calls
             code.Set(_, _) ↦ true
             code.Here(_, _) ↦ true
-            code.Pick(_, _, yes, no) ↦ arePlain(yes.steps, false, 0) ∧ arePlain(no.steps, false, 0)
-            code.Loop(_, _, _, _, _, inner, _) ↦ arePlain(inner, false, 0)
+            code.Pick(_, _, yes, no) ↦ arePlain(yes.steps, false) ∧ arePlain(no.steps, false)
+            code.Loop(_, _, _, _, _, inner, _) ↦ arePlain(inner, false)
             code.Fold(_, _, _, _, _, _, inner) ↦ calls ∧ isPlainBlock(inner)
             _ ↦ false
         }
-        if one then arePlain(xs, calls, i + 1) else false
+        if one then agreed else ret false
+    }
 }
 
 // 評価しないかもしれない部分に入る。

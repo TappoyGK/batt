@@ -33,13 +33,14 @@ impl fn keep[A](xs: Seq[A], test: fn(x: A): Bool
 
 impl fn reduce[A, B](xs: Seq[A], start: B, f: fn(out: B, x: A): B
 ): B {
-    reduceFrom(xs, start, f, 0)
+    reduceFrom(xs, start, f)
 }
 
-fn reduceFrom[A, B](xs: Seq[A], out: B, f: fn(out: B, x: A): B
-, i: ℕ): B
+fn reduceFrom[A, B](xs: Seq[A], out: B, f: fn(out: B, x: A): B): B
 {
-    if i ∉ indices(xs) then out else reduceFrom(xs, f(out, xs[i]), f, i + 1)
+    fold (out: B ≔ out) (i ∈ indices(xs)) {
+        f(out, xs[i])
+    }
 }
 
 // 満たすはずの性質。check_search.py が search で入力を順に入れて確かめる。

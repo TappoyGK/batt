@@ -24,7 +24,7 @@ fn value(c: Context, x: code.Value): Text
 {
     match x {
         code.Variable(n) ↦ variable(n)
-        code.Integer(negative, digits) ↦ integer(negative, significant(digits, 0))
+        code.Integer(negative, digits) ↦ integer(negative, significant(digits))
         code.Fraction(x) ↦ "(wh_ratio){ " ++ integer(x < 0.0, spelling.decimal(ratio.top(x))) ++ ", " ++ integer(false, spelling.decimal(ratio.bottom(x))) ++ " }"
         code.Truth(b) ↦ if b then "true" else "false"
         code.Quoted(word) ↦
@@ -45,7 +45,7 @@ fn value(c: Context, x: code.Value): Text
         code.FieldAt(ty, a, label) ↦
             let k: ℕ ≔ layout.derivedAt(c.plan, ty, label)
             if k ∈ indices(c.plan.derived) then "d" ++ spelling.decimal(k) ++ "(" ++ value(c, a) ++ ")"
-            else value(c, a) ++ "." ++ memberAt(membersOf(c, ty), label, 0)
+            else value(c, a) ++ "." ++ memberAt(membersOf(c, ty), label)
         code.Group(ty, xs) ↦ group(c, ty, xs)
         code.HasItem(ty, a, b) ↦ has(c, ty, a, b)
         code.ValueAt(ty, a, b) ↦
@@ -101,12 +101,12 @@ fn closuresFrom(c: Context, all: Seq[code.Function], out: Text): Text
     fold (out: Text ≔ out) (i ∈ indices(c.plan.closures)) {
         match c.plan.closures[i] {
             code.Closure(ty, target, types, _) ↦
-                let label: Text ≔ targetOf(c.targets, target, types, 0)
+                let label: Text ≔ targetOf(c.targets, target, types)
                 let k: ℕ ≔ numberedAt(all, target, types)
                 let params: Seq[code.Slot] ≔ if k ∈ indices(all) then all[k].params else []
                 // 取引の中で違う出口になり得る関数には、取引用の版がある。
                 let inside: Seq[names.Term] ≔ types ++ [walk.joined()]
-                let other: Text ≔ if numberedAt(all, target, inside) ∈ indices(all) then "(joined ? " ++ targetOf(c.targets, target, inside, 0) ++ " : " ++ label ++ ")" else label
+                let other: Text ≔ if numberedAt(all, target, inside) ∈ indices(all) then "(joined ? " ++ targetOf(c.targets, target, inside) ++ " : " ++ label ++ ")" else label
                 closure(c, spelling.decimal(i), other, ty, params, out)
             _ ↦ out
         }
@@ -125,16 +125,16 @@ fn closure(c: Context, n: Text, label: Text, ty: names.Term, params: Seq[code.Sl
     let held: Seq[names.Term] ≔ [params[i].ty | i ∈ indices(params) ∧ i + own < all]
     let kind: Text ≔ typeOf(c, ty)
     let first: Text ≔ if 0 ∈ indices(held) then line(out ++ "\n", 0, "typedef struct { wh_env env; " ++ slotsFrom(c, held, "") ++ "} wh_kept_" ++ n ++ ";") else out ++ "\n"
-    let head: Text ≔ line(first, 0, "static " ++ exitOf(c, x.returned) ++ " wh_apply_" ++ n ++ "([[maybe_unused]] const void *env, [[maybe_unused]] bool joined" ++ slotted(c, x.values, "x", 0, holding(x.effects, 0, "")) ++ ") {")
-    let run: Text ≔ line(line(head, 1, "return " ++ label ++ "(" ++ listed("x", x.values, 0, listed("((const wh_kept_" ++ n ++ " *)env)->p", held, 0, listed("h", x.effects, 0, ""))) ++ ");"), 0, "}")
-    let given: Text ≔ if 0 ∈ indices(held) then slotted(c, held, "x", 0, "") else ""
+    let head: Text ≔ line(first, 0, "static " ++ exitOf(c, x.returned) ++ " wh_apply_" ++ n ++ "([[maybe_unused]] const void *env, [[maybe_unused]] bool joined" ++ slotted(c, x.values, "x", holding(x.effects, "")) ++ ") {")
+    let run: Text ≔ line(line(head, 1, "return " ++ label ++ "(" ++ listed("x", x.values, listed("((const wh_kept_" ++ n ++ " *)env)->p", held, listed("h", x.effects, ""))) ++ ");"), 0, "}")
+    let given: Text ≔ if 0 ∈ indices(held) then slotted(c, held, "x", "") else ""
     let mover: Text ≔ if areFlat(c.plan, held) then "nullptr" else "wh_moves_kept_" ++ n
     let ready: Text ≔ if areFlat(c.plan, held) then run else moverOf(c, "kept_" ++ n, "wh_kept_" ++ n, held, run)
     let bind: Text ≔ line(ready, 0, "[[maybe_unused]] static " ++ kind ++ " wh_bind_" ++ n ++ "(" ++ trimmed(given) ++ ") {")
     let made: Text ≔ if 0 ∉ indices(held) then line(bind, 1, "return (" ++ kind ++ "){ (void (*)(void))wh_apply_" ++ n ++ ", nullptr };")
         else
             let room: Text ≔ line(bind, 1, "wh_kept_" ++ n ++ " *env = wh_alloc(sizeof *env);")
-            line(line(room, 1, "*env = (wh_kept_" ++ n ++ "){ { sizeof *env, " ++ mover ++ " }, " ++ listed("x", held, 0, "") ++ " };"), 1, "return (" ++ kind ++ "){ (void (*)(void))wh_apply_" ++ n ++ ", env };")
+            line(line(room, 1, "*env = (wh_kept_" ++ n ++ "){ { sizeof *env, " ++ mover ++ " }, " ++ listed("x", held, "") ++ " };"), 1, "return (" ++ kind ++ "){ (void (*)(void))wh_apply_" ++ n ++ ", env };")
     line(made, 0, "}")
 }
 
@@ -142,19 +142,25 @@ fn closure(c: Context, n: Text, label: Text, ty: names.Term, params: Seq[code.Sl
 fn trimmed(s: Text): Text
 ≔ [s[i] | i ∈ indices(s) ∧ i > 1]
 
-fn holding(xs: Seq[names.Term], i: ℕ, out: Text): Text
+fn holding(xs: Seq[names.Term], out: Text): Text
 {
-    if i ∉ indices(xs) then out else holding(xs, i + 1, out ++ ", " ++ border.typeName(xs[i]) ++ " *h" ++ spelling.decimal(i))
+    fold (out: Text ≔ out) (i ∈ indices(xs)) {
+        out ++ ", " ++ border.typeName(xs[i]) ++ " *h" ++ spelling.decimal(i)
+    }
 }
 
-fn slotted(c: Context, xs: Seq[names.Term], name: Text, i: ℕ, out: Text): Text
+fn slotted(c: Context, xs: Seq[names.Term], name: Text, out: Text): Text
 {
-    if i ∉ indices(xs) then out else slotted(c, xs, name, i + 1, out ++ ", " ++ typeOf(c, xs[i]) ++ " " ++ name ++ spelling.decimal(i))
+    fold (out: Text ≔ out) (i ∈ indices(xs)) {
+        out ++ ", " ++ typeOf(c, xs[i]) ++ " " ++ name ++ spelling.decimal(i)
+    }
 }
 
-fn listed(name: Text, xs: Seq[names.Term], i: ℕ, out: Text): Text
+fn listed(name: Text, xs: Seq[names.Term], out: Text): Text
 {
-    if i ∉ indices(xs) then out else listed(name, xs, i + 1, out ++ (if out = "" then "" else ", ") ++ name ++ spelling.decimal(i))
+    fold (out: Text ≔ out) (i ∈ indices(xs)) {
+        out ++ (if out = "" then "" else ", ") ++ name ++ spelling.decimal(i)
+    }
 }
 
 // 定義域への所属は、キーの集合を作らずに調べる。
@@ -187,7 +193,7 @@ fn position(c: Context, ty: names.Term, a: code.Value, b: code.Value): Text
 {
     let k: ℕ ≔ foundAt(c.places, a, b)
     if k ∉ indices(c.places) then applied(c, "wh_row_", ty, a, b)
-    else if c.places[k].run ∧ c.quick then "WH_QUICK_RUN(" ++ c.places[k].name ++ ", u" ++ restFrom(c.places[k].name, 1, "") ++ ", " ++ value(c, b) ++ ")"
+    else if c.places[k].run ∧ c.quick then "WH_QUICK_RUN(" ++ c.places[k].name ++ ", u" ++ restFrom(c.places[k].name, 1) ++ ", " ++ value(c, b) ++ ")"
     else if c.places[k].run then "wh_within_run_" ++ keyOf(c, ty) ++ "(" ++ c.places[k].name ++ ", " ++ value(c, a) ++ ", " ++ value(c, b) ++ ")"
     else c.places[k].name
 }
@@ -223,7 +229,7 @@ fn group(c: Context, ty: names.Term, xs: Seq[code.Value]): Text
     if 0 ∉ indices(xs) then "(" ++ typeNamed(x.key) ++ "){ .len = 0 }"
     else match x.form {
         layout.Elements(item) ↦
-            "wh_set_" ++ x.key ++ "(" ++ spelling.decimal(countFrom(xs, 0)) ++ ", (const " ++ typeOf(c, item) ++ "[]){ "
+            "wh_set_" ++ x.key ++ "(" ++ spelling.decimal(countFrom(xs)) ++ ", (const " ++ typeOf(c, item) ++ "[]){ "
                 ++ valuesFrom(c, xs, "") ++ " })"
         _ ↦ paired(c, x.key, xs, 0, "(" ++ typeNamed(x.key) ++ "){ .len = 0 }")
     }
@@ -246,15 +252,15 @@ fn sequenceOf(item: names.Term): names.Term
 }
 
 // C は 0 で始まる数字を八進数として読む。
-fn significant(digits: Text, i: ℕ): Text
+fn significant(digits: Text): Text
 {
-    if i + 1 ∈ indices(digits) ∧ i ∈ indices(digits) ∧ digits[i] = "0"[0] then significant(digits, i + 1)
-    else restFrom(digits, i, "")
+    let i: ℕ ≔ seqs.position(digits, x ↦ x ≠ "0"[0])
+    if i ∈ indices(digits) then restFrom(digits, i) else "0"
 }
 
-fn restFrom(s: Text, i: ℕ, out: Text): Text
+fn restFrom(s: Text, from: ℕ): Text
 {
-    if i ∉ indices(s) then out else restFrom(s, i + 1, out ++ [s[i]])
+    [s[i] | i ∈ indices(s) ∧ i ≥ from]
 }
 
 // 18 桁までは int64_t に必ず入る。
@@ -275,16 +281,16 @@ fn joining(types: Seq[names.Term]): Text
 fn entitiesFrom(xs: Seq[ℕ], out: Text): Text
 ≔ fold (out: Text ≔ out) (k ∈ indices(xs)) { out ++ (if out = "" then "" else ", ") ++ held(xs[k]) }
 
-fn countFrom(xs: Seq[code.Value], i: ℕ): ℕ
+fn countFrom(xs: Seq[code.Value]): ℕ
 {
-    if i ∈ indices(xs) then countFrom(xs, i + 1) else i
+    ∑(i ∈ indices(xs)) 1
 }
 
 fn items(c: Context, ty: names.Term, xs: Seq[code.Value]): Text
 {
     let key: Text ≔ keyOf(c, ty)
     if 0 ∉ indices(xs) then "(" ++ typeNamed(key) ++ "){ .len = 0 }"
-    else "wh_seq_" ++ key ++ "(" ++ spelling.decimal(countFrom(xs, 0)) ++ ", (const " ++ itemType(c, ty) ++ "[]){ "
+    else "wh_seq_" ++ key ++ "(" ++ spelling.decimal(countFrom(xs)) ++ ", (const " ++ itemType(c, ty) ++ "[]){ "
         ++ valuesFrom(c, xs, "") ++ " })"
 }
 

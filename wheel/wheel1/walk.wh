@@ -133,11 +133,13 @@ fn sideUses(x: code.Side, id: ℕ): Bool
     anyStep(x.steps, 0, id) ∨ valueUses(x.value, id)
 }
 
-fn anyStep(xs: Seq[code.Step], i: ℕ, id: ℕ): Bool
+fn anyStep(xs: Seq[code.Step], from: ℕ, id: ℕ): Bool
 {
-    if i ∉ indices(xs) then false
-    else if stepUses(xs[i], id) then true
-    else anyStep(xs, i + 1, id)
+    fold (found: Bool ≔ false) (i ∈ indices(xs)) {
+        if i < from then found
+        else if stepUses(xs[i], id) then ret true
+        else found
+    }
 }
 
 fn anyBlock(xs: Seq[code.Block], id: ℕ): Bool
@@ -292,10 +294,10 @@ impl fn topOfBlock(b: code.Block): ℕ {
 
 impl fn replacing(b: code.Block, from: ℕ, id: ℕ): code.Value or none {
     if from ∈ indices(b.steps) then
-        replacingIn(valuesOf(b.steps[from]), 0, id) or replacing(b, from + 1, id)
+        replacingIn(valuesOf(b.steps[from]), id) or replacing(b, from + 1, id)
     else match b.end {
-        code.Again(_, xs) ↦ replacingIn(xs, 0, id)
-        code.Next(xs) ↦ replacingIn(xs, 0, id)
+        code.Again(_, xs) ↦ replacingIn(xs, id)
+        code.Next(xs) ↦ replacingIn(xs, id)
         _ ↦ none
     }
 }
@@ -311,17 +313,19 @@ fn valuesOf(x: code.Step): Seq[code.Value]
     }
 }
 
-fn replacingIn(xs: Seq[code.Value], i: ℕ, id: ℕ): code.Value or none
+fn replacingIn(xs: Seq[code.Value], id: ℕ): code.Value or none
 {
-    if i ∉ indices(xs) then none
-    else replacingAt(xs[i], id) or replacingIn(xs, i + 1, id)
+    let _: ℕ ≔ fold (passed: ℕ ≔ 0) (i ∈ indices(xs)) {
+        if let x: code.Value ≔ replacingAt(xs[i], id) then ret x else passed + 1
+    }
+    none
 }
 
 fn replacingAt(x: code.Value, id: ℕ): code.Value or none
 {
     match x {
-        code.Replaced(_, _, code.Variable(n)) ↦ if n = id then x else replacingIn(childrenOf(x), 0, id)
-        _ ↦ replacingIn(childrenOf(x), 0, id)
+        code.Replaced(_, _, code.Variable(n)) ↦ if n = id then x else replacingIn(childrenOf(x), id)
+        _ ↦ replacingIn(childrenOf(x), id)
     }
 }
 

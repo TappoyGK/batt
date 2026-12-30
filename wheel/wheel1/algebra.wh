@@ -47,14 +47,13 @@ fn atNext(env: Env, next: ℕ): Env
 }
 
 impl fn known(env: Env, id: ℕ): Term or none {
-    knownFrom(env.all, id, 0)
+    knownFrom(env.all, id)
 }
 
-fn knownFrom(xs: Seq[Bound], id: ℕ, i: ℕ): Term or none
+fn knownFrom(xs: Seq[Bound], id: ℕ): Term or none
 {
-    if i ∉ indices(xs) then none
-    else if xs[i].id = id then xs[i].term
-    else knownFrom(xs, id, i + 1)
+    let i: ℕ ≔ seqs.position(xs, x ↦ x.id = id)
+    if i ∈ indices(xs) then xs[i].term else none
 }
 
 // 値から式へ
@@ -109,38 +108,45 @@ fn fieldOf(b: Base, x: code.Value, xs: Seq[Term], label: Text): Term
     match at(xs, 0) {
         // 組み立てたレコードや組から、その部分を取り出す。
         Made(code.Fields(ty, _), ys) ↦
-            let i: ℕ ≔ labelAt(b.definitions, ty, label, 0, 0)
+            let i: ℕ ≔ labelAt(b.definitions, ty, label)
             if i ∈ indices(ys) then ys[i] else Made(x, xs)
         _ ↦ Made(x, xs)
     }
 }
 
 // レコードや組の中での位置。なければ、部分の数より大きい。
-fn labelAt(all: Seq[scope.Definition], ty: names.Term, label: Text, i: ℕ, n: ℕ): ℕ
+fn labelAt(all: Seq[scope.Definition], ty: names.Term, label: Text): ℕ
 {
     match shape.headOf(ty) {
         names.Named(_, module, name) ↦
-            if i ∉ indices(all) then 1000000
-            else if all[i].module = module ∧ all[i].name = name ∧ all[i].meaning = scope.Stored then
-                if all[i].field = label then n else labelAt(all, ty, label, i + 1, n + 1)
-            else labelAt(all, ty, label, i + 1, n)
-        _ ↦ if spelling.decimal(n) = label then n else if n > 100 then 1000000 else labelAt(all, ty, label, i, n + 1)
+            let _: ℕ ≔ fold (n: ℕ ≔ 0) (i ∈ indices(all)) {
+                if all[i].module ≠ module ∨ all[i].name ≠ name ∨ all[i].meaning ≠ scope.Stored then n
+                else if all[i].field = label then ret n
+                else n + 1
+            }
+            1000000
+        _ ↦ numbered(label, 0)
     }
+}
+
+// 組の項目は、番号がそのまま名前になる。
+fn numbered(label: Text, n: ℕ): ℕ
+{
+    if spelling.decimal(n) = label then n else if n > 100 then 1000000 else numbered(label, n + 1)
 }
 
 fn keysOf(b: Base, x: code.Value, m: Term): Term
 {
-    domainOf(b.keyed, m, 0) or match m {
+    domainOf(b.keyed, m) or match m {
         Made(code.Replaced(_, _, _), ys) ↦ made(b, x, [at(ys, 0)])
         _ ↦ Made(x, [m])
     }
 }
 
-fn domainOf(xs: Seq[Domain], m: Term, i: ℕ): Term or none
+fn domainOf(xs: Seq[Domain], m: Term): Term or none
 {
-    if i ∉ indices(xs) then none
-    else if xs[i].map = m then xs[i].keys
-    else domainOf(xs, m, i + 1)
+    let i: ℕ ≔ seqs.position(xs, x ↦ x.map = m)
+    if i ∈ indices(xs) then xs[i].keys else none
 }
 
 // 命令から式へ
@@ -187,13 +193,15 @@ fn stepped(b: Base, env: Env, x: code.Step, depth: ℕ): Env or none
 
 fn called(b: Base, env: Env, id: ℕ, f: code.Function, xs: Seq[Term], depth: ℕ): Env or none
 {
-    let inner: Ended ≔ ended(b, given(f.params, xs, 0, Env { all ≔ [], next ≔ env.next }), f.body, f.returns, depth)?
+    let inner: Ended ≔ ended(b, given(f.params, xs, Env { all ≔ [], next ≔ env.next }), f.body, f.returns, depth)?
     bound(atNext(env, inner.next), id, inner.term)
 }
 
-fn given(params: Seq[code.Slot], xs: Seq[Term], i: ℕ, env: Env): Env
+fn given(params: Seq[code.Slot], xs: Seq[Term], env: Env): Env
 {
-    if i ∉ indices(params) ∨ i ∉ indices(xs) then env else given(params, xs, i + 1, bound(env, params[i].id, xs[i]))
+    fold (env: Env ≔ env) (i ∈ indices(params)) {
+        if i ∉ indices(xs) then ret env else bound(env, params[i].id, xs[i])
+    }
 }
 
 record Ended {
@@ -373,22 +381,24 @@ fn areNatural(b: Base, m: Term): Bool
 impl fn alike(a: Term, b: Term): Bool {
     if a = b then true
     else match (a, b) {
-        (Made(x, xs), Made(y, ys)) ↦ x = y ∧ allAlike(xs, ys, 0)
+        (Made(x, xs), Made(y, ys)) ↦ x = y ∧ allAlike(xs, ys)
         (Choose(ty, c, yes, no), Choose(tz, d, p, q)) ↦ ty = tz ∧ alike(c, d) ∧ alike(yes, p) ∧ alike(no, q)
         (Each(g), Each(h)) ↦
             g.kind = h.kind ∧ g.ty = h.ty ∧ g.out = h.out ∧ g.item.ty = h.item.ty ∧ alike(g.range, h.range)
                 ∧ alike(g.test, swapped(h.test, leafOf(h.item.id), leafOf(g.item.id)))
-                ∧ allAlike(g.values, swappedAll(h.values, leafOf(h.item.id), leafOf(g.item.id)), 0)
+                ∧ allAlike(g.values, swappedAll(h.values, leafOf(h.item.id), leafOf(g.item.id)))
         _ ↦ false
     }
 }
 
-fn allAlike(xs: Seq[Term], ys: Seq[Term], i: ℕ): Bool
+fn allAlike(xs: Seq[Term], ys: Seq[Term]): Bool
 {
-    if i ∉ indices(xs) then i ∉ indices(ys)
-    else if i ∉ indices(ys) then false
-    else if alike(xs[i], ys[i]) then allAlike(xs, ys, i + 1)
-    else false
+    let passed: ℕ ≔ fold (passed: ℕ ≔ 0) (i ∈ indices(xs)) {
+        if i ∉ indices(ys) then ret false
+        else if alike(xs[i], ys[i]) then passed + 1
+        else ret false
+    }
+    passed ∉ indices(ys)
 }
 
 impl fn swapped(t: Term, old: Term, new: Term): Term {
@@ -562,12 +572,14 @@ fn shownMade(x: code.Value, xs: Seq[Term]): Text
         code.Replaced(_, _, _) ↦ "(" ++ a ++ " with " ++ b ++ ")"
         code.Minus(_) ↦ "−" ++ a
         code.Not(_) ↦ "¬" ++ a
-        code.Fields(_, _) ↦ "(" ++ shownFrom(xs, 0, "") ++ ")"
-        _ ↦ "?(" ++ shownFrom(xs, 0, "") ++ ")"
+        code.Fields(_, _) ↦ "(" ++ shownFrom(xs, "") ++ ")"
+        _ ↦ "?(" ++ shownFrom(xs, "") ++ ")"
     }
 }
 
-fn shownFrom(xs: Seq[Term], i: ℕ, out: Text): Text
+fn shownFrom(xs: Seq[Term], out: Text): Text
 {
-    if i ∉ indices(xs) then out else shownFrom(xs, i + 1, out ++ (if i = 0 then "" else ", ") ++ shown(xs[i]))
+    fold (out: Text ≔ out) (i ∈ indices(xs)) {
+        out ++ (if i = 0 then "" else ", ") ++ shown(xs[i])
+    }
 }

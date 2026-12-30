@@ -61,17 +61,16 @@ fn declaredFrom(xs: Seq[code.Claim], out: Seq[Declared]): Seq[Declared]
     }
 }
 
-fn typeIn(xs: Seq[Declared], x: code.Value, i: ℕ): names.Term or none
+fn typeIn(xs: Seq[Declared], x: code.Value): names.Term or none
 {
-    if i ∉ indices(xs) then none
-    else if xs[i].value = x then xs[i].ty
-    else typeIn(xs, x, i + 1)
+    let i: ℕ ≔ seqs.position(xs, y ↦ y.value = x)
+    if i ∈ indices(xs) then xs[i].ty else none
 }
 
 // ソースで宣言した型。別名は開かない。
 fn typeOf(env: Env, x: code.Value): names.Term or none
 {
-    typeIn(env.declared, x, 0) or match x {
+    typeIn(env.declared, x) or match x {
         code.FieldAt(ty, _, label) ↦ fieldType(env, ty, label)
         code.IndexAt(_, a, _) ↦
             let ty: names.Term ≔ typeOf(env, a)?
@@ -103,11 +102,10 @@ fn knowing(env: Env, id: ℕ, x: span.Span): Env
     if isFit(x) then env with { known ≔ env.known ++ [Known { id ≔ id, reach ≔ x }] } else env
 }
 
-fn lookup(xs: Seq[Known], id: ℕ, i: ℕ): span.Span
+fn lookup(xs: Seq[Known], id: ℕ): span.Span
 {
-    if i ∉ indices(xs) then span.all()
-    else if xs[i].id = id then xs[i].reach
-    else lookup(xs, id, i + 1)
+    let i: ℕ ≔ seqs.position(xs, x ↦ x.id = id)
+    if i ∈ indices(xs) then xs[i].reach else span.all()
 }
 
 fn spanOf(env: Env, x: code.Value): span.Span
@@ -118,7 +116,7 @@ fn spanOf(env: Env, x: code.Value): span.Span
 fn computed(env: Env, x: code.Value): span.Span
 {
     match x {
-        code.Variable(n) ↦ lookup(env.known, n, 0)
+        code.Variable(n) ↦ lookup(env.known, n)
         code.Integer(negative, digits) ↦
             let n: ℕ ≔ span.ofDigits(digits)
             if negative then span.between(−n, −n) else span.between(n, n)

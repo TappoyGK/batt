@@ -23,7 +23,7 @@ fn filtered(c: Context, x: typed.Expr, kind: Text, p: Path): Step
         // 列なら、残った添字を順に並べる。
         let r: typed.Expr ≔ part(x, 0)
         let item: typed.Expr ≔ typed.Expr {
-            at ≔ x.at, kind ≔ typed.LocalValue(countGots(c.locals, 0)), ty ≔ itemType(r.ty), absent ≔ false, parts ≔ [], evidence ≔ []
+            at ≔ x.at, kind ≔ typed.LocalValue(countGots(c.locals)), ty ≔ itemType(r.ty), absent ≔ false, parts ≔ [], evidence ≔ []
         }
         gather(c, kind, s, [item], x.ty, q)
 }
@@ -55,7 +55,7 @@ fn gather(given: Context, kind: Text, s: Got, exprs: Seq[typed.Expr], ty: names.
         let extra: Path ≔ if kind = "∀" ∧ c.static ∧ 0 ∈ indices(exprs) then excluded(c, exprs[0], s.value, w.value, t) else t
         let plain: facts.Formula ≔ quantified(inner, kind, ys, w.value)
         let checked: facts.Formula ≔ if kind = "∀" ∧ 0 ∈ indices(ys) ∧ plain ≠ facts.Always(true) ∧ c.depth = 0 then
-                atPosition(c, s.value, v.value, p.sets, 0, ys[0].formula, plain, inner)
+                atPosition(c, s.value, v.value, p.sets, ys[0].formula, plain, inner)
             else plain
         condition(extra, checked, code.Variable(q.numbers))
     else
@@ -71,7 +71,7 @@ fn gather(given: Context, kind: Text, s: Got, exprs: Seq[typed.Expr], ty: names.
 // 空でない列の末尾一個を除いた内包表記。範囲・添字・上限が一致するときだけ使う。
 fn shorter(c: Context, x: typed.Expr, range: ℕ, value: ℕ, p: Path): Path
 {
-    let n: ℕ ≔ countGots(c.locals, 0)
+    let n: ℕ ≔ countGots(c.locals)
     let i: ℕ ≔ describedAt(p, range, "filter")
     if i ∉ indices(p.sets) ∨ x.kind ≠ typed.IndexOf ∨ part(x, 1).kind ≠ typed.LocalValue(n) then p
     else match part(x, 0).kind {
@@ -80,7 +80,7 @@ fn shorter(c: Context, x: typed.Expr, range: ℕ, value: ℕ, p: Path): Path
             if j ∉ indices(c.locals) ∨ d.loose ∨ 0 ∉ indices(d.exprs) ∨ ¬isPositions(p, d.range, c.locals[j].value) then p
             else
                 let cond: typed.Expr ≔ d.exprs[0]
-                let pos: ℕ ≔ countGots(d.inner.locals, 0)
+                let pos: ℕ ≔ countGots(d.inner.locals)
                 if cond.kind ≠ typed.Operator("<") ∨ part(cond, 0).kind ≠ typed.LocalValue(pos) then p
                 else
                     let u: typed.Expr ≔ part(cond, 1)
@@ -115,7 +115,7 @@ fn counted(range: ℕ, p: Path): Path
         else
             let x: typed.Expr ≔ part(d.exprs[0], 0)
             let ch: typed.Expr ≔ part(d.exprs[0], 1)
-            if x.kind ≠ typed.IndexOf ∨ part(x, 1).kind ≠ typed.LocalValue(countGots(d.inner.locals, 0)) ∨ ¬fixedChar(ch) then p
+            if x.kind ≠ typed.IndexOf ∨ part(x, 1).kind ≠ typed.LocalValue(countGots(d.inner.locals)) ∨ ¬fixedChar(ch) then p
             else match part(x, 0).kind {
                 typed.LocalValue(j) ↦
                     if j ∉ indices(d.inner.locals) ∨ ¬isPositions(p, d.range, d.inner.locals[j].value) then p
@@ -132,7 +132,7 @@ fn counted(range: ℕ, p: Path): Path
 // ∀i. xs[i] ≠ c と ∀i. ∀j. xs[i][j] ≠ c。範囲と参照が同じ列かを検査する。
 fn excluded(c: Context, x: typed.Expr, range: ℕ, value: ℕ, p: Path): Path
 {
-    let n: ℕ ≔ countGots(c.locals, 0)
+    let n: ℕ ≔ countGots(c.locals)
     let nested: Bool ≔ x.kind = typed.Quantify("∀", "∈", 1)
     let y: typed.Expr ≔ if nested then part(x, 1) else x
     if y.kind ≠ typed.Operator("≠") ∨ ¬fixedChar(part(y, 1)) then p
@@ -242,7 +242,7 @@ fn shorterFacts(f: facts.Facts, row: ℕ, v: ℕ, cut: ℕ): facts.Facts
 // 写像 m の ∑(k ∈ dom(m)) m[k]。値 w を、写像ごとに一つの合計と同じにする。
 fn totalKnown(c: Context, x: typed.Expr, range: ℕ, w: ℕ, p: Path): Path
 {
-    if x.kind ≠ typed.IndexOf ∨ part(x, 1).kind ≠ typed.LocalValue(countGots(c.locals, 0)) then p
+    if x.kind ≠ typed.IndexOf ∨ part(x, 1).kind ≠ typed.LocalValue(countGots(c.locals)) then p
     else match eval(c, part(x, 0), p) {
         One(m, q) ↦
             let d: facts.Valued ≔ facts.build(q.known, facts.DomainOf, [m.value])
@@ -317,37 +317,38 @@ fn quantified(p: Path, kind: Text, ys: Seq[Got], v: ℕ): facts.Formula
 
 // 同じ列の位置について既に示した全称を、今調べている任意の位置に適用する。
 // 仮定を持ち出さず、新しい全称が成立したかだけを返す。
-fn atPosition(c: Context, range: ℕ, v: ℕ, all: Seq[Described], i: ℕ, goal: facts.Formula, other: facts.Formula, p: Path): facts.Formula
+fn atPosition(c: Context, range: ℕ, v: ℕ, all: Seq[Described], goal: facts.Formula, other: facts.Formula, p: Path): facts.Formula
 {
-    if i ∉ indices(all) then other
-    else
+    fold (found: facts.Formula ≔ other) (i ∈ indices(all)) {
         let d: Described ≔ all[i]
-        if d.kind ≠ "∀" ∨ d.loose ∨ ¬isSame(p, range, d.range) ∨ ¬isTrue(p, d.value) ∨ hasCall(d.exprs, 0) then
-            atPosition(c, range, v, all, i + 1, goal, other, p)
+        if d.kind ≠ "∀" ∨ d.loose ∨ ¬isSame(p, range, d.range) ∨ ¬isTrue(p, d.value) ∨ hasCall(d.exprs) then
+            found
         else if let _: Seq[ℕ] ≔ facts.partsOf(p.known, range, facts.IndicesOf) then
             match applied(c, d, 0, v, p) {
                 One(y, q) ↦
                     let f: facts.Facts ≔ facts.assume(q.known, y.formula)
-                    if facts.proves(f, goal) ∨ splitAtRead(f, c.locals ++ d.inner.locals, 0, range, v, goal) then facts.Always(true)
-                    else atPosition(c, range, v, all, i + 1, goal, other, p)
-                _ ↦ atPosition(c, range, v, all, i + 1, goal, other, p)
+                    if facts.proves(f, goal) ∨ splitAtRead(f, c.locals ++ d.inner.locals, range, v, goal) then ret facts.Always(true)
+                    else found
+                _ ↦ found
             }
-        else other
+        else ret other
+    }
 }
 
 // この列の読み出しに使った位置 i があれば、j < i, j = i, i < j の三通りを調べる。
-fn splitAtRead(f: facts.Facts, xs: Seq[Got], k: ℕ, range: ℕ, j: ℕ, goal: facts.Formula): Bool
+fn splitAtRead(f: facts.Facts, xs: Seq[Got], range: ℕ, j: ℕ, goal: facts.Formula): Bool
 {
-    if k ∉ indices(xs) then false
-    else if xs[k].ty ≠ names.Word("ℤ") then splitAtRead(f, xs, k + 1, range, j, goal)
-    else if let row: Seq[ℕ] ≔ facts.partsOf(f, range, facts.IndicesOf) then
-        let i: ℕ ≔ xs[k].value
-        if let _: ℕ ≔ facts.knownAs(f, facts.ItemAt, [row[0], i]) then
-            facts.proves(facts.assume(f, facts.atLeast(f, i, j, 1)), goal)
-                ∧ facts.proves(facts.assume(f, facts.Same(i, j, true, true)), goal)
-                ∧ facts.proves(facts.assume(f, facts.atLeast(f, j, i, 1)), goal)
-        else splitAtRead(f, xs, k + 1, range, j, goal)
-    else false
+    fold (found: Bool ≔ false) (k ∈ indices(xs)) {
+        if xs[k].ty ≠ names.Word("ℤ") then found
+        else if let row: Seq[ℕ] ≔ facts.partsOf(f, range, facts.IndicesOf) then
+            let i: ℕ ≔ xs[k].value
+            if let _: ℕ ≔ facts.knownAs(f, facts.ItemAt, [row[0], i]) then
+                ret facts.proves(facts.assume(f, facts.atLeast(f, i, j, 1)), goal)
+                    ∧ facts.proves(facts.assume(f, facts.Same(i, j, true, true)), goal)
+                    ∧ facts.proves(facts.assume(f, facts.atLeast(f, j, i, 1)), goal)
+            else found
+        else ret false
+    }
 }
 
 fn gatheredFacts(f: facts.Facts, kind: Text, v: ℕ, range: ℕ, natural: Bool): facts.Facts
@@ -367,20 +368,22 @@ fn gatheredFacts(f: facts.Facts, kind: Text, v: ℕ, range: ℕ, natural: Bool):
 // 同じ範囲から同じ計算をした値があれば、それと同じ値になる。
 fn describe(c: Context, d: Described, ty: names.Term, p: Path): Step
 {
-    describeFrom(c, d, ty, 0, p)
+    describeFrom(c, d, ty, p)
 }
 
-fn describeFrom(c: Context, d: Described, ty: names.Term, i: ℕ, p: Path): Step
+fn describeFrom(c: Context, d: Described, ty: names.Term, p: Path): Step
 {
-    if i ∉ indices(p.sets) then
-        let v: facts.Valued ≔ facts.build(p.known, facts.Gathered(p.known.count), [])
-        One(plainGot(ty, v.value, code.Variable(0)), withSet(knowing(p, v.facts), d with { value ≔ v.value }))
-    else if isTired(c, p, 3) ∨ p.sets[i].kind ≠ d.kind ∨ ¬isSame(p, p.sets[i].range, d.range) then describeFrom(c, d, ty, i + 1, p)
-    else
-        let v: facts.Valued ≔ facts.any(p.known)
-        let Next(q) ≔ enters(c, v.value, d.range, knowing(p, v.facts))?
-        let Proven(yes, r) ≔ agree(c, p.sets[i], d, v.value, 0, q)?
-        if yes then One(plainGot(ty, p.sets[i].value, code.Variable(0)), apart(p, r)) else describeFrom(c, d, ty, i + 1, apart(p, r))
+    let all: Seq[Described] ≔ p.sets
+    let p: Path ≔ fold (p: Path ≔ p) (i ∈ indices(all)) {
+        if isTired(c, p, 3) ∨ all[i].kind ≠ d.kind ∨ ¬isSame(p, all[i].range, d.range) then p
+        else
+            let v: facts.Valued ≔ facts.any(p.known)
+            let Next(q) ≔ enters(c, v.value, d.range, knowing(p, v.facts))?
+            let Proven(yes, r) ≔ agree(c, all[i], d, v.value, 0, q)?
+            if yes then ret One(plainGot(ty, all[i].value, code.Variable(0)), apart(p, r)) else apart(p, r)
+    }
+    let v: facts.Valued ≔ facts.build(p.known, facts.Gathered(p.known.count), [])
+    One(plainGot(ty, v.value, code.Variable(0)), withSet(knowing(p, v.facts), d with { value ≔ v.value }))
 }
 
 fn agree(c: Context, a: Described, b: Described, x: ℕ, i: ℕ, p: Path): Step
@@ -453,7 +456,7 @@ fn updated(c: Context, x: typed.Expr, p: Path): Step
     let Many(all, u) ≔ fieldsAfter(c, x, base, fields, targets, values, t, [])?
     let v: facts.Valued ≔ facts.build(u.known, facts.RecordOf(moduleOf(x.ty), nameOf(x.ty)), valuesOf(all))
     let One(whole, w) ≔ stored(c, plainGot(x.ty, v.value, code.Fields(x.ty, codesOf(all))), knowing(u, v.facts))?
-    let Next(z) ≔ checkedAfter(c, x, fields, all, whole, 0, w)?
+    let Next(z) ≔ checkedAfter(c, x, fields, all, whole, w)?
     One(whole, z)
 }
 
@@ -473,31 +476,34 @@ fn isWay(x: typed.Expr, way: typed.Way): Bool
     }
 }
 
-fn targetsFrom(c: Context, xs: Seq[typed.Expr], base: Got, i: ℕ, p: Path, out: Seq[Got]): Step
+fn targetsFrom(c: Context, xs: Seq[typed.Expr], base: Got, from: ℕ, p: Path, out: Seq[Got]): Step
 {
-    if i ∉ indices(xs) then Many(out, p)
-    else if isWay(xs[i], typed.Whole) then targetsFrom(c, xs, base, i + 1, p, out ++ [base])
-    else
-        let One(y, q) ≔ eval(c, part(xs[i], 0), p)?
-        let One(z, r) ≔ stored(c, y, q)?
-        let One(old, s) ≔ field(c, xs[i].ty, base, changeName(xs[i]), r)?
-        let row: Bool ≔ isRow(old.ty)
-        let d: facts.Valued ≔ facts.build(s.known, if row then facts.IndicesOf else facts.DomainOf, [old.value])
-        let start: Path ≔ knowing(s, d.facts)
-        let Proven(yes, t) ≔ (if isWay(xs[i], typed.OneKey) then proveIn(c, z.value, d.value, start)
-            else allWithin(c, z.value, d.value, start))?
-        let keys: code.Value ≔ if row then code.IndicesOf(old.ty, old.term) else code.KeysOf(old.ty, old.term)
-        let Next(u) ≔ (if row ∧ isWay(xs[i], typed.OneKey) then
-                let Holds(inside, t1) ≔ inRange(t, z.value, old.value)?
-                demanded(c, inside, false, code.IsIndex(old.ty, old.term, z.term), Demand { kind ≔ "[]", doubt ≔ "deciding whether this index is one of the sequence" }, xs[i].at, t1)
-            else if isWay(xs[i], typed.OneKey) then keyDemanded(c, yes, z.value, d.value, code.HasItem(setOf(keyType(old.ty)), keys, z.term), xs[i].at, t)
-            else
-                let part: facts.Valued ≔ facts.build(t.known, facts.SetJoin("⊆"), [z.value, d.value])
-                let Holds(all, t1) ≔ (if let ks: Seq[ℕ] ≔ facts.partsOf(t.known, z.value, facts.SetOf) then allOf(ks, d.value, facts.Always(true), knowing(t, part.facts))
-                    else Holds(facts.Is(part.value, true), knowing(t, part.facts)))?
-                demanded(c, if yes then facts.Always(true) else all, false, code.Operation("⊆", z.ty, z.term, keys),
-                    Demand { kind ≔ "[]", doubt ≔ "deciding whether this key is in the map" }, xs[i].at, t1))?
-        targetsFrom(c, xs, base, i + 1, u, out ++ [z])
+    let (p: Path, out: Seq[Got]) ≔ fold (p: Path ≔ p, out: Seq[Got] ≔ out) (i ∈ indices(xs)) {
+        if i < from then (p, out)
+        else if isWay(xs[i], typed.Whole) then (p, out ++ [base])
+        else
+            let One(y, q) ≔ eval(c, part(xs[i], 0), p)?
+            let One(z, r) ≔ stored(c, y, q)?
+            let One(old, s) ≔ field(c, xs[i].ty, base, changeName(xs[i]), r)?
+            let row: Bool ≔ isRow(old.ty)
+            let d: facts.Valued ≔ facts.build(s.known, if row then facts.IndicesOf else facts.DomainOf, [old.value])
+            let start: Path ≔ knowing(s, d.facts)
+            let Proven(yes, t) ≔ (if isWay(xs[i], typed.OneKey) then proveIn(c, z.value, d.value, start)
+                else allWithin(c, z.value, d.value, start))?
+            let keys: code.Value ≔ if row then code.IndicesOf(old.ty, old.term) else code.KeysOf(old.ty, old.term)
+            let Next(u) ≔ (if row ∧ isWay(xs[i], typed.OneKey) then
+                    let Holds(inside, t1) ≔ inRange(t, z.value, old.value)?
+                    demanded(c, inside, false, code.IsIndex(old.ty, old.term, z.term), Demand { kind ≔ "[]", doubt ≔ "deciding whether this index is one of the sequence" }, xs[i].at, t1)
+                else if isWay(xs[i], typed.OneKey) then keyDemanded(c, yes, z.value, d.value, code.HasItem(setOf(keyType(old.ty)), keys, z.term), xs[i].at, t)
+                else
+                    let part: facts.Valued ≔ facts.build(t.known, facts.SetJoin("⊆"), [z.value, d.value])
+                    let Holds(all, t1) ≔ (if let ks: Seq[ℕ] ≔ facts.partsOf(t.known, z.value, facts.SetOf) then allOf(ks, d.value, facts.Always(true), knowing(t, part.facts))
+                        else Holds(facts.Is(part.value, true), knowing(t, part.facts)))?
+                    demanded(c, if yes then facts.Always(true) else all, false, code.Operation("⊆", z.ty, z.term, keys),
+                        Demand { kind ≔ "[]", doubt ≔ "deciding whether this key is in the map" }, xs[i].at, t1))?
+            (u, out ++ [z])
+    }
+    Many(out, p)
 }
 
 // 集合 s のすべての要素が集合 t に属すると示せるか
@@ -542,24 +548,28 @@ fn declaredField(c: Context, base: Got, x: typed.Expr, p: Path): names.Term
     }
 }
 
-fn changedFrom(c: Context, xs: Seq[typed.Expr], base: Got, targets: Seq[Got], i: ℕ, p: Path, out: Seq[Got]): Step
+fn changedFrom(c: Context, xs: Seq[typed.Expr], base: Got, targets: Seq[Got], from: ℕ, p: Path, out: Seq[Got]): Step
 {
-    if i ∉ indices(xs) ∨ i < 1 ∨ i − 1 ∉ indices(targets) then Many(out, p)
-    else
-        let target: Got ≔ targets[i − 1]
-        let t: names.Term ≔ declaredField(c, base, xs[i], p)
-        // 項目に関数を持つなら、更新する値をその場で受け取る。
-        let holds: Bool ≔ hasArrow(xs[i].ty) ∧ ¬depends(t)
-        let One(y, q) ≔ (if isWay(xs[i], typed.EachKey) then gather(if holds then c with { awaited ≔ [t] } else c, "→", target, [part(xs[i], 1)], changesType(xs[i].ty), p)
-            else if holds then receivedAs(c, part(xs[i], if isWay(xs[i], typed.Whole) then 0 else 1), if isWay(xs[i], typed.Whole) then t else heldIn(c, t), [], "field", Pure, p)
-            else eval(c, part(xs[i], if isWay(xs[i], typed.Whole) then 0 else 1), p))?
-        if isWay(xs[i], typed.OneKey) ∧ isRow(xs[i].ty) then
-            let One(z, r) ≔ stored(c, y, q)?
-            changedFrom(c, xs, base, targets, i + 1, r, out ++ [z])
-        else if isWay(xs[i], typed.OneKey) then
-            let One(z, r) ≔ pairsOf(c, xs[i], [target, y], q)?
-            changedFrom(c, xs, base, targets, i + 1, r, out ++ [z])
-        else changedFrom(c, xs, base, targets, i + 1, q, out ++ [y])
+    let (p: Path, out: Seq[Got]) ≔ fold (p: Path ≔ p, out: Seq[Got] ≔ out) (i ∈ indices(xs)) {
+        if i < from then (p, out)
+        else if i < 1 ∨ i − 1 ∉ indices(targets) then ret Many(out, p)
+        else
+            let target: Got ≔ targets[i − 1]
+            let t: names.Term ≔ declaredField(c, base, xs[i], p)
+            // 項目に関数を持つなら、更新する値をその場で受け取る。
+            let holds: Bool ≔ hasArrow(xs[i].ty) ∧ ¬depends(t)
+            let One(y, q) ≔ (if isWay(xs[i], typed.EachKey) then gather(if holds then c with { awaited ≔ [t] } else c, "→", target, [part(xs[i], 1)], changesType(xs[i].ty), p)
+                else if holds then receivedAs(c, part(xs[i], if isWay(xs[i], typed.Whole) then 0 else 1), if isWay(xs[i], typed.Whole) then t else heldIn(c, t), [], "field", Pure, p)
+                else eval(c, part(xs[i], if isWay(xs[i], typed.Whole) then 0 else 1), p))?
+            if isWay(xs[i], typed.OneKey) ∧ isRow(xs[i].ty) then
+                let One(z, r) ≔ stored(c, y, q)?
+                (r, out ++ [z])
+            else if isWay(xs[i], typed.OneKey) then
+                let One(z, r) ≔ pairsOf(c, xs[i], [target, y], q)?
+                (r, out ++ [z])
+            else (q, out ++ [y])
+    }
+    Many(out, p)
 }
 
 // 式一つの本体
@@ -574,7 +584,7 @@ fn changesType(t: names.Term): names.Term
 // 添字 k だけ、または集合 k の添字だけを置き換えた列。y は一つの項目か、添字から項目への写像。
 fn rowAfter(c: Context, x: typed.Expr, one: Bool, old: Got, k: Got, y: Got, p: Path): Step
 {
-    let n: ℕ ≔ countGots(c.locals, 0)
+    let n: ℕ ≔ countGots(c.locals)
     let item: names.Term ≔ itemOf(old.ty) or names.Word("Char")
     let here: typed.Expr ≔ expr(x.at, typed.LocalValue(n + 3), names.Word("ℤ"))
     let chosen: typed.Expr ≔ expr(x.at, typed.LocalValue(n + 1), k.ty)
@@ -585,11 +595,13 @@ fn rowAfter(c: Context, x: typed.Expr, one: Bool, old: Got, k: Got, y: Got, p: P
     gather(withLocals(c, [old, k, y]), "Seq", indicesOf(old, p), [expr(x.at, typed.Choose, item) with { parts ≔ [same, alone(new), alone(kept)] }], old.ty, p)
 }
 
-fn changeAt(xs: Seq[typed.Expr], name: Text, i: ℕ): ℕ
+fn changeAt(xs: Seq[typed.Expr], name: Text, from: ℕ): ℕ
 {
-    if i ∉ indices(xs) then i
-    else if changeName(xs[i]) = name then i
-    else changeAt(xs, name, i + 1)
+    fold (passed: ℕ ≔ 0) (i ∈ indices(xs)) {
+        if i < from then passed + 1
+        else if changeName(xs[i]) = name then ret i
+        else passed + 1
+    }
 }
 
 fn fieldsAfter(c: Context, x: typed.Expr, base: Got, fields: Seq[Text], targets: Seq[Got], values: Seq[Got], p: Path, out: Seq[Got]): Step
@@ -619,16 +631,19 @@ fn fieldsAfter(c: Context, x: typed.Expr, base: Got, fields: Seq[Text], targets:
 }
 
 // 変えた項目と、ほかの項目に依存する型の項目
-fn checkedAfter(c: Context, x: typed.Expr, fields: Seq[Text], all: Seq[Got], whole: Got, i: ℕ, p: Path): Step
+fn checkedAfter(c: Context, x: typed.Expr, fields: Seq[Text], all: Seq[Got], whole: Got, p: Path): Step
 {
-    if i ∉ indices(fields) ∨ i ∉ indices(all) then Next(p)
-    else
-        let k: ℕ ≔ changeAt(x.parts, fields[i], 1)
-        let t: names.Term ≔ fieldType(c, x.ty, fields[i])
-        if k ∉ indices(x.parts) ∧ ¬depends(t) then checkedAfter(c, x, fields, all, whole, i + 1, p)
+    let p: Path ≔ fold (p: Path ≔ p) (i ∈ indices(fields)) {
+        if i ∉ indices(all) then ret Next(p)
         else
-            let Next(q) ≔ partReceived(c, whole, fields[i], all[i], if k ∈ indices(x.parts) then x.parts[k].at else x.at, p)?
-            checkedAfter(c, x, fields, all, whole, i + 1, q)
+            let k: ℕ ≔ changeAt(x.parts, fields[i], 1)
+            let t: names.Term ≔ fieldType(c, x.ty, fields[i])
+            if k ∉ indices(x.parts) ∧ ¬depends(t) then p
+            else
+                let Next(q) ≔ partReceived(c, whole, fields[i], all[i], if k ∈ indices(x.parts) then x.parts[k].at else x.at, p)?
+                q
+    }
+    Next(p)
 }
 
 // 完成したレコードの項目が、ほかの項目に依存する型に属すること
@@ -638,10 +653,13 @@ fn partReceived(c: Context, whole: Got, name: Text, x: Got, at: source.Pos, p: P
     receive(c, plainGot(x.ty, x.value, code.FieldAt(whole.ty, whole.term, name)), t, "field", at, [], q)
 }
 
-fn partsReceived(c: Context, parts: Seq[typed.Expr], written: Seq[Text], xs: Seq[Got], whole: Got, i: ℕ, p: Path): Step
+fn partsReceived(c: Context, parts: Seq[typed.Expr], written: Seq[Text], xs: Seq[Got], whole: Got, p: Path): Step
 {
-    if i ∉ indices(xs) ∨ i ∉ indices(written) ∨ i ∉ indices(parts) then Next(p)
-    else
-        let Next(q) ≔ partReceived(c, whole, written[i], xs[i], parts[i].at, p)?
-        partsReceived(c, parts, written, xs, whole, i + 1, q)
+    let p: Path ≔ fold (p: Path ≔ p) (i ∈ indices(xs)) {
+        if i ∉ indices(written) ∨ i ∉ indices(parts) then ret Next(p)
+        else
+            let Next(q) ≔ partReceived(c, whole, written[i], xs[i], parts[i].at, p)?
+            q
+    }
+    Next(p)
 }

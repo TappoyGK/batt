@@ -20,7 +20,7 @@ fn searched(c: Context, p: meaning.Program, functions: Seq[code.Function], at: n
     if i ∉ indices(functions) then unwritten("a search of this function", at)
     else
         let f: code.Function ≔ functions[i]
-        let other: Seq[names.Term] ≔ uncountedIn(c, f.params, 0)
+        let other: Seq[names.Term] ≔ uncountedIn(c, f.params)
         if 0 ∈ indices(other) then Unwritten(names.Problem { reason ≔ names.Unproven, what ≔ "the function for any " ++ report.shown(other[0]) ++ ", whose values cannot be listed", at ≔ at, other ≔ [], given ≔ [] })
         else if 0 ∉ indices(f.accepts) then unwritten("deciding which inputs of this function are allowed", at)
         else
@@ -125,11 +125,10 @@ fn isUncounted(c: Context, ty: names.Term): Bool
     extentOf(c, ty, ∅) = Uncounted ∨ (heightOf(c, ty, ∅) or 1000000) = 1000000
 }
 
-fn uncountedIn(c: Context, xs: Seq[code.Slot], i: ℕ): Seq[names.Term]
+fn uncountedIn(c: Context, xs: Seq[code.Slot]): Seq[names.Term]
 {
-    if i ∉ indices(xs) then []
-    else if isUncounted(c, xs[i].ty) then [xs[i].ty]
-    else uncountedIn(c, xs, i + 1)
+    let i: ℕ ≔ seqs.position(xs, x ↦ isUncounted(c, x.ty))
+    if i ∈ indices(xs) then [xs[i].ty] else []
 }
 
 // 番号 0 の値を作るまでに通る、レコードと直和の段数。いつまでも自分自身へ戻る型なら none。
@@ -143,7 +142,7 @@ fn heightOf(c: Context, ty: names.Term, within: Set[names.Term]): ℕ or none
         layout.Variants(xs) ↦
             if finiteIn(c, ty, xs) then 0
             else
-                let (_: ℕ, height: ℕ) ≔ lowest(c, xs, 0, within ∪ {ty}, (0, 0))?
+                let (_: ℕ, height: ℕ) ≔ lowest(c, xs, within ∪ {ty})?
                 height
         _ ↦ 0
     }
@@ -158,20 +157,19 @@ fn highest(c: Context, xs: Seq[names.Term], within: Set[names.Term], out: ℕ): 
 }
 
 // 段数の最も少ないケースの番号と、その段数。段数 0 は、まだ見つかっていないこと。
-fn lowest(c: Context, xs: Seq[layout.Variant], i: ℕ, within: Set[names.Term], best: (ℕ, ℕ)): (ℕ, ℕ) or none
+fn lowest(c: Context, xs: Seq[layout.Variant], within: Set[names.Term]): (ℕ, ℕ) or none
 {
-    let (_: ℕ, least: ℕ) ≔ best
-    if i ∉ indices(xs) then
-        if least = 0 then none else best
-    else
+    let (best: ℕ, least: ℕ) ≔ fold (best: ℕ ≔ 0, least: ℕ ≔ 0) (i ∈ indices(xs)) {
         let n: ℕ ≔ highest(c, xs[i].parts, within, 1) or 0
-        lowest(c, xs, i + 1, within, if n > 0 ∧ (least = 0 ∨ n < least) then (i, n) else best)
+        if n > 0 ∧ (least = 0 ∨ n < least) then (i, n) else (best, least)
+    }
+    if least = 0 then none else (best, least)
 }
 
 // 有限のケースのない直和で、番号 0 に置くケース
 fn firstCase(c: Context, k: layout.Kind, xs: Seq[layout.Variant]): ℕ
 {
-    let (i: ℕ, _: ℕ) ≔ if finiteIn(c, k.ty, xs) then (0, 0) else lowest(c, xs, 0, {k.ty}, (0, 0)) or (0, 0)
+    let (i: ℕ, _: ℕ) ≔ if finiteIn(c, k.ty, xs) then (0, 0) else lowest(c, xs, {k.ty}) or (0, 0)
     i
 }
 
@@ -241,7 +239,7 @@ fn rankBody(c: Context, k: layout.Kind, out: Text): Text
         layout.Pairs(key, item) ↦ line(rankPairs(c, k, key, item, line(out, 1, typeNamed(k.key) ++ " all = { .len = 0 };")), 1, "return all;")
         layout.Members(xs) ↦
             let types: Seq[names.Term] ≔ membersIn(xs)
-            line(fieldsOf(c, types, 1, out), 1, "return (" ++ typeNamed(k.key) ++ "){ " ++ fieldNames(types, 0, "") ++ " };")
+            line(fieldsOf(c, types, 1, out), 1, "return (" ++ typeNamed(k.key) ++ "){ " ++ fieldNames(types, "") ++ " };")
         layout.Variants(xs) ↦
             let finite: Text ≔ finiteCases(c, k, xs, out)
             let n: ℕ ≔ endlessCount(c, k.ty, xs, 0)
@@ -271,9 +269,11 @@ fn rankPairs(c: Context, k: layout.Kind, key: names.Term, item: names.Term, out:
         line(line(line(test, 2, put ++ "wh_share(n, 3, 1)));"), 2, "n = wh_share(n, 3, 2);"), 1, "}")
 }
 
-fn fieldNames(xs: Seq[names.Term], i: ℕ, out: Text): Text
+fn fieldNames(xs: Seq[names.Term], out: Text): Text
 {
-    if i ∉ indices(xs) then out else fieldNames(xs, i + 1, out ++ (if i = 0 then "" else ", ") ++ "a" ++ spelling.decimal(i))
+    fold (out: Text ≔ out) (i ∈ indices(xs)) {
+        out ++ (if i = 0 then "" else ", ") ++ "a" ++ spelling.decimal(i)
+    }
 }
 
 // n から有限の型 ty の値を一つ取り出し、n を残りの番号にする。
@@ -338,7 +338,7 @@ fn endlessOf(c: Context, xs: Seq[names.Term], count: ℕ): ℕ
 fn caseWith(c: Context, k: layout.Kind, x: layout.Variant, i: ℕ, d: ℕ, out: Text): Text
 {
     if 0 ∉ indices(x.parts) then line(out, d, "return (" ++ typeNamed(k.key) ++ "){ .which = " ++ spelling.decimal(i) ++ " };")
-    else line(fieldsOf(c, x.parts, d, out), d, "return wh_case_" ++ k.key ++ "_" ++ spelling.decimal(i) ++ "(" ++ fieldNames(x.parts, 0, "") ++ ");")
+    else line(fieldsOf(c, x.parts, d, out), d, "return wh_case_" ++ k.key ++ "_" ++ spelling.decimal(i) ++ "(" ++ fieldNames(x.parts, "") ++ ");")
 }
 
 fn finiteCases(c: Context, k: layout.Kind, xs: Seq[layout.Variant], out: Text): Text
@@ -409,13 +409,13 @@ fn lentFrom(xs: Seq[names.Term], out: Text): Text
 // 操作の応答 e が宣言に合うという C の条件
 fn fitting(c: Context, b: meaning.Boundary): Text
 {
-    targetOf(c.targets, b.at, meaning.answering(), 0) ++ "(" ++ valuesFrom(c, seqs.map(slotsOf(b.values), x ↦ code.Variable(x.id)), "")
+    targetOf(c.targets, b.at, meaning.answering()) ++ "(" ++ valuesFrom(c, seqs.map(slotsOf(b.values), x ↦ code.Variable(x.id)), "")
         ++ (if 0 ∈ indices(b.values) then ", " else "") ++ "e.failed, e.defined, e.value).value"
 }
 
 fn answering(c: Context, b: meaning.Boundary, out: Text): Text
 {
-    let name: Text ≔ targetOf(c.targets, b.at, [], 0)
+    let name: Text ≔ targetOf(c.targets, b.at, [])
     let ty: Text ≔ exitOf(c, b.returns)
     let values: Extent ≔ extentOf(c, b.returns, ∅)
     // 値のある応答は、正常と異常の二つずつ。値がなくてもよければ、さらに二つ。先に値のない応答を並べる。

@@ -359,7 +359,7 @@ fn formOf(p: meaning.Program, ty: names.Term): Carried
             if isHidden(p.hidden, module, name) then Hidden
             else if ¬isInterface(module) then Foreign
             else if seqs.any(p.entities, x ↦ x = ty) then Individual
-            else declaredFrom(p, shape.argumentsOf(ty), module, name, 0, [], [], false)
+            else declaredFrom(p, shape.argumentsOf(ty), module, name, [], [], false)
         names.Node(tag, xs) ↦
             if tag = "placed" ∧ 0 ∈ indices(xs) then Placed(xs[0])
             // 条件は、入口が引数を受け入れるときに調べる。
@@ -396,20 +396,20 @@ fn isArgument(t: names.Term): Bool
 }
 
 // known は、計算で決まる項目だけでも、レコードの定義があったこと
-fn declaredFrom(p: meaning.Program, args: Seq[names.Term], module: Text, name: Text, i: ℕ, fields: Seq[Field], cases: Seq[Case], known: Bool): Carried
+fn declaredFrom(p: meaning.Program, args: Seq[names.Term], module: Text, name: Text, fields: Seq[Field], cases: Seq[Case], known: Bool): Carried
 {
-    if i ∉ indices(p.definitions) then
-        if 0 ∈ indices(cases) then Cases(cases) else if known then Fields(fields) else Foreign
-    else
+    let (fields: Seq[Field], cases: Seq[Case], known: Bool) ≔ fold (fields: Seq[Field] ≔ fields, cases: Seq[Case] ≔ cases, known: Bool ≔ known) (i ∈ indices(p.definitions)) {
         let d: scope.Definition ≔ p.definitions[i]
-        if d.module ≠ module ∨ d.name ≠ name then declaredFrom(p, args, module, name, i + 1, fields, cases, known)
+        if d.module ≠ module ∨ d.name ≠ name then (fields, cases, known)
         else if d.meaning = scope.Stored then
             let ty: names.Term ≔ expanded(p, solve.instantiate(d.body, args), [])
-            declaredFrom(p, args, module, name, i + 1, fields ++ [Field { label ≔ d.field, ty ≔ ty }], cases, true)
+            (fields ++ [Field { label ≔ d.field, ty ≔ ty }], cases, true)
         else if d.meaning = scope.CaseOf then
             let parts: Seq[names.Term] ≔ allExpanded(p, shape.partsOf(solve.instantiate(d.body, args)), [])
-            declaredFrom(p, args, module, name, i + 1, fields, cases ++ [Case { label ≔ d.field, parts ≔ parts }], known)
-        else declaredFrom(p, args, module, name, i + 1, fields, cases, known ∨ d.meaning = scope.Computed)
+            (fields, cases ++ [Case { label ≔ d.field, parts ≔ parts }], known)
+        else (fields, cases, known ∨ d.meaning = scope.Computed)
+    }
+    if 0 ∈ indices(cases) then Cases(cases) else if known then Fields(fields) else Foreign
 }
 
 fn hasParameters(all: Seq[scope.Definition], module: Text, name: Text): Bool
@@ -495,13 +495,15 @@ impl fn endingName(ty: names.Term, role: Text): Text {
 }
 
 impl fn functionName(b: meaning.Boundary): Text {
-    if b.operates then stem(b.module) ++ "_" ++ joined(b.name, 0, "") else stem(b.module) ++ "__Entry_" ++ b.name
+    if b.operates then stem(b.module) ++ "_" ++ joined(b.name, "") else stem(b.module) ++ "__Entry_" ++ b.name
 }
 
 // 操作の宣言の名前 Fs!readFile の ! を _ にする。
-fn joined(s: Text, i: ℕ, out: Text): Text
+fn joined(s: Text, out: Text): Text
 {
-    if i ∉ indices(s) then out else joined(s, i + 1, if s[i] = "!"[0] then out ++ "_" else out ++ [s[i]])
+    fold (out: Text ≔ out) (i ∈ indices(s)) {
+        if s[i] = "!"[0] then out ++ "_" else out ++ [s[i]]
+    }
 }
 
 impl fn prototype(p: meaning.Program, b: meaning.Boundary): Text {
@@ -531,29 +533,27 @@ fn valuesFrom(xs: Seq[names.Term], out: Text): Text
 // 境目の宣言
 
 impl fn hasEntry(p: meaning.Program): Bool {
-    entryFrom(p.boundary, 0)
+    entryFrom(p.boundary)
 }
 
-fn entryFrom(xs: Seq[meaning.Boundary], i: ℕ): Bool
+fn entryFrom(xs: Seq[meaning.Boundary]): Bool
 {
-    if i ∉ indices(xs) then false
-    else if xs[i].operates then entryFrom(xs, i + 1)
-    else true
+    seqs.any(xs, x ↦ ¬x.operates)
 }
 
 impl fn obstacles(p: meaning.Program, file: Text): Seq[names.Problem] {
-    obstaclesFrom(p, file, 0)
+    obstaclesFrom(p, file)
 }
 
-fn obstaclesFrom(p: meaning.Program, file: Text, i: ℕ): Seq[names.Problem]
+fn obstaclesFrom(p: meaning.Program, file: Text): Seq[names.Problem]
 {
-    if i ∉ indices(p.boundary) then []
-    else
+    fold (found: Seq[names.Problem] ≔ []) (i ∈ indices(p.boundary)) {
         let b: meaning.Boundary ≔ p.boundary[i]
         let foreign: Seq[names.Term] ≔ seqs.keep(outerOf(p, b) ++ [givenBy(p, b)], x ↦ ¬isCarried(p, x, []))
-        if file ≠ "" ∧ b.module ≠ file then obstaclesFrom(p, file, i + 1)
-        else if 0 ∈ indices(foreign) then [unsupported(blocked(p, foreign[0], [], "") ++ " in a function shared with C", b.at)]
-        else obstaclesFrom(p, file, i + 1)
+        if file ≠ "" ∧ b.module ≠ file then found
+        else if 0 ∈ indices(foreign) then ret [unsupported(blocked(p, foreign[0], [], "") ++ " in a function shared with C", b.at)]
+        else found
+    }
 }
 
 fn unsupported(what: Text, at: names.Place): names.Problem
@@ -615,13 +615,15 @@ fn isSubset(ty: names.Term): Bool
 
 fn includeLine(file: Text): Text
 {
-    "#include \"" ++ withoutEnd(file, 0, "") ++ ".h\"\n"
+    "#include \"" ++ withoutEnd(file, "") ++ ".h\"\n"
 }
 
 // ".wh" を除いた論理パス
-fn withoutEnd(s: Text, i: ℕ, out: Text): Text
+fn withoutEnd(s: Text, out: Text): Text
 {
-    if i + 3 ∉ indices(s) ∨ i ∉ indices(s) then out else withoutEnd(s, i + 1, out ++ [s[i]])
+    fold (out: Text ≔ out) (i ∈ indices(s)) {
+        if i + 3 ∉ indices(s) then ret out else out ++ [s[i]]
+    }
 }
 
 impl fn includes(p: meaning.Program): Text {
@@ -664,14 +666,15 @@ fn othersFrom(xs: Seq[Text], file: Text, out: Text): Text
 // 値として C に渡せる型を持つファイル。ヘッダーを作るものに限る。
 fn isInterface(file: Text): Bool
 {
-    endsAt(file, ".effect.wh", 0) ∨ endsAt(file, ".tx.wh", 0) ∨ endsAt(file, ".platform.wh", 0) ∨ endsAt(file, ".spec.wh", 0)
+    endsAt(file, ".effect.wh") ∨ endsAt(file, ".tx.wh") ∨ endsAt(file, ".platform.wh") ∨ endsAt(file, ".spec.wh")
 }
 
-fn endsAt(s: Text, end: Text, i: ℕ): Bool
+fn endsAt(s: Text, end: Text): Bool
 {
-    if i ∉ indices(s) then false
-    else if isSame(s, i, end, 0) then true
-    else endsAt(s, end, i + 1)
+    fold (found: Bool ≔ false) (i ∈ indices(s)) {
+        if isSame(s, i, end, 0) then ret true
+        else found
+    }
 }
 
 fn isSame(s: Text, i: ℕ, end: Text, k: ℕ): Bool

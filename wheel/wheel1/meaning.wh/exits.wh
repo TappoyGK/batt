@@ -332,7 +332,7 @@ fn either(c: Context, ty: names.Term, a: ℕ, first: Path, b: ℕ, second: Path,
         // 組やレコードを両方の枝で作ったなら、項目ごとに合流する。
         if let xs: Seq[ℕ] ≔ facts.partsOf(first.known, a, how) then
             if let ys: Seq[ℕ] ≔ facts.partsOf(second.known, b, how) then
-                let news: Fresh ≔ eitherAll(c, types, xs, first, ys, second, 0, Fresh { values ≔ [], known ≔ known })
+                let news: Fresh ≔ eitherAll(c, types, xs, first, ys, second, Fresh { values ≔ [], known ≔ known })
                 let w: facts.Valued ≔ facts.build(news.known, how, news.values)
                 facts.Valued { value ≔ v.value, facts ≔ facts.unite(w.facts, v.value, w.value) }
             else facts.Valued { value ≔ v.value, facts ≔ known }
@@ -353,31 +353,33 @@ fn typesKnown(p: Path, v: ℕ): Seq[names.Term]
     k.types
 }
 
-fn eitherAll(c: Context, types: Seq[names.Term], xs: Seq[ℕ], first: Path, ys: Seq[ℕ], second: Path, i: ℕ, out: Fresh): Fresh
+fn eitherAll(c: Context, types: Seq[names.Term], xs: Seq[ℕ], first: Path, ys: Seq[ℕ], second: Path, out: Fresh): Fresh
 {
-    if i ∉ indices(types) ∨ i ∉ indices(xs) ∨ i ∉ indices(ys) then out
-    else
-        let v: facts.Valued ≔ either(c, types[i], xs[i], first, ys[i], second, out.known)
-        eitherAll(c, types, xs, first, ys, second, i + 1, Fresh { values ≔ out.values ++ [v.value], known ≔ v.facts })
+    fold (out: Fresh ≔ out) (i ∈ indices(types)) {
+        if i ∉ indices(xs) ∨ i ∉ indices(ys) then ret out
+        else
+            let v: facts.Valued ≔ either(c, types[i], xs[i], first, ys[i], second, out.known)
+            Fresh { values ≔ out.values ++ [v.value], known ≔ v.facts }
+    }
 }
 
 fn sharedTypes(c: Context, f: facts.Facts, v: ℕ, a: ℕ, first: Path, b: ℕ, second: Path): facts.Facts
 {
     let xs: Seq[names.Term] ≔ typesKnown(first, a)
     let ys: Seq[names.Term] ≔ typesKnown(second, b)
-    withTypes(c, withTypes(c, f, v, xs, b, second, 0), v, ys, a, first, 0)
+    withTypes(c, withTypes(c, f, v, xs, b, second), v, ys, a, first)
 }
 
 // xs のうち、もう一方の道の値 other も属する型
-fn withTypes(c: Context, f: facts.Facts, v: ℕ, xs: Seq[names.Term], other: ℕ, p: Path, i: ℕ): facts.Facts
+fn withTypes(c: Context, f: facts.Facts, v: ℕ, xs: Seq[names.Term], other: ℕ, p: Path): facts.Facts
 {
-    if i ∉ indices(xs) then f
-    else
+    fold (f: facts.Facts ≔ f) (i ∈ indices(xs)) {
         let shared: Bool ≔ p.known.impossible ∨ isAmong(typesKnown(p, other), xs[i]) ∨ (match proveMember(c, other, xs[i], p) {
             Proven(yes, _) ↦ yes
             _ ↦ false
         })
-        withTypes(c, if shared then facts.asMember(f, v, xs[i]) else f, v, xs, other, p, i + 1)
+        if shared then facts.asMember(f, v, xs[i]) else f
+    }
 }
 
 // 二つの枝の出口の一方
@@ -418,7 +420,7 @@ fn convertedFrom(c: Context, x: typed.Expr, y: Asked, patterns: Seq[typed.Patter
     let not: facts.Formula ≔ facts.negation(fault)
     if shows(q, not) ∧ (¬y.optional ∨ shows(absentAfter(y, q), not)) then Called(y, q)
     else
-        let n: ℕ ≔ countPatterns(patterns, 0)
+        let n: ℕ ≔ countPatterns(patterns)
         let Blocks(blocks, r) ≔ conversions(c, y.exit.given, patterns, x, marked(assume(withSteps(q, []), fault), false, q.asked), [])?
         let Done(some, _) ≔ matched(c, y.exit.given, patterns, blocks, x.at, withSteps(r, []))?
         if 0 ∉ indices(gone) then Called(settled(y, not), assume(does(resumed(q, r), code.Leave(code.Not(code.ExitFailed(y.exit.id)), some)), not))
@@ -435,9 +437,9 @@ fn settled(x: Asked, not: facts.Formula): Asked
     x with { never ≔ true, absent ≔ knowing(x.absent, facts.assume(x.absent.known, not)) }
 }
 
-fn countPatterns(xs: Seq[typed.Pattern], i: ℕ): ℕ
+fn countPatterns(xs: Seq[typed.Pattern]): ℕ
 {
-    if i ∈ indices(xs) then countPatterns(xs, i + 1) else i
+    ∑(i ∈ indices(xs)) 1
 }
 
 fn conversions(c: Context, y: Got, patterns: Seq[typed.Pattern], x: typed.Expr, p: Path, out: Seq[code.Block]): Step
@@ -506,20 +508,21 @@ fn isKnownCase(f: facts.Facts, v: ℕ, pattern: typed.Pattern): Bool
 {
     match pattern {
         typed.OfCase(module, ty, name, ps) ↦
-            if let xs: Seq[ℕ] ≔ facts.partsOf(f, v, facts.CaseOf(module, ty, name)) then areKnownCases(f, xs, ps, 0) else false
+            if let xs: Seq[ℕ] ≔ facts.partsOf(f, v, facts.CaseOf(module, ty, name)) then areKnownCases(f, xs, ps) else false
         typed.OfTuple(ps) ↦
-            if let xs: Seq[ℕ] ≔ facts.partsOf(f, v, facts.RecordOf("", "tuple")) then areKnownCases(f, xs, ps, 0) else false
+            if let xs: Seq[ℕ] ≔ facts.partsOf(f, v, facts.RecordOf("", "tuple")) then areKnownCases(f, xs, ps) else false
         _ ↦ false
     }
 }
 
-fn areKnownCases(f: facts.Facts, xs: Seq[ℕ], ps: Seq[typed.Pattern], i: ℕ): Bool
+fn areKnownCases(f: facts.Facts, xs: Seq[ℕ], ps: Seq[typed.Pattern]): Bool
 {
-    if i ∉ indices(ps) then true
-    else if ps[i] = typed.Anything ∨ ps[i] = typed.Named then areKnownCases(f, xs, ps, i + 1)
-    else if i ∉ indices(xs) then false
-    else if isKnownCase(f, xs[i], ps[i]) then areKnownCases(f, xs, ps, i + 1)
-    else false
+    fold (agreed: Bool ≔ true) (i ∈ indices(ps)) {
+        if ps[i] = typed.Anything ∨ ps[i] = typed.Named then agreed
+        else if i ∉ indices(xs) then ret false
+        else if isKnownCase(f, xs[i], ps[i]) then agreed
+        else ret false
+    }
 }
 
 fn isNatural(p: Path, v: ℕ): Bool

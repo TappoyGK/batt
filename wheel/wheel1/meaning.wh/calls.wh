@@ -38,7 +38,7 @@ fn call(c: Context, x: typed.Expr, target: names.Place, p: Path): Step
     else if 0 ∉ indices(c.whole.linked.routines[k].about.signature.generics) then callOf(c, x, c.whole.routines[k], [], p)
     else if let args: Seq[names.Term] ≔ generic.argumentsOf(c.whole.linked.routines[k].about, typesOf(x.parts), x.ty)
         then
-            let Kinds(known, q) ≔ conditioned(c, c.whole.linked.routines[k].about, x.parts, args, 0, [], p)?
+            let Kinds(known, q) ≔ conditioned(c, c.whole.linked.routines[k].about, x.parts, args, [], p)?
             callOf(c, x, generic.routineWith(c.whole.routines[k], known), args, q)
     else unsupported(c, "a call that does not determine a type parameter", x.at)
 }
@@ -53,18 +53,20 @@ record Evidence {
 }
 
 // 実引数に書いた型の条件を、型引数に残す。別々の条件なら、条件を外した args の型のままにする。
-fn conditioned(c: Context, d: pairing.Declared, xs: Seq[typed.Expr], args: Seq[names.Term], i: ℕ, found: Seq[Evidence], p: Path): Step
+fn conditioned(c: Context, d: pairing.Declared, xs: Seq[typed.Expr], args: Seq[names.Term], found: Seq[Evidence], p: Path): Step
 {
-    if i ∉ indices(xs) ∨ i ∉ indices(d.signature.values) then
-        Kinds([agreed(p.known, seqs.keep(found, x ↦ x.generic = k), args[k]) | k ∈ indices(args)], p)
-    else
-        let Typed(t, q) ≔ (match xs[i].kind {
-            typed.Written(t) ↦ settle(c, t, c.locals, [], p)
-            typed.LocalValue(j) ↦ Typed(if j ∈ indices(c.locals) ∧ 0 ∈ indices(c.locals[j].limits) then c.locals[j].limits[0] else xs[i].ty, p)
-            _ ↦ Typed(xs[i].ty, p)
-        })?
-        let empty: Bool ≔ xs[i].kind = typed.SequenceOf ∧ 0 ∉ indices(xs[i].parts)
-        conditioned(c, d, xs, args, i + 1, if empty then found else found ++ evidence(c, d.signature.values[i], t), q)
+    let (found: Seq[Evidence], p: Path) ≔ fold (found: Seq[Evidence] ≔ found, p: Path ≔ p) (i ∈ indices(xs)) {
+        if i ∉ indices(d.signature.values) then ret Kinds([agreed(p.known, seqs.keep(found, x ↦ x.generic = k), args[k]) | k ∈ indices(args)], p)
+        else
+            let Typed(t, q) ≔ (match xs[i].kind {
+                typed.Written(t) ↦ settle(c, t, c.locals, [], p)
+                typed.LocalValue(j) ↦ Typed(if j ∈ indices(c.locals) ∧ 0 ∈ indices(c.locals[j].limits) then c.locals[j].limits[0] else xs[i].ty, p)
+                _ ↦ Typed(xs[i].ty, p)
+            })?
+            let empty: Bool ≔ xs[i].kind = typed.SequenceOf ∧ 0 ∉ indices(xs[i].parts)
+            (if empty then found else found ++ evidence(c, d.signature.values[i], t), q)
+    }
+    Kinds([agreed(p.known, seqs.keep(found, x ↦ x.generic = k), args[k]) | k ∈ indices(args)], p)
 }
 
 fn agreed(f: facts.Facts, xs: Seq[Evidence], other: names.Term): names.Term
@@ -82,14 +84,16 @@ fn evidence(c: Context, declared: names.Term, t: names.Term): Seq[Evidence]
         names.Node(tag, xs) ↦
             if tag = "fn" then []
             else if let y: names.Term ≔ aliasOf(c, t) then evidence(c, declared, y)
-            else if isNode(t, tag) then evidenceFrom(c, xs, shape.partsOf(t), 0, []) else []
+            else if isNode(t, tag) then evidenceFrom(c, xs, shape.partsOf(t), []) else []
         _ ↦ []
     }
 }
 
-fn evidenceFrom(c: Context, xs: Seq[names.Term], ys: Seq[names.Term], i: ℕ, out: Seq[Evidence]): Seq[Evidence]
+fn evidenceFrom(c: Context, xs: Seq[names.Term], ys: Seq[names.Term], out: Seq[Evidence]): Seq[Evidence]
 {
-    if i ∉ indices(xs) ∨ i ∉ indices(ys) then out else evidenceFrom(c, xs, ys, i + 1, out ++ evidence(c, xs[i], ys[i]))
+    fold (out: Seq[Evidence] ≔ out) (i ∈ indices(xs)) {
+        if i ∉ indices(ys) then ret out else out ++ evidence(c, xs[i], ys[i])
+    }
 }
 
 fn callOf(c: Context, x: typed.Expr, r: typing.Routine, args: Seq[names.Term], p: Path): Step
@@ -111,9 +115,11 @@ fn entityGot(ty: names.Term): Got
 fn entityValue(): ℕ
 ≔ 1000000000
 
-fn afterReceivers(xs: Seq[Got], types: Seq[names.Term], i: ℕ, out: Seq[Got]): Seq[Got]
+fn afterReceivers(xs: Seq[Got], types: Seq[names.Term], out: Seq[Got]): Seq[Got]
 {
-    if i ∉ indices(xs) then out else afterReceivers(xs, types, i + 1, if i ∈ indices(types) then out else out ++ [xs[i]])
+    fold (out: Seq[Got] ≔ out) (i ∈ indices(xs)) {
+        if i ∈ indices(types) then out else out ++ [xs[i]]
+    }
 }
 
 // 同じ引数で呼んでも、同じ値を渡すとは限らない。
@@ -153,10 +159,10 @@ record Meeting {
 // 失敗に出会い得る関数を、呼び出し先から呼び出し元へ、増えなくなるまで広げる。
 fn withFailing(whole: typing.Program): typing.Program
 {
-    let risky: Bool ≔ seqs.any(whole.promises, x ↦ isNode(x.ty, "fn") ∧ ¬neverFails(x.clauses, 0))
+    let risky: Bool ≔ seqs.any(whole.promises, x ↦ isNode(x.ty, "fn") ∧ ¬neverFails(x.clauses))
     let first: typing.Program ≔ whole with { failing ≔ ∅, risky ≔ risky }
     let rows: Seq[Meeting] ≔ seqs.map(seqs.keep(whole.routines, r ↦ ¬r.proves ∧ 0 ∈ indices(r.body)), r ↦ Meeting {
-        own ≔ {r.about.at} ∪ setOfPlaces(publicOf(whole.linked.pairs, r.about.at, 0))
+        own ≔ {r.about.at} ∪ setOfPlaces(publicOf(whole.linked.pairs, r.about.at))
         calls ≔ callees(r.body, []), fails ≔ anyFailure(nowhere(first, r.about), r.body)
     })
     first with { failing ≔ failingFrom(rows, ∅) }
@@ -229,8 +235,8 @@ fn isPromised(c: Context, f: Callee, args: Seq[ℕ], p: Path): Bool
 
 fn calledWith(c: Context, ty: names.Term, at: source.Pos, f: Callee, xs: Seq[Got], p: Path): Step
 {
-    let Covered(done, backed) ≔ covered(c, f.contract, xs, 0, ∅, p)?
-    let Next(ready) ≔ keepPremises(c, f.contract, xs, done, at, 0, backed)?
+    let Covered(done, backed) ≔ covered(c, f.contract, xs, p)?
+    let Next(ready) ≔ keepPremises(c, f.contract, xs, done, at, backed)?
     let q: Path ≔ numbered(marked(ready, false, true) with { barred ≔ true })
     let arguments: Seq[Got] ≔ f.self ++ [xs[i] | i ∈ indices(xs) ∧ i ≥ f.ahead]
     let args: Seq[ℕ] ≔ valuesOf(if 0 ∈ indices(f.self) then arguments else xs)
@@ -256,13 +262,13 @@ fn calledWith(c: Context, ty: names.Term, at: source.Pos, f: Callee, xs: Seq[Got
     let yes: facts.Valued ≔ facts.constant(absent.known, facts.Truth(true))
     let there: facts.Facts ≔ facts.unite(yes.facts, e.has, yes.value)
     let no: facts.Valued ≔ facts.constant(there, facts.Truth(false))
-    let present: facts.Facts ≔ if neverFails(f.contract.clauses, 0) then facts.unite(no.facts, e.fails, no.value) else there
+    let present: facts.Facts ≔ if neverFails(f.contract.clauses) then facts.unite(no.facts, e.fails, no.value) else there
     let Typed(returns, s0) ≔ settle(c, f.returns, xs, [],
         knowing(absent, if f.acts then present else facts.remember(present, f.how, args, v.value)))?
     let Next(s) ≔ learn(c, v.value, returns, s0)?
     let Next(t0) ≔ (if used then Next(s) else useContract(c, f.contract, xs, e, true, 0, s))?
     let t: Path ≔ if used ∨ ¬pure then t0 else knowing(t0, facts.remember(t0.known, facts.Promised(f.at, f.types, c.depth < 2), args, v.value))
     Called(Asked {
-        exit ≔ e, optional ≔ f.optional, never ≔ neverFails(f.contract.clauses, 0), target ≔ f.at, types ≔ f.types, entities ≔ f.entities, args ≔ given, absent ≔ absent
+        exit ≔ e, optional ≔ f.optional, never ≔ neverFails(f.contract.clauses), target ≔ f.at, types ≔ f.types, entities ≔ f.entities, args ≔ given, absent ≔ absent
     }, t)
 }

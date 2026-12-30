@@ -1,5 +1,4 @@
 use lexer
-use seqs
 use tree
 
 impl fn read(size: tree.Tree): Step {

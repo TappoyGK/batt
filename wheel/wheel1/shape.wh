@@ -35,12 +35,12 @@ impl fn headOf(t: names.Term): names.Term {
 }
 
 impl fn argumentsOf(t: names.Term): Seq[names.Term] {
-    if isApplied(t) then restOf(partsOf(t), 1, []) else []
+    if isApplied(t) then restOf(partsOf(t), 1) else []
 }
 
-fn restOf(xs: Seq[names.Term], i: ℕ, out: Seq[names.Term]): Seq[names.Term]
+fn restOf(xs: Seq[names.Term], from: ℕ): Seq[names.Term]
 {
-    if i ∉ indices(xs) then out else restOf(xs, i + 1, out ++ [xs[i]])
+    [xs[i] | i ∈ indices(xs) ∧ i ≥ from]
 }
 
 impl fn isLimit(x: scope.Signature, i: ℕ): Bool {
@@ -128,7 +128,7 @@ fn nodeShape(k: Known, t: names.Term, tag: Text, xs: Seq[names.Term], seen: Seq[
     if tag = "." then element(k, t, seen)
     else if tag = "apply" ∧ 0 ∈ indices(xs) ∧ isAlias(k, xs[0]) then
         // 型引数を持つ部分型
-        if seenIn(seen, t) then Unclear("type") else shape(k, solve.instantiate(aliasOf(k, xs[0]), restOf(xs, 1, [])), seen ++ [t])
+        if seenIn(seen, t) then Unclear("type") else shape(k, solve.instantiate(aliasOf(k, xs[0]), restOf(xs, 1)), seen ++ [t])
     else if tag = "in" ∧ 1 ∈ indices(xs) then One(xs[1])
     else if tag ∈ {"subset", "where"} ∧ 0 ∈ indices(xs) then shape(k, xs[0], seen)
     else if tag = "fn" ∧ 3 ∈ indices(xs) then functionShape(k, partsOf(xs[0]), partsOf(xs[1]), partsOf(xs[2]))

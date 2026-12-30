@@ -66,7 +66,7 @@ fn openedFrom(p: package.Package, definitions: Seq[scope.Definition], out: Seq[R
         if p.files[i].role ≠ parser.Platform then out
         else
             let f: package.Loaded ≔ p.files[i]
-            let Bindings(names) ≔ sharedFrom(f, f.unit.shared, false, [], 0, [])?
+            let Bindings(names) ≔ sharedFrom(f, f.unit.shared, false, [], [])?
             let Routines(more) ≔ routinesIn(scope.Scope { whole ≔ p, file ≔ f, shared ≔ names, about ≔ source.start() }, definitions, out)?
             more
     }
@@ -79,16 +79,17 @@ fn sharedNames(p: package.Package, choices: Seq[Choice], out: Seq[Shared]): Seq[
         if p.files[i].role ≠ parser.Platform then out
         else
             let given: Seq[names.Term] ≔ if 0 ∈ indices(choices) ∧ hasEntry(p.files, p.files[i].module) then choices[0].terms else []
-            namesFrom(p.files[i], given, 0, out)
+            namesFrom(p.files[i], given, out)
     }
 }
 
-fn namesFrom(f: package.Loaded, given: Seq[names.Term], i: ℕ, out: Seq[Shared]): Seq[Shared]
+fn namesFrom(f: package.Loaded, given: Seq[names.Term], out: Seq[Shared]): Seq[Shared]
 {
-    if i ∉ indices(f.unit.shared) then out
-    else namesFrom(f, given, i + 1, out ++ [Shared {
-        module ≔ f.module, name ≔ nameOf(f.unit.shared[i]), chosen ≔ if i ∈ indices(given) then [given[i]] else []
-    }])
+    fold (out: Seq[Shared] ≔ out) (i ∈ indices(f.unit.shared)) {
+        out ++ [Shared {
+            module ≔ f.module, name ≔ nameOf(f.unit.shared[i]), chosen ≔ if i ∈ indices(given) then [given[i]] else []
+        }]
+    }
 }
 
 fn paths(files: Seq[package.File]): Seq[Text]
@@ -143,19 +144,20 @@ fn sharedIn(p: package.Package, choices: Seq[Choice], f: package.Loaded): Stage
 {
     let used: Bool ≔ hasEntry(p.files, f.module)
     let given: Seq[names.Term] ≔ if 0 ∈ indices(choices) then choices[0].terms else []
-    if f.role ≠ parser.Platform then Bindings([]) else sharedFrom(f, f.unit.shared, used, given, 0, [])
+    if f.role ≠ parser.Platform then Bindings([]) else sharedFrom(f, f.unit.shared, used, given, [])
 }
 
-fn sharedFrom(f: package.Loaded, xs: Seq[tree.Tree], used: Bool, given: Seq[names.Term], i: ℕ, out: Seq[scope.Binding]): Stage
+fn sharedFrom(f: package.Loaded, xs: Seq[tree.Tree], used: Bool, given: Seq[names.Term], out: Seq[scope.Binding]): Stage
 {
-    if i ∉ indices(xs) then
-        if used ∧ i ∈ indices(given) then failure(names.EntryArguments, f.platform, first(f.path), []) else Bindings(out)
-    else if used ∧ i ∉ indices(given) then failure(names.EntryArguments, f.platform, first(f.path), [])
-    else
-        let name: Text ≔ nameOf(xs[i])
-        let x: names.Term ≔ if used ∧ i ∈ indices(given) then given[i] else names.Shared(i)
-        if isShared(out, name) then failure(names.Duplicate, name, first(f.path), [])
-        else sharedFrom(f, xs, used, given, i + 1, out ++ [scope.Binding { name ≔ name, value ≔ x, ty ≔ [] }])
+    let (out: Seq[scope.Binding], passed: ℕ) ≔ fold (out: Seq[scope.Binding] ≔ out, passed: ℕ ≔ 0) (i ∈ indices(xs)) {
+        if used ∧ i ∉ indices(given) then ret failure(names.EntryArguments, f.platform, first(f.path), [])
+        else
+            let name: Text ≔ nameOf(xs[i])
+            let x: names.Term ≔ if used ∧ i ∈ indices(given) then given[i] else names.Shared(i)
+            if isShared(out, name) then ret failure(names.Duplicate, name, first(f.path), [])
+            else (out ++ [scope.Binding { name ≔ name, value ≔ x, ty ≔ [] }], passed + 1)
+    }
+    if used ∧ passed ∈ indices(given) then failure(names.EntryArguments, f.platform, first(f.path), []) else Bindings(out)
 }
 
 fn isShared(all: Seq[scope.Binding], name: Text): Bool
@@ -365,9 +367,9 @@ fn excludesFailure(c: tree.Tree): Bool
 fn paired(p: package.Package, all: Bool, routines: Seq[Routine]): Stage
 {
     let Pairs(pairs) ≔ pairsFrom(p, all, routines, [])?
-    let Done ≔ suppliesFrom(routines, 0)?
+    let Done ≔ suppliesFrom(routines)?
     // 本体の問題で、公開宣言との不一致を隠さない。
-    let Done ≔ bodiesFrom(routines, 0)?
+    let Done ≔ bodiesFrom(routines)?
     Pairs(pairs)
 }
 
@@ -403,20 +405,22 @@ fn sameSignature(a: scope.Signature, b: scope.Signature): Bool
         ∧ names.allSame(a.returned, b.returned)
 }
 
-fn suppliesFrom(routines: Seq[Routine], i: ℕ): Stage
+fn suppliesFrom(routines: Seq[Routine]): Stage
 {
-    if i ∉ indices(routines) then Done
-    else if routines[i].way ≠ Supply then suppliesFrom(routines, i + 1)
-    else if let _: Routine ≔ partner(routines, routines[i], Declaration) then suppliesFrom(routines, i + 1)
-    else failure(names.UndeclaredImpl, routines[i].about.name, routines[i].about.at, [])
+    fold (found: Stage ≔ Done) (i ∈ indices(routines)) {
+        if routines[i].way ≠ Supply then found
+        else if let _: Routine ≔ partner(routines, routines[i], Declaration) then found
+        else ret failure(names.UndeclaredImpl, routines[i].about.name, routines[i].about.at, [])
+    }
 }
 
-fn bodiesFrom(routines: Seq[Routine], i: ℕ): Stage
+fn bodiesFrom(routines: Seq[Routine]): Stage
 {
-    if i ∉ indices(routines) then Done
-    else if 0 ∉ indices(routines[i].body) then bodiesFrom(routines, i + 1)
-    else match scope.inside(routines[i].within, routines[i].body[0], routines[i].env) {
-        scope.Wrong(x) ↦ Failed(x)
-        _ ↦ bodiesFrom(routines, i + 1)
+    fold (found: Stage ≔ Done) (i ∈ indices(routines)) {
+        if 0 ∉ indices(routines[i].body) then found
+        else match scope.inside(routines[i].within, routines[i].body[0], routines[i].env) {
+            scope.Wrong(x) ↦ ret Failed(x)
+            _ ↦ found
+        }
     }
 }

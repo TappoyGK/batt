@@ -8,7 +8,7 @@ use typed
 use typing
 
 impl fn argumentsOf(d: pairing.Declared, given: Seq[names.Term], returned: names.Term): Seq[names.Term] or none {
-    let n: ℕ ≔ count(d.signature.generics, 0)
+    let n: ℕ ≔ count(d.signature.generics)
     let start: solve.Solved ≔ solve.Solved { all ≔ [], next ≔ 0 }
     let vars: Seq[names.Term] ≔ solve.variables(start, n)
     let groups: Seq[names.Term] ≔ shape.partsOf(d.inputs)
@@ -28,9 +28,9 @@ impl fn argumentsOf(d: pairing.Declared, given: Seq[names.Term], returned: names
         solved(more, d.signature, vars, [])
 }
 
-fn count(xs: Seq[Bool], i: ℕ): ℕ
+fn count(xs: Seq[Bool]): ℕ
 {
-    if i ∈ indices(xs) then count(xs, i + 1) else i
+    ∑(i ∈ indices(xs)) 1
 }
 
 fn solved(s: solve.Solved, x: scope.Signature, vars: Seq[names.Term], out: Seq[names.Term]): Seq[names.Term] or none
@@ -58,7 +58,7 @@ fn typesWith(xs: Seq[names.Term], args: Seq[names.Term]): Seq[names.Term]
 ≔ seqs.map(xs, x ↦ solve.instantiate(x, args))
 
 impl fn matched(ty: names.Term, t: names.Term): Seq[names.Term] or none {
-    let n: ℕ ≔ genericsIn([ty], 0, 0)
+    let n: ℕ ≔ genericsIn([ty], 0)
     let start: solve.Solved ≔ solve.Solved { all ≔ [], next ≔ 0 }
     let vars: Seq[names.Term] ≔ solve.variables(start, n)
     let some: solve.Solved ≔ solve.unify(solve.advance(start, n), solve.instantiate(ty, vars), t)?
@@ -75,12 +75,13 @@ fn matchedFrom(s: solve.Solved, vars: Seq[names.Term], out: Seq[names.Term]): Se
 }
 
 // 型の中の型引数の番号の限り
-fn genericsIn(xs: Seq[names.Term], i: ℕ, most: ℕ): ℕ
+fn genericsIn(xs: Seq[names.Term], most: ℕ): ℕ
 {
-    if i ∉ indices(xs) then most
-    else match xs[i] {
-        names.Generic(k) ↦ genericsIn(xs, i + 1, if k ≥ most then k + 1 else most)
-        _ ↦ genericsIn(xs, i + 1, genericsIn(shape.partsOf(xs[i]), 0, most))
+    fold (most: ℕ ≔ most) (i ∈ indices(xs)) {
+        match xs[i] {
+            names.Generic(k) ↦ if k ≥ most then k + 1 else most
+            _ ↦ genericsIn(shape.partsOf(xs[i]), most)
+        }
     }
 }
 

@@ -1,7 +1,6 @@
 use layout
 use meaning
 use names
-use seqs
 use shape
 use spelling
 
@@ -84,9 +83,12 @@ fn shownNode(tag: Text, xs: Seq[names.Term]): Text
     else "?"
 }
 
-fn shownFrom(xs: Seq[names.Term], i: ℕ, out: Text): Text
+fn shownFrom(xs: Seq[names.Term], from: ℕ, out: Text): Text
 {
-    if i ∉ indices(xs) then out else shownFrom(xs, i + 1, out ++ (if out = "" then "" else ",") ++ shown(xs[i]))
+    fold (out: Text ≔ out) (i ∈ indices(xs)) {
+        if i < from then out
+        else out ++ (if out = "" then "" else ",") ++ shown(xs[i])
+    }
 }
 
 impl fn problem(x: names.Problem): Text {

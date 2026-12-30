@@ -15,7 +15,7 @@ impl fn arrange(definitions: Seq[scope.Definition], subsets: Seq[code.Subset], d
     }
     let more: Layout ≔ functionsFrom(functions, subsetsFrom(subsets, start))
     let whole: Layout ≔ derivedFrom(derived, more)
-    missingIn(functions, 0, whole)
+    missingIn(functions, whole)
 }
 
 // 使うレコードの項目だけを見る。
@@ -49,18 +49,20 @@ fn functionsFrom(xs: Seq[code.Function], l: Layout): Layout
 }
 
 // 表し方のない型があれば、それを使う最初の関数を示す。
-fn missingIn(xs: Seq[code.Function], i: ℕ, l: Layout): Arranged
+fn missingIn(xs: Seq[code.Function], l: Layout): Arranged
 {
     let k: ℕ ≔ missingFrom(l.kinds)
-    if k ∉ indices(l.kinds) ∨ i ∉ indices(xs) then Ready(l)
-    else
-        let empty: Layout ≔ Layout {
-            definitions ≔ l.definitions, subsets ≔ l.subsets, derived ≔ l.derived, kinds ≔ [], count ≔ 0, literals ≔ [], tests ≔ [], closures ≔ []
-            grown ≔ l.grown, recasts ≔ [], boxes ≔ []
-        }
-        let one: Layout ≔ functionsFrom([xs[i]], empty)
-        if positionOf(one.kinds, l.kinds[k].ty) ∈ indices(one.kinds) ∨ i + 1 ∉ indices(xs) then Impossible(xs[i], l.kinds[k].ty)
-        else missingIn(xs, i + 1, l)
+    fold (found: Arranged ≔ Ready(l)) (i ∈ indices(xs)) {
+        if k ∉ indices(l.kinds) then ret Ready(l)
+        else
+            let empty: Layout ≔ Layout {
+                definitions ≔ l.definitions, subsets ≔ l.subsets, derived ≔ l.derived, kinds ≔ [], count ≔ 0, literals ≔ [], tests ≔ [], closures ≔ []
+                grown ≔ l.grown, recasts ≔ [], boxes ≔ []
+            }
+            let one: Layout ≔ functionsFrom([xs[i]], empty)
+            if positionOf(one.kinds, l.kinds[k].ty) ∈ indices(one.kinds) ∨ i + 1 ∉ indices(xs) then ret Impossible(xs[i], l.kinds[k].ty)
+            else found
+    }
 }
 
 fn sidesFrom(l: Layout, xs: Seq[code.Side]): Layout
@@ -84,14 +86,13 @@ impl fn kindOf(l: Layout, ty: names.Term): Kind {
 
 impl fn ownerOf(l: Layout, ty: names.Term): Kind {
     let x: Kind ≔ kindOf(l, ty)
-    if x.own then x else ownerFrom(l.kinds, x, 0)
+    if x.own then x else ownerFrom(l.kinds, x)
 }
 
-fn ownerFrom(xs: Seq[Kind], x: Kind, i: ℕ): Kind
+fn ownerFrom(xs: Seq[Kind], x: Kind): Kind
 {
-    if i ∉ indices(xs) then x
-    else if xs[i].own ∧ xs[i].key = x.key then xs[i]
-    else ownerFrom(xs, x, i + 1)
+    let i: ℕ ≔ seqs.position(xs, y ↦ y.own ∧ y.key = x.key)
+    if i ∈ indices(xs) then xs[i] else x
 }
 
 fn withKind(l: Layout, x: Kind): Layout
@@ -168,7 +169,7 @@ fn formOf(l: Layout, ty: names.Term): Form
     else match shape.headOf(ty) {
         names.Named(_, module, name) ↦
             // 定義のない型は個体の種類
-            if isDefined(l.definitions, module, name) then declared(l.definitions, shape.argumentsOf(ty), module, name, 0, [], []) else Plain
+            if isDefined(l.definitions, module, name) then declared(l.definitions, shape.argumentsOf(ty), module, name, [], []) else Plain
         names.Node(tag, xs) ↦
             if tag = "tuple" then Members(positioned(xs, []))
             else if tag = "⇀" ∧ 0 ∈ indices(xs) ∧ 1 ∈ indices(xs) then Pairs(xs[0], xs[1])
@@ -209,18 +210,19 @@ impl fn itemOf(ty: names.Term): names.Term or none {
 }
 
 // args は型に付けた型引数
-fn declared(all: Seq[scope.Definition], args: Seq[names.Term], module: Text, name: Text, i: ℕ, fields: Seq[Member], cases: Seq[Variant]): Form
+fn declared(all: Seq[scope.Definition], args: Seq[names.Term], module: Text, name: Text, fields: Seq[Member], cases: Seq[Variant]): Form
 {
-    if i ∉ indices(all) then
-        if 0 ∈ indices(fields) then Members(fields) else if 0 ∈ indices(cases) then Variants(cases) else Missing
-    else if all[i].name ≠ name ∨ all[i].module ≠ module then declared(all, args, module, name, i + 1, fields, cases)
-    else if all[i].meaning = scope.Parameters then declared(all, args, module, name, i + 1, fields, cases)
-    else if all[i].meaning = scope.Stored then
-        declared(all, args, module, name, i + 1, fields ++ [Member { label ≔ all[i].field, ty ≔ solve.instantiate(fieldShape(all, all[i]), args) }], cases)
-    else if all[i].meaning ∈ {scope.Computed, scope.Inferred} then declared(all, args, module, name, i + 1, fields, cases)
-    else if all[i].meaning = scope.CaseOf then
-        declared(all, args, module, name, i + 1, fields, cases ++ [Variant { label ≔ all[i].field, parts ≔ shape.partsOf(solve.instantiate(all[i].body, args)) }])
-    else Missing
+    let (fields: Seq[Member], cases: Seq[Variant]) ≔ fold (fields: Seq[Member] ≔ fields, cases: Seq[Variant] ≔ cases) (i ∈ indices(all)) {
+        if all[i].name ≠ name ∨ all[i].module ≠ module then (fields, cases)
+        else if all[i].meaning = scope.Parameters then (fields, cases)
+        else if all[i].meaning = scope.Stored then
+            (fields ++ [Member { label ≔ all[i].field, ty ≔ solve.instantiate(fieldShape(all, all[i]), args) }], cases)
+        else if all[i].meaning ∈ {scope.Computed, scope.Inferred} then (fields, cases)
+        else if all[i].meaning = scope.CaseOf then
+            (fields, cases ++ [Variant { label ≔ all[i].field, parts ≔ shape.partsOf(solve.instantiate(all[i].body, args)) }])
+        else ret Missing
+    }
+    if 0 ∈ indices(fields) then Members(fields) else if 0 ∈ indices(cases) then Variants(cases) else Missing
 }
 
 // 所属の検査

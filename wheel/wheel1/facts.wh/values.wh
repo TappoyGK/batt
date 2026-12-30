@@ -246,15 +246,17 @@ fn twinOf(f: Facts, x: Made): ℕ or none
 
 fn isMade(f: Facts, x: Made, how: How, args: Seq[ℕ]): Bool
 {
-    sameArgs(f, x.args, args, 0) ∧ x.how = how
+    sameArgs(f, x.args, args) ∧ x.how = how
 }
 
-fn sameArgs(f: Facts, a: Seq[ℕ], b: Seq[ℕ], i: ℕ): Bool
+fn sameArgs(f: Facts, a: Seq[ℕ], b: Seq[ℕ]): Bool
 {
-    if i ∉ indices(a) then i ∉ indices(b)
-    else if i ∉ indices(b) then false
-    else if find(f, a[i]) = find(f, b[i]) then sameArgs(f, a, b, i + 1)
-    else false
+    let passed: ℕ ≔ fold (passed: ℕ ≔ 0) (i ∈ indices(a)) {
+        if i ∉ indices(b) then ret false
+        else if find(f, a[i]) = find(f, b[i]) then passed + 1
+        else ret false
+    }
+    passed ∉ indices(b)
 }
 
 impl fn askingOf(f: Facts, v: ℕ): Asking or none {

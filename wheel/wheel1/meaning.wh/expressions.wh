@@ -139,7 +139,7 @@ fn constructed(c: Context, x: typed.Expr, module: Text, ty: Text, name: Text, p:
 {
     let types: Seq[names.Term] ≔ payload(c, x.ty, module, ty, name)
     // 型引数に渡した関数型の契約は、受け取る場所の型にしかない。そこで受け取るまで残しておく。
-    let Many(xs, q) ≔ (if seqs.any(shape.argumentsOf(x.ty), t ↦ hasArrow(t)) then keptFrom(c, x.parts, types, 0, p, []) else received(c, x.parts, types, "argument", p, []))?
+    let Many(xs, q) ≔ (if seqs.any(shape.argumentsOf(x.ty), t ↦ hasArrow(t)) then keptFrom(c, x.parts, types, p, []) else received(c, x.parts, types, "argument", p, []))?
     made(q, facts.build(q.known, facts.CaseOf(module, ty, name), valuesOf(xs)), x.ty, code.CaseValue(x.ty, name, codesOf(xs)))
 }
 
@@ -169,7 +169,7 @@ fn sequenceWritten(c: Context, x: typed.Expr, p: Path): Step
 {
     let Many(xs, q) ≔ evals(c, x.parts, p, [])?
     let v: facts.Valued ≔ facts.build(q.known, facts.ListOf, valuesOf(xs))
-    let n: facts.Valued ≔ facts.constant(v.facts, facts.integer(count(x.parts, 0)))
+    let n: facts.Valued ≔ facts.constant(v.facts, facts.integer(count(x.parts)))
     One(plainGot(x.ty, v.value, code.Items(x.ty, codesOf(xs))), knowing(q, withLength(n.facts, v.value, n.value)))
 }
 
@@ -205,7 +205,7 @@ fn builtFrom(c: Context, x: typed.Expr, kind: Text, more: Bool, p: Path): Step
     if kind ≠ "→" then gather(c, kind, s, [part(x, n)], x.ty, q)
     else
         let k: typed.Expr ≔ part(x, n)
-        if k.kind = typed.LocalValue(countGots(c.locals, 0)) then gather(c, kind, s, [part(x, n + 1)], x.ty, q)
+        if k.kind = typed.LocalValue(countGots(c.locals)) then gather(c, kind, s, [part(x, n + 1)], x.ty, q)
         else keyed(c, x, s, [k, part(x, n + 1)], q)
 }
 
@@ -321,7 +321,7 @@ fn leaning(c: Context, x: typed.Expr, r: typing.Routine, xs: Seq[Got], p: Path):
     if 0 ∉ indices(x.evidence) ∨ isStopping(c) ∨ c.mode = Assuming then Next(p)
     else
         let contract: Contract ≔ Contract { file ≔ r.about.at.file, clauses ≔ r.clauses, backing ≔ seqs.map(x.evidence, e ↦ Backing { call ≔ x, proves ≔ e }), states ≔ [] }
-        let Covered(done, q) ≔ covered(c, contract, xs, 0, ∅, p)?
+        let Covered(done, q) ≔ covered(c, contract, xs, p)?
         leaningOn(c, contract, xs, done, q)
 }
 
@@ -381,7 +381,7 @@ fn stopsHere(c: Context, x: typed.Expr, p: Path): Step
 // 同じモジュールの関数なら、本体を計算した出口。計算できなければ、契約から分かる出口 y のまま。
 fn computedExit(c: Context, x: typed.Expr, r: typing.Routine, xs: Seq[Got], y: Asked, p: Path): Step
 {
-    let k: ℕ ≔ implementationOf(c.whole, r.about.at, 0)
+    let k: ℕ ≔ implementationOf(c.whole, r.about.at)
     let open: Set[names.Place] ≔ match c.mode {
         Proving(xs) ↦ xs
         _ ↦ ∅
@@ -634,11 +634,11 @@ fn sameExit(y: Asked, a: Asked): facts.Formula
 // 同じモジュールの本体をたどって、自分に戻る呼び出しがないこと。要素ごとの計算は必ず終わる。
 fn isEnding(c: Context, target: names.Place, open: Set[names.Place]): Bool
 {
-    let k: ℕ ≔ implementationOf(c.whole, target, 0)
+    let k: ℕ ≔ implementationOf(c.whole, target)
     if k ∉ indices(c.whole.routines) then false
     else
         let r: typing.Routine ≔ c.whole.routines[k]
-        r.about.module = c.routine.about.module ∧ r.about.at ∉ open ∧ areEnding(c, r.body, 0, open ∪ {r.about.at})
+        r.about.module = c.routine.about.module ∧ r.about.at ∉ open ∧ areEnding(c, r.body, open ∪ {r.about.at})
 }
 
 // 計算で決まる項目を読む式なら、その項目を決める式
@@ -650,12 +650,13 @@ fn computing(c: Context, x: typed.Expr): Seq[typed.Expr]
     }
 }
 
-fn areEnding(c: Context, xs: Seq[typed.Expr], i: ℕ, open: Set[names.Place]): Bool
+fn areEnding(c: Context, xs: Seq[typed.Expr], open: Set[names.Place]): Bool
 {
-    if i ∉ indices(xs) then true
-    else if ¬isEndingHere(c, xs[i].kind, open) ∨ ¬areEnding(c, computing(c, xs[i]), 0, open) then false
-    else if areEnding(c, xs[i].parts, 0, open) then areEnding(c, xs, i + 1, open)
-    else false
+    fold (agreed: Bool ≔ true) (i ∈ indices(xs)) {
+        if ¬isEndingHere(c, xs[i].kind, open) ∨ ¬areEnding(c, computing(c, xs[i]), open) then ret false
+        else if areEnding(c, xs[i].parts, open) then agreed
+        else ret false
+    }
 }
 
 fn isEndingHere(c: Context, x: typed.Kind, open: Set[names.Place]): Bool
@@ -669,12 +670,13 @@ fn isEndingHere(c: Context, x: typed.Kind, open: Set[names.Place]): Bool
     }
 }
 
-fn hasCall(xs: Seq[typed.Expr], i: ℕ): Bool
+fn hasCall(xs: Seq[typed.Expr]): Bool
 {
-    if i ∉ indices(xs) then false
-    else if isCalling(xs[i].kind) then true
-    else if hasCall(xs[i].parts, 0) then true
-    else hasCall(xs, i + 1)
+    fold (found: Bool ≔ false) (i ∈ indices(xs)) {
+        if isCalling(xs[i].kind) then ret true
+        else if hasCall(xs[i].parts) then ret true
+        else found
+    }
 }
 
 fn isCalling(x: typed.Kind): Bool
@@ -686,9 +688,9 @@ fn isCalling(x: typed.Kind): Bool
     }
 }
 
-fn count(xs: Seq[typed.Expr], i: ℕ): ℕ
+fn count(xs: Seq[typed.Expr]): ℕ
 {
-    if i ∈ indices(xs) then count(xs, i + 1) else i
+    ∑(i ∈ indices(xs)) 1
 }
 
 fn literal(c: Context, x: typed.Expr, w: Text, p: Path): Step

@@ -198,28 +198,30 @@ fn trimmed(line: Text, i: ℕ): Text
 fn filesOf(paths: Seq[source.Byte], contents: Seq[Seq[source.Byte]]): Seq[package.File] or none
 {
     let all: Seq[Text] ≔ lines(paths)?
-    filesFrom(all, contents, 0, [])
+    filesFrom(all, contents)
 }
 
 fn lines(bytes: Seq[source.Byte]): Seq[Text] or none
 {
     match source.decode(bytes) {
-        source.Valid(src) ↦ linesFrom(src, 0, "", [])
+        source.Valid(src) ↦ linesFrom(src, "", [])
         source.Broken(_) ↦ none
     }
 }
 
-fn linesFrom(src: Text, i: ℕ, line: Text, out: Seq[Text]): Seq[Text]
+fn linesFrom(src: Text, line: Text, out: Seq[Text]): Seq[Text]
 {
-    if i ∉ indices(src) then (if line = "" then out else out ++ [line])
-    else if src[i] = "\n"[0] then linesFrom(src, i + 1, "", out ++ [line])
-    else linesFrom(src, i + 1, line ++ [src[i]], out)
+    let (line: Text, out: Seq[Text]) ≔ fold (line: Text ≔ line, out: Seq[Text] ≔ out) (i ∈ indices(src)) {
+        if src[i] = "\n"[0] then ("", out ++ [line])
+        else (line ++ [src[i]], out)
+    }
+    (if line = "" then out else out ++ [line])
 }
 
-fn filesFrom(all: Seq[Text], contents: Seq[Seq[source.Byte]], i: ℕ, out: Seq[package.File]): Seq[package.File] or none
+fn filesFrom(all: Seq[Text], contents: Seq[Seq[source.Byte]]): Seq[package.File] or none
 {
-    if i ∈ indices(all) ∧ i ∈ indices(contents) then
-        filesFrom(all, contents, i + 1, out ++ [package.File { path ≔ all[i], bytes ≔ contents[i] }])
-    else if i ∈ indices(all) ∨ i ∈ indices(contents) then none
-    else out
+    let (n: ℕ, out: Seq[package.File]) ≔ fold (n: ℕ ≔ 0, out: Seq[package.File] ≔ []) (i ∈ indices(all)) {
+        if i ∉ indices(contents) then ret none else (n + 1, out ++ [package.File { path ≔ all[i], bytes ≔ contents[i] }])
+    }
+    if n ∈ indices(contents) then none else out
 }

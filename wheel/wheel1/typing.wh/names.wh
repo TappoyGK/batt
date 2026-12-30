@@ -203,24 +203,26 @@ fn applied(c: Context, t: names.Term, head: names.Term, xs: Seq[names.Term], at:
 {
     match head {
         names.Named(_, module, name) ↦
-            if parameters(c, module, name) + 1 = length(xs, 0) then Shape(t) else wrong(c, names.Arity, name, at)
+            if parameters(c, module, name) + 1 = length(xs) then Shape(t) else wrong(c, names.Arity, name, at)
         names.Word(_) ↦ Shape(t)
         // 型引数は型を表す。型引数を取るものは表せない。
         _ ↦ wrong(c, names.Arity, "", at)
     }
 }
 
-fn length(xs: Seq[names.Term], i: ℕ): ℕ
+fn length(xs: Seq[names.Term]): ℕ
 {
-    if i ∈ indices(xs) then length(xs, i + 1) else i
+    ∑(i ∈ indices(xs)) 1
 }
 
-fn regularFrom(c: Context, xs: Seq[names.Term], i: ℕ, at: source.Pos): Step
+fn regularFrom(c: Context, xs: Seq[names.Term], from: ℕ, at: source.Pos): Step
 {
-    if i ∉ indices(xs) then Shape(word(""))
-    else
-        let Shape(_) ≔ regular(c, xs[i], at)?
-        regularFrom(c, xs, i + 1, at)
+    fold (found: Step ≔ Shape(word(""))) (i ∈ indices(xs)) {
+        if i < from then found
+        else
+            let Shape(_) ≔ regular(c, xs[i], at)?
+            found
+    }
 }
 
 fn parameters(c: Context, module: Text, name: Text): ℕ
@@ -320,19 +322,19 @@ fn introduce(l: Locals, name: Text, types: Seq[names.Term], declared: Seq[names.
 
 fn finish(c: Context, x: typed.Expr, st: State): Step
 {
-    let Next(_) ≔ waitsFrom(c, st, 0)?
+    let Next(_) ≔ waitsFrom(c, st)?
     Finished(settled(st.solved, x))
 }
 
-fn waitsFrom(c: Context, st: State, i: ℕ): Step
+fn waitsFrom(c: Context, st: State): Step
 {
-    if i ∉ indices(st.waits) then Next(st)
-    else
+    fold (found: Step ≔ Next(st)) (i ∈ indices(st.waits)) {
         let w: Wait ≔ st.waits[i]
         let t: names.Term ≔ known(st, w.ty)
-        if solve.isOpen(t) then wrong(c, names.NeedType, "", w.at)
-        else if w.need = Comparable ∧ ¬comparable(c, t, []) then wrong(c, names.NeedEq, "", w.at)
-        else waitsFrom(c, st, i + 1)
+        if solve.isOpen(t) then ret wrong(c, names.NeedType, "", w.at)
+        else if w.need = Comparable ∧ ¬comparable(c, t, []) then ret wrong(c, names.NeedEq, "", w.at)
+        else found
+    }
 }
 
 fn settled(s: solve.Solved, x: typed.Expr): typed.Expr
@@ -367,14 +369,14 @@ fn comparableNode(c: Context, t: names.Term, xs: Seq[names.Term], seen: Seq[name
     if 0 ∉ indices(xs) then true
     else match xs[0] {
         // 宣言した型は、中身の型だけで決まる。
-        names.Named(_, module, name) ↦ comparableData(c, xs[0], module, name, rest(xs, 1, []), seen)
+        names.Named(_, module, name) ↦ comparableData(c, xs[0], module, name, rest(xs, 1), seen)
         _ ↦ comparableFrom(c, xs, seen)
     }
 }
 
-fn rest(xs: Seq[names.Term], i: ℕ, out: Seq[names.Term]): Seq[names.Term]
+fn rest(xs: Seq[names.Term], from: ℕ): Seq[names.Term]
 {
-    if i ∉ indices(xs) then out else rest(xs, i + 1, out ++ [xs[i]])
+    [xs[i] | i ∈ indices(xs) ∧ i ≥ from]
 }
 
 fn comparableFrom(c: Context, xs: Seq[names.Term], seen: Seq[names.Term]): Bool
@@ -385,20 +387,20 @@ fn comparableData(c: Context, t: names.Term, module: Text, name: Text, args: Seq
     // 型引数は、比較できるかどうかだけで区別する。再帰先で型引数の綴りが伸び続けても、組は有限個になる。
     let plain: Seq[names.Term] ≔ seqs.map(args, x ↦ if comparable(c, x, seen) then word("ℤ") else names.Node("fn", []))
     let one: names.Term ≔ if 0 ∈ indices(plain) then names.Node("apply", [t] ++ plain) else t
-    holds(seen, one) ∨ comparableParts(c, module, name, plain, 0, seen ++ [one])
+    holds(seen, one) ∨ comparableParts(c, module, name, plain, seen ++ [one])
 }
 
 fn holds(xs: Seq[names.Term], x: names.Term): Bool
 ≔ seqs.any(xs, y ↦ names.same(y, x))
 
-fn comparableParts(c: Context, module: Text, name: Text, args: Seq[names.Term], i: ℕ, seen: Seq[names.Term]): Bool
+fn comparableParts(c: Context, module: Text, name: Text, args: Seq[names.Term], seen: Seq[names.Term]): Bool
 {
-    if i ∉ indices(c.linked.definitions) then true
-    else
+    fold (agreed: Bool ≔ true) (i ∈ indices(c.linked.definitions)) {
         let d: scope.Definition ≔ c.linked.definitions[i]
         let part: Bool ≔ d.name = name ∧ d.module = module ∧ d.meaning ∈ {scope.Stored, scope.CaseOf}
-        if part ∧ ¬comparableFrom(c, instances(c, d, args), seen) then false
-        else comparableParts(c, module, name, args, i + 1, seen)
+        if part ∧ ¬comparableFrom(c, instances(c, d, args), seen) then ret false
+        else agreed
+    }
 }
 
 // 項目またはケースの中身の型の形

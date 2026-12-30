@@ -11,7 +11,7 @@ use uniform
 
 fn defineTypes(c: Context, out: Text): Text
 {
-    let heads: Text ≔ derivedHeads(c, 0, recastHeads(c, prototypesFrom(c, c.plan.kinds, moverHeads(c, out))))
+    let heads: Text ≔ derivedHeads(c, recastHeads(c, prototypesFrom(c, c.plan.kinds, moverHeads(c, out))))
     recastsFrom(c, boxesFrom(c, movers(c, definedFrom(c, c.plan.kinds, heads))))
 }
 
@@ -64,13 +64,13 @@ fn passed(c: Context, a: layout.Kind, b: layout.Kind, out: Text, head: Bool): Te
     else
         let from: layout.Shape ≔ layout.functionOf(a.ty)
         let to: layout.Shape ≔ layout.functionOf(b.ty)
-        let start: Text ≔ "static " ++ exitOf(c, to.returned) ++ " " ++ passName(a, b) ++ "(const void *env, bool joined" ++ slotted(c, to.values, "p", 0, holding(to.effects, 0, "")) ++ ")"
+        let start: Text ≔ "static " ++ exitOf(c, to.returned) ++ " " ++ passName(a, b) ++ "(const void *env, bool joined" ++ slotted(c, to.values, "p", holding(to.effects, "")) ++ ")"
         let kept: Text ≔ "wh_kept_" ++ a.key ++ "_" ++ b.key
         if head then line(line(out, 0, "typedef struct { wh_env env; " ++ typeOf(c, a.ty) ++ " p0; } " ++ kept ++ ";"), 0, start ++ ";")
         else
             let inner: Text ≔ line(line(moverOf(c, "kept_" ++ a.key ++ "_" ++ b.key, kept, [a.ty], out), 0, start ++ " {"), 1, "const " ++ typeOf(c, a.ty) ++ " *f = &((const " ++ kept ++ " *)env)->p0;")
             let given: Text ≔ recastAll(c, to.values, from.values, "")
-            let call: Text ≔ line(inner, 1, exitOf(c, from.returned) ++ " e = ((" ++ runType(c, a.ty) ++ ")f->run)(" ++ listed("h", to.effects, 0, "f->env, joined") ++ (if given = "" then "" else ", ") ++ given ++ ");")
+            let call: Text ≔ line(inner, 1, exitOf(c, from.returned) ++ " e = ((" ++ runType(c, a.ty) ++ ")f->run)(" ++ listed("h", to.effects, "f->env, joined") ++ (if given = "" then "" else ", ") ++ given ++ ");")
             let made: Text ≔ line(call, 1, exitOf(c, to.returned) ++ " out = { .failed = e.failed, .defined = e.defined };")
             line(line(line(made, 1, "if (e.defined) out.value = " ++ recast(c, from.returned, to.returned, "e.value") ++ ";"), 1, "return out;"), 0, "}")
 }
@@ -144,22 +144,24 @@ fn isUsed(c: Context, ty: names.Term): Bool
     x.form ≠ layout.Missing
 }
 
-fn derivedHeads(c: Context, i: ℕ, out: Text): Text
+fn derivedHeads(c: Context, out: Text): Text
 {
     let xs: Seq[code.Derived] ≔ c.plan.derived
-    if i ∉ indices(xs) then out
-    else if ¬isUsed(c, xs[i].ty) then derivedHeads(c, i + 1, out)
-    else derivedHeads(c, i + 1, line(out, 0, derivedHead(c, xs[i], i) ++ ";"))
+    fold (out: Text ≔ out) (i ∈ indices(xs)) {
+        if ¬isUsed(c, xs[i].ty) then out
+        else line(out, 0, derivedHead(c, xs[i], i) ++ ";")
+    }
 }
 
-fn derivedFrom(c: Context, out: Text, i: ℕ): Text
+fn derivedFrom(c: Context, out: Text): Text
 {
     let xs: Seq[code.Derived] ≔ c.plan.derived
-    if i ∉ indices(xs) then out
-    else if ¬isUsed(c, xs[i].ty) then derivedFrom(c, out, i + 1)
-    else
-        let start: Text ≔ line(out ++ "\n", 0, derivedHead(c, xs[i], i) ++ " { // " ++ xs[i].field)
-        derivedFrom(c, line(given(labelled(c, "d" ++ spelling.decimal(i)), xs[i].value, start), 0, "}"), i + 1)
+    fold (out: Text ≔ out) (i ∈ indices(xs)) {
+        if ¬isUsed(c, xs[i].ty) then out
+        else
+            let start: Text ≔ line(out ++ "\n", 0, derivedHead(c, xs[i], i) ++ " { // " ++ xs[i].field)
+            line(given(labelled(c, "d" ++ spelling.decimal(i)), xs[i].value, start), 0, "}")
+    }
 }
 
 fn given(c: Context, x: code.Side, out: Text): Text
@@ -314,10 +316,10 @@ fn definition(c: Context, k: layout.Kind, out: Text): Text
             let tuple: Bool ≔ shortName(k.ty) = "?"
             let print: Text ≔ line(printHead(k.key, closed(equal)), 1,
                 "printf(" ++ spelling.quoted(if tuple then "(" else shortName(k.ty) ++ " { ") ++ ");")
-            let fields: Text ≔ printDerived(c, k.ty, 0, 0 ∈ indices(xs), printFields(c, xs, tuple, print))
+            let fields: Text ≔ printDerived(c, k.ty, 0 ∈ indices(xs), printFields(c, xs, tuple, print))
             line(line(fields, 1, if tuple then "printf(\")\");" else "printf(\" }\");"), 0, "}")
         layout.Variants(xs) ↦
-            let start: Text ≔ if isChoice(xs, 0) then reader(k.key, xs, out) else casesFrom(c, k.key, xs, out)
+            let start: Text ≔ if isChoice(xs) then reader(k.key, xs, out) else casesFrom(c, k.key, xs, out)
             let equal: Text ≔ line(equalHead(k.key, start), 1, "if (a.which != b.which) return false;")
             line(printCases(c, k.key, xs, printHead(k.key, closed(equalCases(c, k.key, xs, equal)))), 0, "}")
         // 関数の値は比べられない。等しさは、関数を含む型の補助の関数から参照されるだけで、呼ばれない。
@@ -361,14 +363,16 @@ fn equalFields(c: Context, xs: Seq[names.Term], a: Text, b: Text, d: ℕ, out: T
 }
 
 // 計算で決まる項目も値の一部として表示する。
-fn printDerived(c: Context, ty: names.Term, i: ℕ, more: Bool, out: Text): Text
+fn printDerived(c: Context, ty: names.Term, more: Bool, out: Text): Text
 {
     let xs: Seq[code.Derived] ≔ c.plan.derived
-    if i ∉ indices(xs) then out
-    else if ¬names.same(xs[i].ty, ty) then printDerived(c, ty, i + 1, more, out)
-    else
-        let start: Text ≔ line(out, 1, "printf(" ++ spelling.quoted((if more then ", " else "") ++ xs[i].field ++ " ≔ ") ++ ");")
-        printDerived(c, ty, i + 1, true, line(start, 1, "wh_print_" ++ keyOf(c, xs[i].returns) ++ "(d" ++ spelling.decimal(i) ++ "(a));"))
+    let (_: Bool, out: Text) ≔ fold (more: Bool ≔ more, out: Text ≔ out) (i ∈ indices(xs)) {
+        if ¬names.same(xs[i].ty, ty) then (more, out)
+        else
+            let start: Text ≔ line(out, 1, "printf(" ++ spelling.quoted((if more then ", " else "") ++ xs[i].field ++ " ≔ ") ++ ");")
+            (true, line(start, 1, "wh_print_" ++ keyOf(c, xs[i].returns) ++ "(d" ++ spelling.decimal(i) ++ "(a));"))
+    }
+    out
 }
 
 fn printFields(c: Context, xs: Seq[layout.Member], tuple: Bool, out: Text): Text
@@ -380,11 +384,9 @@ fn printFields(c: Context, xs: Seq[layout.Member], tuple: Bool, out: Text): Text
     }
 }
 
-fn isChoice(xs: Seq[layout.Variant], i: ℕ): Bool
+fn isChoice(xs: Seq[layout.Variant]): Bool
 {
-    if i ∉ indices(xs) then 0 ∈ indices(xs)
-    else if 0 ∈ indices(xs[i].parts) then false
-    else isChoice(xs, i + 1)
+    0 ∈ indices(xs) ∧ seqs.all(xs, x ↦ 0 ∉ indices(x.parts))
 }
 
 fn reader(key: Text, xs: Seq[layout.Variant], out: Text): Text

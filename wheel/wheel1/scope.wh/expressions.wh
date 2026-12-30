@@ -10,12 +10,12 @@ fn quantified(s: Scope, op: lexer.Token, xs: Seq[tree.Tree], among: lexer.Token,
     let One(range) ≔ domain(s, d, e)?
     let Opened(local) ≔ declare(s, spellings(xs), [], e)?
     let One(condition) ≔ value(s, y, local)?
-    One(names.Node(op.spelling, [names.Word(among.spelling), names.Count(count(xs, 0)), range, condition]))
+    One(names.Node(op.spelling, [names.Word(among.spelling), names.Count(count(xs)), range, condition]))
 }
 
-fn count(xs: Seq[tree.Tree], i: ℕ): ℕ
+fn count(xs: Seq[tree.Tree]): ℕ
 {
-    if i ∈ indices(xs) then count(xs, i + 1) else i
+    ∑(i ∈ indices(xs)) 1
 }
 
 fn aggregate(s: Scope, op: lexer.Token, name: lexer.Token, d: tree.Tree, condition: Seq[tree.Tree], y: tree.Tree, e: Env): Found
@@ -29,7 +29,7 @@ fn lambda(s: Scope, xs: Seq[tree.Tree], y: tree.Tree, e: Env): Found
 {
     let Opened(local) ≔ declare(s, spellings(xs), [], e)?
     let One(b) ≔ value(s, y, local)?
-    One(names.Node("lambda", [names.Count(count(xs, 0)), b]))
+    One(names.Node("lambda", [names.Count(count(xs)), b]))
 }
 
 // 内包表記。x ∈ s ∧ p(x) では先頭だけが x を導入する。
@@ -134,7 +134,7 @@ fn folding(s: Scope, states: Seq[tree.Tree], name: tree.Tree, range: tree.Tree, 
     let own: Seq[Text] ≔ seqs.keep(seqs.map(states, x ↦ stateName(x)), x ↦ x ≠ "_")
     let Opened(local) ≔ declare(s, own ++ [spelling(name)], [], e)?
     let One(b) ≔ value(s, y, local)?
-    One(names.Node("fold", [names.Count(length(own, 0)), r, b] ++ starts))
+    One(names.Node("fold", [names.Count(length(own)), r, b] ++ starts))
 }
 
 fn stateName(x: tree.Tree): Text
@@ -225,12 +225,12 @@ fn patternName(s: Scope, t: lexer.Token, xs: Seq[Text]): Found
     else if lexer.isCaseName(t.spelling) then
         let One(x) ≔ own(s, t, names.ValueName, 0)?
         Pattern(x, xs)
-    else Pattern(names.Bound(length(xs, 0)), xs ++ [t.spelling])
+    else Pattern(names.Bound(length(xs)), xs ++ [t.spelling])
 }
 
-fn length(xs: Seq[Text], i: ℕ): ℕ
+fn length(xs: Seq[Text]): ℕ
 {
-    if i ∈ indices(xs) then length(xs, i + 1) else i
+    ∑(i ∈ indices(xs)) 1
 }
 
 fn patterns(s: Scope, ps: Seq[tree.Tree], e: Env, out: Seq[names.Term], xs: Seq[Text]): Found
@@ -253,14 +253,15 @@ fn letUsed(s: Scope, x: tree.Tree, e: Env, terms: Seq[names.Term], from: ℕ): F
 
 fn allUsed(s: Scope, p: tree.Tree, e: Env, terms: Seq[names.Term], from: ℕ): Found
 {
-    usedAll(s, variables(p, []), 0, e, terms, from)
+    usedAll(s, variables(p, []), e, terms, from)
 }
 
-fn usedAll(s: Scope, xs: Seq[lexer.Token], i: ℕ, e: Env, terms: Seq[names.Term], from: ℕ): Found
+fn usedAll(s: Scope, xs: Seq[lexer.Token], e: Env, terms: Seq[names.Term], from: ℕ): Found
 {
-    if i ∉ indices(xs) then Opened(e)
-    else if usesFrom(terms, from, e.next + i) then usedAll(s, xs, i + 1, e, terms, from)
-    else wrong(s, names.Unused, xs[i])
+    fold (found: Found ≔ Opened(e)) (i ∈ indices(xs)) {
+        if usesFrom(terms, from, e.next + i) then found
+        else ret wrong(s, names.Unused, xs[i])
+    }
 }
 
 // パターンの変数。束縛する順に並べる。
@@ -274,11 +275,13 @@ fn variables(p: tree.Tree, out: Seq[lexer.Token]): Seq[lexer.Token]
     }
 }
 
-fn usesFrom(xs: Seq[names.Term], i: ℕ, n: ℕ): Bool
+fn usesFrom(xs: Seq[names.Term], from: ℕ, n: ℕ): Bool
 {
-    if i ∉ indices(xs) then false
-    else if uses(xs[i], n) then true
-    else usesFrom(xs, i + 1, n)
+    fold (found: Bool ≔ false) (i ∈ indices(xs)) {
+        if i < from then found
+        else if uses(xs[i], n) then ret true
+        else found
+    }
 }
 
 // 内側の束縛には後の番号が付くので、番号だけで区別できる。
@@ -403,7 +406,7 @@ fn proofOf(s: Scope, p: tree.Tree, e: Env): Found
         tree.Lambda(xs, y) ↦
             let Opened(local) ≔ declare(s, spellings(xs), [], e)?
             let One(b) ≔ proofBody(s, y, local)?
-            One(names.Node("lambda", [names.Count(count(xs, 0)), b]))
+            One(names.Node("lambda", [names.Count(count(xs)), b]))
         _ ↦ vague(s, names.WrongKind, "by")
     }
 }

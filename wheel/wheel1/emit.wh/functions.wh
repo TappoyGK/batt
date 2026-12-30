@@ -37,11 +37,12 @@ fn labelOf(f: code.Function): Text
     spelling.moduleOf(f.module) ++ "." ++ f.name
 }
 
-fn headsFrom(c: Context, xs: Seq[code.Function], i: ℕ, out: Text): Text
+fn headsFrom(c: Context, xs: Seq[code.Function], out: Text): Text
 {
-    if i ∉ indices(xs) then out else
+    fold (out: Text ≔ out) (i ∈ indices(xs)) {
         let first: Text ≔ line(out, 0, head(c, xs[i], i, "") ++ "; // " ++ labelOf(xs[i]) ++ (if xs[i].opens then ", a transaction" else ""))
-        headsFrom(c, xs, i + 1, if 0 ∈ indices(xs[i].owned) then line(first, 0, head(c, xs[i], i, "own") ++ "; // the same, with arguments to write into") else first)
+        if 0 ∈ indices(xs[i].owned) then line(first, 0, head(c, xs[i], i, "own") ++ "; // the same, with arguments to write into") else first
+    }
 }
 
 // 作った関数の中だけで使う関数の値。渡しておく値も、その関数の変数に置く。

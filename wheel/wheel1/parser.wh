@@ -14,16 +14,18 @@ fn arranged(role: Role, tokens: Seq[lexer.Token]): Parsed
 {
     let start: source.Pos ≔ source.start()
     let nothing: lexer.Token ≔ lexer.Token { kind ≔ lexer.End, spelling ≔ "", start ≔ start, end ≔ 0 }
-    let joined: phrase.Input ≔ phrase.input(joinLines(tokens, []), lastFrom(tokens, 0, nothing))
+    let joined: phrase.Input ≔ phrase.input(joinLines(tokens, []), lastFrom(tokens, nothing))
     let all: phrase.Input ≔ phrase.input(tokens, nothing)
     let bad: ℕ ≔ badDot(all, 0)
     if bad ∈ indices(tokens) then Unexpected("a dot next to its name, or a space after it", tokens[bad])
     else top(role, joined)
 }
 
-fn lastFrom(tokens: Seq[lexer.Token], i: ℕ, last: lexer.Token): lexer.Token
+fn lastFrom(tokens: Seq[lexer.Token], last: lexer.Token): lexer.Token
 {
-    if i ∈ indices(tokens) then lastFrom(tokens, i + 1, tokens[i]) else last
+    fold (last: lexer.Token ≔ last) (i ∈ indices(tokens)) {
+        tokens[i]
+    }
 }
 
 // 選択の点は左の対象に接し、区切りの点の後には空白を置く。違反がなければ End の添字を越える。

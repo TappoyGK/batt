@@ -93,18 +93,18 @@ fn blankRows(rows: Seq[Row], out: Seq[Row]): Seq[Row]
     }
 }
 
-fn isMadeIn(rows: Seq[Row], make: typed.Pattern, i: ℕ): Bool
+fn isMadeIn(rows: Seq[Row], make: typed.Pattern): Bool
 {
-    if i ∉ indices(rows) then false
-    else
+    fold (found: Bool ≔ false) (i ∈ indices(rows)) {
         let xs: Seq[typed.Pattern] ≔ rows[i].patterns
-        if 0 ∈ indices(xs) ∧ withParts(xs[0], []) = make then true else isMadeIn(rows, make, i + 1)
+        if 0 ∈ indices(xs) ∧ withParts(xs[0], []) = make then ret true else found
+    }
 }
 
 // 行に現れない最初の作り方。すべて現れるなら、作り方の数。
-fn unmade(rows: Seq[Row], ms: Seq[Making], i: ℕ): ℕ
+fn unmade(rows: Seq[Row], ms: Seq[Making]): ℕ
 {
-    if i ∈ indices(ms) ∧ isMadeIn(rows, ms[i].make, 0) then unmade(rows, ms, i + 1) else i
+    seqs.position(ms, x ↦ ¬isMadeIn(rows, x.make))
 }
 
 // q に合い、どの行にも合わない値の形。なければ none。
@@ -113,25 +113,28 @@ fn left(c: Context, rows: Seq[Row], q: Seq[typed.Pattern], types: Seq[names.Term
     if 0 ∉ indices(q) ∨ 0 ∉ indices(types) then if 0 ∈ indices(rows) then none else []
     else
         let ms: Seq[Making] ≔ makings(c, types[0])
-        let k: ℕ ≔ unmade(rows, ms, 0)
-        if ¬isBlank(q[0]) then leftMade(c, rows, q, types, ms, 0, withParts(q[0], []))
-        else if 0 ∈ indices(ms) ∧ k ∉ indices(ms) then leftMade(c, rows, q, types, ms, 0, typed.Anything)
+        let k: ℕ ≔ unmade(rows, ms)
+        if ¬isBlank(q[0]) then leftMade(c, rows, q, types, ms, withParts(q[0], []))
+        else if 0 ∈ indices(ms) ∧ k ∉ indices(ms) then leftMade(c, rows, q, types, ms, typed.Anything)
         else
-            let xs: Seq[typed.Pattern] ≔ left(c, blankRows(rows, []), dropping(q, 1), rest(types, 1, []))?
+            let xs: Seq[typed.Pattern] ≔ left(c, blankRows(rows, []), dropping(q, 1), rest(types, 1))?
             [if k ∈ indices(ms) then withParts(ms[k].make, blanks(ms[k].types)) else typed.Anything] ++ xs
 }
 
 // 作り方ごとに調べる。make が Anything でなければ、その作り方だけを調べる。
-fn leftMade(c: Context, rows: Seq[Row], q: Seq[typed.Pattern], types: Seq[names.Term], ms: Seq[Making], i: ℕ, make: typed.Pattern): Seq[typed.Pattern] or none
+fn leftMade(c: Context, rows: Seq[Row], q: Seq[typed.Pattern], types: Seq[names.Term], ms: Seq[Making], make: typed.Pattern): Seq[typed.Pattern] or none
 {
-    if i ∉ indices(ms) ∨ 0 ∉ indices(q) then none
-    else if make ≠ typed.Anything ∧ make ≠ ms[i].make then leftMade(c, rows, q, types, ms, i + 1, make)
-    else
-        let n: ℕ ≔ ∑(k ∈ indices(ms[i].types)) 1
-        let inner: Seq[typed.Pattern] ≔ if isBlank(q[0]) then blanks(ms[i].types) else partsIn(q[0])
-        if let xs: Seq[typed.Pattern] ≔ left(c, rowsAs(rows, ms[i], []), inner ++ dropping(q, 1), ms[i].types ++ rest(types, 1, [])) then
-            [withParts(ms[i].make, taking(xs, n))] ++ dropping(xs, n)
-        else leftMade(c, rows, q, types, ms, i + 1, make)
+    let _: ℕ ≔ fold (passed: ℕ ≔ 0) (i ∈ indices(ms)) {
+        if 0 ∉ indices(q) then ret none
+        else if make ≠ typed.Anything ∧ make ≠ ms[i].make then passed + 1
+        else
+            let n: ℕ ≔ ∑(k ∈ indices(ms[i].types)) 1
+            let inner: Seq[typed.Pattern] ≔ if isBlank(q[0]) then blanks(ms[i].types) else partsIn(q[0])
+            if let xs: Seq[typed.Pattern] ≔ left(c, rowsAs(rows, ms[i], []), inner ++ dropping(q, 1), ms[i].types ++ rest(types, 1)) then
+                ret [withParts(ms[i].make, taking(xs, n))] ++ dropping(xs, n)
+            else passed + 1
+    }
+    none
 }
 
 fn rowsOf(ps: Seq[typed.Pattern]): Seq[Row]
@@ -161,9 +164,9 @@ fn released(p: typed.Pattern): typed.Pattern
 fn patternText(p: typed.Pattern): Text
 {
     match p {
-        typed.OfCase(_, _, name, xs) ↦ if areBlank(xs) then name else name ++ "(" ++ patternTexts(xs, 0, "") ++ ")"
+        typed.OfCase(_, _, name, xs) ↦ if areBlank(xs) then name else name ++ "(" ++ patternTexts(xs, "") ++ ")"
         typed.OfCode(_) ↦ "Code"
-        typed.OfTuple(xs) ↦ "(" ++ patternTexts(xs, 0, "") ++ ")"
+        typed.OfTuple(xs) ↦ "(" ++ patternTexts(xs, "") ++ ")"
         _ ↦ "_"
     }
 }
@@ -171,34 +174,38 @@ fn patternText(p: typed.Pattern): Text
 fn areBlank(xs: Seq[typed.Pattern]): Bool
 ≔ ∀i ∈ indices(xs). isBlank(xs[i])
 
-fn patternTexts(xs: Seq[typed.Pattern], i: ℕ, out: Text): Text
+fn patternTexts(xs: Seq[typed.Pattern], out: Text): Text
 {
-    if i ∉ indices(xs) then out else patternTexts(xs, i + 1, out ++ (if i = 0 then "" else ", ") ++ patternText(xs[i]))
+    fold (out: Text ≔ out) (i ∈ indices(xs)) {
+        out ++ (if i = 0 then "" else ", ") ++ patternText(xs[i])
+    }
 }
 
-fn sameLength(xs: Seq[tree.Tree], ys: Seq[names.Term], i: ℕ): Bool
+fn sameLength(xs: Seq[tree.Tree], ys: Seq[names.Term]): Bool
 {
-    if i ∉ indices(xs) then i ∉ indices(ys)
-    else if i ∉ indices(ys) then false
-    else sameLength(xs, ys, i + 1)
+    let passed: ℕ ≔ fold (passed: ℕ ≔ 0) (i ∈ indices(xs)) {
+        if i ∉ indices(ys) then ret false
+        else passed + 1
+    }
+    passed ∉ indices(ys)
 }
 
 fn cases(c: Context, at: source.Pos, subject: tree.Tree, arms: Seq[tree.Tree], l: Locals, st: State, want: names.Term, omit: Bool): Step
 {
     let One(x, more) ≔ value(c, subject, l, isolated(st))?
     let Finished(y) ≔ finish(c, x, more)?
-    armsFrom(c, at, y, arms, 0, l, restored(st, more), want, omit, [], [])
+    armsFrom(c, at, y, arms, l, restored(st, more), want, omit, [], [])
 }
 
-fn armsFrom(c: Context, at: source.Pos, x: typed.Expr, arms: Seq[tree.Tree], i: ℕ, l: Locals, st: State, want: names.Term, omit: Bool, patterns: Seq[typed.Pattern], out: Seq[typed.Expr]): Step
+fn armsFrom(c: Context, at: source.Pos, x: typed.Expr, arms: Seq[tree.Tree], l: Locals, st: State, want: names.Term, omit: Bool, patterns: Seq[typed.Pattern], out: Seq[typed.Expr]): Step
 {
-    if i ∉ indices(arms) then
-        if let p: typed.Pattern ≔ uncovered(c, patterns, x.ty) then wrong(c, names.LeavesOut, patternText(p), at)
-        else One(branching(at, typed.MatchOf(patterns), want, [x] ++ out, anyAbsent(out)), st)
-    else
+    let (st: State, patterns: Seq[typed.Pattern], out: Seq[typed.Expr]) ≔ fold (st: State ≔ st, patterns: Seq[typed.Pattern] ≔ patterns, out: Seq[typed.Expr] ≔ out) (i ∈ indices(arms)) {
         let Taken(p, local) ≔ arm(c, arms[i], x.ty, writtenOf(c, l, x), l, patterns)?
         let One(y, more) ≔ body(c, armBody(arms[i]), local, st, want, omit)?
-        armsFrom(c, at, x, arms, i + 1, l, more, want, omit, patterns ++ [p], out ++ [y])
+        (more, patterns ++ [p], out ++ [y])
+    }
+    if let p: typed.Pattern ≔ uncovered(c, patterns, x.ty) then wrong(c, names.LeavesOut, patternText(p), at)
+        else One(branching(at, typed.MatchOf(patterns), want, [x] ++ out, anyAbsent(out)), st)
 }
 
 fn anyAbsent(xs: Seq[typed.Expr]): Bool
