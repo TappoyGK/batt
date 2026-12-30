@@ -250,7 +250,7 @@ fn expecting(c: Context, st: State, x: typed.Expr, want: Seq[names.Term]): State
     }
 }
 
-// 型引数に当たる型を、ほかの実引数に宣言した型から集める。分からなければ型引数のまま。
+// 型引数に当たる型を、ほかの実引数に宣言した型から集める。分からなければ Untyped。
 fn declaredArguments(c: Context, d: pairing.Declared, xs: Seq[typed.Expr], l: Locals): Seq[names.Term]
 {
     // x の中の型引数 k と同じ場所にある、y の中の型
@@ -272,7 +272,7 @@ fn declaredArguments(c: Context, d: pairing.Declared, xs: Seq[typed.Expr], l: Lo
         let (t: names.Term, x: typed.Expr) ≔ z
         standing(k, t, unaliased(c, writtenOf(c, l, x)))
     )
-    [declaredAs(k) or names.Generic(k) | k ∈ indices(d.signature.generics)]
+    [declaredAs(k) or names.Untyped | k ∈ indices(d.signature.generics)]
 }
 
 fn refilled(c: Context, d: pairing.Declared, args: Seq[tree.Tree], xs: Seq[typed.Expr], l: Locals, st: State, out: Seq[typed.Expr]): Step
@@ -281,7 +281,7 @@ fn refilled(c: Context, d: pairing.Declared, args: Seq[tree.Tree], xs: Seq[typed
     {
         if i ∉ indices(xs) ∨ i ∉ indices(args) then Many(out, st)
         else
-            let One(x, more) ≔ (if xs[i].kind = typed.Deferred then given(awaiting(c, solve.instantiate(typeAt(d.signature.values, i), declaredArguments(c, d, xs, l))), args[i], l, st, known(st, xs[i].ty), false) else One(xs[i], st))?
+            let One(x, more) ≔ (if isReceivedAgain(xs[i]) then given(awaiting(c, solve.instantiate(typeAt(d.signature.values, i), declaredArguments(c, d, xs, l))), args[i], l, st, known(st, xs[i].ty), false) else One(xs[i], st))?
             if i ∉ indices(d.signature.values) then go(i + 1, more, out ++ [x])
             else if ¬setsLimit(d.signature.values[i]) then
                 let t: names.Term ≔ if 0 ∈ indices(d.signature.generics) then writtenOf(c, l, x) else names.Untyped
@@ -292,6 +292,14 @@ fn refilled(c: Context, d: pairing.Declared, args: Seq[tree.Tree], xs: Seq[typed
                 go(i + 1, more, out ++ [expr(x.at, typed.Limited(limit), x.ty, [x])])
     }
     go(0, st, out)
+}
+
+// 受け取る型が決まってから調べ直す実引数。型引数のある関数の名前も、受け取る型から型引数を決め直す。
+fn isReceivedAgain(x: typed.Expr): Bool
+≔ match x.kind {
+    typed.Deferred ↦ true
+    typed.FunctionOf(_) ↦ true
+    _ ↦ false
 }
 
 // 仮引数の関数型の作用の上限が、変数であること
@@ -323,6 +331,7 @@ fn limitOfValue(c: Context, l: Locals, x: typed.Expr): Step
     match x.kind {
         typed.FunctionOf(target) ↦ Limits(declaredLimit(c.linked, target))
         typed.Lambda(needs) ↦ Limits(needs)
+        typed.Written(_) ↦ if 0 ∈ indices(x.parts) then limitOfValue(c, l, x.parts[0]) else Limits([])
         _ ↦
             let t: names.Term ≔ calledAs(c, l, x)
             if isNode(t, "fn") then Limits(placed(limitIn(t), baseOf(x), []))
@@ -415,7 +424,7 @@ fn returnedWith(c: Context, l: Locals, target: names.Place, xs: Seq[typed.Expr])
     else
         let args: Seq[names.Term] ≔ declaredArguments(c, r.about, xs, l)
         let returned: names.Term ≔ present(r.about.signature.returned[0])
-        let open: Bool ≔ ∃i ∈ indices(args). args[i] = names.Generic(i) ∧ mentions(returned, i)
+        let open: Bool ≔ ∃i ∈ indices(args). args[i] = names.Untyped ∧ mentions(returned, i)
         let t: names.Term ≔ solve.instantiate(returned, args)
         if ¬open ∧ holdsArrow(t) then t else none
 }
@@ -452,9 +461,20 @@ fn isInput(t: names.Term): Bool
 
 fn unaliased(c: Context, t: names.Term): names.Term
 {
-    if ¬isDeclared(t) then t
-    else if let x: names.Term ≔ shape.definitionOf(c.linked.definitions, moduleOf(t), nameOf(t), "", scope.Alias) then unaliased(c, x)
-    else t
+    if let x: names.Term ≔ shape.definitionOf(c.linked.definitions, moduleOf(t), nameOf(t), "", scope.Alias) then
+        let own: names.Term ≔ unaliased(c, solve.instantiate(x, argsOf(t)))
+        functionWithin(c, own) or own
+    else functionWithin(c, t) or t
+}
+
+// 関数型の部分型なら、その関数型
+fn functionWithin(c: Context, t: names.Term): names.Term or none
+{
+    let xs: Seq[names.Term] ≔ shape.partsOf(t)
+    if ¬isNode(t, "subset") ∨ 0 ∉ indices(xs) then none
+    else
+        let base: names.Term ≔ unaliased(c, xs[0])
+        if isNode(base, "fn") then base else none
 }
 
 fn bindingType(xs: Seq[scope.Binding], k: ℕ): names.Term or none
@@ -506,6 +526,7 @@ fn chosenAmong(x: typed.Expr): Seq[names.Place]
 {
     match x.kind {
         typed.FunctionOf(target) ↦ [target]
+        typed.Written(_) ↦ if 0 ∈ indices(x.parts) then chosenAmong(x.parts[0]) else []
         typed.IndexOf ↦
             if 0 ∉ indices(x.parts) then []
             else match x.parts[0].kind {

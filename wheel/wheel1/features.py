@@ -292,6 +292,15 @@ FEATURES = [
         f("n: ℤ", "ℤ", "n",want="reject",types="record W {\n    k: ℤ\n    a ≔ ¬b\n    b ≔ ¬a\n}\n"),
         f("n: ℤ", "W[ℤ]", "W { a ≔ n }", ("1", "ret W { a ≔ 1, b ≔ [1], c ≔ true }"),types="record W[T] {\n    a: T\n    b ≔ [a]\n    c ≔ 0 ∈ indices(b)\n}\n"),
         f("n: ℤ", "ℤ", "{\n    let w: W ≔ W { a ≔ n }\n    w.b\n}", ("1", "ret 2"),types="record W {\n    a: ℤ\n    b ≔ g(a)\n}\n",public="fn g(n: ℤ): ℤ\n    failed ⇔ false\nproof q(n: ℤ)\n    post g(n)↓\n",more="impl fn g(n: ℤ): ℤ ≔ n + 1\nimpl proof q(n: ℤ) {\n    assert n = n\n}\n")]),
+    ("03§4", "関数型の部分型", [
+        f("n: ℕ", "ℕ", "h(x ↦ x + 1, n) + h(id, n)", ("4", "ret 9"), types="type G ≔ {g ∈ (fn(x: ℕ): ℕ) | true}\ntype H[T] ≔ {g ∈ (fn(x: T): T) | true}\n", more="fn h(g: G, n: ℕ): ℕ ≔ g(n)\nfn id[T](x: T): T ≔ x\n"),
+        f("n: ℕ", "ℕ", "h((x ↦ x + 1), n)", ("4", "ret 5"), types="type G ≔ {g ∈ (fn(x: ℕ): ℕ) | true}\ntype H[T] ≔ {g ∈ (fn(x: T): T) | true}\n", more="fn h[T](g: H[T], n: T): T ≔ g(n)\n"),
+        f("n: ℕ", "ℕ", "{\n    let gs: Seq[G] ≔ [add(n), x ↦ x]\n    ∑(i ∈ indices(gs)) gs[i](n)\n}", ("4", "ret 12"), types="type G ≔ {g ∈ (fn(x: ℕ): ℕ) | true}\ntype H[T] ≔ {g ∈ (fn(x: T): T) | true}\n", more="fn add(k: ℕ): G ≔ x ↦ x + k\n"),
+        f("n: ℕ", "ℕ", "h(x ↦ x, n)", types="type G ≔ {g ∈ (fn(x: ℕ): ℕ\n        post result > x) | true}\n", more="fn h(g: G, n: ℕ): ℕ ≔ g(n)\n", want="reject")]),
+    ("03§4", "型引数のある関数を、宣言した関数型の値にする", [
+        f("n: ℕ", "ℕ", "{\n    let g: fn(x: ℕ): ℕ ≔ if n > 2 then id else add\n    g(n)\n}", ("4", "ret 4"), ("1", "ret 2"), more="fn id[T](x: T): T ≔ x\nfn add(x: ℕ): ℕ ≔ x + 1\n"),
+        f("n: ℕ", "ℕ", "ap(id, n)", ("4", "ret 4"), more="fn id[T](x: T): T ≔ x\nfn ap[T](g: fn(x: T): T, n: T): T ≔ g(n)\n"),
+        f("n: ℕ", "ℕ", "{\n    let s: Set[ℕ] ≔ {n, 1}\n    let g: fn(x: s): s ≔ id\n    g(n)\n}", ("4", "ret 4"), more="fn id[T](x: T): T ≔ x\n")]),
     ("03§5", "枝で選ぶ計算項目の型", [
         f("n: ℕ", "ℕ", "{\n    let w: W ≔ W { t ≔ A(n) }\n    w.d\n}", ("4", "ret 4"), types="type T ≔ A(ℕ) | B\nrecord W {\n    t: T\n    d ≔ match t {\n        A(n) ↦ n\n        B ↦ 0\n    }\n}\n"),
         f("n: ℕ", "ℕ", "{\n    let w: W ≔ W { n ≔ n }\n    w.d\n}", ("4", "ret 25"), types="record W {\n    n: ℕ\n    d ≔ if n > 3 then\n            let k: ℕ ≔ n + 1\n            k × k\n        else 0\n}\n"),

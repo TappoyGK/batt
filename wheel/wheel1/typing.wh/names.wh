@@ -254,7 +254,7 @@ fn conditionsIn(c: Context, x: tree.Tree, l: Locals, out: Seq[typed.Promise]): S
             let Conditions(more) ≔ conditionsIn(c, base, l, out)?
             let Shape(t) ≔ resolved(c, scope.term(c.within, base, l.env, names.TypeName))?
             let Shape(s) ≔ shapeOf(c, l, t, name.start)?
-            let Finished(z) ≔ truth(c, y, introduce(l, name.spelling, [s], []))?
+            let Finished(z) ≔ truth(c, y, introduce(l, name.spelling, [s], declaredFunction(s, t)))?
             let Shape(whole) ≔ resolved(c, scope.term(c.within, x, l.env, names.TypeName))?
             Conditions(more ++ [promised(c, whole, l, [typed.Clause { at ≔ name.start, kind ≔ "∈", condition ≔ z }], [])])
         tree.Apply(_, xs) ↦ conditionsFrom(c, xs, l, out)

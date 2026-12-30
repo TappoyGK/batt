@@ -254,10 +254,9 @@ fn expr(at: source.Pos, kind: typed.Kind, ty: names.Term, parts: Seq[typed.Expr]
     pre typed.isFormed(kind, parts)
 ≔ typed.Expr { at ≔ at, kind ≔ kind, ty ≔ ty, absent ≔ false, parts ≔ parts, evidence ≔ [] }
 
-// 名前で選んだ関数の値
-fn functionNamed(c: Context, x: typed.Expr, target: names.Place, p: Path): Step
+// 名前で選んだ関数の値。groups は、受け取る関数型の部分
+fn functionNamed(c: Context, x: typed.Expr, target: names.Place, groups: Seq[names.Term], p: Path): Step
 {
-    let groups: Seq[names.Term] ≔ shape.partsOf(x.ty)
     if 2 ∉ indices(groups) then unsupported(c, "a function as a value here", x.at)
     else if let r: pairing.Routine ≔ linkedAt(c.whole, target) then
         let open: Bool ≔ 0 ∈ indices(r.about.signature.generics)

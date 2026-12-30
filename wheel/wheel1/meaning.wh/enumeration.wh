@@ -291,20 +291,18 @@ fn answerOf(whole: typing.Program, r: typing.Routine): Step
     let ty: names.Term ≔ shapeOf(c, dependableOne(c.definitions, writtenIn(c.routine.returns), held ++ dependable(c.definitions, s.values, held)))
     let truth: names.Term ≔ names.Word("Bool")
     let n: ℕ ≔ countTerms(s.values)
-    if 0 ∈ indices(s.generics) then unsupported(c, "a search with an operation that has type parameters", r.about.at.at)
-    else
-        let Opened(inputs, p0) ≔ inputsFrom(c, s.values, [], 0, reserved(begin(), s.values ++ [truth, truth, ty]), receivers(s.effects))?
-        let inner: Context ≔ c with { locals ≔ inputs, routine ≔ c.routine with {
-            contract ≔ Contract { file ≔ r.about.at.file, clauses ≔ r.clauses, backing ≔ [], states ≔ [] }, inputs ≔ inputs, since ≔ p0.known.count
-        } }
-        let Next(p1) ≔ assumePremises(inner, p0)?
-        let One(all, p6) ≔ answerTested(inner, ty, inputs, n + 1, p1)?
-        let last: Path ≔ does(numbered(p6), code.Make(code.Slot { id ≔ p6.numbers + 1, ty ≔ truth }, code.Truth(false), [all.term]))
-        Functions([code.Function {
-            module ≔ r.about.module, name ≔ r.about.name, at ≔ r.about.at, public ≔ [], args ≔ answering(), entities ≔ [], inner ≔ false, opens ≔ false
-            params ≔ slots(afterReceivers(inputs, s.effects, [])) ++ [code.Slot { id ≔ n + 1, ty ≔ truth }, code.Slot { id ≔ n + 2, ty ≔ truth }, code.Slot { id ≔ n + 3, ty ≔ ty }]
-            returns ≔ truth, accepts ≔ [], known ≔ [], body ≔ code.Block { steps ≔ last.steps, end ≔ code.Return(last.numbers) }, owned ≔ [], outset ≔ []
-        }] ++ last.lifted, [], [], last.wanted, [], [])
+    let Opened(inputs, p0) ≔ inputsFrom(c, s.values, [], 0, reserved(begin(), s.values ++ [truth, truth, ty]), receivers(s.effects))?
+    let inner: Context ≔ c with { locals ≔ inputs, routine ≔ c.routine with {
+        contract ≔ Contract { file ≔ r.about.at.file, clauses ≔ r.clauses, backing ≔ [], states ≔ [] }, inputs ≔ inputs, since ≔ p0.known.count
+    } }
+    let Next(p1) ≔ assumePremises(inner, p0)?
+    let One(all, p6) ≔ answerTested(inner, ty, inputs, n + 1, p1)?
+    let last: Path ≔ does(numbered(p6), code.Make(code.Slot { id ≔ p6.numbers + 1, ty ≔ truth }, code.Truth(false), [all.term]))
+    Functions([code.Function {
+        module ≔ r.about.module, name ≔ r.about.name, at ≔ r.about.at, public ≔ [], args ≔ answering(), entities ≔ [], inner ≔ false, opens ≔ false
+        params ≔ slots(afterReceivers(inputs, s.effects, [])) ++ [code.Slot { id ≔ n + 1, ty ≔ truth }, code.Slot { id ≔ n + 2, ty ≔ truth }, code.Slot { id ≔ n + 3, ty ≔ ty }]
+        returns ≔ truth, accepts ≔ [], known ≔ [], body ≔ code.Block { steps ≔ last.steps, end ≔ code.Return(last.numbers) }, owned ≔ [], outset ≔ []
+    }] ++ last.lifted, [], [], last.wanted, [], [])
 }
 
 // 出口が型と契約に合うか。first 番から順に、異常かどうか、値があるか、値の変数がある。

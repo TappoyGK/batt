@@ -13,7 +13,7 @@ python3 -B wheel/wheel1/check_features.py tmp/wheel/wheel --write    # 表を書
 - 表の後には、処理系が未対応と答える理由のうち、例が触れていないものを並べる。推論で示せないだけのものと、通常は出ないものを含む。
 
 <!-- ここから check_features.py が書く -->
-規則 136 件のうち、通らない例がある未完成の規則は 0 件。残る 136 件は置いた例が通るだけで、完成とは限らない。例は 485 個のうち 485 個が通る。
+規則 138 件のうち、通らない例がある未完成の規則は 0 件。残る 138 件は置いた例が通るだけで、完成とは限らない。例は 492 個のうち 492 個が通る。
 
 | 仕様 | 規則 | 状態 | 通る例 | 足りないもの |
 | --- | --- | --- | --- | --- |
@@ -44,6 +44,8 @@ python3 -B wheel/wheel1/check_features.py tmp/wheel/wheel --write    # 表を書
 | [03§5](../design/spec/03-declarations.md) | 直和型、再帰する直和型 | 例は通る | 1/1 |  |
 | [03§5](../design/spec/03-declarations.md) | 型引数を持つデータ | 例は通る | 5/5 |  |
 | [03§5](../design/spec/03-declarations.md) | レコードの計算で決まる項目 | 例は通る | 7/7 |  |
+| [03§4](../design/spec/03-declarations.md) | 関数型の部分型 | 例は通る | 4/4 |  |
+| [03§4](../design/spec/03-declarations.md) | 型引数のある関数を、宣言した関数型の値にする | 例は通る | 3/3 |  |
 | [03§5](../design/spec/03-declarations.md) | 枝で選ぶ計算項目の型 | 例は通る | 4/4 |  |
 | [03§5](../design/spec/03-declarations.md) | 依存する項目を持つレコードの型引数を狭める | 例は通る | 2/2 |  |
 | [03§5](../design/spec/03-declarations.md) | 計算で決まる項目を型に使う | 例は通る | 2/2 |  |
@@ -154,7 +156,7 @@ python3 -B wheel/wheel1/check_features.py tmp/wheel/wheel --write    # 表を書
 | [10§3](../design/spec/10-tests.md) | 作用を持つ関数の探索 | 例は通る | 1/1 |  |
 | [10§3](../design/spec/10-tests.md) | 個体を受け取る関数の探索 | 例は通る | 2/2 |  |
 
-例が触れていない未対応の理由は 65 種類ある。
+例が触れていない未対応の理由は 64 種類ある。
 
 - `) ++ `
 - `? in a call in a proof`
@@ -186,7 +188,6 @@ python3 -B wheel/wheel1/check_features.py tmp/wheel/wheel --write    # 表を書
 - `a proof used without determining a type parameter`
 - `a proof without steps`
 - `a search of a function that calls one whose body is not given`
-- `a search with an operation that has type parameters`
 - `calling this function`
 - `comparing this pre with the conclusion of a proof`
 - `created`
