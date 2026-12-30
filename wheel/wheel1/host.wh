@@ -6,6 +6,7 @@ use names
 use package
 use pairing
 use plan
+use reach
 use renewal
 use report
 use seqs
@@ -27,16 +28,28 @@ impl fn report(paths: Seq[source.Byte], contents: Seq[Seq[source.Byte]], roots: 
 
 impl fn again(paths: Seq[source.Byte], contents: Seq[Seq[source.Byte]], lastPaths: Seq[source.Byte], lastContents: Seq[Seq[source.Byte]], lastOut: Seq[source.Byte]): Answer or none {
     let files: Seq[package.File] ≔ filesOf(paths, contents)?
-    let old: Seq[package.File] ≔ filesOf(lastPaths, lastContents)?
-    let out: Text ≔ match source.decode(lastOut) {
-        source.Valid(s) ↦ s
-        source.Broken(_) ↦ ret none
-    }
-    match renewal.check(renewal.Version { files ≔ old, out ≔ out }, files) {
+    let old: renewal.Version ≔ versionOf(lastPaths, lastContents, lastOut)?
+    match renewal.check(old, files) {
         renewal.Accepted(s) ↦ Answer { status ≔ 0, out ≔ s, err ≔ "" }
         renewal.Stopped(problem) ↦ rejected(files, problem)
     }
 }
+
+// 作った関数が、宣言のない関数を呼んでいる。検査を通ったプログラムでは起きない。
+fn broken(at: names.Place): Answer
+≔ Answer { status ≔ 4, out ≔ "", err ≔ "error: internal: no declaration for the call of " ++ at.file ++ ":" ++ spelling.decimal(at.at.line) ++ "\n" }
+
+fn versionOf(paths: Seq[source.Byte], contents: Seq[Seq[source.Byte]], out: Seq[source.Byte]): renewal.Version or none
+{
+    let files: Seq[package.File] ≔ filesOf(paths, contents)?
+    match source.decode(out) {
+        source.Valid(s) ↦ renewal.Version { files ≔ files, out ≔ s }
+        source.Broken(_) ↦ none
+    }
+}
+
+fn startsWith(s: Text, start: Text): Bool
+≔ ∀i ∈ indices(start). i ∈ indices(s) ∧ s[i] = start[i]
 
 fn rejected(files: Seq[package.File], problem: names.Problem): Answer
 {
@@ -52,6 +65,42 @@ impl fn emit(paths: Seq[source.Byte], contents: Seq[Seq[source.Byte]], roots: Se
         meaning.Unsound(problem) ↦ ret stopped(problem)
     }
     written(emit.program(plan.improve(p).program))
+}
+
+impl fn parts(paths: Seq[source.Byte], contents: Seq[Seq[source.Byte]], lastPaths: Seq[source.Byte], lastContents: Seq[Seq[source.Byte]], lastMarks: Seq[source.Byte]): Parts or none {
+    let files: Seq[package.File] ≔ filesOf(paths, contents)?
+    let old: renewal.Version ≔ versionOf(lastPaths, lastContents, lastMarks)?
+    match renewal.made(old, files) {
+        renewal.Unmade(problem) ↦ Parts { answer ≔ stopped(problem), written ≔ [], kept ≔ [] }
+        renewal.Units(p, units, renewed) ↦
+            let kept: Seq[Text] ≔ seqs.keep(units, u ↦ ¬seqs.any(renewed, x ↦ x = u))
+            let marks: Seq[Text] ≔ seqs.keep(spelling.linesIn(old.out), x ↦ seqs.any(kept, u ↦ startsWith(x, u ++ " ")))
+            let start: Parts ≔ Parts {
+                answer ≔ Answer { status ≔ 0, out ≔ seqs.flat(marks, x ↦ x ++ "\n"), err ≔ "" }
+                written ≔ [Written { name ≔ "_main", text ≔ emit.joint(units) }], kept ≔ seqs.map(kept, u ↦ emit.nameOf(u))
+            }
+            partsFrom(p, renewed, start)
+    }
+}
+
+// some のファイルの C を加える。
+fn partsFrom(p: meaning.Program, some: Seq[Text], start: Parts): Parts
+{
+    let all: reach.Index ≔ reach.indexed(p)
+    fn go(i: ℕ, out: Parts): Parts
+    {
+        if i ∉ indices(some) then out
+        else match reach.cut(p, all, some[i]) {
+            reach.Lost(at) ↦ out with { answer ≔ broken(at) }
+            reach.Part(own) ↦ match emit.part(plan.improve(own).program, some[i]) {
+                emit.Unwritten(problem) ↦ out with { answer ≔ stopped(problem) }
+                emit.Written(text) ↦
+                    let marks: Text ≔ seqs.flat(reach.files(own.functions), x ↦ some[i] ++ " " ++ x ++ "\n")
+                    go(i + 1, out with { answer ≔ out.answer with { out ≔ out.answer.out ++ marks }, written ≔ out.written ++ [Written { name ≔ emit.nameOf(some[i]), text ≔ text }] })
+            }
+        }
+    }
+    go(0, start)
 }
 
 impl fn direct(paths: Seq[source.Byte], contents: Seq[Seq[source.Byte]], roots: Seq[source.Byte]): Answer or none {

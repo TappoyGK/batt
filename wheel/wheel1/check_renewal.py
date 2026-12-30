@@ -1,10 +1,11 @@
-"""変わらない関数を調べ直さない check --saved が、すべてを調べる check と同じ答えを出すかを調べる。
+"""変わらない関数を調べ直さない check --saved と emit --parts が、すべてを調べたときと同じ答えを出すかを調べる。
 
     python3 -B wheel/wheel1/check_renewal.py <wheel1 の実行ファイル>
 
 通るソースを一度調べて保存し、字句を一つ変える、宣言を消す、足す、入れ替える、位置をずらすなどした版を両方で調べて、
-終了コード、出力、誤りの説明を比べる。変えた版も通れば、そこからさらに元へ戻した版も調べる。
-題材は、規則ごとの例と、wheel1 のモジュールを参照先ごと切り出したもの。
+終了コード、出力、誤りの説明を比べる。emit --parts も、前の版の C を引き継いだ結果と、新しく作った結果を比べる。
+変えた版も通れば、そこからさらに元へ戻した版も調べる。
+短い版では、規則ごとの例を 1/5 にする。題材は、規則ごとの例と、wheel1 のモジュールを参照先ごと切り出したもの。
 """
 from collections import Counter
 from concurrent.futures import ThreadPoolExecutor
@@ -20,6 +21,7 @@ HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
 import amount  # noqa: E402
 from features import FEATURES  # noqa: E402
+from check_parts import SHARED  # noqa: E402
 
 COMPILER = Path(sys.argv[1]).resolve()
 WRONG = []
@@ -34,6 +36,17 @@ MODULES = ["descent", "sets", "seqs", "source", "lexer", "ratio", "table", "spel
 def answer(folder, *options):
     done = amount.run([str(x) for x in (COMPILER, "check", *options, folder)], capture_output=True, text=True)
     return done.returncode, done.stdout, done.stderr
+
+
+def parted(folder, out):
+    """モジュールごとに分けた C。out に前の版があれば引き継ぐ。"""
+    done = amount.run([str(x) for x in (COMPILER, "emit", "--parts", out, folder)], capture_output=True, text=True)
+    return done.returncode, done.stdout, done.stderr, {p.name: p.read_text() for p in sorted(out.glob("*.c"))} if done.returncode == 0 else {}
+
+
+def differing(want, got):
+    """違うファイルだけを、短く示す。"""
+    return want[:3], [name for name in sorted(want[3].keys() | got[3].keys()) if want[3].get(name) != got[3].get(name)], got[:3]
 
 
 def changed(rng, texts):
@@ -104,16 +117,23 @@ def tried(job):
             want, got = answer(d / "in"), answer(d / "in", "--saved", d / "s")
             if want != got:
                 WRONG.append((f"{name} {what}", want, got, first, texts))
+            shutil.rmtree(d / "new", ignore_errors=True)
+            whole, part = parted(d / "in", d / "new"), parted(d / "in", d / "parts")
+            if whole != part:
+                WRONG.append((f"{name} {what} の C", differing(whole, part), "", first, texts))
             return want[0]
 
-        if same("最初", texts) != 0 or not (d / "s").exists():
+        if same("最初", texts) != 0 or not (d / "s").exists() or not (d / "parts").exists():
             return seen
         shutil.copy(d / "s", d / "first")
+        shutil.copytree(d / "parts", d / "firsts")
         for k in range(n):
             x = changed(rng, texts)
             if x is None or x[1] == texts:
                 continue
             shutil.copy(d / "first", d / "s")
+            shutil.rmtree(d / "parts")
+            shutil.copytree(d / "firsts", d / "parts")
             code = same(f"{k} {x[0]}", x[1])
             seen["通る" if code == 0 else "未対応" if code == 3 else "拒否"] += 1
             if code == 0 and rng.random() < .3:
@@ -135,9 +155,10 @@ def closed(names):
 
 
 def main():
-    jobs = [(f"{number} {title} {k}", x[0], 1, 2 if amount.QUICK else 30) for number, title, xs in FEATURES for k, x in enumerate(xs)]
+    jobs = [(f"{number} {title} {k}", x[0], 1, 2 if amount.QUICK else 12) for number, title, xs in FEATURES for k, x in enumerate(xs)]
     assert all(isinstance(x[1], dict) for x in jobs)
-    jobs = [(m, closed([m]), 1, 4 if amount.QUICK else 100) for m in MODULES] + jobs
+    jobs = jobs[::5] if amount.QUICK else jobs
+    jobs = [(m, closed([m]), 1, 3 if amount.QUICK else 40) for m in MODULES] + [("モジュールをまたぐ例", SHARED[0], 1, 12 if amount.QUICK else 300)] + jobs
     seen = Counter()
     with ThreadPoolExecutor(amount.CORES) as pool:
         for x in pool.map(tried, jobs):

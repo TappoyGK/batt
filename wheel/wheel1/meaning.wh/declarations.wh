@@ -7,6 +7,7 @@ use package
 use pairing
 use parser
 use ratio
+use reach
 use repetition
 use scope
 use seqs
@@ -109,6 +110,21 @@ fn instancesFrom(whole: typing.Program, grown: Seq[uniform.Spot], i: ℕ, out: S
         else instancesFrom(whole, grown, i + 1, out, checks, kept, wanted)
 }
 
+// 引数と、その値で決まる戻り値の型。前の Path は引数だけを受け取った所、後の Path は型も決めた所
+fn received(c: Context, r: typing.Routine, samples: Seq[Sample]): Step
+{
+    let effects: Seq[names.Term] ≔ r.about.signature.effects
+    let Opened(inputs, p) ≔ inputsFrom(c, r.about.signature.values, samples, 0, reserved(begin(), r.about.signature.values), receivers(effects))?
+    // 借りた取引の、始まりの状態
+    let borrowed: Seq[names.Term] ≔ borrowedIn(effects)
+    let Next(q) ≔ (if 0 ∈ indices(borrowed) ∧ 0 ∈ indices(shape.partsOf(borrowed[0])) then anyState(c, shape.partsOf(borrowed[0])[0], p) else Next(p))?
+    let Typed(returns, last) ≔ settle(c, c.routine.returns, inputs, [], q)?
+    Received(inputs, returns, q, last)
+}
+
+fn borrowedIn(effects: Seq[names.Term]): Seq[names.Term]
+≔ seqs.keep(effects, x ↦ isNode(x, "active") ∧ 0 ∈ indices(shape.partsOf(x)))
+
 // args は、型引数を置き換えた関数ならその型。samples は、反例を探すときの入力。
 fn function(whole: typing.Program, r: typing.Routine, body: typed.Expr, args: Seq[names.Term], samples: Seq[Sample], stopping: Set[names.Place]): Step
 {
@@ -122,13 +138,9 @@ fn function(whole: typing.Program, r: typing.Routine, body: typed.Expr, args: Se
         else []
     let c: Context ≔ nowhere(whole, r.about)
     let effects: Seq[names.Term] ≔ r.about.signature.effects
-    let Opened(inputs, p00) ≔ inputsFrom(c, r.about.signature.values, samples, 0, reserved(begin(), r.about.signature.values), receivers(effects))?
-    // 借りた取引の、始まりの状態
-    let borrowed: Seq[names.Term] ≔ seqs.keep(effects, x ↦ isNode(x, "active") ∧ 0 ∈ indices(shape.partsOf(x)))
-    let Next(p0) ≔ (if 0 ∈ indices(borrowed) ∧ 0 ∈ indices(shape.partsOf(borrowed[0])) then anyState(c, shape.partsOf(borrowed[0])[0], p00) else Next(p00))?
-    let Typed(returns, p) ≔ settle(c, c.routine.returns, inputs, [], p0)?
+    let Received(inputs, returns, p0, p) ≔ received(c, r, samples)?
     let inner: Context ≔ Context {
-        whole ≔ whole, file ≔ c.file, plain ≔ false, locals ≔ inputs, ended ≔ [], session ≔ [], owners ≔ [], within ≔ 0 ∈ indices(borrowed) ∨ seqs.any(args, t ↦ t = walk.joined()), mended ≔ false, folding ≔ [], turning ≔ false, goal ≔ [], sampled ≔ 0 ∈ indices(samples), depth ≔ 0, open ≔ [], awaited ≔ [], counted ≔ false, folded ≔ false, leaning ≔ ∅, nests ≔ [], mode ≔ Running
+        whole ≔ whole, file ≔ c.file, plain ≔ false, locals ≔ inputs, ended ≔ [], session ≔ [], owners ≔ [], within ≔ 0 ∈ indices(borrowedIn(effects)) ∨ seqs.any(args, t ↦ t = walk.joined()), mended ≔ false, folding ≔ [], turning ≔ false, goal ≔ [], sampled ≔ 0 ∈ indices(samples), depth ≔ 0, open ≔ [], awaited ≔ [], counted ≔ false, folded ≔ false, leaning ≔ ∅, nests ≔ [], mode ≔ Running
         routine ≔ Routine {
             about ≔ r.about, own ≔ own, contract ≔ Contract { file ≔ own.file, clauses ≔ clauses, backing ≔ [], states ≔ valuesOf(p0.standing) }, inputs ≔ inputs
             returns ≔ returns, optional ≔ c.routine.optional, args ≔ args, since ≔ p.known.count, traces ≔ traces, stopping ≔ stopping
@@ -142,7 +154,7 @@ fn function(whole: typing.Program, r: typing.Routine, body: typed.Expr, args: Se
     let accepted: Step ≔ if (0 ∈ indices(public) ∧ 0 ∉ indices(args)) ∨ isOpenIn(whole.sought, r.about.at)
         then acceptedAll(inner, acceptsFrom(inner, types, afterReceivers(inputs, effects, []), code.Truth(true), p)) else Checked([])
     Functions([code.Function {
-        module ≔ r.about.module, name ≔ r.about.name, at ≔ r.about.at, public ≔ public, args ≔ args, entities ≔ effects, opens ≔ false
+        module ≔ r.about.module, name ≔ r.about.name, at ≔ r.about.at, public ≔ public, args ≔ args, entities ≔ effects, inner ≔ false, opens ≔ false
         params ≔ slots(afterReceivers(inputs, effects, [])), returns ≔ shapeAmong(c, inputs, writtenIn(returns))
         accepts ≔ acceptsOf(accepted)
         known ≔ if 0 ∈ indices(effects) then q.claimed else claimsOf(claimsFrom(inner, types, inputs, [], p)) ++ q.claimed, body ≔ b, owned ≔ [], outset ≔ []
@@ -688,7 +700,7 @@ fn testing(): names.Place
 fn subsets(whole: typing.Program, recursions: Seq[repetition.Judgement]): Meaning
 {
     let empty: Program ≔ Program {
-        definitions ≔ whole.linked.definitions, functions ≔ [], subsets ≔ [], derived ≔ [], checks ≔ [], kept ≔ [], proofs ≔ [], outside ≔ [], births ≔ []
+        definitions ≔ whole.linked.definitions, functions ≔ [], heads ≔ [], subsets ≔ [], derived ≔ [], checks ≔ [], kept ≔ [], proofs ≔ [], outside ≔ [], births ≔ []
         boundary ≔ boundaryFrom(whole.linked, whole.linked.routines, []), hidden ≔ hiddenFrom(whole.linked.shared), resources ≔ if 0 ∈ indices(whole.linked.scopes) then resourcesFrom(whole.linked.scopes[0].whole.symbols) else []
         entities ≔ if 0 ∈ indices(whole.linked.scopes) then entitiesFrom(whole.linked.definitions, whole.linked.scopes[0].whole.symbols) else []
         endless ≔ [], recursions ≔ recursions
@@ -733,7 +745,7 @@ fn functions(whole: typing.Program, c: Context, empty: Program): Step
     let bridge: uniform.Bridge ≔ bridgeOf(c, grown)
     let Checked(proofs) ≔ proofsFrom(whole, [], [])?
     Assembled(Program {
-        definitions ≔ empty.definitions, functions ≔ uniform.bridged(bridge, withoutTwins(whole, all.functions))
+        definitions ≔ empty.definitions, functions ≔ uniform.bridged(bridge, withoutTwins(whole, all.functions)), heads ≔ []
         subsets ≔ seqs.map(all.subsets, x ↦ x with { condition ≔ uniform.bridgedSide(bridge, x.condition) })
         derived ≔ seqs.map(all.derived, x ↦ x with { value ≔ uniform.bridgedSide(bridge, x.value) }), checks ≔ checks, kept ≔ kept
         proofs ≔ proofs, outside ≔ outsideFrom(whole.routines, []), births ≔ birthsFrom(whole.routines, []), boundary ≔ empty.boundary, hidden ≔ empty.hidden, resources ≔ empty.resources, entities ≔ empty.entities
@@ -791,9 +803,27 @@ impl fn renewed(files: Seq[package.File], part: typing.Renewal): Renewed {
         typing.Whole(whole) ↦
             let x: repetition.Recovered ≔ repetition.recovered(whole)
             match subsets(x.program, x.judgements) {
-                Sound(p) ↦ Partly(p, seqs.map(whole.linked.routines, r ↦ r.about.at), whole.places.supplies)
+                Sound(p) ↦ Partly(p with { heads ≔ headsFrom(x.program, reach.absent(p)) }, seqs.map(whole.linked.routines, r ↦ r.about.at), whole.places.supplies)
                 Unsound(problem) ↦ Failed(problem)
             }
+    }
+}
+
+// 宣言だけから作る見出し。引数と戻り値の型は、本体を調べて作る関数と同じになる。
+fn headsFrom(whole: typing.Program, xs: Seq[names.Place]): Seq[code.Function]
+≔ seqs.flat(xs, at ↦ if let f: code.Function ≔ headAt(whole, at) then [f] else [])
+
+fn headAt(whole: typing.Program, at: names.Place): code.Function or none
+{
+    let r: typing.Routine ≔ routineAt(whole, if at ∈ dom(whole.places.supplies) then whole.places.supplies[at] else at)?
+    let c: Context ≔ nowhere(whole, r.about)
+    match received(c, r, []) {
+        Received(inputs, returns, _, _) ↦ code.Function {
+            module ≔ r.about.module, name ≔ r.about.name, at ≔ r.about.at, public ≔ publicOf(whole, r.about.at), args ≔ [], entities ≔ r.about.signature.effects, inner ≔ false, opens ≔ false
+            params ≔ slots(afterReceivers(inputs, r.about.signature.effects, [])), returns ≔ shapeAmong(c, inputs, writtenIn(returns)), accepts ≔ [], known ≔ []
+            body ≔ code.Block { steps ≔ [], end ≔ code.Return(0) }, owned ≔ [], outset ≔ []
+        }
+        _ ↦ none
     }
 }
 

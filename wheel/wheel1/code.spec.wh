@@ -147,6 +147,8 @@ record Function {
     public: Seq[names.Place]
     args: Seq[names.Term]
     entities: Seq[names.Term]
+    // 本体の中で作った関数か。囲む関数からだけ使う
+    inner: Bool
     // 取引の本体か。C では、本体の前に開始し、出口に従って確定か取り消しをする関数で包む。実体は開始前のもの一つ
     opens: Bool
     params: Seq[Slot]

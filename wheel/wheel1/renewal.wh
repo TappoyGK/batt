@@ -2,6 +2,7 @@ use lexer
 use meaning
 use names
 use package
+use reach
 use report
 use seqs
 use source
@@ -79,20 +80,71 @@ fn renewed(last: Version, files: Seq[package.File], now: Seq[Cut]): Checked or n
     let old: Seq[Cut] ≔ plainly(last.files)?
     let x: Change ≔ changeOf(old, now)?
     let parts: Seq[Part] ≔ partsOf(now)
-    let some: typing.Renewal ≔ renewalOf(parts, x.touched, x.faces, false)
+    let some: typing.Renewal ≔ scopeOf(parts, x.touched, x.faces, false).renewal
     match meaning.renewed(files, some) {
         meaning.Failed(problem) ↦ Stopped(problem)
         meaning.Partly(p, order, supplies) ↦
-            let at: Placing ≔ Placing { parts ≔ parts, supplies ≔ supplies, settled ≔ some.settled }
+            let at: Placing ≔ Placing { parts ≔ parts, writers ≔ writersOf(parts), supplies ≔ supplies, settled ≔ some.settled }
             let out: Text ≔ joinedLines(last.out, partsOf(old), report.accepted(p), at, order)?
             Accepted(out)
     }
 }
 
+impl fn made(old: Version, files: Seq[package.File]): Made {
+    if let now: Seq[Cut] ≔ plainly(files) then
+        let units: Seq[Text] ≔ unitsOf(partsOf(now))
+        // 使う関数が範囲から漏れていれば、すべてを作り直す。
+        remade(old, files, now, units) or (match meaning.renewed(files, scopeOf(partsOf(now), [], nothing(), true).renewal) {
+            meaning.Failed(problem) ↦ Unmade(problem)
+            meaning.Partly(p, _, _) ↦ Units(p, units, units)
+        })
+    else match meaning.program(files, []) {
+        meaning.Unsound(problem) ↦ Unmade(problem)
+        meaning.Sound(p) ↦
+            let units: Seq[Text] ≔ distinct(seqs.map(seqs.keep(p.functions, f ↦ 0 ∉ indices(f.args)), f ↦ f.at.file))
+            Units(p, units, units)
+    }
+}
+
+// 変わった所を含む C だけを作り直す。前の版からは決められなければ none
+fn remade(last: Version, files: Seq[package.File], now: Seq[Cut], units: Seq[Text]): Made or none
+{
+    let old: Seq[Cut] ≔ plainly(last.files)?
+    let x: Change ≔ changeOf(old, now)?
+    let own: Scope ≔ scopeOf(partsOf(now), x.touched, x.faces, false)
+    // 消した関数、並べ替えた関数、ソースの位置の書いてある検査は、名前をたどっても見つからない。
+    let edited: Seq[Text] ≔ [now[i].file | i ∈ indices(now) ∧ i ∈ indices(old) ∧ now[i] ≠ old[i]]
+    let marks: Seq[Text] ≔ spelling.linesIn(last.out)
+    let wide: Set[Text] ≔ { units[i] | i ∈ indices(units) ∧ (units[i] ∈ own.units ∨ seqs.any(edited, e ↦ e = units[i] ∨ seqs.any(marks, x ↦ x = units[i] ++ " " ++ e))) }
+    match meaning.renewed(files, within(partsOf(now), own, wide)) {
+        meaning.Failed(problem) ↦ Unmade(problem)
+        meaning.Partly(p, _, _) ↦
+            let some: Seq[Text] ≔ seqs.keep(units, u ↦ u ∈ wide)
+            let all: reach.Index ≔ reach.indexed(p)
+            if seqs.any(some, u ↦ isLost(reach.cut(p, all, u))) then none else Units(p, units, some)
+    }
+}
+
+fn isLost(x: reach.Cut): Bool
+{
+    match x {
+        reach.Lost(_) ↦ true
+        reach.Part(_) ↦ false
+    }
+}
+
+// 型引数のない関数を実装したファイル。それぞれを一枚の C にする。
+fn unitsOf(parts: Seq[Part]): Seq[Text]
+≔ distinct(seqs.map(seqs.keep(parts, p ↦ hasBody(p) ∧ p.kind = "fn" ∧ ¬p.generic), p ↦ p.file))
+
+// 初めて現れた順に、一度ずつ
+fn distinct(xs: Seq[Text]): Seq[Text]
+≔ [xs[i] | i ∈ indices(xs) ∧ ¬(∃k ∈ indices(xs). k < i ∧ xs[k] = xs[i])]
+
 // すべてを調べる。次に使い回せるように、見せる本体の範囲は同じ規則で決める。
 fn allOf(files: Seq[package.File], parts: Seq[Part]): Checked
 {
-    match meaning.renewed(files, renewalOf(parts, [], nothing(), true)) {
+    match meaning.renewed(files, scopeOf(parts, [], nothing(), true).renewal) {
         meaning.Partly(p, _, _) ↦ Accepted(report.accepted(p))
         meaning.Failed(problem) ↦ Stopped(problem)
     }
@@ -324,8 +376,15 @@ fn sizeOf(p: Part): ℕ
 
 // 調べ直す範囲
 
+// 調べ直す範囲。units は、作り直す C にする実装のファイル
+record Scope {
+    renewal: typing.Renewal
+    renewing: Seq[Part]
+    units: Set[Text]
+}
+
 // every なら、すべてを調べる。
-fn renewalOf(parts: Seq[Part], touched: Seq[names.Place], changed: Names, every: Bool): typing.Renewal
+fn scopeOf(parts: Seq[Part], touched: Seq[names.Place], changed: Names, every: Bool): Scope
 {
     let bodied: Seq[Part] ≔ seqs.keep(parts, p ↦ hasBody(p))
     // 調べるときに関数の計算が要る宣言と、それを見出しで使う宣言
@@ -340,15 +399,40 @@ fn renewalOf(parts: Seq[Part], touched: Seq[names.Place], changed: Names, every:
     let sights: names.Place ⇀ Set[names.Place] ≔ { placeOf(judging[i]) ↦ common ∪ sightOf(parts, judging[i], words) | i ∈ indices(judging) }
     let news: Set[names.Place] ≔ { touched[i] | i ∈ indices(touched) }
     let wide: Names ≔ spread(parts, changed, changed, true)
+    // 変わったものの影響を受ける関数
+    let struck: Seq[Part] ≔ seqs.keep(bodied, p ↦ every ∨ placeOf(p) ∈ news ∨ mentions(p, sizeOf(p), wide) ∨ seenFrom(sights, placeOf(p)) ∩ news ≠ ∅)
     // 証明どうしの循環と、型引数の伸び方は、全体で調べる。
-    let renewing: Seq[Part] ≔ seqs.keep(bodied, p ↦ every ∨ p.kind = "proof" ∨ p.generic ∨ placeOf(p) ∈ news
-        ∨ mentions(p, sizeOf(p), wide) ∨ seenFrom(sights, placeOf(p)) ∩ news ≠ ∅)
+    let renewing: Seq[Part] ≔ struck ++ seqs.keep(bodied, p ↦ p.kind = "proof" ∨ p.generic)
+    let copied: Names ≔ copiedFrom(parts, struck)
+    let users: Seq[Part] ≔ seqs.keep(bodied, p ↦ mentions(p, sizeOf(p), copied))
+    Scope {
+        renewal ≔ renewalOf(bodied, renewing, sights, common), renewing ≔ renewing
+        units ≔ { struck[i].file | i ∈ indices(struck) } ∪ { users[i].file | i ∈ indices(users) }
+    }
+}
+
+fn renewalOf(bodied: Seq[Part], renewing: Seq[Part], sights: names.Place ⇀ Set[names.Place], common: Set[names.Place]): typing.Renewal
+{
     // 同じ名前の宣言は一緒に調べる。
     let again: Set[Owned] ≔ { ownedBy(renewing[i]) | i ∈ indices(renewing) }
     let some: Seq[Part] ≔ seqs.keep(bodied, p ↦ ownedBy(p) ∈ again)
     let settled: Set[names.Place] ≔ placesOf(bodied) ∖ placesOf(some)
     let seen: Set[names.Place] ≔ common ∪ placesOf(seqs.keep(bodied, p ↦ promises(p))) ∪ ⋃(i ∈ indices(some)) seenFrom(sights, placeOf(some[i]))
     typing.Renewal { untyped ≔ settled ∖ seen, settled ≔ settled, sights ≔ sights, common ≔ common }
+}
+
+// units の C に置く関数も調べる範囲。x は変わったものから決めた範囲
+fn within(parts: Seq[Part], x: Scope, units: Set[Text]): typing.Renewal
+{
+    let bodied: Seq[Part] ≔ seqs.keep(parts, p ↦ hasBody(p))
+    renewalOf(bodied, x.renewing ++ seqs.keep(bodied, p ↦ p.file ∈ units), x.renewal.sights, x.renewal.common)
+}
+
+// 型引数のある関数は使う C ごとに置くので、影響を受けたものを使う関数の C も作り直す。some のうちのそれと、それを本体で使うものの名前
+fn copiedFrom(parts: Seq[Part], some: Seq[Part]): Names
+{
+    let first: Names ≔ namesOf(seqs.keep(some, p ↦ p.generic))
+    spread(seqs.keep(parts, p ↦ hasBody(p) ∧ p.generic), first, first, true)
 }
 
 fn placesOf(ps: Seq[Part]): Set[names.Place]
@@ -401,6 +485,7 @@ record Line {
 
 record Placing {
     parts: Seq[Part]
+    writers: Seq[Writer]
     supplies: names.Place ⇀ names.Place
     settled: Set[names.Place]
 }
@@ -431,7 +516,7 @@ fn linesFrom(out: Text, from: Seq[Part], at: Placing, settled: Bool): Seq[Line] 
     {
         if i ∉ indices(all) then out
         else
-            let some: Seq[Part] ≔ writersOf(at.parts, all[i])
+            let some: Seq[Part] ≔ writing(at.writers, all[i])
             let x: Placed ≔ placedIn(from, all[i])?
             let p: Part ≔ holding(from, x)?
             let q: Seq[Part] ≔ if settled then sameAs(at.parts, p) else [p]
@@ -448,12 +533,20 @@ fn linesFrom(out: Text, from: Seq[Part], at: Placing, settled: Bool): Seq[Line] 
     go(0, [])
 }
 
-// その行を書かせた関数。行にあるのはその名前か、本体の中で宣言した関数の名前。
-// 位置は、呼び出し先の契約を指すことがあるので使わない。候補が複数あれば、すべて返す。
-fn writersOf(all: Seq[Part], line: Text): Seq[Part]
+// 出力の行に name と書かれる関数。本体の中で宣言した関数の行も、囲む宣言のものとする。
+record Writer {
+    name: Text
+    part: Part
+}
+
+fn writersOf(all: Seq[Part]): Seq[Writer]
+≔ seqs.flat(seqs.keep(all, p ↦ hasBody(p)), p ↦ seqs.map(madeBy(p), x ↦ Writer { name ≔ p.module ++ "." ++ x, part ≔ p }))
+
+// その行を書かせた関数。位置は、呼び出し先の契約を指すことがあるので使わない。候補が複数あれば、すべて返す。
+fn writing(all: Seq[Writer], line: Text): Seq[Part]
 {
     let name: Text ≔ wordOf(line, 1)
-    seqs.keep(all, p ↦ hasBody(p) ∧ seqs.any(madeBy(p), x ↦ p.module ++ "." ++ x = name))
+    seqs.map(seqs.keep(all, x ↦ x.name = name), x ↦ x.part)
 }
 
 fn madeBy(p: Part): Seq[Text]

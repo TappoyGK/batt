@@ -1,0 +1,205 @@
+use code
+use layout
+use meaning
+use names
+use seqs
+use walk
+
+// 関数か条件が直接使うもの
+record Reach {
+    calls: Listed[Goal]
+    // 実行時に所属を調べる型
+    tested: Listed[names.Term]
+    files: Listed[Text]
+}
+
+// 呼ぶか、値として渡す関数。at は宣言の位置
+record Goal {
+    at: names.Place
+    args: Seq[names.Term]
+}
+
+// 初めて現れた順に、一度ずつ並べたもの
+record Listed[A] {
+    seen: Set[A]
+    order: Seq[A]
+}
+
+fn added[A](xs: Listed[A], x: A): Listed[A]
+≔ if x ∈ xs.seen then xs else Listed { seen ≔ xs.seen ∪ {x}, order ≔ xs.order ++ [x] }
+
+fn nothing(): Reach
+≔ Reach { calls ≔ Listed { seen ≔ ∅, order ≔ [] }, tested ≔ Listed { seen ≔ ∅, order ≔ [] }, files ≔ Listed { seen ≔ ∅, order ≔ [] } }
+
+fn functions(out: Reach, xs: Seq[code.Function]): Reach
+≔ seqs.reduce(xs, out, (out, f) ↦ seqs.reduce(f.owned, sides(block(out, f.body), f.accepts), (out, x) ↦ block(out, x.body)))
+
+// 命令列をたどる
+
+fn sides(out: Reach, xs: Seq[code.Side]): Reach
+≔ seqs.reduce(xs, out, (out, x) ↦ side(out, x))
+
+fn side(out: Reach, x: code.Side): Reach
+≔ value(steps(out, x.steps), x.value)
+
+fn block(out: Reach, b: code.Block): Reach
+{
+    let own: Reach ≔ steps(out, b.steps)
+    match b.end {
+        code.Return(_) ↦ own
+        code.Again(_, xs) ↦ values(own, xs)
+        code.Branch(a, yes, no) ↦ block(block(value(own, a), yes), no)
+        code.Next(xs) ↦ values(own, xs)
+        code.Stop(xs) ↦ values(own, xs)
+    }
+}
+
+fn steps(out: Reach, xs: Seq[code.Step]): Reach
+≔ seqs.reduce(xs, out, (out, x) ↦ step(out, x))
+
+fn step(out: Reach, x: code.Step): Reach
+{
+    match x {
+        code.Call(_, target, types, _, xs) ↦ values(if target = walk.applied() then out else calling(out, target, types), xs)
+        code.Set(_, a) ↦ value(out, a)
+        code.Bear(_) ↦ out
+        code.Pick(_, a, yes, no) ↦ side(side(value(out, a), yes), no)
+        code.Leave(a, b) ↦ block(value(out, a), b)
+        code.Take(_, _, absent) ↦ seqs.reduce(absent, out, (out, b) ↦ block(out, b))
+        code.Make(_, a, xs) ↦ values(value(out, a), xs)
+        code.Require(ty, a, at, _) ↦ value(testing(placing(out, at), ty), a)
+        code.Loop(_, _, _, a, _, inner, xs) ↦ values(steps(value(out, a), inner), xs)
+        code.Fold(_, _, starts, _, a, _, way, b) ↦ block(value(value(values(out, starts), a), way.start), b)
+        code.Refuse(a) ↦ value(out, a)
+        code.Keep(_, _, a, at) ↦ value(placing(out, at), a)
+        code.Here(_, _) ↦ out
+        code.Tally(_, r) ↦ rows(out, r)
+        code.Spread(_, a, _, _, r) ↦ rows(value(out, a), r)
+    }
+}
+
+fn rows(out: Reach, r: code.Rows): Reach
+≔ values(steps(steps(value(out, r.range), r.steps), r.inner), [r.test, r.key, r.amount])
+
+fn values(out: Reach, xs: Seq[code.Value]): Reach
+≔ seqs.reduce(xs, out, (out, x) ↦ value(out, x))
+
+fn value(out: Reach, x: code.Value): Reach
+{
+    let own: Reach ≔ match x {
+        code.Closure(_, target, types, _) ↦ calling(out, target, types)
+        code.IsMember(ty, _) ↦ testing(out, ty)
+        _ ↦ out
+    }
+    values(own, walk.childrenOf(x))
+}
+
+fn calling(out: Reach, at: names.Place, args: Seq[names.Term]): Reach
+≔ out with { calls ≔ added(out.calls, Goal { at ≔ at, args ≔ args }) }
+
+fn placing(out: Reach, at: names.Place): Reach
+≔ out with { files ≔ added(out.files, at.file) }
+
+// 列の型なら、要素の型も調べる。
+fn testing(out: Reach, ty: names.Term): Reach
+{
+    if ty ∈ out.tested.seen then out
+    else
+        let own: Reach ≔ out with { tested ≔ added(out.tested, ty) }
+        match ty {
+            names.Node(_, xs) ↦ seqs.reduce(xs, own, (out, x) ↦ testing(out, x))
+            _ ↦ own
+        }
+}
+
+// 切り出す
+
+impl fn isCommon(f: code.Function): Bool
+≔ 0 ∉ indices(f.args) ∧ ¬f.inner
+
+impl fn indexed(p: meaning.Program): Index {
+    let all: Seq[Placed] ≔ seqs.flat(p.functions ++ p.heads, f ↦ seqs.map([f.at] ++ f.public, x ↦ Placed { at ≔ x, function ≔ f }))
+    let files: Set[Text] ≔ { all[i].at.file | i ∈ indices(all) }
+    Index { filed ≔ { x ↦ seqs.keep(all, y ↦ y.at.file = x) | x ∈ files } }
+}
+
+fn placedIn(all: Index, at: names.Place): Seq[Placed]
+≔ if at.file ∈ dom(all.filed) then all.filed[at.file] else []
+
+fn sought(all: Index, x: Goal): code.Function or none
+{
+    let y: Placed ≔ seqs.first(placedIn(all, x.at), y ↦ y.at = x.at ∧ names.allSame(y.function.args, x.args))?
+    y.function
+}
+
+impl fn absent(p: meaning.Program): Seq[names.Place] {
+    let all: Index ≔ indexed(p)
+    let used: Reach ≔ sides(reached(p.functions), seqs.map(p.subsets, x ↦ x.condition) ++ seqs.map(p.derived, x ↦ x.value))
+    seqs.map(seqs.keep(used.calls.order, x ↦ 0 ∉ indices(x.args) ∧ isLost(all, x)), x ↦ x.at)
+}
+
+impl fn files(functions: Seq[code.Function]): Seq[Text] {
+    reached(functions).files.order
+}
+
+fn reached(xs: Seq[code.Function]): Reach
+≔ functions(nothing(), xs)
+
+// 取り出した部分。made は、functions と heads に入れた関数
+record Growing {
+    made: Set[Goal]
+    functions: Seq[code.Function]
+    heads: Seq[code.Function]
+    subsets: Seq[code.Subset]
+    derived: Seq[code.Derived]
+}
+
+impl fn cut(p: meaning.Program, all: Index, file: Text): Cut {
+    // new は、前に加えたものが使うもの
+    fn go(x: Growing, new: Reach): Cut
+    {
+        let lost: Seq[Goal] ≔ seqs.keep(new.calls.order, y ↦ isLost(all, y))
+        if 0 ∈ indices(lost) then Lost(lost[0].at)
+        else
+            let y: Growing ≔ seqs.reduce(new.calls.order, x, (out, g) ↦ if let f: code.Function ≔ sought(all, g) then grown(out, f, file) else out)
+            let subsets: Seq[code.Subset] ≔ seqs.reduce(new.tested.order, x.subsets, (out, ty) ↦ out ++ seqs.keep(p.subsets, s ↦ names.same(s.ty, ty) ∧ ¬seqs.any(out, z ↦ names.same(z.ty, ty))))
+            let more: Growing ≔ y with { subsets ≔ subsets }
+            let z: Growing ≔ more with { derived ≔ derivedIn(p, more) }
+            if z = x then Part(p with { functions ≔ x.functions, heads ≔ x.heads, subsets ≔ x.subsets, derived ≔ x.derived })
+            else go(z, sides(functions(nothing(), beyond(z.functions, x.functions)), seqs.map(beyond(z.subsets, x.subsets), s ↦ s.condition) ++ seqs.map(beyond(z.derived, x.derived), d ↦ d.value)))
+    }
+    let roots: Seq[code.Function] ≔ seqs.keep(p.functions, f ↦ 0 ∉ indices(f.args) ∧ f.at.file = file)
+    let start: Growing ≔ seqs.reduce(roots, Growing { made ≔ ∅, functions ≔ [], heads ≔ [], subsets ≔ [], derived ≔ [] }, (out, f) ↦ grown(out, f, file))
+    go(start, reached(start.functions))
+}
+
+fn isLost(all: Index, x: Goal): Bool
+≔ if let _: code.Function ≔ sought(all, x) then false else true
+
+// この C に現れる型の、計算で決まる項目。値を表示するときにも計算する。前に加えたものを先に置く。
+fn derivedIn(p: meaning.Program, x: Growing): Seq[code.Derived]
+{
+    if 0 ∉ indices(p.derived) then []
+    else match layout.arrange(p.definitions, x.subsets, x.derived, x.functions ++ x.heads) {
+        layout.Impossible(_, _) ↦ x.derived
+        layout.Ready(l) ↦
+            x.derived ++ seqs.flat(l.kinds, k ↦ seqs.keep(p.derived, d ↦ names.same(d.ty, k.ty) ∧ ¬seqs.any(x.derived, y ↦ y.field = d.field ∧ names.same(y.ty, d.ty))))
+    }
+}
+
+// xs のうち、前からあった old より後のもの
+fn beyond[A](xs: Seq[A], old: Seq[A]): Seq[A]
+≔ [xs[i] | i ∈ indices(xs) ∧ i ∉ indices(old)]
+
+fn grown(x: Growing, f: code.Function, file: Text): Growing
+{
+    let own: Goal ≔ Goal { at ≔ f.at, args ≔ f.args }
+    if own ∈ x.made then x
+    else
+        let y: Growing ≔ x with { made ≔ x.made ∪ {own} }
+        if isCommon(f) ∧ f.at.file ≠ file then y with { heads ≔ y.heads ++ [headOf(f)] }
+        else y with { functions ≔ y.functions ++ [f] }
+}
+
+fn headOf(f: code.Function): code.Function
+≔ f with { accepts ≔ [], known ≔ [], body ≔ code.Block { steps ≔ [], end ≔ code.Return(0) }, owned ≔ [], outset ≔ [] }

@@ -1,3 +1,4 @@
+use meaning
 use names
 use package
 use source
@@ -13,3 +14,10 @@ type Checked ≔ Accepted(Text) | Stopped(names.Problem)
 // 前の版から変わらず、変わったものの影響も受けない関数を除いて、すべて調べたときと同じ答えを出す。
 // old のファイルが空なら、すべてを調べる。
 fn check(old: Version, files: Seq[package.File]): Checked
+
+// Units の program は、作り直す C に要る関数だけを持つ。units は C にする実装のファイルのすべて、続く列はそのうち作り直すもの
+type Made ≔ Units(meaning.Program, Seq[Text], Seq[Text]) | Unmade(names.Problem)
+
+// 実装のファイルごとに分けた C のうち、前の版と変わり得るものを決める。
+// old の out は「実装のファイル ソースのファイル」の行で、その C の検査が示すソースのファイルを並べたもの。
+fn made(old: Version, files: Seq[package.File]): Made

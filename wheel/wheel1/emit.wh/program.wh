@@ -41,10 +41,14 @@ record Context {
     made: Bool                     // 今の命令より前に、ほかの呼び出しがあるか
     states: Seq[code.Slot]         // 囲む反復の状態
     keeps: Keeping                 // 関数を出るときの領域の扱い
+    share: Share
 }
 
 // Frees は、key の型の値だけを残して領域を返すこと
 type Keeping ≔ Holds | Frees(Text)
+
+// プログラム全体を一枚の C にするか、モジュールごとに分けるか
+type Share ≔ Alone | Among
 
 // ty は値の型。exit なら、その値を渡す出口
 record Held {
@@ -103,7 +107,7 @@ fn contextOf(l: layout.Layout, all: Seq[code.Function], sought: Seq[Goal]): Cont
 {
     Context {
         plan ≔ l, targets ≔ targetsFrom(all, []), params ≔ [], label ≔ "", hashed ≔ hashedFrom(l, l.kinds, ∅), sought ≔ sought
-        outside ≔ false, quick ≔ false, flat ≔ false, tested ≔ [], places ≔ [], near ≔ [], steady ≔ ∅, live ≔ [], later ≔ ∅, clears ≔ false, made ≔ false, states ≔ [], keeps ≔ Holds
+        outside ≔ false, quick ≔ false, flat ≔ false, tested ≔ [], places ≔ [], near ≔ [], steady ≔ ∅, live ≔ [], later ≔ ∅, clears ≔ false, made ≔ false, states ≔ [], keeps ≔ Holds, share ≔ Alone
     }
 }
 
@@ -147,12 +151,18 @@ fn targetOf(xs: Seq[Target], at: names.Place, args: Seq[names.Term]): Text
 fn whole(c: Context, all: Seq[code.Function], functions: Seq[code.Function], entries: Seq[names.Place], out: Text): Text
 {
     // 作りかけの全体を渡し続けると、メモリを整理するたびに写すことになる。
-    let types: Text ≔ defineTypes(c, declareTypes(c, ""))
-    let tests: Text ≔ readers(c, defineTests(c, defineLiterals(c, "")))
-    let heads: Text ≔ closuresFrom(c, all, headsFrom(c, all, ""))
+    let start: Text ≔ declarations(c, all)
     let bodies: Text ≔ functionsFrom(c, functions)
     let ends: Text ≔ aliasesFrom(functions, entriesFrom(c, functions, entries, derivedFrom(c, subsetsFrom(c, ""))))
-    out ++ types ++ tests ++ heads ++ bodies ++ ends
+    out ++ start ++ bodies ++ ends
+}
+
+// 関数の本体より前に置くもの
+fn declarations(c: Context, all: Seq[code.Function]): Text
+{
+    let types: Text ≔ defineTypes(c, declareTypes(c, ""))
+    let tests: Text ≔ readers(c, defineTests(c, defineLiterals(c, "")))
+    types ++ tests ++ closuresFrom(c, all, headsFrom(c, all, ""))
 }
 
 // 行

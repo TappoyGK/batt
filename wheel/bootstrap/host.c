@@ -5,7 +5,9 @@
 //
 // wheel1.c は、このフォルダを emit した C である。wheel/Makefile が種から順に作る。
 #include <dirent.h>
+#include <fcntl.h>
 #include <sys/stat.h>
+#include <time.h>
 #include <unistd.h>
 #ifdef __APPLE__
 #include <mach-o/dyld.h>
@@ -32,6 +34,9 @@ static const char usage[] =
     "                                  check replaces <file>\n"
     "  emit [--direct] <dir>           print the package as a C23 program that calls a public function;\n"
     "                                  with --direct, as it is written, without optimization\n"
+    "  emit --parts <folder> <dir>     write C23 files to <folder>, one for each module, to compile and link\n"
+    "                                  together; a file is written only if it changes, so that make can keep\n"
+    "                                  the rest. The folder is for these files only\n"
     "  app [--direct] <dir>            print the package as C23 to compile and link with a platform and\n"
     "                                  the effects it selects, which are written in C\n"
     "  header <file> <dir>             print the C header of a .effect.wh, .tx.wh, .platform.wh or .spec.wh, from\n"
@@ -43,7 +48,7 @@ static const char usage[] =
     "                                  for an unproven condition, print what is left to show and what is given\n"
     "  help                            print this help\n\n"
     "The exit codes are 0 accept, 1 reject, 2 usage, 3 unsupported,\n"
-    "4 for a file that cannot be read.\n";
+    "4 for a file that cannot be read or an error in wheel itself.\n";
 
 typedef struct {
     size_t len, size;
@@ -77,6 +82,11 @@ static char *joined(const char *a, const char *b, const char *c) {
 
 static int unreadable(const char *path) {
     fprintf(stderr, "error: cannot read %s\n", path);
+    return 4;
+}
+
+static int unwritable(const char *path) {
+    fprintf(stderr, "error: cannot write %s\n", path);
     return 4;
 }
 
@@ -159,7 +169,7 @@ static buffer self(void) {
     uint64_t h = 14695981039346656037u;
     for (size_t i = 0; i < all.len; i++) h = (h ^ all.at[i]) * 1099511628211u;
     char line[64];
-    put(&out, line, (size_t)snprintf(line, sizeof line, "wheel check 1 %016llx %zu\n", (unsigned long long)h, all.len));
+    put(&out, line, (size_t)snprintf(line, sizeof line, "wheel saved 2 %016llx %zu\n", (unsigned long long)h, all.len));
     free(all.at);
     return out;
 }
@@ -183,7 +193,8 @@ static bool take_part(const buffer *b, size_t *i, buffer *out) {
 }
 
 typedef struct {
-    buffer paths, out;
+    // names は、作った C のファイル。分けて作ったときだけある。
+    buffer paths, out, names;
     wh_files contents;
 } version;
 
@@ -200,7 +211,7 @@ static version restored(const char *path, const buffer *me) {
         if (!take_part(&all, &i, &b)) return none;
         v.contents = wh_files_and(v.contents, wh_bytes_from(b.at, b.len));
     }
-    return take_part(&all, &i, &v.out) && i == all.len ? v : none;
+    return take_part(&all, &i, &v.out) && (i == all.len || take_part(&all, &i, &v.names)) && i == all.len ? v : none;
 }
 
 // 書き終えてから名前を付ける。
@@ -213,6 +224,85 @@ static bool save(const char *path, const buffer *b) {
     return ok && rename(part, path) == 0;
 }
 
+// 分けた C を置くフォルダー。中身が同じファイルは書かないので、更新時刻も変わらない。
+static bool same(const char *path, const buffer *b) {
+    buffer old = {};
+    bool ok = load(path, &old) && old.len == b->len && (b->len == 0 || memcmp(old.at, b->at, b->len) == 0);
+    free(old.at);
+    return ok;
+}
+
+static bool renew(const char *path, const buffer *b) { return same(path, b) || save(path, b); }
+
+static buffer text_of(const wh_char *at, size_t len) {
+    buffer b = {};
+    char *text = nullptr;
+    FILE *f = open_memstream(&text, &b.len);
+    if (f == nullptr) wh_stop("out of memory");
+    wh_write_text(f, at, len);
+    if (fclose(f) != 0) wh_stop("out of memory");
+    b.at = (unsigned char *)text;
+    return b;
+}
+
+// 前に作った C が一つでも欠けていれば、保存を使わない。
+static bool is_whole(const char *dir, const version *v) {
+    bool ok = true;
+    for (size_t i = 0, from = 0; ok && i < v->names.len; i++) {
+        if (v->names.at[i] != '\n') continue;
+        v->names.at[i] = 0;
+        char *path = joined(dir, "/", (const char *)v->names.at + from);
+        ok = access(path, R_OK) == 0;
+        v->names.at[i] = '\n';
+        from = i + 1;
+    }
+    return ok;
+}
+
+// now は、保存の始まりに置く、ソースのファイル
+static int parts(const char *dir, wh_bytes paths, wh_files contents, buffer now, const buffer *me, time_t start) {
+    if (mkdir(dir, 0777) != 0 && access(dir, W_OK) != 0) return unwritable(dir);
+    char *saved = joined(dir, "/", "saved");
+    version last = restored(saved, me);
+    if (!is_whole(dir, &last)) last = (version){};
+    auto e = wheel_host_parts(paths, contents, wh_bytes_from(last.paths.at, last.paths.len), last.contents, wh_bytes_from(last.out.at, last.out.len));
+    if (!e.defined) return fputs("error: the name of a file is not UTF-8\n", stderr), 4;
+    auto answer = e.value.p0;
+    if (answer.p0.small != 0) {
+        wh_write_text(stdout, answer.p1.items, answer.p1.len);
+        wh_write_text(stderr, answer.p2.items, answer.p2.len);
+        return (int)answer.p0.small;
+    }
+    // 書き終えるまでは、途中のフォルダーを前の版のものと見なさない。
+    if (unlink(saved) != 0 && errno != ENOENT) return unwritable(saved);
+    list files = {};
+    add(&files, "runtime.c");
+    if (!renew(joined(dir, "/", "runtime.c"), &(buffer){ .len = sizeof runtime, .at = (unsigned char *)runtime })) return unwritable(dir);
+    for (size_t i = 0; i < e.value.p1.len; i++) {
+        buffer name = text_of(e.value.p1.items[i].p0.items, e.value.p1.items[i].p0.len), text = text_of(e.value.p1.items[i].p1.items, e.value.p1.items[i].p1.len);
+        char *file = joined((char *)name.at, ".c", "");
+        if (!renew(joined(dir, "/", file), &text)) return unwritable(joined(dir, "/", file));
+        add(&files, file);
+        free(text.at);
+    }
+    for (size_t i = 0; i < e.value.p2.len; i++) add(&files, joined((char *)text_of(e.value.p2.items[i].items, e.value.p2.items[i].len).at, ".c", ""));
+    // なくなったモジュールの C
+    DIR *d = opendir(dir);
+    if (d == nullptr) return unreadable(dir);
+    for (struct dirent *x; (x = readdir(d)) != nullptr;)
+        if (ends_with(x->d_name, ".c") && !contains(&files, x->d_name)) unlink(joined(dir, "/", x->d_name));
+    closedir(d);
+    buffer names = {}, out = text_of(answer.p1.items, answer.p1.len);
+    for (size_t i = 0; i < files.len; i++) put(&names, files.at[i], strlen(files.at[i])), put(&names, "\n", 1);
+    put_part(&now, out.at, out.len);
+    put_part(&now, names.at, names.len);
+    if (me->len == 0) return 0;
+    if (!save(saved, &now)) return unwritable(saved);
+    // 時刻を秒で比べる make が、読んだ後に変わったソースを見落とさないように、読み始める前の時刻にする。
+    struct timespec before[2] = { { .tv_sec = start - 1 }, { .tv_sec = start - 1 } };
+    return utimensat(AT_FDCWD, saved, before, 0) == 0 ? 0 : unwritable(saved);
+}
+
 int main(int argc, char **argv) {
     if (argc < 2) return fputs(usage, stderr), 2;
     if (strcmp(argv[1], "help") == 0) return fputs(usage, stdout), 0;
@@ -221,10 +311,12 @@ int main(int argc, char **argv) {
     bool searches = strcmp(argv[1], "search") == 0, links = strcmp(argv[1], "app") == 0, heads = strcmp(argv[1], "header") == 0;
     if (!links && !heads && !emits && !explains && !checks && !searches) return wrong("unknown command", argv[1]);
     list roots = {}, files = {};
+    const time_t start = time(nullptr);
     int i = 2;
     bool direct = (emits || searches || links) && i < argc && strcmp(argv[i], "--direct") == 0;
     i += direct;
-    const char *saved = nullptr;
+    const char *saved = nullptr, *folder = nullptr;
+    if (emits && !direct && i + 1 < argc && strcmp(argv[i], "--parts") == 0) folder = argv[i + 1], i += 2;
     if (checks && i + 1 < argc && strcmp(argv[i], "--saved") == 0) saved = argv[i + 1], i += 2;
     for (; checks && saved == nullptr && i + 1 < argc && strcmp(argv[i], "--root") == 0; i += 2) {
         if (!ends_with(argv[i + 1], ".wh") || contains(&roots, argv[i + 1])) return wrong("bad or repeated file", argv[i + 1]);
@@ -245,9 +337,10 @@ int main(int argc, char **argv) {
     for (size_t k = 0; (checks || heads) && k < roots.len; k++)
         if (!contains(&files, roots.at[k])) return unreadable(joined(dir, "/", roots.at[k]));
     wh_files contents = {};
-    buffer me = saved == nullptr ? (buffer){} : self(), now = {};
+    const bool keeps = saved != nullptr || folder != nullptr;
+    buffer me = !keeps ? (buffer){} : self(), now = {};
     put(&now, me.at, me.len);
-    if (saved != nullptr) {
+    if (keeps) {
         buffer names = {};
         for (size_t k = 0; k < files.len; k++) put(&names, files.at[k], strlen(files.at[k])), put(&names, "\n", 1);
         put_part(&now, names.at, names.len);
@@ -257,8 +350,9 @@ int main(int argc, char **argv) {
         char *path = joined(dir, "/", files.at[k]);
         if (!load(path, &b)) return unreadable(path);
         contents = wh_files_and(contents, wh_bytes_from(b.at, b.len));
-        if (saved != nullptr) put_part(&now, b.at, b.len);
+        if (keeps) put_part(&now, b.at, b.len);
     }
+    if (folder != nullptr) return parts(folder, lines(&files), contents, now, &me, start);
     if (saved != nullptr) {
         version last = restored(saved, &me);
         auto e = wheel_host_again(lines(&files), contents, wh_bytes_from(last.paths.at, last.paths.len), last.contents, wh_bytes_from(last.out.at, last.out.len));
@@ -272,7 +366,7 @@ int main(int argc, char **argv) {
         fwrite(text, 1, size, stdout);
         wh_write_text(stderr, e.value.p2.items, e.value.p2.len);
         put_part(&now, text, size);
-        if (e.value.p0.small == 0 && me.len > 0 && !save(saved, &now)) return fprintf(stderr, "error: cannot write %s\n", saved), 4;
+        if (e.value.p0.small == 0 && me.len > 0 && !save(saved, &now)) return unwritable(saved);
         return fflush(stdout) == 0 && !ferror(stdout) ? (int)e.value.p0.small : 4;
     }
     auto run = links ? (direct ? wheel_host_appDirect : wheel_host_app) : heads ? wheel_host_header : searches ? (direct ? wheel_host_searchDirect : wheel_host_search) : direct ? wheel_host_direct : emits ? wheel_host_emit : explains ? wheel_host_explain : wheel_host_report;

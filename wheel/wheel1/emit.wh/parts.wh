@@ -1,0 +1,56 @@
+use code
+use layout
+use meaning
+use reach
+use report
+use seqs
+use spelling
+
+// 実装のファイルごとに分けた C
+
+impl fn part(p: meaning.Program, file: Text): Emitted {
+    // 見出しだけの関数は、作る関数の後に並べる。
+    let all: Seq[code.Function] ≔ p.functions ++ p.heads
+    if 0 ∈ indices(p.outside) then unwritten("an operation with effects in a generated program", p.outside[0].at)
+    else if 0 ∈ indices(p.endless) then unwritten(growing(), p.endless[0])
+    else match layout.arrange(p.definitions, p.subsets, p.derived, all) {
+        layout.Ready(l) ↦
+            let c: Context ≔ contextOf(l, all, []) with { share ≔ Among }
+            Written("#define WHEEL_PARTS\n#define WHEEL_PART\n#include \"runtime.c\"\n" ++ commonNames(all) ++ resourceTypes(p.resources, "") ++ declarations(c, all) ++ functionsFrom(c, p.functions)
+                ++ derivedFrom(c, subsetsFrom(c, "")) ++ "\n#ifndef WHEEL_HOST" ++ entriesFrom(c, p.functions, [], "") ++ runner(c, p.functions, file) ++ "#endif\n" ++ aliasesFrom(p.functions, ""))
+        layout.Impossible(f, ty) ↦ impossible(f, ty)
+    }
+}
+
+// 関数はどの C でも番号で呼び、共有するものだけを、その番号から共通の名前に置き換える。
+fn commonNames(all: Seq[code.Function]): Text
+≔ seqs.reduceAt(all, "", (out, i, f) ↦ if reach.isCommon(f) then line(out, 0, "#define f" ++ spelling.decimal(i) ++ " " ++ commonName(f)) else out)
+
+// 重ねた関数は、引数と戻り値の型で区別する。
+fn commonName(f: code.Function): Text
+≔ "wh_m" ++ spelling.joined([encoded(spelling.moduleOf(f.module)), encoded(f.name)] ++ seqs.map(f.entities ++ slotTypes(f.params) ++ [f.returns], x ↦ encoded(report.shown(x))), "_")
+
+// C の名前に使えない文字を、番号で表す。
+fn encoded(s: Text): Text
+≔ seqs.flat(s, x ↦ if x ≠ "_"[0] ∧ spelling.isPlain([x]) then [x] else "_" ++ spelling.decimal(spelling.codeOf(x)) ++ "_")
+
+impl fn nameOf(file: Text): Text {
+    encoded(if spelling.ends(file, ".wh") then [file[i] | i ∈ indices(file) ∧ i + 3 ∈ indices(file)] else file)
+}
+
+fn runnerHead(file: Text): Text
+≔ "int wh_run_" ++ nameOf(file) ++ "([[maybe_unused]] int argc, [[maybe_unused]] char **argv)"
+
+// コマンドの引数が示す関数が、この C になければ 1 を返す。
+fn runner(c: Context, functions: Seq[code.Function], file: Text): Text
+{
+    let start: Text ≔ line(line("\n", 0, runnerHead(file) ++ ";"), 0, runnerHead(file) ++ " {")
+    line(line(callsFrom(c, functions, start), 1, "return 1;"), 0, "}")
+}
+
+impl fn joint(files: Seq[Text]): Text {
+    let heads: Text ≔ seqs.reduce(files, "#define WHEEL_PARTS\n#include \"runtime.c\"\n#ifndef WHEEL_HOST\n", (out, x) ↦ line(out, 0, runnerHead(x) ++ ";"))
+    let start: Text ≔ line(line(heads, 0, "int main(int argc, char **argv) {"), 1, "if (argc < 2) wh_stop(\"usage: <function> <argument>...\");")
+    let calls: Text ≔ seqs.reduce(files, start, (out, x) ↦ line(out, 1, "if (wh_run_" ++ nameOf(x) ++ "(argc, argv) == 0) return 0;"))
+    line(line(line(calls, 1, "wh_stop(\"no public function takes these arguments\");"), 0, "}"), 0, "#endif")
+}

@@ -17,7 +17,7 @@ fn operationsFrom(p: meaning.Program, out: Seq[code.Function]): Seq[code.Functio
         else
             let b: meaning.Boundary ≔ x
             out ++ [code.Function {
-                module ≔ b.module, name ≔ b.name, at ≔ b.at, public ≔ [], args ≔ [], entities ≔ b.entities, opens ≔ false
+                module ≔ b.module, name ≔ b.name, at ≔ b.at, public ≔ [], args ≔ [], entities ≔ b.entities, inner ≔ false, opens ≔ false
                 params ≔ slotsOf(b.values), returns ≔ b.returns, accepts ≔ [], known ≔ []
                 body ≔ code.Block { steps ≔ [], end ≔ code.Again([], []) }, owned ≔ [], outset ≔ []
             }]

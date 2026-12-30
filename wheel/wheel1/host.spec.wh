@@ -17,6 +17,23 @@ fn report(paths: Seq[source.Byte], contents: Seq[Seq[source.Byte]], roots: Seq[s
 // report と同じ答え。last の三つは、前に全部を調べて通ったファイルと、そのときの out。変わらない関数は調べ直さない。
 fn again(paths: Seq[source.Byte], contents: Seq[Seq[source.Byte]], lastPaths: Seq[source.Byte], lastContents: Seq[Seq[source.Byte]], lastOut: Seq[source.Byte]): Answer or none
 
+// 一つのファイルに書く C
+record Written {
+    name: Text
+    text: Text
+}
+
+// 分けた C。answer は成否と説明で、out は次の lastMarks に渡すもの。
+// written は書き直すファイル、kept は前のまま使うファイルの名前。どちらにもないファイルは要らない。
+record Parts {
+    answer: Answer
+    written: Seq[Written]
+    kept: Seq[Text]
+}
+
+// 実装のファイルごとに分けた C。last の三つは、前に作ったときのファイルと、answer の out。変わり得ない C は作り直さない。
+fn parts(paths: Seq[source.Byte], contents: Seq[Seq[source.Byte]], lastPaths: Seq[source.Byte], lastContents: Seq[Seq[source.Byte]], lastMarks: Seq[source.Byte]): Parts or none
+
 // out は、runtime.c の後に続ける C
 fn emit(paths: Seq[source.Byte], contents: Seq[Seq[source.Byte]], roots: Seq[source.Byte]): Answer or none
 

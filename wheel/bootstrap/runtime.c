@@ -12,6 +12,17 @@
 #pragma clang diagnostic ignored "-Wtautological-compare"
 #pragma clang diagnostic ignored "-Wparentheses-equality"
 
+// A program in several files has one of each variable, in the file with 'main'. The others have WHEEL_PART.
+#ifdef WHEEL_PARTS
+#ifdef WHEEL_PART
+#define WH_STATE extern
+#else
+#define WH_STATE
+#endif
+#else
+#define WH_STATE static
+#endif
+
 // An integer without bounds, in one word. From WH_LEAST up, 'small' is the number itself. The words
 // below that are the addresses of the numbers that do not fit, so equal numbers that fit have one form.
 // Nothing is freed on its own: values are immutable and shared, and the program is short-lived.
@@ -41,7 +52,7 @@ typedef struct { int64_t id; } wh_entity;
 
 // Numbers go up, so an individual is born after a point in time if its number is higher than the last one then.
 // All threads take their numbers from here.
-[[maybe_unused]] static _Atomic int64_t wh_last_born = 0;
+[[maybe_unused]] WH_STATE _Atomic int64_t wh_last_born;
 typedef struct { bool failed, defined; wh_entity value; } wh_exit_entity;
 [[maybe_unused]] static wh_entity wh_bear(void) { return (wh_entity){ ++wh_last_born }; }
 
@@ -64,8 +75,8 @@ typedef struct { wh_room room; size_t indexed, mask; uint32_t *slots; size_t run
 #include "platform.h"
 
 // The transaction this thread is in, if 'wh_undo' is set. A program that stops asks for it to be rolled back.
-static thread_local void *wh_live;
-static thread_local void (*wh_undo)(void *);
+WH_STATE thread_local void *wh_live;
+WH_STATE thread_local void (*wh_undo)(void *);
 
 [[noreturn]] static void wh_abandon(void) {
     void (*undo)(void *) = wh_undo;
@@ -105,7 +116,7 @@ static void (*wh_broken)(const char *what, const char *file, long long byte);
 // With WH_COUNT, a program prints what each phase of it did, to stderr: a line for every kind of
 // work, with the number of times and the sum of the sizes. Otherwise nothing of this is there.
 #ifdef WH_COUNT
-static struct { const char *what; unsigned long long times, size; } wh_seen[1024];
+WH_STATE struct { const char *what; unsigned long long times, size; } wh_seen[1024];
 static void wh_see(const char *what, size_t size) {
     size_t i = 0;
     while (wh_seen[i].what != nullptr && strcmp(wh_seen[i].what, what) != 0)
@@ -159,9 +170,9 @@ typedef struct {
 #endif
 } wh_memory;
 #ifdef WHEEL_APP
-static thread_local wh_memory wh_here;
+WH_STATE thread_local wh_memory wh_here;
 #else
-static wh_memory wh_here;
+WH_STATE wh_memory wh_here;
 #endif
 static void *wh_kept(void *p) {
     if (p == nullptr) wh_stop("out of memory");
@@ -266,9 +277,9 @@ typedef void (*wh_mover)(void *at, size_t count);
 typedef struct { const void *key; void *to; size_t seen; wh_room *room; } wh_place;
 typedef struct { void *at; size_t count; wh_mover how; } wh_work;
 #ifdef WHEEL_APP
-static thread_local
+WH_STATE thread_local
 #else
-static
+WH_STATE
 #endif
 struct {
     wh_part *old, *kept;     // the pieces before, the last of which are given back after 'kept'

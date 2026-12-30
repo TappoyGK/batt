@@ -2,6 +2,7 @@ use border
 use code
 use layout
 use names
+use reach
 use report
 use seqs
 use spelling
@@ -13,7 +14,7 @@ use walk
 fn head(c: Context, f: code.Function, i: ℕ, own: Text): Text
 {
     // inline は、片付けの判定が入っても小さい関数を展開させるため
-    "[[maybe_unused]] static inline " ++ exitOf(c, f.returns) ++ " f" ++ spelling.decimal(i) ++ own ++ "(" ++ paramsFrom(c, f.params, holdersFrom(f.entities, "")) ++ ")"
+    (if own = "" ∧ c.share = Among ∧ reach.isCommon(f) then "" else "[[maybe_unused]] static inline ") ++ exitOf(c, f.returns) ++ " f" ++ spelling.decimal(i) ++ own ++ "(" ++ paramsFrom(c, f.params, holdersFrom(f.entities, "")) ++ ")"
 }
 
 fn paramsFrom(c: Context, xs: Seq[code.Slot], out: Text): Text

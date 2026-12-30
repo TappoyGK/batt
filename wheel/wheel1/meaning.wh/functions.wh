@@ -440,7 +440,7 @@ fn body(w: Waiting, x: Got, needs: Seq[names.Term], want: Promised, t: names.Ter
         let Next(_) ≔ onlyHeld(c, again, held, p.numbers, w.of.at, p)?
         let args: Seq[names.Term] ≔ c.routine.args ++ [names.Count(w.id)]
         let f: code.Function ≔ code.Function {
-            module ≔ c.routine.about.module, name ≔ c.routine.about.name, at ≔ place, public ≔ [], args ≔ args, entities ≔ want.effects, opens ≔ false
+            module ≔ c.routine.about.module, name ≔ c.routine.about.name, at ≔ place, public ≔ [], args ≔ args, entities ≔ want.effects, inner ≔ true, opens ≔ false
             params ≔ held ++ slotsOf(params), returns ≔ shapeAmong(c, inputs, writtenIn(returns)), accepts ≔ [], known ≔ [], body ≔ b, owned ≔ [], outset ≔ []
         }
         let made: code.Value ≔ code.Closure(x.ty, place, args, [code.Variable(held[i].id) | i ∈ indices(held)])
@@ -474,7 +474,7 @@ fn transacted(c: Context, x: typed.Expr, returns: names.Term, p: Path): Step
         let held: Seq[code.Slot] ≔ [p.slots[i] | i ∈ indices(p.slots) ∧ walk.laterUses(b, 0, p.slots[i].id)]
         let Next(_) ≔ onlyHeld(c, b, held, p.numbers, x.at, p)?
         let f: code.Function ≔ code.Function {
-            module ≔ c.routine.about.module, name ≔ c.routine.about.name, at ≔ place, public ≔ [], args ≔ c.routine.args, entities ≔ [c.locals[owner].ty], opens ≔ true
+            module ≔ c.routine.about.module, name ≔ c.routine.about.name, at ≔ place, public ≔ [], args ≔ c.routine.args, entities ≔ [c.locals[owner].ty], inner ≔ true, opens ≔ true
             params ≔ held, returns ≔ shapeOf(c, writtenIn(ty)), accepts ≔ [], known ≔ [], body ≔ b, owned ≔ [], outset ≔ []
         }
         let u: Path ≔ numbered(resumed(p, r))

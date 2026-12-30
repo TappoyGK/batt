@@ -6,7 +6,7 @@ wheel1 は、wheel で書いた wheel のコンパイラである。保存した
 
 ```sh
 make -C wheel                       # tmp/wheel/wheel を作る
-make -C wheel quick                 # 変更を試すための、最適化しないコンパイラ tmp/wheel/quick を急いで作る
+make -C wheel quick                 # 変更を試すためのコンパイラ tmp/wheel/quick を作る。変わった所だけを作り直す
 make -C wheel check                 # 今のソースを検査する。変わらない関数は調べ直さない
 make -C wheel selfhost              # 自分で作り直しても同じ C が出ることを確かめる
 make -C wheel update-bootstrap      # 今のコンパイラを次の種にする

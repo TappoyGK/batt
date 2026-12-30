@@ -317,7 +317,7 @@ fn answerOf(whole: typing.Program, r: typing.Routine): Step
         let One(all, p6) ≔ answeredFrom(inner, e, returns, fits.term, p5)?
         let last: Path ≔ does(numbered(p6), code.Make(code.Slot { id ≔ p6.numbers + 1, ty ≔ truth }, code.Truth(false), [all.term]))
         Functions([code.Function {
-            module ≔ r.about.module, name ≔ r.about.name, at ≔ r.about.at, public ≔ [], args ≔ answering(), entities ≔ [], opens ≔ false
+            module ≔ r.about.module, name ≔ r.about.name, at ≔ r.about.at, public ≔ [], args ≔ answering(), entities ≔ [], inner ≔ false, opens ≔ false
             params ≔ slots(afterReceivers(inputs, s.effects, [])) ++ [code.Slot { id ≔ n + 1, ty ≔ truth }, code.Slot { id ≔ n + 2, ty ≔ truth }, code.Slot { id ≔ n + 3, ty ≔ ty }]
             returns ≔ truth, accepts ≔ [], known ≔ [], body ≔ code.Block { steps ≔ last.steps, end ≔ code.Return(last.numbers) }, owned ≔ [], outset ≔ []
         }] ++ last.lifted, [], [], last.wanted, [], [])

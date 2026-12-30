@@ -73,6 +73,8 @@ record Hidden {
 record Program {
     definitions: scope.Definitions
     functions: Seq[code.Function]
+    // functions の本体から呼ぶ、ここで作らなかった関数の見出し。本体は空
+    heads: Seq[code.Function]
     subsets: Seq[code.Subset]
     derived: Seq[code.Derived]
     checks: Seq[Check]
@@ -115,7 +117,7 @@ type Verdict ≔ Accepted(Program) | Rejected(names.Problem) | Unsupported(names
 // 呼び出し先は公開宣言だけを使い、反例になる入力が必ず届く違反は拒否する。
 fn program(files: Seq[package.File], roots: Seq[Text]): Meaning
 
-// part の settled の関数は調べ終えたものとし、結果にも入れない。order は宣言した順の関数の位置、supplies は公開宣言から実装を引く。
+// part の settled の関数は調べ終えたものとし、結果には見出しだけを入れる。order は宣言した順の関数の位置、supplies は公開宣言から実装を引く。
 type Renewed ≔ Partly(Program, Seq[names.Place], names.Place ⇀ names.Place) | Failed(names.Problem)
 
 fn renewed(files: Seq[package.File], part: typing.Renewal): Renewed

@@ -281,7 +281,7 @@ record Asked {
 type Step ≔ Entered(Context, Path) | One(Got, Path) | Many(Seq[Got], Path) | Next(Path) | Holds(facts.Formula, Path) | Called(Asked, Path)
     | Opened(Seq[Got], Path) | Done(code.Block, Path) | Blocks(Seq[code.Block], Path) | Took(Got, Seq[Asked], Path) | Pledged(Seq[Got], typed.Expr, Context, Path)
     | Typed(names.Term, Path) | Kinds(Seq[names.Term], Path) | Pieces(Seq[Piece], Path) | Matched(Seq[Token], Path) | Proven(Bool, Path) | Paths(Seq[Path]) | Checked(Seq[Proof]) | Places(Seq[names.Place]) | Deriveds(Seq[code.Derived], Path) | Claimed(Seq[code.Claim], Path) | Assembled(Program) | Completed(Assembly)
-    | Subsets(Seq[code.Subset], Path) | Functions(Seq[code.Function], Seq[Check], Seq[Kept], Seq[Instance], Seq[Doubt], Seq[Site]) | Rests(Seq[Piece], ℕ, Path) | Surveyed(Seq[code.Function], Seq[Check], Seq[Kept], Seq[Instance], Seq[uniform.Edge]) | Extents(Seq[Extent], Path) | Sized(Seq[descent.Shrink], Path) | Covered(Set[ℕ], Path) | Peeled(Seq[Got], Seq[typed.Expr], Path) | Folded(code.Block, Seq[Condition], Path) | Started(Folding, Rounds, Path) | Wrong(names.Problem)
+    | Subsets(Seq[code.Subset], Path) | Functions(Seq[code.Function], Seq[Check], Seq[Kept], Seq[Instance], Seq[Doubt], Seq[Site]) | Rests(Seq[Piece], ℕ, Path) | Surveyed(Seq[code.Function], Seq[Check], Seq[Kept], Seq[Instance], Seq[uniform.Edge]) | Extents(Seq[Extent], Path) | Sized(Seq[descent.Shrink], Path) | Covered(Set[ℕ], Path) | Peeled(Seq[Got], Seq[typed.Expr], Path) | Folded(code.Block, Seq[Condition], Path) | Started(Folding, Rounds, Path) | Received(Seq[Got], names.Term, Path, Path) | Wrong(names.Problem)
 
 fn wrong(c: Context, reason: names.Reason, what: Text, at: source.Pos): Step
 {

@@ -1,0 +1,35 @@
+use code
+use meaning
+use names
+
+// 分けた C は、関数を実装したファイルごとに一枚にする。型引数のない関数はその一枚だけに置き、非公開でもほかの C から呼べる。
+// 型引数のある関数と、本体の中で作った関数は、使う C ごとに置く。
+
+// 関数と見出しを、宣言のあるファイルから引く。p の全体で一度だけ作る。
+record Index {
+    filed: Text ⇀ Seq[Placed]
+}
+
+// at は、その関数の宣言か実装の位置
+record Placed {
+    at: names.Place
+    function: code.Function
+}
+
+fn indexed(p: meaning.Program): Index
+
+// 一枚の C にする部分。lost は、本体も見出しもない関数の宣言の位置
+type Cut ≔ Part(meaning.Program) | Lost(names.Place)
+
+// file に実装した型引数のない関数すべてと、同じ C に置く関数を取り出す。ほかの C に置く関数は、heads に見出しだけを入れる。
+// 並ぶ順は、この部分の中身だけで決まる。
+fn cut(p: meaning.Program, all: Index, file: Text): Cut
+
+// 一つの C だけに置いて、ほかの C からも呼ぶ関数か
+fn isCommon(f: code.Function): Bool
+
+// 型引数のない関数を使うのに、functions にないもの。宣言の位置
+fn absent(p: meaning.Program): Seq[names.Place]
+
+// 実行時の検査が違反を知らせるときに示す、ソースのファイル
+fn files(functions: Seq[code.Function]): Seq[Text]
