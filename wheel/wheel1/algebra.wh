@@ -12,7 +12,7 @@ fn truth(b: Bool): Term
     Leaf(code.Truth(b))
 }
 
-impl fn baseOf(definitions: Seq[scope.Definition], functions: Seq[code.Function], claims: Seq[code.Claim]): Base {
+impl fn baseOf(definitions: scope.Definitions, functions: Seq[code.Function], claims: Seq[code.Claim]): Base {
     claimed(claims, Base { definitions ≔ definitions, functions ≔ functions, keyed ≔ [], counted ≔ [], natural ≔ [] })
 }
 

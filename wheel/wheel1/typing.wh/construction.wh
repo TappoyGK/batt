@@ -11,8 +11,8 @@ use typed
 // 構築
 
 // ケースの定義。name はその型ではなくケースの名前。
-fn caseOf(all: Seq[scope.Definition], module: Text, name: Text): scope.Definition or none
-≔ seqs.first(all, x ↦ x.field = name ∧ x.meaning = scope.CaseOf ∧ x.module = module)
+fn caseOf(all: scope.Definitions, module: Text, name: Text): scope.Definition or none
+≔ seqs.first(all.all, x ↦ x.field = name ∧ x.meaning = scope.CaseOf ∧ x.module = module)
 
 fn isCase(c: Context, module: Text, name: Text): Bool
 {
@@ -78,8 +78,8 @@ fn recordOf(c: Context, at: source.Pos, head: tree.Tree, fields: Seq[tree.Tree],
         else simple(at, typed.RecordOf(written), ty, xs, more)
 }
 
-fn isRecord(all: Seq[scope.Definition], module: Text, name: Text): Bool
-≔ seqs.any(all, x ↦ x.name = name ∧ x.module = module ∧ x.meaning ∈ {scope.Stored, scope.Computed})
+fn isRecord(all: scope.Definitions, module: Text, name: Text): Bool
+≔ seqs.any(scope.ownOf(all, module, name), x ↦ x.meaning ∈ {scope.Stored, scope.Computed})
 
 fn fieldName(x: tree.Tree): Text
 {
@@ -96,8 +96,8 @@ fn fieldNames(xs: Seq[tree.Tree]): Seq[Text]
 fn hasText(xs: Seq[Text], x: Text): Bool
 ≔ seqs.any(xs, y ↦ y = x)
 
-fn complete(all: Seq[scope.Definition], module: Text, name: Text, written: Seq[Text]): Bool
-≔ ¬seqs.any(all, x ↦ x.name = name ∧ x.module = module ∧ x.meaning = scope.Stored ∧ ¬hasText(written, x.field))
+fn complete(all: scope.Definitions, module: Text, name: Text, written: Seq[Text]): Bool
+≔ ¬seqs.any(scope.ownOf(all, module, name), x ↦ x.meaning = scope.Stored ∧ ¬hasText(written, x.field))
 
 fn fieldsFrom(c: Context, fields: Seq[tree.Tree], ty: names.Term, seen: Seq[Text], l: Locals, st: State, out: Seq[typed.Expr]): Step
 {
@@ -126,7 +126,7 @@ fn fieldValue(c: Context, x: tree.Tree, ty: names.Term, name: Text, l: Locals, s
 {
     match x {
         tree.Field(target, y) ↦
-            if let own: names.Term ≔ shape.definitionOf(c.linked.definitions, moduleOf(ty), nameOf(ty), name, scope.Stored, 0) then
+            if let own: names.Term ≔ shape.definitionOf(c.linked.definitions, moduleOf(ty), nameOf(ty), name, scope.Stored) then
                 match shape.ofField(c.linked.definitions, moduleOf(ty), nameOf(ty), name) {
                     shape.One(s) ↦ given(awaiting(c, solve.instantiate(own, argsOf(c.awaits))), y, l, st, solve.instantiate(s, argsOf(ty)), false)
                     _ ↦ wrong(c, names.Domain, name, place(c, target))
@@ -163,7 +163,7 @@ fn changesFrom(c: Context, fields: Seq[tree.Tree], ty: names.Term, seen: Seq[Tex
             let at: source.Pos ≔ place(c, target)
             if hasText(seen, name) then
                 wrong(c, names.Arguments, name, at)
-            else if let own: names.Term ≔ shape.definitionOf(c.linked.definitions, moduleOf(ty), nameOf(ty), name, scope.Stored, 0) then
+            else if let own: names.Term ≔ shape.definitionOf(c.linked.definitions, moduleOf(ty), nameOf(ty), name, scope.Stored) then
                 let Shape(s) ≔ checkedShape(c, shape.ofField(c.linked.definitions, moduleOf(ty), nameOf(ty), name))?
                 let One(x, more) ≔ change(awaiting(c, solve.instantiate(own, argsOf(if moduleOf(c.awaits) = moduleOf(ty) ∧ nameOf(c.awaits) = nameOf(ty) then c.awaits else ty))), fields[i], name, solve.instantiate(s, argsOf(ty)), at, l, st)?
                 go(i + 1, seen ++ [name], more, out ++ [x])
@@ -526,7 +526,7 @@ fn receiveCase(c: Context, at: source.Pos, pattern: tree.Tree, x: tree.Tree, l: 
 // パターンに合わないケースはどれも、その中身のまま、返す先の型引数で作れること
 fn passed(c: Context, p: typed.Pattern, ty: names.Term, returned: names.Term, at: source.Pos, st: State): Step
 {
-    let all: Seq[scope.Definition] ≔ c.linked.definitions
+    let all: Seq[scope.Definition] ≔ scope.ownOf(c.linked.definitions, moduleOf(ty), nameOf(ty))
     fn go(i: ℕ, st: State): Step
     {
         if i ∉ indices(all) then Next(st)

@@ -186,7 +186,7 @@ fn definedAs(c: Context, t: names.Term): names.Term or none
 {
     match shape.headOf(t) {
         names.Named(_, module, name) ↦
-            let x: names.Term ≔ shape.definitionOf(c.definitions, module, name, "", scope.Alias, 0)?
+            let x: names.Term ≔ shape.definitionOf(c.definitions, module, name, "", scope.Alias)?
             solve.instantiate(x, shape.argumentsOf(t))
         _ ↦ none
     }
@@ -542,7 +542,7 @@ fn everySecond(xs: Seq[ℕ], i: ℕ, out: Seq[ℕ]): Seq[ℕ]
 // 値がどのケースか分かっていれば、その宣言
 fn caseOf(c: Context, v: ℕ, t: names.Term, p: Path): scope.Definition or none
 {
-    seqs.first(c.definitions, d ↦ d.meaning = scope.CaseOf ∧ d.name = nameOf(t) ∧ d.module = moduleOf(t)
+    seqs.first(scope.ownOf(c.definitions, moduleOf(t), nameOf(t)), d ↦ d.meaning = scope.CaseOf
         ∧ (if let _: Seq[ℕ] ≔ facts.partsOf(p.known, v, facts.CaseOf(moduleOf(t), nameOf(t), d.field)) then true else false))
 }
 

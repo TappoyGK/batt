@@ -361,7 +361,7 @@ fn writtenOf(c: Context, l: Locals, x: typed.Expr): names.Term
             if 0 ∉ indices(x.parts) then names.Untyped
             else
                 let ty: names.Term ≔ x.parts[0].ty
-                solve.instantiate(shape.definitionOf(c.linked.definitions, moduleOf(ty), nameOf(ty), name, scope.Stored, 0) or names.Untyped, argsOf(ty))
+                solve.instantiate(shape.definitionOf(c.linked.definitions, moduleOf(ty), nameOf(ty), name, scope.Stored) or names.Untyped, argsOf(ty))
         typed.CallOf(target) ↦ returnedBy(c.linked.routines, target) or names.Untyped
         typed.ResultValue ↦ c.outcome
         typed.OrElse ↦ if 0 ∈ indices(x.parts) then writtenOf(c, l, x.parts[0]) else names.Untyped
@@ -400,7 +400,7 @@ fn isInput(t: names.Term): Bool
 fn unaliased(c: Context, t: names.Term): names.Term
 {
     if ¬isDeclared(t) then t
-    else if let x: names.Term ≔ shape.definitionOf(c.linked.definitions, moduleOf(t), nameOf(t), "", scope.Alias, 0) then unaliased(c, x)
+    else if let x: names.Term ≔ shape.definitionOf(c.linked.definitions, moduleOf(t), nameOf(t), "", scope.Alias) then unaliased(c, x)
     else t
 }
 

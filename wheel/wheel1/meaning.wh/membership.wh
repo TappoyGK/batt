@@ -113,7 +113,7 @@ fn extentOf(c: Context, t: names.Term, within: Seq[names.Term], p: Path): Step
     else
         let fields: Seq[Text] ≔ fieldNames(c.definitions, t, [])
         let types: Seq[names.Term] ≔ [fieldType(c, t, fields[i]) | i ∈ indices(fields)]
-        let cases: Seq[scope.Definition] ≔ seqs.keep(c.definitions, d ↦ d.meaning = scope.CaseOf ∧ d.module = moduleOf(t) ∧ d.name = nameOf(t))
+        let cases: Seq[scope.Definition] ≔ seqs.keep(scope.ownOf(c.definitions, moduleOf(t), nameOf(t)), d ↦ d.meaning = scope.CaseOf)
         if ¬isDeclared(t) ∨ seqs.any(types, x ↦ depends(x)) then extent(Uncounted, p)
         else if 0 ∈ indices(fields) then everyRow(c, types, within ++ [t], facts.RecordOf(moduleOf(t), nameOf(t)), xs ↦ code.Fields(t, xs), t, p)
         else if 0 ∈ indices(cases) then extentOfCases(c, t, cases, within ++ [t], EachOf([]), p)
@@ -531,11 +531,11 @@ fn fieldsMembership(c: Context, x: Got, t: names.Term, fields: Seq[Text], out: f
 // どのケースか分かっている値の中身。分からなければ決められない。
 fn casesMembership(c: Context, x: Got, t: names.Term, p: Path): Step
 {
-    let all: Seq[scope.Definition] ≔ c.definitions
+    let all: Seq[scope.Definition] ≔ scope.ownOf(c.definitions, moduleOf(t), nameOf(t))
     fn go(i: ℕ, found: Step): Step
     {
         if i ∉ indices(all) then found
-        else if all[i].meaning ≠ scope.CaseOf ∨ all[i].name ≠ nameOf(t) ∨ all[i].module ≠ moduleOf(t) then go(i + 1, found)
+        else if all[i].meaning ≠ scope.CaseOf then go(i + 1, found)
         else if let xs: Seq[ℕ] ≔ facts.partsOf(p.known, x.value, facts.CaseOf(moduleOf(t), nameOf(t), all[i].field)) then
             partsMembership(c, xs, payload(c, t, moduleOf(t), nameOf(t), all[i].field), facts.Always(true), p)
         else go(i + 1, found)
@@ -670,11 +670,11 @@ fn testData(c: Context, x: Got, t: names.Term, p: Path): Step
 // どのケースでも、そのケースなら中身が型に属すること
 fn testCases(c: Context, x: Got, t: names.Term, out: code.Value, p: Path): Step
 {
-    let all: Seq[scope.Definition] ≔ c.definitions
+    let all: Seq[scope.Definition] ≔ scope.ownOf(c.definitions, moduleOf(t), nameOf(t))
     fn go(i: ℕ, out: code.Value, p: Path): Step
     {
         if i ∉ indices(all) then One(truthOf(out), p)
-        else if all[i].meaning ≠ scope.CaseOf ∨ all[i].name ≠ nameOf(t) ∨ all[i].module ≠ moduleOf(t) then go(i + 1, out, p)
+        else if all[i].meaning ≠ scope.CaseOf then go(i + 1, out, p)
         else
             let name: Text ≔ all[i].field
             let One(y, q) ≔ testPayload(c, x, t, name, payload(c, t, moduleOf(t), nameOf(t), name), code.Truth(true), withSteps(p, []))?
@@ -730,7 +730,7 @@ fn holdsRestrictedApart(c: Context, xs: Seq[names.Term], seen: Set[names.Term]):
 
 // 宣言した型の中身か条件に、調べることがあるか
 fn holdsRestricted(c: Context, t: names.Term, seen: Set[names.Term]): Bool
-≔ seqs.any(c.definitions, x ↦ x.name = nameOf(t) ∧ x.module = moduleOf(t) ∧ x.meaning ∈ {scope.Alias, scope.Stored, scope.CaseOf}
+≔ seqs.any(scope.ownOf(c.definitions, moduleOf(t), nameOf(t)), x ↦ x.meaning ∈ {scope.Alias, scope.Stored, scope.CaseOf}
     ∧ (x.meaning = scope.Alias ∨ seqs.any(if x.meaning = scope.CaseOf then shape.partsOf(x.body) else [x.body], y ↦ isRestricted(c, solve.instantiate(y, shape.argumentsOf(t)), seen))))
 
 // 列か集合の全要素

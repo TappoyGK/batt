@@ -68,7 +68,7 @@ fn received(c: Context, xs: Seq[typed.Expr], types: Seq[names.Term], kind: Text,
 // whole は型引数を付けた型
 fn payload(c: Context, whole: names.Term, module: Text, ty: Text, name: Text): Seq[names.Term]
 {
-    if let x: names.Term ≔ shape.definitionOf(c.definitions, module, ty, name, scope.CaseOf, 0) then
+    if let x: names.Term ≔ shape.definitionOf(c.definitions, module, ty, name, scope.CaseOf) then
         shape.partsOf(solve.instantiate(x, shape.argumentsOf(whole)))
     else []
 }
@@ -76,7 +76,7 @@ fn payload(c: Context, whole: names.Term, module: Text, ty: Text, name: Text): S
 // 値を持つ項目に書いた型。計算で決まる項目なら none。
 fn storedType(c: Context, ty: names.Term, name: Text): names.Term or none
 {
-    let x: names.Term ≔ shape.definitionOf(c.definitions, moduleOf(ty), nameOf(ty), name, scope.Stored, 0)?
+    let x: names.Term ≔ shape.definitionOf(c.definitions, moduleOf(ty), nameOf(ty), name, scope.Stored)?
     solve.instantiate(x, shape.argumentsOf(ty))
 }
 
@@ -84,11 +84,10 @@ fn fieldType(c: Context, ty: names.Term, name: Text): names.Term
 ≔ storedType(c, ty, name) or names.Untyped
 
 // 宣言した順の項目名
-fn fieldNames(all: Seq[scope.Definition], ty: names.Term, out: Seq[Text]): Seq[Text]
+fn fieldNames(all: scope.Definitions, ty: names.Term, out: Seq[Text]): Seq[Text]
 {
-    seqs.reduce(all, out, (out, x) ↦
-        if x.name = nameOf(ty) ∧ x.meaning = scope.Stored ∧ x.module = moduleOf(ty)
-            then out ++ [x.field]
+    seqs.reduce(scope.ownOf(all, moduleOf(ty), nameOf(ty)), out, (out, x) ↦
+        if x.meaning = scope.Stored then out ++ [x.field]
         else out
     )
 }

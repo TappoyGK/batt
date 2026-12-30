@@ -33,13 +33,13 @@ fn scaled(a: Span, times: ℤ): Span
 fn product(a: Span, b: Span): Span
 
 // 型に属する整数の範囲。整数でない型と、範囲の分からない型では all。
-fn ofType(all: Seq[scope.Definition], ty: names.Term): Span
+fn ofType(all: scope.Definitions, ty: names.Term): Span
 
 // 範囲の数がどれも収まる、最も狭い C の型。int16 のように書く。64 ビットの整数一つで運べなければ none。
 fn widthOf(a: Span): Text or none
 
 // 型が、整数の範囲をちょうど表すか。ほかの条件も付いていれば false。
-fn isExact(all: Seq[scope.Definition], ty: names.Term): Bool
+fn isExact(all: scope.Definitions, ty: names.Term): Bool
 
 // 部分型の条件が表す範囲。Local(0) が値を指す。
 fn ofCondition(x: names.Term): Span

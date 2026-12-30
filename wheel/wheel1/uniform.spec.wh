@@ -23,7 +23,7 @@ fn anything(): names.Term
 // 一周するたびに大きくなる型引数
 fn growing(edges: Seq[Edge]): Seq[Spot]
 
-fn grownTypes(all: Seq[scope.Definition]): Seq[Spot]
+fn grownTypes(all: scope.Definitions): Seq[Spot]
 
 // key の宣言 from の中で、宣言 to に型引数 args を渡すときの関係
 fn edgesFrom(from: Text, to: Text, args: Seq[names.Term]): Seq[Edge]
@@ -47,7 +47,7 @@ record Callee {
 }
 
 record Bridge {
-    definitions: Seq[scope.Definition]
+    definitions: scope.Definitions
     types: Seq[Spot]
     functions: Seq[Spot]
     callees: Seq[Callee]

@@ -70,7 +70,7 @@ record Hidden {
 
 // definitions は型の中身。項目とケースは宣言した順に並ぶ。resources は実体の型。
 record Program {
-    definitions: Seq[scope.Definition]
+    definitions: scope.Definitions
     functions: Seq[code.Function]
     subsets: Seq[code.Subset]
     derived: Seq[code.Derived]

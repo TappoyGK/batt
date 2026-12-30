@@ -187,7 +187,7 @@ fn part(xs: Seq[code.Step], from: ℕ, to: ℕ): Seq[code.Step]
 
 // ループに合わせる
 
-impl fn joined(definitions: Seq[scope.Definition], functions: Seq[code.Function], f: code.Function): code.Block or none {
+impl fn joined(definitions: scope.Definitions, functions: Seq[code.Function], f: code.Function): code.Block or none {
     // i 番から先の呼び出しを開く。depth は、開いた呼び出しの中でさらに開く回数。
     fn opened(b: code.Block, i: ℕ, depth: ℕ): code.Block
     {
@@ -311,7 +311,7 @@ fn definingAt(steps: Seq[code.Step], id: ℕ): ℕ or none
 ≔ seqs.position(steps, x ↦ walk.defines(x, id) ∧ ¬isHere(x))
 
 record Checks {
-    definitions: Seq[scope.Definition]
+    definitions: scope.Definitions
     steps: Seq[code.Step]
     all: Seq[code.Value]
     range: code.Value
@@ -369,7 +369,7 @@ fn isCovered(steps: Seq[code.Step], all: Seq[code.Value], range: code.Value, m: 
 fn areApart(x: Checks, at: Seq[ℕ]): Bool
 ≔ seqs.all(at, i ↦ i ∉ indices(x.steps) ∨ isApart(x.definitions, x.steps[i]))
 
-fn isApart(definitions: Seq[scope.Definition], x: code.Step): Bool
+fn isApart(definitions: scope.Definitions, x: code.Step): Bool
 {
     match x {
         code.Loop(slot, _, _, _, _, _, _) ↦ holdsNoMap(definitions, slot.ty)
@@ -379,7 +379,7 @@ fn isApart(definitions: Seq[scope.Definition], x: code.Step): Bool
     }
 }
 
-fn holdsNoMap(definitions: Seq[scope.Definition], ty: names.Term): Bool
+fn holdsNoMap(definitions: scope.Definitions, ty: names.Term): Bool
 {
     match ty {
         names.Word(_) ↦ true
@@ -389,7 +389,7 @@ fn holdsNoMap(definitions: Seq[scope.Definition], ty: names.Term): Bool
     }
 }
 
-fn isPlain(definitions: Seq[scope.Definition], ty: names.Term): Bool
+fn isPlain(definitions: scope.Definitions, ty: names.Term): Bool
 {
     match ty {
         names.Word(_) ↦ true
@@ -399,8 +399,8 @@ fn isPlain(definitions: Seq[scope.Definition], ty: names.Term): Bool
 }
 
 // 個体の種類には、項目もケースもない。
-fn isDefined(all: Seq[scope.Definition], module: Text, name: Text): Bool
-≔ seqs.any(all, x ↦ x.module = module ∧ x.name = name ∧ x.meaning ≠ scope.Parameters)
+fn isDefined(all: scope.Definitions, module: Text, name: Text): Bool
+≔ seqs.any(scope.ownOf(all, module, name), x ↦ x.meaning ≠ scope.Parameters)
 
 record Moved {
     ahead: Seq[code.Step]

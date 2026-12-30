@@ -42,7 +42,7 @@ record Shared {
 // opened は、アプリが選ぶ前の形で読んだ platform の宣言
 record Linked {
     scopes: Seq[scope.Scope]
-    definitions: Seq[scope.Definition]
+    definitions: scope.Definitions
     routines: Seq[Routine]
     pairs: Seq[Pair]
     shared: Seq[Shared]

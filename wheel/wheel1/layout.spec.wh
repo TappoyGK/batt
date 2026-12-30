@@ -33,7 +33,7 @@ record Kind {
 // closures は、値にした関数。渡しておく値は除く。
 // tests は、全要素の所属を調べる関数が要る列の型。要素の型が先に来る。
 record Layout {
-    definitions: Seq[scope.Definition]
+    definitions: scope.Definitions
     subsets: Seq[code.Subset]
     derived: Seq[code.Derived]
     kinds: Seq[Kind]
@@ -62,7 +62,7 @@ fn functionOf(ty: names.Term): Shape
 
 type Arranged ≔ Ready(Layout) | Impossible(code.Function, names.Term)
 
-fn arrange(definitions: Seq[scope.Definition], subsets: Seq[code.Subset], derived: Seq[code.Derived], functions: Seq[code.Function]): Arranged
+fn arrange(definitions: scope.Definitions, subsets: Seq[code.Subset], derived: Seq[code.Derived], functions: Seq[code.Function]): Arranged
 
 // 集めた型の中から探す。
 fn kindOf(l: Layout, ty: names.Term): Kind

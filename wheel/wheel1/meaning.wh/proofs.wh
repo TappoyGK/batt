@@ -442,7 +442,7 @@ fn byCases(c: Context, x: typed.Expr, reason: names.Reason, what: Text, at: sour
     if ¬isUnsupported(whole) then whole
     else if depth > 3 then located(c, x, p, whole)
     else if let z: Got ≔ splitIn([x]) then
-        let all: Seq[scope.Definition] ≔ seqs.keep(c.definitions, d ↦ d.meaning = scope.CaseOf ∧ d.module = moduleOf(z.ty) ∧ d.name = nameOf(z.ty))
+        let all: Seq[scope.Definition] ≔ seqs.keep(scope.ownOf(c.definitions, moduleOf(z.ty), nameOf(z.ty)), d ↦ d.meaning = scope.CaseOf)
         eachCase(c, x, z, all, reason, what, at, depth + 1, open ∧ isFreeInput(c, z), located(c, x, p, whole), p)
     else located(c, x, p, whole)
 }

@@ -395,22 +395,76 @@ fn looseIn(rows: Seq[Linear]): Seq[ℕ]
 }
 
 // すべてを満たす数がないこと。式が増えすぎたら分からないとして false。
+// 変数を共有しない式どうしは互いに影響しないので、分けて調べる。
 fn isInfeasible(rows: Seq[Linear]): Bool
-≔ isShadowEmpty(rows, true)
+{
+    if hasContradiction(rows) then true
+    else
+        let start: Seq[Linear] ≔ []
+        areInfeasible(bounding(seqs.reduce(rows, start, (out, x) ↦ withTighter(out, x))))
+}
+
+fn areInfeasible(rows: Seq[Linear]): Bool
+{
+    if 0 ∉ indices(rows) then false
+    else
+        let own: Set[ℕ] ≔ reachedFrom(rows, valueSet(rows[0].parts))
+        isShadowEmpty(seqs.keep(rows, x ↦ touches(x, own)), true) ∨ areInfeasible(seqs.keep(rows, x ↦ ¬touches(x, own)))
+}
+
+// 式で seen の変数につながる変数のすべて
+fn reachedFrom(rows: Seq[Linear], seen: Set[ℕ]): Set[ℕ]
+{
+    let more: Set[ℕ] ≔ seqs.reduce(rows, seen, (out, x) ↦ if touches(x, out) then out ∪ valueSet(x.parts) else out)
+    if more = seen then seen else reachedFrom(rows, more)
+}
+
+fn valueSet(xs: Seq[Part]): Set[ℕ]
+≔ { xs[i].value | i ∈ indices(xs) }
+
+fn touches(x: Linear, values: Set[ℕ]): Bool
+≔ seqs.any(x.parts, y ↦ y.value ∈ values)
+
+// 変数の部分が同じ式は、一番狭い一つだけを残す。変数がなく成り立つ式は残さない。
+fn withTighter(rows: Seq[Linear], x: Linear): Seq[Linear]
+{
+    if (0 ∉ indices(x.parts) ∧ ¬isNever(x)) ∨ seqs.any(rows, y ↦ isAsTight(y, x)) then rows
+    else seqs.keep(rows, y ↦ ¬isAsTight(x, y)) ++ [x]
+}
+
+// x が成り立てば、変数の部分が同じ y も成り立つか
+fn isAsTight(x: Linear, y: Linear): Bool
+≔ (x.plus < y.plus ∨ (x.plus = y.plus ∧ (x.strict ∨ ¬y.strict))) ∧ sameParts(x.parts, y.parts)
 
 // 変数を一つずつ除き、下からの式と上からの式を組み合わせて、すべてを満たす数がないと分かるか。
 // 整数の変数を除くと条件が弱まることがある。exact なら、弱めて分からなくなった所で整数を探す。
-fn isShadowEmpty(rows: Seq[Linear], exact: Bool): Bool
+fn isShadowEmpty(all: Seq[Linear], exact: Bool): Bool
 {
+    let rows: Seq[Linear] ≔ bounding(all)
     // 有理数の変数を先に除けば、残る条件は元の条件と同じになる。
     let loose: Seq[ℕ] ≔ looseIn(rows)
     let values: Seq[ℕ] ≔ if 0 ∈ indices(loose) then loose else valuesIn(rows, [])
-    let kept: Seq[ℕ] ≔ if 0 ∈ indices(loose) then [] else seqs.keep(values, v ↦ keepsWhole(rows, v))
-    let best: Best ≔ bestOf(rows, if 0 ∈ indices(kept) then kept else values, Best { value ≔ 0, growth ≔ −1 })
     if hasContradiction(rows) then true
-    else if 0 ∉ indices(values) ∨ countRows(rows) + best.growth > 300 then false
-    else if isShadowEmpty(crossed(rows, best.value, without(rows, best.value)), exact) then true
-    else exact ∧ 0 ∉ indices(loose) ∧ 0 ∉ indices(kept) ∧ lacksWhole(rows, values)
+    else if 0 ∉ indices(values) then false
+    else
+        let kept: Seq[ℕ] ≔ if 0 ∈ indices(loose) then [] else seqs.keep(values, v ↦ keepsWhole(rows, v))
+        let some: Seq[ℕ] ≔ if 0 ∈ indices(kept) then kept else values
+        // どの変数も両側から押さえているので、増える数は 1 より小さくならない。
+        let best: Best ≔ if let v: ℕ ≔ seqs.first(some, v ↦ growth(rows, v, 0, 0) = 1) then Best { value ≔ v, growth ≔ 1 }
+            else bestOf(rows, some, Best { value ≔ 0, growth ≔ −1 })
+        if countRows(rows) + best.growth > 300 then false
+        else if isShadowEmpty(crossed(rows, best.value, without(rows, best.value)), exact) then true
+        else exact ∧ 0 ∉ indices(loose) ∧ 0 ∉ indices(kept) ∧ lacksWhole(rows, values)
+}
+
+// 下からしか、または上からしか押さえていない変数は、いくらでも大きくか小さくできる。その変数のある式は必ず満たせるので除く。
+fn bounding(rows: Seq[Linear]): Seq[Linear]
+{
+    let parts: Seq[Part] ≔ seqs.flat(rows, x ↦ x.parts)
+    let low: Set[ℕ] ≔ { parts[i].value | i ∈ indices(parts) ∧ parts[i].times > 0.0 }
+    let high: Set[ℕ] ≔ { parts[i].value | i ∈ indices(parts) ∧ parts[i].times < 0.0 }
+    let some: Seq[Linear] ≔ seqs.keep(rows, x ↦ seqs.all(x.parts, y ↦ y.value ∈ low ∧ y.value ∈ high))
+    if countRows(some) = countRows(rows) then rows else bounding(some)
 }
 
 // 整数 v を除いても、残りを満たす整数から v を必ず選べるか。下からか上からの係数がすべて 1 なら、間に整数がある。
@@ -466,16 +520,10 @@ fn crossedWith(rows: Seq[Linear], low: Linear, m: ℚ, v: ℕ, out: Seq[Linear])
         let n: ℚ ≔ timesOf(y.parts, v)
         if n ≥ 0.0 then out
         else
-            let x: Linear ≔ tightened(combined(low, −n, y, m))
-            if hasRow(out, x) then out else out ++ [x]
+            withTighter(out, tightened(combined(low, −n, y, m)))
     )
 }
 
-fn hasRow(rows: Seq[Linear], x: Linear): Bool
-≔ seqs.any(rows, y ↦ sameRow(y, x))
-
-fn sameRow(a: Linear, b: Linear): Bool
-{
-    let d: Linear ≔ if a.plus = b.plus then less(a, b) else a
-    a.plus = b.plus ∧ a.strict = b.strict ∧ 0 ∉ indices(d.parts)
-}
+// 変数と係数の組が、並びを除いて同じか
+fn sameParts(xs: Seq[Part], ys: Seq[Part]): Bool
+≔ (0 ∈ indices(xs)) = (0 ∈ indices(ys)) ∧ seqs.all(xs, x ↦ timesOf(ys, x.value) = x.times) ∧ seqs.all(ys, y ↦ timesOf(xs, y.value) = y.times)

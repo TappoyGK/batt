@@ -65,7 +65,7 @@ class Machine:
 
     def __init__(self, program):
         self.fields, self.aliases = {}, {}
-        for d in program["definitions"]:
+        for d in program["definitions"]["all"]:
             if d["meaning"] == ("Stored",):
                 self.fields.setdefault((d["module"], d["name"]), []).append(d["field"])
             elif d["meaning"] == ("Alias",):

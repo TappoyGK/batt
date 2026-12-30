@@ -103,17 +103,17 @@ impl fn widthOf(a: Span): Text or none {
     else none
 }
 
-impl fn ofType(all: Seq[scope.Definition], ty: names.Term): Span {
+impl fn ofType(all: scope.Definitions, ty: names.Term): Span {
     spanOf(all, ty, false)
 }
 
 // 別名の中では、部分型の値が最初の束縛になる。ほかの場所に直接書いた部分型は、条件を使わない。
-fn spanOf(definitions: Seq[scope.Definition], ty: names.Term, inside: Bool): Span
+fn spanOf(definitions: scope.Definitions, ty: names.Term, inside: Bool): Span
 {
     match ty {
         names.Word(w) ↦ if w = "ℕ" then Span { low ≔ At(0), high ≔ Open } else all()
         names.Named(_, module, name) ↦
-            if let x: names.Term ≔ shape.definitionOf(definitions, module, name, "", scope.Alias, 0) then spanOf(definitions, x, true)
+            if let x: names.Term ≔ shape.definitionOf(definitions, module, name, "", scope.Alias) then spanOf(definitions, x, true)
             else all()
         names.Node(tag, xs) ↦
             if tag ≠ "subset" ∨ 1 ∉ indices(xs) then all()
@@ -122,16 +122,16 @@ fn spanOf(definitions: Seq[scope.Definition], ty: names.Term, inside: Bool): Spa
     }
 }
 
-impl fn isExact(all: Seq[scope.Definition], ty: names.Term): Bool {
+impl fn isExact(all: scope.Definitions, ty: names.Term): Bool {
     isRange(all, ty, false)
 }
 
-fn isRange(definitions: Seq[scope.Definition], ty: names.Term, inside: Bool): Bool
+fn isRange(definitions: scope.Definitions, ty: names.Term, inside: Bool): Bool
 {
     match ty {
         names.Word(w) ↦ w = "ℕ" ∨ w = "ℤ"
         names.Named(_, module, name) ↦
-            if let x: names.Term ≔ shape.definitionOf(definitions, module, name, "", scope.Alias, 0) then isRange(definitions, x, true)
+            if let x: names.Term ≔ shape.definitionOf(definitions, module, name, "", scope.Alias) then isRange(definitions, x, true)
             else false
         names.Node(tag, xs) ↦
             if tag ≠ "subset" ∨ 1 ∉ indices(xs) ∨ ¬inside then false else isPlain(xs[1]) ∧ isRange(definitions, xs[0], false)

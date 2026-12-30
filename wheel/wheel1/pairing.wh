@@ -34,7 +34,7 @@ impl fn resolve(files: Seq[package.File], roots: Seq[Text]): Resolution {
     match package.open(files, if all then paths(files) else roots) {
         package.Ready(p) ↦ resolved(linked(p, all))
         package.Wrong(x) ↦ Unresolved(x)
-        _ ↦ Resolved(Linked { scopes ≔ [], definitions ≔ [], routines ≔ [], pairs ≔ [], shared ≔ [], opened ≔ [] })
+        _ ↦ Resolved(Linked { scopes ≔ [], definitions ≔ scope.indexed([]), routines ≔ [], pairs ≔ [], shared ≔ [], opened ≔ [] })
     }
 }
 
@@ -43,7 +43,7 @@ fn resolved(x: Stage): Resolution
     match x {
         Whole(y) ↦ Resolved(y)
         Failed(problem) ↦ Unresolved(problem)
-        _ ↦ Resolved(Linked { scopes ≔ [], definitions ≔ [], routines ≔ [], pairs ≔ [], shared ≔ [], opened ≔ [] })
+        _ ↦ Resolved(Linked { scopes ≔ [], definitions ≔ scope.indexed([]), routines ≔ [], pairs ≔ [], shared ≔ [], opened ≔ [] })
     }
 }
 
@@ -51,7 +51,8 @@ fn linked(p: package.Package, all: Bool): Stage
 {
     let Choices(choices) ≔ choicesFrom(p, [])?
     let Scopes(scopes) ≔ scopesFrom(p, choices, [])?
-    let Definitions(definitions) ≔ definitionsFrom(scopes, [])?
+    let Definitions(found) ≔ definitionsFrom(scopes, [])?
+    let definitions: scope.Definitions ≔ scope.indexed(found)
     let Done ≔ grounded(scopes, definitions)?
     let Routines(routines) ≔ routinesFrom(scopes, definitions, [])?
     let Pairs(pairs) ≔ paired(p, all, routines)?
@@ -61,7 +62,7 @@ fn linked(p: package.Package, all: Bool): Stage
     })
 }
 
-fn openedFrom(p: package.Package, definitions: Seq[scope.Definition], out: Seq[Routine]): Stage
+fn openedFrom(p: package.Package, definitions: scope.Definitions, out: Seq[Routine]): Stage
 {
     fn go(i: ℕ, out: Seq[Routine]): Stage
     {
@@ -206,9 +207,9 @@ fn posOf(x: tree.Tree): source.Pos
 // データ宣言
 
 // 部分型の基底をたどるだけで同じ定義に戻る宣言を拒否する。この後は、別名をたどれば必ず終わる。
-fn grounded(scopes: Seq[scope.Scope], definitions: Seq[scope.Definition]): Stage
+fn grounded(scopes: Seq[scope.Scope], definitions: scope.Definitions): Stage
 {
-    let aliases: Seq[scope.Definition] ≔ seqs.keep(definitions, d ↦ d.meaning = scope.Alias)
+    let aliases: Seq[scope.Definition] ≔ seqs.keep(definitions.all, d ↦ d.meaning = scope.Alias)
     fn basesOf(xs: Set[names.Term]): Set[names.Term]
     ≔ ⋃(i ∈ indices(aliases)) (if names.Named(names.TypeName, aliases[i].module, aliases[i].name) ∈ xs then namesIn(aliases[i].body) else ∅)
     fn reached(new: Set[names.Term], seen: Set[names.Term]): Set[names.Term]
@@ -292,7 +293,7 @@ fn at(s: scope.Scope, about: source.Pos): scope.Scope
 
 // 関数、証明、操作
 
-fn routinesFrom(scopes: Seq[scope.Scope], definitions: Seq[scope.Definition], out: Seq[Routine]): Stage
+fn routinesFrom(scopes: Seq[scope.Scope], definitions: scope.Definitions, out: Seq[Routine]): Stage
 {
     fn go(i: ℕ, out: Seq[Routine]): Stage
     {
@@ -304,7 +305,7 @@ fn routinesFrom(scopes: Seq[scope.Scope], definitions: Seq[scope.Definition], ou
     go(0, out)
 }
 
-fn routinesIn(s: scope.Scope, definitions: Seq[scope.Definition], out: Seq[Routine]): Stage
+fn routinesIn(s: scope.Scope, definitions: scope.Definitions, out: Seq[Routine]): Stage
 {
     fn go(i: ℕ, out: Seq[Routine]): Stage
     {
@@ -316,7 +317,7 @@ fn routinesIn(s: scope.Scope, definitions: Seq[scope.Definition], out: Seq[Routi
     go(0, out)
 }
 
-fn routine(s: scope.Scope, definitions: Seq[scope.Definition], d: tree.Tree, out: Seq[Routine]): Stage
+fn routine(s: scope.Scope, definitions: scope.Definitions, d: tree.Tree, out: Seq[Routine]): Stage
 {
     match d {
         tree.Routine(head, name, signature, clauses, body) ↦
@@ -336,7 +337,7 @@ fn wayOf(head: tree.Head, body: Seq[tree.Tree]): Way
     else Declaration
 }
 
-fn signed(s: scope.Scope, definitions: Seq[scope.Definition], head: tree.Head, name: Text, x: tree.Tree, clauses: Seq[tree.Tree], body: Seq[tree.Tree], out: Seq[Routine]): Stage
+fn signed(s: scope.Scope, definitions: scope.Definitions, head: tree.Head, name: Text, x: tree.Tree, clauses: Seq[tree.Tree], body: Seq[tree.Tree], out: Seq[Routine]): Stage
 {
     match scope.sign(s, x, clauses) {
         scope.Signed(signature, env) ↦ shaped(definitions, Routine {
@@ -351,7 +352,7 @@ fn signed(s: scope.Scope, definitions: Seq[scope.Definition], head: tree.Head, n
     }
 }
 
-fn shaped(definitions: Seq[scope.Definition], r: Routine, out: Seq[Routine]): Stage
+fn shaped(definitions: scope.Definitions, r: Routine, out: Seq[Routine]): Stage
 {
     let d: Declared ≔ r.about
     match shape.inputs(definitions, d.signature) {

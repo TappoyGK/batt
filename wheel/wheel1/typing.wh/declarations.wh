@@ -154,8 +154,7 @@ fn data(linked: pairing.Linked, s: scope.Scope, d: tree.Tree, out: Seq[typed.Pro
 
 fn storesEffect(c: Context, name: Text): Bool
 {
-    let all: Seq[scope.Definition] ≔ c.linked.definitions
-    seqs.any(all, x ↦ x.name = name ∧ x.meaning ∈ {scope.Alias, scope.Stored, scope.CaseOf} ∧ x.module = c.within.file.module
+    seqs.any(scope.ownOf(c.linked.definitions, c.within.file.module, name), x ↦ x.meaning ∈ {scope.Alias, scope.Stored, scope.CaseOf}
         ∧ holdsEffect(c, x.body))
 }
 
@@ -293,9 +292,9 @@ fn derivedOnce(linked: pairing.Linked, xs: Seq[Computing], rest: Seq[Computing],
                 let name: Text ≔ xs[i].owner.spelling
                 let field: Text ≔ fieldName(xs[i].target)
                 let c: Context ≔ plain(linked, xs[i].within, xs[i].owner.start)
-                let more: pairing.Linked ≔ linked with { definitions ≔ linked.definitions ++ [scope.Definition {
+                let more: pairing.Linked ≔ linked with { definitions ≔ scope.indexed(linked.definitions.all ++ [scope.Definition {
                     module ≔ module, name ≔ name, field ≔ field, meaning ≔ scope.Inferred, body ≔ v.ty
-                }] }
+                }]) }
                 go(i + 1, more, rest, out ++ [Derived {
                     module ≔ module, name ≔ name, field ≔ field
                     at ≔ names.Place { file ≔ c.within.file.path, at ≔ place(c, xs[i].target) }, value ≔ v, circles ≔ false

@@ -26,9 +26,9 @@ fn makings(c: Context, ty: names.Term): Seq[Making]
 
 fn makingsFrom(c: Context, ty: names.Term, out: Seq[Making]): Seq[Making]
 {
-    seqs.reduce(c.linked.definitions, out, (out, x) ↦
+    seqs.reduce(scope.ownOf(c.linked.definitions, moduleOf(ty), nameOf(ty)), out, (out, x) ↦
         let d: scope.Definition ≔ x
-        if d.name ≠ nameOf(ty) ∨ d.module ≠ moduleOf(ty) ∨ d.meaning ≠ scope.CaseOf then out
+        if d.meaning ≠ scope.CaseOf then out
         else out ++ [Making { make ≔ typed.OfCase(d.module, d.name, d.field, []), types ≔ instances(c, d, argsOf(ty)) }]
     )
 }

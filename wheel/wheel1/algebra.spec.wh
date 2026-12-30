@@ -48,7 +48,7 @@ type Outcome ≔ Gives(Term) | Breaks(Term) | Lacks | BreaksEmpty | Passes(names
 
 // 式に戻すときに使う宣言と、引数について分かっていること
 record Base {
-    definitions: Seq[scope.Definition]
+    definitions: scope.Definitions
     functions: Seq[code.Function]
     keyed: Seq[Domain]
     counted: Seq[Term]
@@ -71,7 +71,7 @@ record Env {
     next: ℕ
 }
 
-fn baseOf(definitions: Seq[scope.Definition], functions: Seq[code.Function], claims: Seq[code.Claim]): Base
+fn baseOf(definitions: scope.Definitions, functions: Seq[code.Function], claims: Seq[code.Claim]): Base
 
 fn termOf(b: Base, env: Env, x: code.Value): Term
 

@@ -45,6 +45,22 @@ record Definition {
     body: names.Term
 }
 
+// 型を宣言した場所
+record Owner {
+    module: Text
+    name: Text
+}
+
+// 宣言の全体。owned は、同じ型についての宣言を、書いた順に引く。
+record Definitions {
+    all: Seq[Definition]
+    owned: Owner ⇀ Seq[Definition]
+}
+
+fn indexed(all: Seq[Definition]): Definitions
+
+fn ownOf(x: Definitions, module: Text, name: Text): Seq[Definition]
+
 type Found ≔ One(names.Term) | Many(Seq[names.Term]) | Scoped(names.Term, Env) | Opened(Env)
     | Given(Seq[names.Term], Env) | Pattern(names.Term, Seq[Text]) | Patterns(Seq[names.Term], Seq[Text])
     | Signed(Signature, Env) | Defined(Seq[Definition]) | Wrong(names.Problem)

@@ -32,7 +32,7 @@ ROLES = {".spec.wh": "Header", ".wh": "Implementation", ".entry.wh": "Entry", ".
          ".effect.wh": "EffectFile", ".tx.wh": "TxFile"}
 HEADS = {"Fn": "fn", "ImplFn": "impl fn", "Proof": "proof", "ImplProof": "impl proof", "EntryFn": "entry fn",
          "OperationFn": "operation"}
-WORD = re.compile(r'\s*("(?:[^"\\]|\\.)*"|[^\W\d]\w*|\d+(?:\.\d+)?|[()\[\]{},≔÷])')
+WORD = re.compile(r'\s*("(?:[^"\\]|\\.)*"|[^\W\d]\w*|\d+(?:\.\d+)?|[()\[\]{},≔÷↦])')
 ESCAPES = {"n": "\n", "r": "\r", "t": "\t", "0": "\0"}
 CHANGES = many(4000)
 
@@ -62,10 +62,20 @@ class Shown:
         assert self.take() == "≔"
         return name, self.value()
 
+    # 集合の要素か、写像のキーと値の組
+    def member(self):
+        x = self.value()
+        if self.words[self.i] != "↦":
+            return x
+        self.i += 1
+        return x, self.value()
+
     def value(self):
         word = self.take()
         if word == "[":
             return self.items("]", self.value)
+        if word == "{":
+            return self.items("}", self.member)
         if word[0] == '"':
             return re.sub(r"\\(.)", lambda m: ESCAPES.get(m[1], m[1]), word[1:-1])
         if "." in word and word[0].isdigit():

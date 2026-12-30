@@ -61,7 +61,7 @@ fn holdsFunction(c: Context, types: Seq[names.Term], i: ℕ): Bool
 {
     if i ∉ indices(types) then false
     else
-        let own: Seq[scope.Definition] ≔ seqs.keep(c.definitions, d ↦ d.name = nameOf(types[i]) ∧ d.module = moduleOf(types[i]) ∧ d.meaning ∈ {scope.Alias, scope.Stored, scope.CaseOf})
+        let own: Seq[scope.Definition] ≔ seqs.keep(scope.ownOf(c.definitions, moduleOf(types[i]), nameOf(types[i])), d ↦ d.meaning ∈ {scope.Alias, scope.Stored, scope.CaseOf})
         if seqs.any(own, d ↦ hasArrow(d.body)) then true
         else holdsFunction(c, seqs.reduce(own, types, (out, x) ↦ namedIn(x.body, out)), i + 1)
 }

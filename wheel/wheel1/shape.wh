@@ -6,20 +6,20 @@ use spelling
 
 // assigned は、先行する仮引数の形。
 record Known {
-    all: Seq[scope.Definition]
+    all: scope.Definitions
     assigned: Seq[names.Term]
 }
 
-impl fn inputs(all: Seq[scope.Definition], signature: scope.Signature): Shaped {
+impl fn inputs(all: scope.Definitions, signature: scope.Signature): Shaped {
     let Many(xs) ≔ arguments(Known { all ≔ all, assigned ≔ [] }, signature.effects, signature.values)?
     One(names.Node("inputs", xs))
 }
 
-impl fn of(all: Seq[scope.Definition], assigned: Seq[names.Term], t: names.Term): Shaped {
+impl fn of(all: scope.Definitions, assigned: Seq[names.Term], t: names.Term): Shaped {
     shape(Known { all ≔ all, assigned ≔ assigned }, t, [])
 }
 
-impl fn ofField(all: Seq[scope.Definition], module: Text, name: Text, field: Text): Shaped {
+impl fn ofField(all: scope.Definitions, module: Text, name: Text, field: Text): Shaped {
     fieldType(Known { all ≔ all, assigned ≔ [] }, names.Member(module, name, field), names.Named(names.TypeName, module, name), field, [])
 }
 
@@ -30,9 +30,9 @@ impl fn partsOf(x: names.Term): Seq[names.Term] {
     }
 }
 
-impl fn labelAt(all: Seq[scope.Definition], ty: names.Term, label: Text): ℕ or none {
+impl fn labelAt(all: scope.Definitions, ty: names.Term, label: Text): ℕ or none {
     let labels: Seq[Text] ≔ match headOf(ty) {
-        names.Named(_, module, name) ↦ seqs.map(seqs.keep(all, x ↦ x.module = module ∧ x.name = name ∧ x.meaning = scope.Stored), x ↦ x.field)
+        names.Named(_, module, name) ↦ seqs.map(seqs.keep(scope.ownOf(all, module, name), x ↦ x.meaning = scope.Stored), x ↦ x.field)
         _ ↦ [spelling.decimal(i) | i ∈ indices(partsOf(ty))]
     }
     seqs.first([i | i ∈ indices(labels)], i ↦ labels[i] = label)
@@ -98,10 +98,9 @@ fn argumentsFrom(k: Known, items: Seq[names.Term], out: Seq[names.Term]): Shaped
 fn seenIn(xs: Seq[names.Term], x: names.Term): Bool
 ≔ seqs.any(xs, y ↦ y = x)
 
-impl fn definitionOf(all: Seq[scope.Definition], module: Text, name: Text, field: Text, meaning: scope.Meaning, i: ℕ): names.Term or none {
-    if i ∉ indices(all) then none
-    else if all[i].name = name ∧ all[i].field = field ∧ all[i].module = module ∧ all[i].meaning = meaning then all[i].body
-    else definitionOf(all, module, name, field, meaning, i + 1)
+impl fn definitionOf(all: scope.Definitions, module: Text, name: Text, field: Text, meaning: scope.Meaning): names.Term or none {
+    let d: scope.Definition ≔ seqs.first(scope.ownOf(all, module, name), x ↦ x.meaning = meaning ∧ x.field = field)?
+    d.body
 }
 
 fn shape(k: Known, t: names.Term, seen: Seq[names.Term]): Shaped
@@ -119,7 +118,7 @@ fn shape(k: Known, t: names.Term, seen: Seq[names.Term]): Shaped
 
 fn expanded(k: Known, t: names.Term, module: Text, name: Text, seen: Seq[names.Term]): Shaped
 {
-    if let x: names.Term ≔ definitionOf(k.all, module, name, "", scope.Alias, 0) then
+    if let x: names.Term ≔ definitionOf(k.all, module, name, "", scope.Alias) then
         shape(k, x, seen ++ [t])
     else One(t)
 }
@@ -158,7 +157,7 @@ fn nodeShape(k: Known, t: names.Term, tag: Text, xs: Seq[names.Term], seen: Seq[
 fn aliasOf(k: Known, t: names.Term): names.Term
 {
     match t {
-        names.Named(_, module, name) ↦ definitionOf(k.all, module, name, "", scope.Alias, 0) or t
+        names.Named(_, module, name) ↦ definitionOf(k.all, module, name, "", scope.Alias) or t
         _ ↦ t
     }
 }
@@ -240,10 +239,10 @@ fn fieldType(k: Known, x: names.Term, owner: names.Term, field: Text, seen: Seq[
 {
     match owner {
         names.Named(_, module, name) ↦
-            if let y: names.Term ≔ definitionOf(k.all, module, name, field, scope.Inferred, 0) then One(y)
-            else if let y: names.Term ≔ definitionOf(k.all, module, name, field, scope.Computed, 0) then
+            if let y: names.Term ≔ definitionOf(k.all, module, name, field, scope.Inferred) then One(y)
+            else if let y: names.Term ≔ definitionOf(k.all, module, name, field, scope.Computed) then
                 derivedType(k, y, field, seen ++ [x])
-            else if let y: names.Term ≔ definitionOf(k.all, module, name, field, scope.Stored, 0) then shape(k, y, seen ++ [x])
+            else if let y: names.Term ≔ definitionOf(k.all, module, name, field, scope.Stored) then shape(k, y, seen ++ [x])
             else Unclear(field)
         _ ↦ Unclear(field)
     }
@@ -275,10 +274,10 @@ fn isMember(x: names.Term): Bool
     }
 }
 
-impl fn gridOf(all: Seq[scope.Definition], t: names.Term): Grid or none {
+impl fn gridOf(all: scope.Definitions, t: names.Term): Grid or none {
     match t {
         names.Grid(base, size) ↦ Grid { base ≔ base, size ≔ size }
-        names.Named(_, module, name) ↦ if let x: names.Term ≔ definitionOf(all, module, name, "", scope.Alias, 0) then written(x) else none
+        names.Named(_, module, name) ↦ if let x: names.Term ≔ definitionOf(all, module, name, "", scope.Alias) then written(x) else none
         _ ↦ none
     }
 }

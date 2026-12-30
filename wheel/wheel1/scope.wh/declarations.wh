@@ -161,6 +161,19 @@ impl fn define(s: Scope, d: tree.Tree): Found {
     }
 }
 
+impl fn indexed(all: Seq[Definition]): Definitions {
+    let owners: Set[Owner] ≔ { ownerOf(all[i]) | i ∈ indices(all) }
+    Definitions { all ≔ all, owned ≔ { x ↦ seqs.keep(all, d ↦ ownerOf(d) = x) | x ∈ owners } }
+}
+
+fn ownerOf(d: Definition): Owner
+≔ Owner { module ≔ d.module, name ≔ d.name }
+
+impl fn ownOf(x: Definitions, module: Text, name: Text): Seq[Definition] {
+    let own: Owner ≔ Owner { module ≔ module, name ≔ name }
+    if own ∈ dom(x.owned) then x.owned[own] else []
+}
+
 fn parametersOf(s: Scope, name: Text, generics: Seq[tree.Tree]): Seq[Definition]
 {
     [Definition { module ≔ s.file.module, name ≔ name, field ≔ "", meaning ≔ Parameters, body ≔ names.Count(count(generics)) }]

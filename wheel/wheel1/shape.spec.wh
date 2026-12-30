@@ -5,7 +5,7 @@ use scope
 // Unclear はソースの誤り。Undecided は、処理系が型を求められない、計算で決まる項目。
 type Shaped ≔ One(names.Term) | Many(Seq[names.Term]) | Unclear(Text) | Undecided(Text)
 
-fn inputs(all: Seq[scope.Definition], signature: scope.Signature): Shaped
+fn inputs(all: scope.Definitions, signature: scope.Signature): Shaped
 
 // 型一つの形。assigned は束縛の位置ごとの形。
 // size の整数倍
@@ -14,14 +14,14 @@ record Grid {
     size: names.Size
 }
 
-fn of(all: Seq[scope.Definition], assigned: Seq[names.Term], t: names.Term): Shaped
+fn of(all: scope.Definitions, assigned: Seq[names.Term], t: names.Term): Shaped
 
-fn ofField(all: Seq[scope.Definition], module: Text, name: Text, field: Text): Shaped
+fn ofField(all: scope.Definitions, module: Text, name: Text, field: Text): Shaped
 
-fn definitionOf(all: Seq[scope.Definition], module: Text, name: Text, field: Text, meaning: scope.Meaning, i: ℕ): names.Term or none
+fn definitionOf(all: scope.Definitions, module: Text, name: Text, field: Text, meaning: scope.Meaning): names.Term or none
 
 // レコードか組の、名前が label の項目の位置。組の項目の名前は、番号の綴り。
-fn labelAt(all: Seq[scope.Definition], ty: names.Term, label: Text): ℕ or none
+fn labelAt(all: scope.Definitions, ty: names.Term, label: Text): ℕ or none
 
 // 型引数を付けた型なら、付ける前の型。ほかの型はそのまま。
 fn headOf(t: names.Term): names.Term
@@ -38,4 +38,4 @@ fn isVast(t: names.Term): Bool
 fn isLimit(x: scope.Signature, i: ℕ): Bool
 
 // 刻みの型か、刻みに付けた名前なら、その刻み
-fn gridOf(all: Seq[scope.Definition], t: names.Term): Grid or none
+fn gridOf(all: scope.Definitions, t: names.Term): Grid or none

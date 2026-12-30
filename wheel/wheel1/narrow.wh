@@ -20,7 +20,7 @@ record Declared {
 }
 
 record Env {
-    definitions: Seq[scope.Definition]
+    definitions: scope.Definitions
     known: Seq[Known]
     declared: Seq[Declared]
 }
@@ -37,7 +37,7 @@ impl fn fitted(p: meaning.Program): meaning.Program {
 }
 
 // 外から受け取った引数は、調べ終わるまで型に属すると限らないので、accepts と outset は変えない。
-fn functionsFrom(all: Seq[scope.Definition], xs: Seq[code.Function], out: Seq[code.Function]): Seq[code.Function]
+fn functionsFrom(all: scope.Definitions, xs: Seq[code.Function], out: Seq[code.Function]): Seq[code.Function]
 {
     seqs.reduce(xs, out, (out, x) ↦
         let f: code.Function ≔ x
@@ -68,7 +68,7 @@ fn itemOf(env: Env, ty: names.Term): names.Term or none
 {
     match ty {
         names.Named(_, module, name) ↦
-            let x: names.Term ≔ shape.definitionOf(env.definitions, module, name, "", scope.Alias, 0)?
+            let x: names.Term ≔ shape.definitionOf(env.definitions, module, name, "", scope.Alias)?
             itemOf(env, x)
         _ ↦ layout.itemOf(ty)
     }
@@ -128,7 +128,7 @@ fn fieldType(env: Env, ty: names.Term, label: Text): names.Term or none
 {
     match ty {
         names.Named(_, module, name) ↦
-            shape.definitionOf(env.definitions, module, name, label, scope.Stored, 0)
+            shape.definitionOf(env.definitions, module, name, label, scope.Stored)
         _ ↦ none
     }
 }

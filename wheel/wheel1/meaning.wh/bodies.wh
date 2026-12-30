@@ -226,8 +226,8 @@ fn bound(c: Context, x: Got, named: Bool, p: Path): Step
         Opened([y], q)
 }
 
-fn hasOther(all: Seq[scope.Definition], module: Text, ty: Text, name: Text): Bool
-≔ seqs.any(all, x ↦ x.name = ty ∧ x.meaning = scope.CaseOf ∧ x.module = module ∧ x.field ≠ name)
+fn hasOther(all: scope.Definitions, module: Text, ty: Text, name: Text): Bool
+≔ seqs.any(scope.ownOf(all, module, ty), x ↦ x.meaning = scope.CaseOf ∧ x.field ≠ name)
 
 // 型引数が違う型を返す関数では、合わないケースごとに、返す型の値を中身から作る。
 fn passed(c: Context, x: Got, pattern: typed.Pattern, asked: Seq[Asked], at: source.Pos, p: Path): Step
@@ -236,7 +236,7 @@ fn passed(c: Context, x: Got, pattern: typed.Pattern, asked: Seq[Asked], at: sou
     if names.same(returned, x.ty) then passOn(c, x, fits(c, x.ty, x.term, pattern), pattern, asked, at, p)
     else match pattern {
         typed.OfCase(module, ty, name, ps) ↦
-            let all: Seq[scope.Definition] ≔ seqs.keep(c.definitions, d ↦ d.meaning = scope.CaseOf ∧ d.name = ty ∧ d.module = module)
+            let all: Seq[scope.Definition] ≔ seqs.keep(scope.ownOf(c.definitions, module, ty), d ↦ d.meaning = scope.CaseOf)
             let Next(q) ≔ othersPassed(c, x, returned, seqs.keep(all, d ↦ d.field ≠ name), asked, at, p)?
             if ¬seqs.any(ps, y ↦ isPartial(c, y)) then Next(q)
             else casePassed(c, x, returned, name, fits(c, x.ty, x.term, pattern), asked, at, q)

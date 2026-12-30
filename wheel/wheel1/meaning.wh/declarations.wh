@@ -341,7 +341,7 @@ fn choicesOf(c: Context, t: names.Term, depth: ℕ): Seq[Sample]
 }
 
 fn isEntity(c: Context, ty: names.Term): Bool
-≔ ¬seqs.any(c.definitions, x ↦ x.module = moduleOf(ty) ∧ x.name = nameOf(ty) ∧ x.meaning ≠ scope.Parameters) ∧ isDeclared(ty)
+≔ ¬seqs.any(scope.ownOf(c.definitions, moduleOf(ty), nameOf(ty)), x ↦ x.meaning ≠ scope.Parameters) ∧ isDeclared(ty)
 
 fn pairsWith(xs: Seq[Sample], out: Seq[Sample]): Seq[Sample]
 {
@@ -372,8 +372,8 @@ fn variedFrom(all: Seq[Seq[Sample]], out: Seq[Seq[Sample]]): Seq[Seq[Sample]]
 
 fn casesWith(c: Context, ty: names.Term, depth: ℕ, out: Seq[Sample]): Seq[Sample]
 {
-    seqs.reduce(c.definitions, out, (out, x) ↦
-        if x.meaning ≠ scope.CaseOf ∨ x.name ≠ nameOf(ty) ∨ x.module ≠ moduleOf(ty) then out
+    seqs.reduce(scope.ownOf(c.definitions, moduleOf(ty), nameOf(ty)), out, (out, x) ↦
+        if x.meaning ≠ scope.CaseOf then out
         else
             let rows: Seq[Seq[Sample]] ≔ rowsOf(c, payload(c, ty, moduleOf(ty), nameOf(ty), x.field), depth)
             out ++ [Cased(x.field, rows[k]) | k ∈ indices(rows)]
@@ -592,7 +592,7 @@ fn derivedFrom(c: Context, out: Seq[code.Derived], used: Path): Step
 }
 
 fn hasParameters(c: Context, t: names.Term): Bool
-≔ (shape.definitionOf(c.definitions, moduleOf(t), nameOf(t), "", scope.Parameters, 0) or names.Count(0)) ≠ names.Count(0)
+≔ (shape.definitionOf(c.definitions, moduleOf(t), nameOf(t), "", scope.Parameters) or names.Count(0)) ≠ names.Count(0)
 
 // ty は型引数を決めたレコード
 fn derivedOf(c: Context, d: typing.Derived, ty: names.Term, out: Seq[code.Derived], used: Path): Step
@@ -723,7 +723,7 @@ fn functions(whole: typing.Program, c: Context, empty: Program): Step
         if round > 200 then unsupported(c, "so each types for one function", c.routine.about.at.at)
         else if more = x then Completed(x) else completed(more, round + 1)
     }
-    let Subsets(xs, p) ≔ subsetsFrom(c, c.definitions, [], begin())?
+    let Subsets(xs, p) ≔ subsetsFrom(c, c.definitions.all, [], begin())?
     let Deriveds(ys, q) ≔ derivedFrom(c, [], p)?
     let asked: Seq[Instance] ≔ if 0 ∈ indices(whole.given) ∧ 0 ∈ indices(whole.sought) then [Instance { target ≔ whole.sought[0], args ≔ whole.given, sizes ≔ [] }] else []
     let Surveyed(first, checks, kept, open, edges) ≔ functionsFrom(whole, q.lifted, [], [], q.wanted ++ asked, [])?
@@ -840,10 +840,10 @@ fn boundaryFrom(all: pairing.Linked, xs: Seq[pairing.Routine], out: Seq[Boundary
 }
 
 // 前の引数から決まる型は、その形に置き換える。given は、名前を付けた実体の分だけ先に埋めておく。
-fn dependable(all: Seq[scope.Definition], xs: Seq[names.Term], given: Seq[names.Term]): Seq[names.Term]
+fn dependable(all: scope.Definitions, xs: Seq[names.Term], given: Seq[names.Term]): Seq[names.Term]
 ≔ seqs.reduce(xs, [], (out, x) ↦ out ++ [dependableOne(all, x, given ++ out)])
 
-fn dependableOne(all: Seq[scope.Definition], ty: names.Term, given: Seq[names.Term]): names.Term
+fn dependableOne(all: scope.Definitions, ty: names.Term, given: Seq[names.Term]): names.Term
 {
     match shape.of(all, [], ty) {
         shape.One(_) ↦ ty
@@ -876,9 +876,9 @@ fn receiverOf(name: Text, out: Text): Text
 }
 
 // 中身の定義がないデータ
-fn entitiesFrom(all: Seq[scope.Definition], xs: Seq[package.Symbol]): Seq[names.Term]
+fn entitiesFrom(all: scope.Definitions, xs: Seq[package.Symbol]): Seq[names.Term]
 ≔ [names.Named(names.TypeName, xs[i].module, xs[i].name) | i ∈ indices(xs) ∧ xs[i].category = package.Data
-    ∧ ¬seqs.any(all, x ↦ x.name = xs[i].name ∧ x.module = xs[i].module)]
+    ∧ 0 ∉ indices(scope.ownOf(all, xs[i].module, xs[i].name))]
 
 fn resourcesFrom(xs: Seq[package.Symbol]): Seq[names.Term]
 ≔ seqs.reduce(xs, [], (out, x) ↦

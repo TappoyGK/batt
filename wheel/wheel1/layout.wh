@@ -7,7 +7,7 @@ use solve
 use spelling
 use uniform
 
-impl fn arrange(definitions: Seq[scope.Definition], subsets: Seq[code.Subset], derived: Seq[code.Derived], functions: Seq[code.Function]): Arranged {
+impl fn arrange(definitions: scope.Definitions, subsets: Seq[code.Subset], derived: Seq[code.Derived], functions: Seq[code.Function]): Arranged {
     let known: Seq[Kind] ≔ [builtin("ℤ", "int"), builtin("ℚ", "ratio"), builtin("Bool", "bool"), builtin("Char", "char")]
     let start: Layout ≔ Layout {
         definitions ≔ definitions, subsets ≔ subsets, derived ≔ derived, kinds ≔ known, count ≔ 0, literals ≔ [], tests ≔ [], closures ≔ []
@@ -168,8 +168,8 @@ fn formOf(l: Layout, ty: names.Term): Form
     }
 }
 
-fn isDefined(all: Seq[scope.Definition], module: Text, name: Text): Bool
-≔ seqs.any(all, x ↦ x.name = name ∧ x.module = module)
+fn isDefined(all: scope.Definitions, module: Text, name: Text): Bool
+≔ 0 ∈ indices(scope.ownOf(all, module, name))
 
 fn positioned(xs: Seq[names.Term], out: Seq[Member]): Seq[Member]
 {
@@ -180,7 +180,7 @@ impl fn setOf(item: names.Term): names.Term {
     names.Node("apply", [names.Word("Set"), item])
 }
 
-fn fieldShape(all: Seq[scope.Definition], d: scope.Definition): names.Term
+fn fieldShape(all: scope.Definitions, d: scope.Definition): names.Term
 {
     match shape.ofField(all, d.module, d.name, d.field) {
         shape.One(t) ↦ t
@@ -196,19 +196,19 @@ impl fn itemOf(ty: names.Term): names.Term or none {
 }
 
 // args は型に付けた型引数
-fn declared(all: Seq[scope.Definition], args: Seq[names.Term], module: Text, name: Text, fields: Seq[Member], cases: Seq[Variant]): Form
+fn declared(all: scope.Definitions, args: Seq[names.Term], module: Text, name: Text, fields: Seq[Member], cases: Seq[Variant]): Form
 {
+    let own: Seq[scope.Definition] ≔ scope.ownOf(all, module, name)
     fn go(i: ℕ, fields: Seq[Member], cases: Seq[Variant]): Form
     {
-        if i ∉ indices(all) then
+        if i ∉ indices(own) then
             if 0 ∈ indices(fields) then Members(fields) else if 0 ∈ indices(cases) then Variants(cases) else Missing
-        else if all[i].name ≠ name ∨ all[i].module ≠ module then go(i + 1, fields, cases)
-        else if all[i].meaning = scope.Parameters then go(i + 1, fields, cases)
-        else if all[i].meaning = scope.Stored then
-            go(i + 1, fields ++ [Member { label ≔ all[i].field, ty ≔ solve.instantiate(fieldShape(all, all[i]), args) }], cases)
-        else if all[i].meaning ∈ {scope.Computed, scope.Inferred} then go(i + 1, fields, cases)
-        else if all[i].meaning = scope.CaseOf then
-            go(i + 1, fields, cases ++ [Variant { label ≔ all[i].field, parts ≔ shape.partsOf(solve.instantiate(all[i].body, args)) }])
+        else if own[i].meaning = scope.Parameters then go(i + 1, fields, cases)
+        else if own[i].meaning = scope.Stored then
+            go(i + 1, fields ++ [Member { label ≔ own[i].field, ty ≔ solve.instantiate(fieldShape(all, own[i]), args) }], cases)
+        else if own[i].meaning ∈ {scope.Computed, scope.Inferred} then go(i + 1, fields, cases)
+        else if own[i].meaning = scope.CaseOf then
+            go(i + 1, fields, cases ++ [Variant { label ≔ own[i].field, parts ≔ shape.partsOf(solve.instantiate(own[i].body, args)) }])
         else Missing
     }
     go(0, fields, cases)

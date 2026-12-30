@@ -38,7 +38,7 @@ fn expanded(p: meaning.Program, ty: names.Term, given: Seq[names.Term]): names.T
             names.Word(w) ↦ basic(w, true)
             names.Grid(base, _) ↦ basic(base, false)
             names.Named(_, module, name) ↦
-                let x: names.Term ≔ shape.definitionOf(p.definitions, module, name, "", scope.Alias, 0)?
+                let x: names.Term ≔ shape.definitionOf(p.definitions, module, name, "", scope.Alias)?
                 wholeOf(solve.instantiate(x, allExpanded(p, shape.argumentsOf(ty), given)), [])
             names.Node(tag, xs) ↦
                 if tag = "ranged" ∧ 4 ∈ indices(xs) then Whole { range ≔ span.conditionAt(xs[3], 0), exact ≔ true }
@@ -54,7 +54,7 @@ fn expanded(p: meaning.Program, ty: names.Term, given: Seq[names.Term]): names.T
     else match shape.headOf(ty) {
         names.Named(_, module, name) ↦
             let args: Seq[names.Term] ≔ allExpanded(p, shape.argumentsOf(ty), given)
-            if let x: names.Term ≔ shape.definitionOf(p.definitions, module, name, "", scope.Alias, 0) then expanded(p, solve.instantiate(x, args), [])
+            if let x: names.Term ≔ shape.definitionOf(p.definitions, module, name, "", scope.Alias) then expanded(p, solve.instantiate(x, args), [])
             else match ty {
                 names.Node(tag, xs) ↦ names.Node(tag, allExpanded(p, xs, given))
                 _ ↦ ty
@@ -142,7 +142,7 @@ fn storedType(p: meaning.Program, owner: names.Term, field: Text): names.Term or
 {
     match shape.headOf(owner) {
         names.Named(_, module, name) ↦
-            let x: names.Term ≔ shape.definitionOf(p.definitions, module, name, field, scope.Stored, 0)?
+            let x: names.Term ≔ shape.definitionOf(p.definitions, module, name, field, scope.Stored)?
             expanded(p, solve.instantiate(x, shape.argumentsOf(owner)), [])
         _ ↦ none
     }
@@ -393,13 +393,13 @@ fn isArgument(t: names.Term): Bool
 // known は、計算で決まる項目だけでも、レコードの定義があったこと
 fn declaredFrom(p: meaning.Program, args: Seq[names.Term], module: Text, name: Text, fields: Seq[Field], cases: Seq[Case], known: Bool): Carried
 {
+    let own: Seq[scope.Definition] ≔ scope.ownOf(p.definitions, module, name)
     fn go(i: ℕ, fields: Seq[Field], cases: Seq[Case], known: Bool): (Seq[Field], Seq[Case], Bool)
     {
-        if i ∉ indices(p.definitions) then (fields, cases, known)
+        if i ∉ indices(own) then (fields, cases, known)
         else
-            let d: scope.Definition ≔ p.definitions[i]
-            if d.module ≠ module ∨ d.name ≠ name then go(i + 1, fields, cases, known)
-            else if d.meaning = scope.Stored then
+            let d: scope.Definition ≔ own[i]
+            if d.meaning = scope.Stored then
                 let ty: names.Term ≔ expanded(p, solve.instantiate(d.body, args), [])
                 go(i + 1, fields ++ [Field { label ≔ d.field, ty ≔ ty }], cases, true)
             else if d.meaning = scope.CaseOf then
@@ -411,8 +411,8 @@ fn declaredFrom(p: meaning.Program, args: Seq[names.Term], module: Text, name: T
     if 0 ∈ indices(cases) then Cases(cases) else if known then Fields(fields) else Foreign
 }
 
-fn hasParameters(all: Seq[scope.Definition], module: Text, name: Text): Bool
-≔ seqs.any(all, x ↦ x.module = module ∧ x.name = name ∧ x.meaning = scope.Parameters ∧ x.body ≠ names.Count(0))
+fn hasParameters(all: scope.Definitions, module: Text, name: Text): Bool
+≔ seqs.any(scope.ownOf(all, module, name), x ↦ x.meaning = scope.Parameters ∧ x.body ≠ names.Count(0))
 
 // 名前
 
@@ -704,7 +704,7 @@ fn holdersOf(p: meaning.Program, file: Text, out: Seq[Text]): Seq[Text]
 fn ownFrom(p: meaning.Program, w: Writing): Writing
 {
     let kinds: Writing ≔ providedAll(p, seqs.keep(p.entities, x ↦ isOf(x, w.file)), w)
-    seqs.reduce(p.definitions, kinds, (w, x) ↦
+    seqs.reduce(p.definitions.all, kinds, (w, x) ↦
         let d: scope.Definition ≔ x
         let ty: names.Term ≔ names.Named(names.TypeName, d.module, d.name)
         // エフェクトと取引の状態は、契約のためのもので、C の値にはならない。

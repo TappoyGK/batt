@@ -69,9 +69,9 @@ fn partsOf(t: names.Term): Seq[names.Term]
     }
 }
 
-impl fn grownTypes(all: Seq[scope.Definition]): Seq[Spot] {
+impl fn grownTypes(all: scope.Definitions): Seq[Spot] {
     let start: Seq[Edge] ≔ []
-    growing(seqs.reduce(all, start, (out, d) ↦ if d.meaning ∈ {scope.Stored, scope.CaseOf} ∧ 0 ∈ indices(genericsIn(d.body, [])) then typeEdges(typeKey(d.module, d.name), d.body, out) else out))
+    growing(seqs.reduce(all.all, start, (out, d) ↦ if d.meaning ∈ {scope.Stored, scope.CaseOf} ∧ 0 ∈ indices(genericsIn(d.body, [])) then typeEdges(typeKey(d.module, d.name), d.body, out) else out))
 }
 
 fn typeEdges(from: Text, t: names.Term, out: Seq[Edge]): Seq[Edge]
@@ -264,7 +264,7 @@ fn taken(b: Bridge, x: code.Value, from: Seq[names.Term], to: Seq[names.Term], i
 
 fn ownOf(b: Bridge, ty: names.Term, meaning: scope.Meaning): Seq[scope.Definition]
 ≔ match shape.headOf(ty) {
-    names.Named(_, module, name) ↦ seqs.keep(b.definitions, d ↦ d.meaning = meaning ∧ d.name = name ∧ d.module = module)
+    names.Named(_, module, name) ↦ seqs.keep(scope.ownOf(b.definitions, module, name), d ↦ d.meaning = meaning)
     _ ↦ []
 }
 

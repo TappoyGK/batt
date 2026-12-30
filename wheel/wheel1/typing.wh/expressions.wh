@@ -366,8 +366,8 @@ fn isEntity(c: Context, t: names.Term): Bool
 fn isPlainData(all: Seq[package.Symbol], module: Text, name: Text): Bool
 ≔ seqs.any(all, x ↦ x.name = name ∧ x.category = package.Data ∧ x.module = module)
 
-fn hasDefinition(all: Seq[scope.Definition], module: Text, name: Text): Bool
-≔ seqs.any(all, x ↦ x.name = name ∧ x.module = module)
+fn hasDefinition(all: scope.Definitions, module: Text, name: Text): Bool
+≔ 0 ∈ indices(scope.ownOf(all, module, name))
 
 // 期待する型がまだ届かない if と match。枝どうしの型を合わせる。
 fn open(c: Context, x: tree.Tree, at: source.Pos, l: Locals, st: State, omit: Bool): Step
@@ -476,8 +476,8 @@ fn field(c: Context, x: typed.Expr, name: Text, at: source.Pos, st: State): Step
 
 fn hasPart(c: Context, module: Text, name: Text, part: Text): Bool
 {
-    let all: Seq[scope.Definition] ≔ c.linked.definitions
-    if let _: names.Term ≔ shape.definitionOf(all, module, name, part, scope.Stored, 0) or shape.definitionOf(all, module, name, part, scope.Computed, 0) then true
+    let all: scope.Definitions ≔ c.linked.definitions
+    if let _: names.Term ≔ shape.definitionOf(all, module, name, part, scope.Stored) or shape.definitionOf(all, module, name, part, scope.Computed) then true
     else false
 }
 

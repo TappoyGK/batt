@@ -229,7 +229,7 @@ fn regularFrom(c: Context, xs: Seq[names.Term], from: ℕ, at: source.Pos): Step
 
 fn parameters(c: Context, module: Text, name: Text): ℕ
 {
-    match shape.definitionOf(c.linked.definitions, module, name, "", scope.Parameters, 0) or names.Count(0) {
+    match shape.definitionOf(c.linked.definitions, module, name, "", scope.Parameters) or names.Count(0) {
         names.Count(n) ↦ n
         _ ↦ 0
     }
@@ -401,8 +401,7 @@ fn comparableParts(c: Context, module: Text, name: Text, args: Seq[names.Term], 
 // 型 name の項目とケースの宣言
 fn partsOf(c: Context, module: Text, name: Text): Seq[scope.Definition]
 {
-    let all: Seq[scope.Definition] ≔ c.linked.definitions
-    [all[i] | i ∈ indices(all) ∧ all[i].name = name ∧ all[i].module = module ∧ all[i].meaning ∈ {scope.Stored, scope.CaseOf}]
+    seqs.keep(scope.ownOf(c.linked.definitions, module, name), x ↦ x.meaning ∈ {scope.Stored, scope.CaseOf})
 }
 
 // 項目またはケースの中身の型の形

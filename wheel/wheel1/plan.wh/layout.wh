@@ -34,7 +34,7 @@ fn spreadsIn(xs: Seq[code.Step]): Bool
 // used は、領域を引き継いだ引数の変数の番号
 record Placing {
     functions: Seq[code.Function]
-    definitions: Seq[scope.Definition]
+    definitions: scope.Definitions
     function: ℕ
     // 位置の分からない命令は、関数の位置で示す。
     at: names.Place
@@ -272,10 +272,10 @@ fn rootOf(x: Placing, a: code.Value): ℕ
     }
 }
 
-fn isStored(all: Seq[scope.Definition], ty: names.Term, label: Text): Bool
+fn isStored(all: scope.Definitions, ty: names.Term, label: Text): Bool
 {
     match shape.headOf(ty) {
-        names.Named(_, module, name) ↦ seqs.any(all, d ↦ d.module = module ∧ d.name = name ∧ d.meaning = scope.Stored ∧ d.field = label)
+        names.Named(_, module, name) ↦ seqs.any(scope.ownOf(all, module, name), d ↦ d.meaning = scope.Stored ∧ d.field = label)
         _ ↦ true
     }
 }
@@ -294,11 +294,11 @@ fn makes(x: code.Step, id: ℕ): Bool
 fn isFresh(xs: Seq[code.Step], id: ℕ): Bool
 ≔ seqs.any(xs, x ↦ makes(x, id))
 
-fn separateFrom(all: Seq[scope.Definition], ty: names.Term, root: code.Value, label: Text): Seq[code.Value]
+fn separateFrom(all: scope.Definitions, ty: names.Term, root: code.Value, label: Text): Seq[code.Value]
 {
     match shape.headOf(ty) {
         names.Named(_, module, name) ↦
-            [code.FieldAt(ty, root, all[i].field) | i ∈ indices(all) ∧ all[i].module = module ∧ all[i].name = name ∧ all[i].meaning = scope.Stored ∧ all[i].field ≠ label]
+            seqs.map(seqs.keep(scope.ownOf(all, module, name), d ↦ d.meaning = scope.Stored ∧ d.field ≠ label), d ↦ code.FieldAt(ty, root, d.field))
         _ ↦ []
     }
 }
