@@ -32,7 +32,8 @@ static const char usage[] =
     "  search [--direct] <function> <dir>\n"
     "                                  print a C23 program that tries the inputs of one function,\n"
     "                                  given as <module>.<name>, one after another\n"
-    "  explain <dir>                   print the way of computing that emit chooses, and the reasons\n"
+    "  explain <dir>                   print the way of computing that emit chooses, and the reasons;\n"
+    "                                  for an unproven condition, print what is left to show and what is given\n"
     "  help                            print this help\n\n"
     "The exit codes are 0 accept, 1 reject, 2 usage, 3 unsupported,\n"
     "4 for a file that cannot be read.\n";

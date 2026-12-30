@@ -337,7 +337,7 @@ fn withConsequences(c: Context, guard: typed.Expr, p: Path): Step
                     let there: Seq[Meant] ≔ [Settled(d.inner.locals[j].value) | j ∈ indices(d.inner.locals)] ++ [Settled(t)]
                     if ¬expands(c, p, t, xs[0], 0) then go(i + 1, p)
                     else if ¬boundedGuard(d) then
-                        let Next(q) ≔ instanced(c, d, t, allowing(p, 40))?
+                        let Next(q) ≔ instanced(c, d, t, allowing(c, p, 40))?
                         go(i + 1, q with { budget ≔ p.budget, room ≔ p.room })
                     else if goal.kind ≠ typed.Operator("⊆") ∨ part(goal, 1).kind ≠ typed.LocalValue(countGots(d.inner.locals)) then go(i + 1, p)
                     else if ¬agrees(c, p, Formed(guard, here, []), Formed(part(d.exprs[0], 0), there, []), 0) then go(i + 1, p)

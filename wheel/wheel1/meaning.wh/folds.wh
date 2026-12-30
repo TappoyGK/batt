@@ -614,7 +614,7 @@ fn conditionOf(c: Context, f: Folding, x: Condition, xs: Seq[Got], index: Got, p
             let yes: facts.Valued ≔ facts.constant(r.known, facts.Truth(true))
             let no: facts.Valued ≔ facts.constant(yes.facts, facts.Truth(false))
             let end: Exit ≔ notYet() with { has ≔ yes.value, fails ≔ no.value, given ≔ y }
-            let start: Path ≔ renewed(knowing(r, no.facts))
+            let start: Path ≔ renewed(c, knowing(r, no.facts))
             let One(z, s) ≔ eval(inside(c, c.routine.contract.file, c.routine.inputs ++ [index], [end]), e, start)?
             Holds(z.formula, withSteps(s, p.steps) with { budget ≔ p.budget, room ≔ p.room })
     }

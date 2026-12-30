@@ -53,7 +53,7 @@ fn functionsFrom(whole: typing.Program, out: Seq[code.Function], checks: Seq[Che
         else
             let inner: Bool ≔ i ∈ indices(whole.linked.routines) ∧ whole.linked.routines[i].way = pairing.Within
             // 本体の中で宣言した関数は、宣言した位置で調べる。
-            if inner ∨ 0 ∉ indices(whole.routines[i].body) ∨ whole.routines[i].proves then go(i + 1, out, checks, kept, wanted, edges)
+            if inner ∨ 0 ∉ indices(whole.routines[i].body) ∨ whole.routines[i].proves ∨ ¬isTried(whole, whole.routines[i]) then go(i + 1, out, checks, kept, wanted, edges)
             else
                 let open: Bool ≔ 0 ∈ indices(whole.routines[i].about.signature.generics)
                 let Functions(one, some, held, more, _, _) ≔ examined(whole, whole.routines[i], whole.routines[i].body[0])?
@@ -170,7 +170,7 @@ fn examined(whole: typing.Program, r: typing.Routine, body: typed.Expr): Step
         Wrong(problem) ↦ problem.reason = names.Unsupported
         _ ↦ 0 ∈ indices(doubts)
     }
-    if ¬open ∨ 0 ∉ indices(types) then first
+    if ¬open ∨ 0 ∉ indices(types) ∨ isTrial(whole) then first
     else
         let limit: ℕ ≔ if 1 ∉ indices(types) then 60 else if 2 ∉ indices(types) then 9 else if 3 ∉ indices(types) then 5 else 3
         let plain: Seq[Seq[Sample]] ≔ [shortened(choicesOf(c, types[i], 0), limit) | i ∈ indices(types)]

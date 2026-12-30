@@ -142,7 +142,7 @@ wheel1 のソースでは、部品の数が決まっている値を読む前の�
 - `∀t ⊆ d. k ⊆ t ∧ … ⇒ r ⊆ t` だけが分かっているときの `r ⊆ s`（`s` は入力）。結論が `∀s ⊆ d. … ⇒ r ⊆ s` の形なら示せる。
 - 最小性を使う証明で、写像の値を `∀p ∈ d. g[p] = { … }` の等式だけで与えるもの。写像を `{ p ↦ { … } | p ∈ d }` と書けば示せる。
 
-推論だけを調べる検査を四つ加えた。どれも `check_all.py` に入る。
+推論だけを調べる検査を五つ加えた。どれも `check_all.py` に入る。
 
 | 検査 | 確かめること |
 | --- | --- |
@@ -150,6 +150,24 @@ wheel1 のソースでは、部品の数が決まっている値を読む前の�
 | [check_inclusions.py](check_inclusions.py) | 集合の包含と等式の判定を、一要素の所属の真理値表と比べる |
 | [check_universals.py](check_universals.py) | 型のすべての値についての前提と結論で、示せるものと示せないものの別 |
 | [check_witnesses.py](check_witnesses.py) | 存在、要素ごとの和集合、部分集合の全称についての証明。無作為に作った命題のうち示したものが、小さい集合の総当たりでも成り立つこと。設計側の[到達集合の例](../design/check_compiler.py)も流す |
+| [check_reasons.py](check_reasons.py) | 示せない条件について `explain` が出す説明。拒否する例のすべてで、一行目と終了コードが `check` と同じこと |
+
+### 示せない理由
+
+`unproven` で止まるフォルダーに `explain` を使うと、`check` と同じ一行に続けて次を出す。`check` の出力と判定は変わらない。[実装](meaning.wh/reasons.wh)
+
+```text
+m.wh:4:5: unproven: a contract over subsets
+  not shown: m.wh:4:35: result = []
+  given: m.wh:2:9: n > 2
+  given: m.wh:4:10: ∀s ⊆ {1, 2}
+  given: m.wh:4:23: n + 1 ∈ s
+  limit: raising the limits of the search does not help
+```
+
+- **`not shown`**　条件を `∧`、`⇒`、`∀` に沿って分けて、まだ示せない最初の部分。`∨` と `∃` は分けずに全体を出す。添字や所属の検査のように、示す条件がソースに書かれていないものには出さない。
+- **`given`**　その関数か証明の `pre` と、残った部分を囲む式から仮定できること。`let`、`match` の枝、呼び出した証明から分かったことは出さない。
+- **`limit`**　推論で使う値の数の上限を 8 倍、入れ子の上限を一段増やして、その関数か証明だけを調べ直した答え。上限が原因なら、増やせば示せると出す。変わらないときも、さらに増やせば示せる可能性は残る。
 
 ### 契約と証明の結果
 
@@ -646,6 +664,7 @@ python3 -B wheel/wheel1/check_emit.py tmp/wheel/wheel -O0
 
 ```sh
 make -C wheel                    # 種から今のソースのコンパイラを作る。tmp/wheel/wheel
+make -C wheel quick              # 変更を試すための、最適化しない一世代だけのコンパイラを作る。tmp/wheel/quick
 make -C wheel selfhost           # 作り直しても同じ C が出ることを確かめる
 make -C wheel update-bootstrap   # selfhost を通った今のコンパイラを次の種にする
 python3 -B wheel/wheel1/check_selfhost.py tmp/wheel/wheel

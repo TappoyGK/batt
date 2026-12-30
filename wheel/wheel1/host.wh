@@ -1,5 +1,6 @@
 use border
 use emit
+use lexer
 use meaning
 use names
 use package
@@ -91,7 +92,9 @@ impl fn explain(paths: Seq[source.Byte], contents: Seq[Seq[source.Byte]], roots:
     let files: Seq[package.File] ≔ filesOf(paths, contents)?
     let p: meaning.Program ≔ match meaning.program(files, some) {
         meaning.Sound(p) ↦ p
-        meaning.Unsound(problem) ↦ ret stopped(problem)
+        meaning.Unsound(problem) ↦
+            let y: Answer ≔ stopped(problem)
+            ret if problem.reason = names.Unproven then y with { err ≔ y.err ++ reasoned(files, meaning.reason(files, some, problem)) } else y
     }
     Answer { status ≔ 0, out ≔ plan.report(plan.improve(p)), err ≔ "" }
 }
@@ -173,6 +176,82 @@ impl fn meaning(paths: Seq[source.Byte], contents: Seq[Seq[source.Byte]], roots:
     let files: Seq[package.File] ≔ filesOf(paths, contents)?
     meaning.check(files, some)
 }
+
+// 示せない部分、使える条件、推論の限りを増やしたときの答えを、一行ずつ書く。
+fn reasoned(files: Seq[package.File], x: meaning.Reason): Text
+{
+    let limit: Text ≔ match x.limit {
+        meaning.Unasked ↦ ""
+        meaning.Same ↦ "  limit: raising the limits of the search does not help\n"
+        meaning.Enough ↦ "  limit: this can be shown with higher limits of the search, so it is not missing a premise\n"
+        meaning.Moved(y) ↦ "  limit: with higher limits of the search, the next problem is " ++ report.explanation(y)
+    }
+    seqs.flat(x.goal, y ↦ "  not shown: " ++ excerpted(files, y)) ++ seqs.flat(x.given, y ↦ "  given: " ++ excerpted(files, y)) ++ limit
+}
+
+fn excerpted(files: Seq[package.File], x: meaning.Excerpt): Text
+{
+    let text: Text ≔ if let f: package.File ≔ seqs.first(files, f ↦ f.path = x.file) then textAt(f.bytes, x) else ""
+    x.file ++ ":" ++ spelling.decimal(x.at.line) ++ ":" ++ spelling.decimal(x.at.column) ++ ": " ++ (if x.denied then "not " else "") ++ text ++ "\n"
+}
+
+// 字句を元の間隔で並べる。途中の改行と字下げは、一つの空白にする。
+fn textAt(bytes: Seq[source.Byte], x: meaning.Excerpt): Text
+{
+    let all: Seq[lexer.Token] ≔ match lexer.lex(bytes) {
+        lexer.Tokens(ts) ↦ seqs.keep(ts, t ↦ t.kind ≠ lexer.End)
+        _ ↦ []
+    }
+    let some: Seq[lexer.Token] ≔ seqs.keep(withoutTail(within(all, x)), t ↦ t.kind ≠ lexer.Newline)
+    seqs.reduceAt(some, "", (out, i, t) ↦ out ++ (if i ≥ 1 ∧ i − 1 ∈ indices(some) ∧ some[i − 1].end < t.start.byte then " " else "") ++ t.spelling)
+}
+
+// 式の字句。始まりより前で開いた括弧が式の途中で閉じるなら、その括弧から始める。
+fn within(all: Seq[lexer.Token], x: meaning.Excerpt): Seq[lexer.Token]
+{
+    fn go(i: ℕ, from: ℕ, open: ℕ): Seq[lexer.Token]
+    {
+        let taken: Seq[lexer.Token] ≔ [all[k] | k ∈ indices(all) ∧ from ≤ k ∧ k < i]
+        if i ∉ indices(all) then taken
+        else
+            let t: lexer.Token ≔ all[i]
+            let ended: Bool ≔ t.start.byte > x.last
+            if seqs.any(x.until, y ↦ t.start.byte ≥ y) ∨ ended ∧ open = 0 ∧ (t.kind = lexer.Newline ∨ isClosing(t)) then taken
+            else if isOpening(t) then go(i + 1, from, open + 1)
+            else if ¬isClosing(t) then go(i + 1, from, open)
+            else if open > 0 then go(i + 1, from, open − 1)
+            else go(i + 1, openingBefore(all, from), 0)
+    }
+    if let i: ℕ ≔ seqs.position(all, t ↦ t.start = x.at) then go(i, i, 0) else []
+}
+
+// i より前で最も近い、閉じていない括弧。なければ i
+fn openingBefore(all: Seq[lexer.Token], i: ℕ): ℕ
+{
+    fn go(k: ℕ, closed: ℕ): ℕ
+    {
+        if k = 0 ∨ k − 1 ∉ indices(all) then i
+        else if isClosing(all[k − 1]) then go(k − 1, closed + 1)
+        else if ¬isOpening(all[k − 1]) then go(k − 1, closed)
+        else if closed = 0 then k − 1
+        else go(k − 1, closed − 1)
+    }
+    go(i, 0)
+}
+
+// 次の式につながる字句と、次の式を囲む括弧を、終わりから除く。
+fn withoutTail(xs: Seq[lexer.Token]): Seq[lexer.Token]
+{
+    if let t: lexer.Token ≔ seqs.last(xs) then
+        if isOpening(t) ∨ t.kind = lexer.Newline ∨ t.kind = lexer.Separator ∨ t.spelling ∈ {"∧", "∨", "⇒", "then", "else"} then withoutTail([xs[i] | i ∈ indices(xs) ∧ i + 1 ∈ indices(xs)]) else xs
+    else xs
+}
+
+fn isOpening(t: lexer.Token): Bool
+≔ t.kind = lexer.Symbol ∧ t.spelling ∈ {"(", "[", "{"}
+
+fn isClosing(t: lexer.Token): Bool
+≔ t.kind = lexer.Symbol ∧ t.spelling ∈ {")", "]", "}"}
 
 // 必要だった式と証明の結論を、書いてある行で示す。
 fn quoted(files: Seq[package.File], places: Seq[names.Place]): Text

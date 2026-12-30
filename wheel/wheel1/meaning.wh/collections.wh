@@ -301,7 +301,7 @@ fn sure(): ℕ
 
 // 証明のための計算を、これ以上広げないか。枝分かれが重なると、深さの限りだけでは止まらない。
 fn isTired(c: Context, p: Path, deepest: ℕ): Bool
-≔ c.depth > deepest ∨ (c.depth > 1 ∧ (p.numbers > p.budget ∨ p.known.count > p.room))
+≔ c.depth > (if isEased(c.whole) then deepest + 1 else deepest) ∨ (c.depth > 1 ∧ (p.numbers > p.budget ∨ p.known.count > p.room))
 
 // x は集合 s に属すると分かっている。
 fn enters(c: Context, x: ℕ, s: ℕ, p: Path): Step

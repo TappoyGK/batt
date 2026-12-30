@@ -34,15 +34,16 @@ fn keepPremises(c: Context, contract: Contract, xs: Seq[Got], done: Set[ℕ], at
             }
         else
             let k: typed.Clause ≔ contract.clauses[i]
-            let asked: Step ≔ eval(inside(c, contract.file, xs, [notYet() with { states ≔ contract.states }]), k.condition, p)
+            let asking: Context ≔ inside(c, contract.file, xs, [notYet() with { states ≔ contract.states }])
+            let asked: Step ≔ eval(asking, k.condition, p)
             // すべての値についての前提は、実行時に調べられない。示せなければ拒否する。
             let One(y, q) ≔ (if isPledged(k.condition) ∧ isUndecided(asked) then wrong(c, names.Contract, "pre", at) else asked)?
             if shows(q, y.formula) then go(i + 1, withSteps(q, p.steps))
             else if p.reached ∧ facts.proves(q.known, facts.negation(y.formula)) then wrong(c, names.Contract, "pre", at)
             else if asksEnding([k.condition]) then unsupported(c, "a proof that the call in this pre ends", at)
-            else if enumerates(q.steps, p.steps) then wrong(c, names.Unproven, "a precondition over subsets", at)
+            else if enumerates(q.steps, p.steps) then located(asking, k.condition, p, wrong(c, names.Unproven, "a precondition over subsets", at))
             else if asksState([k.condition]) then unsupported(c, "a proof about the state of an effect", at)
-            else if c.plain then unsupported(c, "deciding whether a call keeps the pre of the function", at)
+            else if c.plain then located(asking, k.condition, p, unsupported(c, "deciding whether a call keeps the pre of the function", at))
             else
                 let place: names.Place ≔ names.Place { file ≔ contract.file, at ≔ k.at }
                 let r: Path ≔ does(doubting(c, q, y.formula), code.Keep(0, "pre", y.term, place))
@@ -467,7 +468,7 @@ record Claim {
 fn keepClause(c: Context, k: typed.Clause, e: Exit, p: Path): Step
 {
     // 停止を調べている間は、契約から呼ぶ同じモジュールの関数も、集めた呼び出しの全体で調べる。
-    let One(y, q) ≔ eval(if c.routine.stopping = ∅ then c else c with { counted ≔ true }, k.condition, renewed(p))?
+    let One(y, q) ≔ eval(if c.routine.stopping = ∅ then c else c with { counted ≔ true }, k.condition, renewed(c, p))?
     let yes: facts.Valued ≔ facts.constant(q.known, facts.Truth(true))
     let v: ℕ ≔ if k.kind = "defined" then e.has else e.fails
     let One(z, r) ≔ condition(knowing(q, yes.facts), facts.Is(v, true), y.term)?
@@ -484,7 +485,7 @@ fn keepClause(c: Context, k: typed.Clause, e: Exit, p: Path): Step
         else Next(apart(p, r))
     else if r.reached ∧ (same = facts.Different ∨ (¬isDerived(f, claim.x) ∧ ¬isDerived(f, claim.y) ∧ f.free) ∨ keepsReached(f, facts.negation(claim.formula))) then
         wrong(c, names.Contract, k.kind, k.at)
-    else if enumerates(r.steps, p.steps) then wrong(c, names.Unproven, "a contract over subsets", k.at)
+    else if enumerates(r.steps, p.steps) then located(c, k.condition, renewed(c, p), wrong(c, names.Unproven, "a contract over subsets", k.at))
     else if asksState([k.condition]) then
         // 操作に渡したキーどうしが同じ場合と違う場合を、分けて調べる。
         if holdsByCases(c, k, 0, r) then granted(c, claim.formula, withSteps(r, p.steps))

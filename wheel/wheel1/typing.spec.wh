@@ -58,6 +58,14 @@ record Program {
     // 取引の中から呼び得る関数の宣言と本体の位置。borrows は、取引を使うプログラムか
     joining: Set[names.Place]
     borrows: Bool
+    // explain が、示せない理由を調べ直しているときだけ持つ。
+    trial: Seq[Trial]
+}
+
+// routine だけを調べる。eased なら、推論の限りを増やす。
+record Trial {
+    routine: names.Place
+    eased: Bool
 }
 
 // 関数の停止について一度調べた答え。at は本体の位置、safe は契約違反が起きないこと、circles は減らない循環が残ること。

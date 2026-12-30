@@ -1,0 +1,185 @@
+use names
+use package
+use repetition
+use seqs
+use source
+use typed
+use typing
+
+// 示せなかった条件の説明。explain だけが使う。
+// その関数か証明だけをもう一度調べ、条件の中のまだ示せない部分を探す。次に推論の限りを増やして調べ、答えが変わるかを見る。
+
+impl fn reason(files: Seq[package.File], roots: Seq[Text], problem: names.Problem): Reason {
+    let plain: Reason ≔ Reason { goal ≔ [], given ≔ [], limit ≔ Unasked }
+    match typing.program(files, roots) {
+        typing.Unfit(_) ↦ plain
+        typing.Whole(first) ↦
+            let whole: typing.Program ≔ repetition.recovered(first).program
+            if let r: typing.Routine ≔ ownerOf(whole, problem.at) then
+                // 残った部分を突き止められなければ、問題の位置で使える条件だけを示す。
+                let again: Seq[names.Problem] ≔ if let y: names.Problem ≔ problemOf(whole, r, false) then (if isAgain(y, problem) then [y] else []) else []
+                let ends: Seq[names.Place] ≔ seqs.flat(again, y ↦ y.other)
+                let found: Seq[Spotted] ≔ if let x: Spotted ≔ spotted(whole, if 0 ∈ indices(ends) then ends else [problem.at]) then [x] else []
+                Reason {
+                    goal ≔ if 0 ∈ indices(ends) then seqs.map(found, x ↦ excerpt(x.file, x.of, x.until)) else [], given ≔ premisesOf(whole, r, problem.at) ++ seqs.flat(found, x ↦ x.given)
+                    // この関数だけを調べて同じ問題が出なければ、限りを増やした答えとは比べられない。
+                    limit ≔ if 0 ∉ indices(again) then Unasked else if let y: names.Problem ≔ problemOf(whole, r, true) then (if isAgain(y, problem) then Same else Moved(y)) else Enough
+                }
+            else plain
+    }
+}
+
+fn isAgain(x: names.Problem, y: names.Problem): Bool
+≔ x.at = y.at ∧ x.what = y.what
+
+// その関数か証明だけを調べたときの問題。なければ none
+fn problemOf(whole: typing.Program, r: typing.Routine, eased: Bool): names.Problem or none
+{
+    match subsets(whole with { trial ≔ [typing.Trial { routine ≔ r.about.at, eased ≔ eased }] }, []) {
+        Unsound(y) ↦ y
+        Sound(_) ↦ none
+    }
+}
+
+// 調べ直しでなければ全部、調べ直しならその関数だけを調べる。
+fn isTried(whole: typing.Program, r: typing.Routine): Bool
+≔ seqs.all(whole.trial, x ↦ x.routine = r.about.at)
+
+fn isTrial(whole: typing.Program): Bool
+≔ 0 ∈ indices(whole.trial)
+
+fn isEased(whole: typing.Program): Bool
+≔ seqs.any(whole.trial, x ↦ x.eased)
+
+// 公開宣言の契約も、実装の一部とみなす。
+fn clausesFor(whole: typing.Program, r: typing.Routine): Seq[typed.Clause]
+{
+    let public: Seq[names.Place] ≔ publicOf(whole.linked.pairs, r.about.at)
+    if 0 ∉ indices(public) then r.clauses
+    else if let d: typing.Routine ≔ routineAt(whole, public[0]) then d.clauses
+    else []
+}
+
+fn clauseFile(whole: typing.Program, r: typing.Routine): Text
+{
+    let public: Seq[names.Place] ≔ publicOf(whole.linked.pairs, r.about.at)
+    if 0 ∈ indices(public) then public[0].file else r.about.at.file
+}
+
+// 位置 at を本体か契約に含む、本体のある関数か証明
+fn ownerOf(whole: typing.Program, at: names.Place): typing.Routine or none
+≔ seqs.first(whole.routines, r ↦ 0 ∈ indices(r.body)
+    ∧ ((r.about.at.file = at.file ∧ seqs.any(r.body, x ↦ holdsPlace(x, at.at)))
+        ∨ (clauseFile(whole, r) = at.file ∧ seqs.any(clausesFor(whole, r), k ↦ k.at = at.at ∨ holdsPlace(k.condition, at.at)))))
+
+fn holdsPlace(x: typed.Expr, at: source.Pos): Bool
+≔ x.at = at ∨ seqs.any(x.parts, y ↦ holdsPlace(y, at))
+
+// 見つけた式と、そこで成り立っている条件。until は、式が終わる位置の上限
+record Spotted {
+    file: Text
+    of: typed.Expr
+    until: Seq[ℕ]
+    given: Seq[Excerpt]
+}
+
+// ends は、式の始まりと、分かっていれば最後の部分の位置。始まりが同じ式は、最後の部分で見分ける。
+fn spotted(whole: typing.Program, ends: Seq[names.Place]): Spotted or none
+≔ if 0 ∉ indices(ends) then none
+  else seqs.firstOf(whole.routines, r ↦ if r.about.at.file ≠ ends[0].file then none
+    else seqs.firstOf(seqs.map(r.clauses, k ↦ k.condition) ++ r.body, x ↦ spottedIn(ends[0].file, x, seqs.map(ends, y ↦ y.at), [], [])))
+
+fn spottedIn(file: Text, x: typed.Expr, ends: Seq[source.Pos], until: Seq[ℕ], given: Seq[Excerpt]): Spotted or none
+{
+    // i 番の部分が終わる位置の上限と、そこで加わる条件
+    fn within(i: ℕ, y: typed.Expr): Spotted
+    ≔ match x.kind {
+        typed.Operator(w) ↦
+            if w ∉ {"∧", "⇒", "∨"} then Spotted { file ≔ file, of ≔ y, until ≔ until, given ≔ given }
+            else if i = 0 then Spotted { file ≔ file, of ≔ y, until ≔ [firstByte(part(x, 1))], given ≔ given }
+            else Spotted { file ≔ file, of ≔ y, until ≔ until, given ≔ given ++ [excerpt(file, part(x, 0), [firstByte(y)]) with { denied ≔ w = "∨" }] }
+        typed.Quantify(_, _, _) ↦
+            if i = 0 then Spotted { file ≔ file, of ≔ y, until ≔ [firstByte(part(x, 1))], given ≔ given }
+            else Spotted { file ≔ file, of ≔ y, until ≔ until, given ≔ given ++ [Excerpt { file ≔ file, at ≔ x.at, last ≔ lastByte(part(x, 0)), until ≔ [firstByte(y)], denied ≔ false }] }
+        typed.Choose ↦
+            if i = 0 then Spotted { file ≔ file, of ≔ y, until ≔ [firstByte(part(x, 1))], given ≔ given }
+            else Spotted { file ≔ file, of ≔ y, until ≔ if i = 1 then [firstByte(part(x, 2))] else until, given ≔ given ++ [excerpt(file, part(x, 0), [firstByte(part(x, 1))]) with { denied ≔ i = 2 }] }
+        _ ↦ Spotted { file ≔ file, of ≔ y, until ≔ until, given ≔ given }
+    }
+    if 0 ∈ indices(ends) ∧ x.at = ends[0] ∧ (1 ∉ indices(ends) ∨ lastPlace(x) = ends[1]) then Spotted { file ≔ file, of ≔ x, until ≔ until, given ≔ given }
+    else seqs.firstOf([i | i ∈ indices(x.parts)], i ↦ if i ∉ indices(x.parts) then none
+        else
+            let y: Spotted ≔ within(i, x.parts[i])
+            spottedIn(file, y.of, ends, y.until, y.given)
+    )
+}
+
+// at で使える pre。at が pre の中なら、その前の pre だけ
+fn premisesOf(whole: typing.Program, r: typing.Routine, at: names.Place): Seq[Excerpt]
+{
+    let file: Text ≔ clauseFile(whole, r)
+    let all: Seq[typed.Clause] ≔ seqs.keep(clausesFor(whole, r), k ↦ k.kind = "pre")
+    fn holds(k: typed.Clause): Bool
+    ≔ file = at.file ∧ (k.at = at.at ∨ holdsPlace(k.condition, at.at))
+    seqs.map([all[i] | i ∈ indices(all) ∧ ¬seqs.any([all[j] | j ∈ indices(all) ∧ j ≤ i], k ↦ holds(k))], k ↦ excerpt(file, k.condition, []))
+}
+
+fn excerpt(file: Text, x: typed.Expr, until: Seq[ℕ]): Excerpt
+≔ Excerpt { file ≔ file, at ≔ firstPlace(x), last ≔ lastByte(x), until ≔ until, denied ≔ false }
+
+// 内包表記の範囲と条件をつなぐ演算の位置は、左の式より後にある。
+fn firstPlace(x: typed.Expr): source.Pos
+≔ seqs.reduce(x.parts, x.at, (out, y) ↦
+    let z: source.Pos ≔ firstPlace(y)
+    if z.byte < out.byte then z else out
+)
+
+fn firstByte(x: typed.Expr): ℕ
+≔ firstPlace(x).byte
+
+fn lastByte(x: typed.Expr): ℕ
+≔ lastPlace(x).byte
+
+fn lastPlace(x: typed.Expr): source.Pos
+≔ seqs.reduce(x.parts, x.at, (out, y) ↦
+    let z: source.Pos ≔ lastPlace(y)
+    if z.byte > out.byte then z else out
+)
+
+// 条件 x の中の、まだ示せない部分の始まりと最後の部分の位置。∧ は両側に分け、∀ と ⇒ は仮定を置いて中を調べる。
+fn missing(c: Context, x: typed.Expr, p: Path): Seq[names.Place]
+{
+    let here: Seq[names.Place] ≔ seqs.map([x.at, lastPlace(x)], y ↦ names.Place { file ≔ c.file, at ≔ y })
+    match x.kind {
+        typed.Operator(w) ↦
+            if w ∉ {"∧", "⇒"} then here
+            else match eval(c, part(x, 0), p) {
+                One(a, q) ↦
+                    if w = "∧" ∧ ¬shows(q, a.formula) then missing(c, part(x, 0), p)
+                    else match follow(c, a.formula, taken(q, a.formula)) {
+                        Next(r) ↦ match if w = "⇒" then withConsequences(c, part(x, 0), r) else Next(r) {
+                            Next(s) ↦ missing(c, part(x, 1), s)
+                            _ ↦ here
+                        }
+                        _ ↦ here
+                    }
+                Wrong(problem) ↦ [problem.at]
+                _ ↦ here
+            }
+        typed.Quantify(op, _, _) ↦
+            if op ≠ "∀" then here
+            else match allOpened(c, x, [], p) {
+                Pledged(_, y, inner, q) ↦ missing(inner, y, q)
+                Wrong(problem) ↦ [problem.at]
+                _ ↦ here
+            }
+        _ ↦ here
+    }
+}
+
+// 調べ直しなら、示せない部分の位置を問題に添える。
+fn located(c: Context, x: typed.Expr, p: Path, found: Step): Step
+≔ match found {
+    Wrong(problem) ↦ if isTrial(c.whole) ∧ 0 ∉ indices(problem.other) then Wrong(problem with { other ≔ missing(c, x, p) }) else found
+    _ ↦ found
+}

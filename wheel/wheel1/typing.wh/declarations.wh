@@ -53,7 +53,7 @@ impl fn partial(files: Seq[package.File]): Typed {
 
 fn declared(open: pairing.Linked, part: Bool): Typed
 {
-    let start: Program ≔ Program { linked ≔ open, routines ≔ [], derived ≔ [], promises ≔ [], sought ≔ [], given ≔ [], asked ≔ [], ended ≔ [], failing ≔ ∅, risky ≔ false, joining ≔ ∅, borrows ≔ false }
+    let start: Program ≔ Program { linked ≔ open, routines ≔ [], derived ≔ [], promises ≔ [], sought ≔ [], given ≔ [], asked ≔ [], ended ≔ [], failing ≔ ∅, risky ≔ false, joining ≔ ∅, borrows ≔ false, trial ≔ [] }
     let (linked: pairing.Linked, derived: Seq[Derived]) ≔ match derivedFrom(open, computedIn(open), []) {
         Computed(linked, xs) ↦ (linked, xs)
         Wrong(problem) ↦

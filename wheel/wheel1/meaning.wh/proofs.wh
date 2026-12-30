@@ -184,7 +184,7 @@ fn proofsFrom(whole: typing.Program, out: Seq[Proof], uses: Seq[Use]): Step
     fn proved(r: typing.Routine, own: names.Place, first: Step, n: ℕ): Step
     {
         let c: Context ≔ nowhere(whole, r.about)
-        if ¬isWrong(first) ∨ n ≥ 64 then first
+        if ¬isWrong(first) ∨ n ≥ 64 ∨ isTrial(whole) then first
         else if let samples: Seq[Sample] ≔ sampled(seqs.map(r.about.signature.values, x ↦ samplesOf(c, x)), n) then
             let x: Step ≔ proving(whole, r, own, samples)
             match x {
@@ -201,7 +201,7 @@ fn proofsFrom(whole: typing.Program, out: Seq[Proof], uses: Seq[Use]): Step
             let Next(_) ≔ acyclic(whole, uses)?
                 let Next(_) ≔ apartFrom(whole)?
                 Checked(out)
-        else if ¬whole.routines[i].proves ∨ 0 ∉ indices(whole.routines[i].body) then go(i + 1, out, uses)
+        else if ¬whole.routines[i].proves ∨ 0 ∉ indices(whole.routines[i].body) ∨ ¬isTried(whole, whole.routines[i]) then go(i + 1, out, uses)
         else
             let r: typing.Routine ≔ whole.routines[i]
             let public: Seq[names.Place] ≔ publicOf(whole.linked.pairs, r.about.at)
@@ -292,7 +292,7 @@ fn proving(whole: typing.Program, r: typing.Routine, own: names.Place, samples: 
             returns ≔ names.Untyped, optional ≔ false, args ≔ [], since ≔ 0, traces ≔ [], stopping ≔ ∅
         }
     }
-    let Next(q) ≔ premises(inner, p with { slots ≔ slotsOf(inputs), numbers ≔ p.numbers + countGots(inputs) })?
+    let Next(q) ≔ premises(inner, p with { slots ≔ slotsOf(inputs), numbers ≔ p.numbers + countGots(inputs), budget ≔ if isEased(whole) then 8 × p.budget else p.budget, room ≔ if isEased(whole) then 8 × p.room else p.room })?
     if 0 ∉ indices(r.body) then unsupported(c, "a proof without steps", r.about.at.at)
     else
         let Paths(ps) ≔ proofFrom(inner, r.body[0].parts, 0, q)?
@@ -439,11 +439,12 @@ fn byCases(c: Context, x: typed.Expr, reason: names.Reason, what: Text, at: sour
     }
     let One(y, q) ≔ eval(c, x, p)?
     let whole: Step ≔ mustHold(c, y.formula, reason, what, at, marked(q, if depth = 0 then q.reached else open, q.asked))
-    if ¬isUnsupported(whole) ∨ depth > 3 then whole
+    if ¬isUnsupported(whole) then whole
+    else if depth > 3 then located(c, x, p, whole)
     else if let z: Got ≔ splitIn([x]) then
         let all: Seq[scope.Definition] ≔ seqs.keep(c.definitions, d ↦ d.meaning = scope.CaseOf ∧ d.module = moduleOf(z.ty) ∧ d.name = nameOf(z.ty))
-        eachCase(c, x, z, all, reason, what, at, depth + 1, open ∧ isFreeInput(c, z), whole, p)
-    else whole
+        eachCase(c, x, z, all, reason, what, at, depth + 1, open ∧ isFreeInput(c, z), located(c, x, p, whole), p)
+    else located(c, x, p, whole)
 }
 
 // 前提のない引数そのものか。そのケースはどれも起こり得る。
@@ -545,8 +546,9 @@ fn meets(c: Context, r: typing.Routine, xs: Seq[Got], at: source.Pos, p: Path): 
         if i ∉ indices(r.clauses) then Next(p)
         else if r.clauses[i].kind ≠ "pre" then go(i + 1, p)
         else
-            let One(y, q) ≔ eval(inside(c, r.about.at.file, xs, []), r.clauses[i].condition, p)?
-            let Next(s) ≔ mustHold(c, y.formula, names.Contract, "pre", at, q)?
+            let inner: Context ≔ inside(c, r.about.at.file, xs, [])
+            let One(y, q) ≔ eval(inner, r.clauses[i].condition, p)?
+            let Next(s) ≔ located(inner, r.clauses[i].condition, p, mustHold(c, y.formula, names.Contract, "pre", at, q))?
             go(i + 1, s)
     }
     go(0, p)

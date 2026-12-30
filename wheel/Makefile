@@ -1,6 +1,7 @@
 # wheel のコンパイラを、保存した種から作る。使うのは Clang だけで、batt と Python は要らない。
 #
 #   make             種から今のソースのコンパイラを作る。tmp/wheel/wheel
+#   make quick       変更を試すためのコンパイラを、種から急いで作る。tmp/wheel/quick
 #   make selfhost    自分で作り直しても同じ C が出ることを確かめる
 #   make update-bootstrap
 #                    selfhost を通った今のコンパイラを次の種にする
@@ -13,7 +14,7 @@ PARTED := $(patsubst %/.,%,$(wildcard wheel1/*.wh/.))
 SOURCES := $(sort $(filter-out $(PARTED),$(wildcard wheel1/*.wh)) $(wildcard wheel1/*.wh/*.wh))
 HOST = wheel1/host.c wheel1/runtime.c wheel1/search.c wheel1/app.c
 
-.PHONY: all selfhost update-bootstrap clean
+.PHONY: all quick selfhost update-bootstrap clean
 .DELETE_ON_ERROR:
 
 all: $(OUT)/wheel
@@ -42,6 +43,17 @@ $(OUT)/wheel: $(OUT)/wheel.c
 $(OUT)/next.c: $(OUT)/wheel
 	$(OUT)/wheel emit wheel1 > $@.new
 	mv -f $@.new $@
+
+# 一世代だけ作り、最適化しない。出す C は種と同じ世代のもので、動きも遅いので、日常には使わない。
+# 最適化しない C は一段の呼び出しに使うスタックが大きいので、main のスタックを広げる。
+quick: $(OUT)/quick
+
+$(OUT)/quick.c: $(SOURCES) | $(OUT)/seed
+	$(OUT)/seed emit wheel1 > $@.new
+	mv -f $@.new $@
+
+$(OUT)/quick: $(OUT)/quick.c $(HOST)
+	$(CC) $(CFLAGS) -O0 -gline-tables-only -DWHEEL_HOST -include $< -o $@ wheel1/host.c -Wl,-stack_size,0x10000000
 
 selfhost: $(OUT)/next.c
 	cmp $(OUT)/wheel.c $(OUT)/next.c

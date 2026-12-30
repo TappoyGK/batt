@@ -116,6 +116,27 @@ fn program(files: Seq[package.File], roots: Seq[Text]): Meaning
 
 fn check(files: Seq[package.File], roots: Seq[Text]): Verdict
 
+// 示せなかった条件 problem の説明。goal はまだ示せない部分、given はそこで使える条件。分からなければ空。
+record Reason {
+    goal: Seq[Excerpt]
+    given: Seq[Excerpt]
+    limit: Limit
+}
+
+// ソースの一部。at から、last のある行の終わりか until の前まで。denied なら、それが成り立たないこと。
+record Excerpt {
+    file: Text
+    at: source.Pos
+    last: ℕ
+    until: Seq[ℕ]
+    denied: Bool
+}
+
+// 推論の限りを増やして調べ直した答え。Same は同じ所で止まり、Moved は別の問題が出て、Enough は最後まで示せた。
+type Limit ≔ Unasked | Same | Moved(names.Problem) | Enough
+
+fn reason(files: Seq[package.File], roots: Seq[Text], problem: names.Problem): Reason
+
 // target は「モジュール.名前」の UTF-8。その関数と、そこから呼ぶ関数だけを調べる。非公開の関数も指定できる。
 // 型引数を m.f[ℤ]、同名の関数を選ぶ引数の型を m.f(Seq[ℤ], Bool)、実体の引数を m.f(port.Io; ℤ) と続ける。
 // 型は、その関数のあるファイルでの書き方。
