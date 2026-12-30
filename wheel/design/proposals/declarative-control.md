@@ -1,6 +1,6 @@
 # 宣言的な反復・最小不動点・局所関数の提案
 
-提案後の検討結果は [least と fold の設計上の結論](least-and-fold.md) と [局所 fn の規則案と検証結果](local-fn.md) にまとめた。
+提案後の検討結果は [least と fold の設計上の結論](least-and-fold.md) と [局所 fn の規則案と検証結果](local-fn.md) にまとめた。以下は当初の提案である。[fold の再検討](fold-choice.md)では、現行の構文を正式仕様に採用しない方向を推奨している。
 
 [設計草案 01](../README.md)　[草案 05　制御構造](../05-control.md)　[草案 09　最小不動点](../09-fixed-points.md)　[仕様 02　式と末尾式](../spec/02-expressions.md)　[仕様 07　評価と出口](../spec/07-evaluation.md)
 
@@ -90,7 +90,7 @@ least(known ⊆ items) (supplies ∪ { r.output | r ∈ recipes ∧ r.needs ⊆ 
   - 本体 `e` が任意の `s: Set[u]` で停止し契約違反しないなら、`u` の有限性から `(least(s ⊆ u) e)↓` が自動で成り立つ。
   - 結果 `r` に対し、**不動点性** `e[s ≔ r] = r` と **最小性** `∀c ⊆ u. e[s ≔ c] ⊆ c ⇒ r ⊆ c` を証明の公理として使える。これにより、[compiler.spec.wh](../examples/compiler/compiler.spec.wh) の `reachable` が宣言する 3 つの `post`（入口を含む・辺で閉じている・最小である）が、`grow` に対する手書き帰納法なしで直接証明できる。
 
-### 最適化（第 2〜5 層）への効果
+### 最適化（IR2〜IR5）への効果
 
 生の再帰から不動点を逆算する必要がなくなり、構文から直接 [草案 09 第 5〜6 節](../09-fixed-points.md) の最適化へ接続できる。
 
@@ -266,7 +266,7 @@ fn isPaired(x: Call, chosen: Set[Choice], less: Bool): Bool {
 
 ---
 
-## 6　既存仕様・識別子・5 層 IR への影響
+## 6　既存仕様・識別子・IR1〜IR5 への影響
 
 ### 予約語への影響（[仕様 01](../spec/01-lexical.md)）
 
@@ -289,7 +289,7 @@ fn isPaired(x: Call, chosen: Set[Choice], less: Bool): Bool {
 | [07 評価と出口](../spec/07-evaluation.md) | `fold` が区切りを作らない規則と昇順評価、局所 `fn` の区切り規則 |
 | [08 契約と証明](../spec/08-contracts.md) | `least` の単調性検査・停止性・不動点＆最小性公理、`fold` の停止性自明と状態型不変条件 |
 | [09 作用と取引](../spec/09-effects.md) | `fold` 内の作用・`tx` 伝播、局所 `fn` の実体参照・作用上限 |
-| [ir.md](../ir.md)（5 層 IR） | `least` → ワークリスト・逆引き・差分更新、`fold` → 所有権（`owned`）・反復アリーナ解放・ループ融合 |
+| [IR1〜IR5](../ir.md#全体構成) | `least` → ワークリスト・逆引き・差分更新、`fold` → 所有権（`owned`）・反復アリーナ解放・ループ融合 |
 
 ---
 
