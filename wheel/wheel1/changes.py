@@ -78,6 +78,7 @@ change("ケースの名前だけを使う", CASES, swapped(CASES, "m.spec.wh", "
 COPIED = {"k.spec.wh": "fn g[A](x: A, n: ℤ): ℤ\n", "k.wh": "impl fn g[A](x: A, n: ℤ): ℤ ≔ n\n",
           "m.spec.wh": "fn f(n: ℤ): ℤ\n", "m.wh": "use k\nimpl fn f(n: ℤ): ℤ ≔ k.g(n, n)\n"}
 change("型引数のある関数の本体", COPIED, swapped(COPIED, "k.wh", "≔ n", "≔ n + 1"))
+change("型引数のある変わらない関数を使う側の本体", COPIED, swapped(COPIED, "m.wh", "k.g(n, n)", "k.g(n, n) + 1"))
 
 # 契約と条件が見る本体
 GOOD = {
