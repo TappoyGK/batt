@@ -53,7 +53,8 @@ type Kind ≔
     | ChooseValue(Pattern)                // if let の右辺、二つの本体
     | MatchOf(Seq[Pattern])               // 対象、各枝の本体
     | Converts(Seq[Pattern], Seq[Pattern])    // 呼び出し、値のある失敗の各枝、値のない失敗の枝。枝の本体は fail の出口
-    | FoldOf(Pattern)                     // 反復。初期値、範囲、一段の本体。Declared で状態の型と名前を持ち、添字の番号がその後に続く
+    | Repeats(Walk)                       // 本体の行。状態の束縛を、その番号のまま、反復した後の値に置き換える。parts は indices(…) と一段の本体
+    | Proceeds(Walk)                      // 一段の末尾で、次の段へ進む。parts は状態の次の値
     | BodyOf                              // LetOf の並びと ExitOf
     | LetOf(Pattern, Bool)                // Bool は ? の有無
     | ExitOf(tree.Way)                    // none なら parts は空
@@ -73,6 +74,15 @@ record Nested {
     body: Expr
     promises: Seq[Promise]
     traces: Seq[Clause]
+}
+
+// 仮引数を状態にする反復。index は添字、states は状態の束縛の番号で、types はその宣言した型。
+// 添字は、今の値から始めて pace ずつ進む。完走した後も添字を読むなら、添字も states に入る。
+record Walk {
+    index: ℕ
+    pace: ℕ
+    states: Seq[ℕ]
+    types: Seq[names.Term]
 }
 
 record Clause {

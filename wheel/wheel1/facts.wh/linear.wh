@@ -82,10 +82,11 @@ fn single(f: Facts, v: ℕ): Linear
     }
 }
 
+// 定数と等しいと分かった値は、もとの式でなく定数として計算する。等しさは rows に残っている。
 fn formOf(f: Facts, v: ℕ): Linear
 {
     let x: Linear ≔ table.at(f.forms, v) or noForm()
-    if 0 ∈ indices(x.parts) then settled(f, x) else single(f, v)
+    if 0 ∈ indices(x.parts) ∧ classOf(f, v).constant = Unknown then settled(f, x) else single(f, v)
 }
 
 fn ofForm(f: Facts, x: Linear): Valued
@@ -169,8 +170,8 @@ impl fn multiple(f: Facts, v: ℕ, step: names.Size): Constant {
         let low: Linear ≔ single(w, k.value)
         let gap: Formula ≔ both(positive(less(x, low)), positive(less(low with { plus ≔ low.plus + 1 }, x)))
         let level: Formula ≔ both(notNegative(less(x, low)), notNegative(less(low, x)))
-        if isAbsurd(assume(w, gap), 0) then Truth(true)
-        else if isAbsurd(assume(w, level), 0) then Truth(false)
+        if isAbsurd(assume(w, gap)) then Truth(true)
+        else if isAbsurd(assume(w, level)) then Truth(false)
         else Unknown
 }
 
@@ -393,18 +394,60 @@ fn looseIn(rows: Seq[Linear]): Seq[ℕ]
     seqs.reduce(rows, start, (out, x) ↦ if areWhole(x.parts) then out else addValues(seqs.keep(x.parts, y ↦ ¬y.whole), out))
 }
 
-// すべてを満たす数がないこと。変数を一つずつ除き、下からの式と上からの式を組み合わせる。
-// 式が増えすぎたら分からないとして false。
+// すべてを満たす数がないこと。式が増えすぎたら分からないとして false。
 fn isInfeasible(rows: Seq[Linear]): Bool
+≔ isShadowEmpty(rows, true)
+
+// 変数を一つずつ除き、下からの式と上からの式を組み合わせて、すべてを満たす数がないと分かるか。
+// 整数の変数を除くと条件が弱まることがある。exact なら、弱めて分からなくなった所で整数を探す。
+fn isShadowEmpty(rows: Seq[Linear], exact: Bool): Bool
 {
     // 有理数の変数を先に除けば、残る条件は元の条件と同じになる。
     let loose: Seq[ℕ] ≔ looseIn(rows)
     let values: Seq[ℕ] ≔ if 0 ∈ indices(loose) then loose else valuesIn(rows, [])
-    let best: Best ≔ bestOf(rows, values, Best { value ≔ 0, growth ≔ −1 })
+    let kept: Seq[ℕ] ≔ if 0 ∈ indices(loose) then [] else seqs.keep(values, v ↦ keepsWhole(rows, v))
+    let best: Best ≔ bestOf(rows, if 0 ∈ indices(kept) then kept else values, Best { value ≔ 0, growth ≔ −1 })
     if hasContradiction(rows) then true
     else if 0 ∉ indices(values) ∨ countRows(rows) + best.growth > 300 then false
-    else isInfeasible(crossed(rows, best.value, without(rows, best.value)))
+    else if isShadowEmpty(crossed(rows, best.value, without(rows, best.value)), exact) then true
+    else exact ∧ 0 ∉ indices(loose) ∧ 0 ∉ indices(kept) ∧ lacksWhole(rows, values)
 }
+
+// 整数 v を除いても、残りを満たす整数から v を必ず選べるか。下からか上からの係数がすべて 1 なら、間に整数がある。
+fn keepsWhole(rows: Seq[Linear], v: ℕ): Bool
+≔ seqs.all(rows, x ↦ timesOf(x.parts, v) ≤ 1.0) ∨ seqs.all(rows, x ↦ timesOf(x.parts, v) ≥ −1.0)
+
+// 整数を下の桁から決めていく探索。Missed は、これまでに調べた定数項の組。
+type Hunt ≔ Found | Missed(Set[Seq[ℚ]])
+
+// 整数だけの条件 rows を満たす整数がないこと。
+// どの変数も x = 2y + b と置くと、係数はそのままで定数項だけが小さくなる。定数項の組は有限なので、必ず終わる。
+fn lacksWhole(rows: Seq[Linear], values: Seq[ℕ]): Bool
+{
+    // 残りの変数の値を from + 0 か from + 1 に決め、最後に done で調べる。
+    fn chosen(rows: Seq[Linear], i: ℕ, from: ℚ, done: fn(Seq[Linear], Set[Seq[ℚ]]): Hunt, seen: Set[Seq[ℚ]]): Hunt
+    {
+        if i ∉ indices(values) then done(rows, seen)
+        else match chosen(shifted(rows, values[i], from), i + 1, from, done, seen) {
+            Found ↦ Found
+            Missed(more) ↦ chosen(shifted(rows, values[i], from + 1.0), i + 1, from, done, more)
+        }
+    }
+    fn hunted(rows: Seq[Linear], seen: Set[Seq[ℚ]]): Hunt
+    {
+        let own: Seq[ℚ] ≔ seqs.map(rows, x ↦ x.plus)
+        if own ∈ seen ∨ isShadowEmpty(rows, false) then Missed(seen ∪ {own})
+        else match chosen(rows, 0, −1.0, (xs, more) ↦ if seqs.all(xs, x ↦ x.plus ≥ 0.0) then Found else Missed(more), seen ∪ {own}) {
+            Found ↦ Found
+            Missed(more) ↦ chosen(rows, 0, 0.0, (xs, more) ↦ hunted(seqs.map(xs, x ↦ x with { plus ≔ ratio.floor(x.plus ÷ 2) ÷ 1 }), more), more)
+        }
+    }
+    hunted(rows, ∅) ≠ Found
+}
+
+// 変数 v の値のうち n だけを、定数項に移す。
+fn shifted(rows: Seq[Linear], v: ℕ, n: ℚ): Seq[Linear]
+≔ seqs.map(rows, x ↦ x with { plus ≔ x.plus + timesOf(x.parts, v) × n })
 
 fn without(rows: Seq[Linear], v: ℕ): Seq[Linear]
 ≔ seqs.keep(rows, x ↦ timesOf(x.parts, v) = 0.0)

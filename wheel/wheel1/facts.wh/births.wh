@@ -124,12 +124,35 @@ fn areOther(f: Facts, a: ℕ, b: ℕ, depth: ℕ): Bool
 fn haveOther(f: Facts, xs: Seq[ℕ], ys: Seq[ℕ], depth: ℕ): Bool
 ≔ ∃i ∈ indices(xs). i ∈ indices(ys) ∧ areOther(f, find(f, xs[i]), find(f, ys[i]), depth)
 
-// 直和の別のケースとして作った二つの値
+// 直和の別のケースとして作った二つの値か、違う文字列リテラル
 fn areOtherCases(f: Facts, a: ℕ, b: ℕ): Bool
+≔ isOtherCase(f, a, b) ∨ isOtherCase(f, b, a) ∨ areOtherTexts(f, a, b)
+
+// a のケースが分かっていて、b がそのケースではないと分かっているか
+fn isOtherCase(f: Facts, a: ℕ, b: ℕ): Bool
 {
-    let x: Text ≔ caseOf(f, a)
-    let y: Text ≔ caseOf(f, b)
-    (x ≠ "" ∧ y ≠ "" ∧ y ≠ x) ∨ (x ≠ "" ∧ isOutside(f, b, x)) ∨ (y ≠ "" ∧ isOutside(f, a, y))
+    if let x: Text ≔ caseOf(f, a) then isOutside(f, b, x) ∨ (if let y: Text ≔ caseOf(f, b) then y ≠ x else false)
+    else false
+}
+
+fn areOtherTexts(f: Facts, a: ℕ, b: ℕ): Bool
+{
+    if let x: Text ≔ spellingOf(f, a) then (if let y: Text ≔ spellingOf(f, b) then x ≠ y else false)
+    else false
+}
+
+// 文字列リテラルの綴り。\ を使う綴りは、違う綴りでも同じ文字列になることがあるので使わない。
+fn spellingOf(f: Facts, root: ℕ): Text or none
+{
+    let i: ℕ ≔ madeOf(f, root, x ↦ match x.how {
+        Spelled(w) ↦ ∀k ∈ indices(w). w[k] ≠ Code(92)
+        _ ↦ false
+    })?
+    if i ∉ indices(f.made) then none
+    else match f.made[i].how {
+        Spelled(w) ↦ w
+        _ ↦ none
+    }
 }
 
 fn isOutside(f: Facts, root: ℕ, name: Text): Bool
@@ -140,19 +163,19 @@ fn isOutside(f: Facts, root: ℕ, name: Text): Bool
 
 impl fn outside(f: Facts, v: ℕ, name: Text): Facts {
     let g: Facts ≔ remember(f, OutsideCase(name), [v], v)
-    if caseOf(f, find(f, v)) = name then contradicted(g) else g
+    if let own: Text ≔ caseOf(f, find(f, v)) then (if own = name then contradicted(g) else g) else g
 }
 
-fn caseOf(f: Facts, root: ℕ): Text
+fn caseOf(f: Facts, root: ℕ): Text or none
 {
     let i: ℕ ≔ madeOf(f, root, x ↦ match x.how {
         CaseOf(_, _, _) ↦ true
         _ ↦ false
-    }) or f.written
-    if i ∉ indices(f.made) then ""
+    })?
+    if i ∉ indices(f.made) then none
     else match f.made[i].how {
         CaseOf(_, _, name) ↦ name
-        _ ↦ ""
+        _ ↦ none
     }
 }
 

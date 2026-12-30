@@ -14,15 +14,18 @@ record Alias {
 }
 
 // module は宣言元になるファイル。実装なら公開ヘッダー、入口なら選んだプラットフォーム。
-// platform は on の右。なければ空。
+// platform は on の右
 record Loaded {
     path: Text
     role: parser.Role
     module: Text
-    platform: Text
+    platform: Host
     aliases: Seq[Alias]
     unit: parser.Unit
 }
+
+// 動かす先。Anywhere は、on がなく、どのプラットフォームからも使えること
+type Host ≔ Anywhere | On(Text)
 
 type Category ≔ Data | EffectType | LastingType | CaseName | Function | Proof
 
@@ -32,7 +35,7 @@ record Symbol {
     name: Text
     category: Category
     public: Bool
-    platform: Text
+    platform: Host
     at: names.Place
 }
 

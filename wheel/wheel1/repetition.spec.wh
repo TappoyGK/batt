@@ -1,19 +1,38 @@
-use tree
+use names
+use typed
+use typing
 
-// 列を先頭から順にたどる末尾再帰を、中間言語の反復 tree.Fold に直す。
+// 列を順にたどる末尾再帰を、IR2 の反復に直す。名前、型、出口が決まった後の式を調べる。
 //
 //     fn walk(i: ℕ, out: B): B {
 //         if i ∈ indices(xs) then walk(i + 1, f(out, xs[i])) else out
 //     }
 //
-// 添字 i が 0 から始まり一つずつ進み、列 xs が変わらず、範囲の外で終わるなら、walk の本体は
-// 状態 out の反復と、完走した後の計算になる。途中の枝で返す値は、反復の途中の出口になる。
+// 添字 i が決まった幅で進み、列 xs が変わらず、範囲の外で終わるなら、本体は状態 out の反復 Repeats と、
+// 完走した後の計算になる。次の段へ進むのは、呼び出しの出口をそのまま渡す末尾の再帰だけ。
+// 途中のほかの末尾式は、完走した後の計算を通らずに、書いたとおりの出口で関数を終える。
 // 対応を確かめられない再帰は、そのまま残す。
 
-// 一つのファイルの宣言。module が同じファイルは、互いの非公開関数を呼べる。
-record Part {
-    module: Text
-    declarations: Seq[tree.Tree]
+fn recovered(p: typing.Program): Recovered
+
+// judgements は、自分を呼ぶ関数を宣言した順に並べる。
+record Recovered {
+    program: typing.Program
+    judgements: Seq[Judgement]
 }
 
-fn recovered(parts: Seq[Part]): Seq[Part]
+record Judgement {
+    at: names.Place
+    outcome: Outcome
+}
+
+// Kept は、再帰のまま残した理由
+type Outcome ≔ Turned | Kept(Text)
+
+// 末尾式のうち、次の段へ進むものと、関数を終えるものがあるか
+record Ends {
+    proceeds: Bool
+    leaves: Bool
+}
+
+fn endsOf(x: typed.Expr): Ends

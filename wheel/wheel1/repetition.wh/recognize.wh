@@ -1,422 +1,342 @@
-use lexer
+use generic
+use names
+use pairing
 use seqs
-use source
+use shape
+use spelling
 use tree
+use typed
+use typing
 
-// 反復に直した関数の候補。at は、外から呼ぶときに 0 を渡す引数の位置。made は直した宣言。
-record Candidate {
-    module: Text
-    name: Text
-    at: ℕ
-    made: tree.Tree
-}
-
-// 調べている再帰関数。index は添字の引数の位置、fixed は、どの再帰でも同じ値を渡す引数の位置。
-// steady は、一段の途中で束縛し直すと意味が変わる名前。
-record Walk {
-    name: Text
-    effects: Seq[Text]
-    params: Seq[tree.Tree]
-    index: ℕ
-    fixed: Set[ℕ]
-    steady: Set[Text]
-}
-
-record Again {
-    effects: Seq[tree.Tree]
-    args: Seq[tree.Tree]
-}
-
-// 添字が範囲にあるときの本体 yes と、ないときの本体 no。rest は、範囲と一緒に調べる条件。
+// 添字が範囲にあるときの本体 yes と、ないときの本体 no。row は indices(…)、rest は範囲と一緒に調べる条件。
+// inside は、条件が真のときに範囲の中へ進むこと。
 record Guard {
-    at: source.Pos
-    index: Text
-    range: tree.Tree
-    rest: Seq[tree.Tree]
-    yes: tree.Tree
-    no: tree.Tree
+    index: ℕ
+    row: typed.Expr
+    rest: Seq[typed.Expr]
+    yes: typed.Expr
+    no: typed.Expr
+    inside: Bool
 }
 
-impl fn recovered(parts: Seq[Part]): Seq[Part] {
-    let inner: Seq[Part] ≔ seqs.map(parts, p ↦ p with { declarations ≔ seqs.map(p.declarations, x ↦ within(x)) })
-    let all: Seq[Candidate] ≔ seqs.reduce(inner, [], (out, p) ↦ out ++ candidates(p.module, p.declarations))
-    let barred: Set[Key] ≔ ⋃(i ∈ indices(inner)) misusedPart(inner[i], ownOf(inner[i], all))
-    let good: Seq[Candidate] ≔ seqs.keep(all, x ↦ Key { module ≔ x.module, name ≔ x.name } ∉ barred)
-    let looped: Seq[Part] ≔ seqs.map(inner, p ↦ p with { declarations ≔ chosen(p.declarations, ownOf(p, good), ∅) })
-    // 契約のある関数には、一度だけ呼ぶ反復の本体を写し、契約をそこで調べる。元の関数も残し、書いた型と作用の上限を調べる。
-    let once: Seq[Candidate] ≔ seqs.keep(good, x ↦ (∑(i ∈ indices(looped)) (if looped[i].module = x.module then mentions(x.name, looped[i].declarations) else 0)) = 1)
-    seqs.map(looped, p ↦
-        let near: Seq[Near] ≔ seqs.map(ownOf(p, once), x ↦ Near { of ≔ x.made, hidden ≔ ∅ })
-        let bound: Set[Text] ≔ ⋃(i ∈ indices(looped)) (if looped[i].module = p.module then promisingIn(looped[i]) else ∅)
-        p with { declarations ≔ seqs.map(p.declarations, x ↦ if routineName(x) ∈ bound then placed(x, near) else x) }
+// 調べている関数。own は自分を指す宣言、entities は先頭に並ぶ実体の数。
+record Own {
+    about: pairing.Declared
+    own: Set[names.Place]
+    entities: ℕ
+    nested: Bool
+}
+
+impl fn recovered(p: typing.Program): Recovered {
+    let pairs: Seq[pairing.Pair] ≔ p.linked.pairs
+    let nested: Set[names.Place] ≔ { p.linked.routines[i].about.at | i ∈ indices(p.linked.routines) ∧ p.linked.routines[i].way = pairing.Within }
+    let bodies: Seq[Seq[Looped]] ≔ seqs.map(p.routines, r ↦ if r.proves then [] else
+        seqs.map(r.body, x ↦ looped(pairs, r.about, r.about.at ∈ nested, r.clauses ++ r.traces, x))
     )
-}
-
-// 契約を書いた関数の名前
-fn promisingIn(p: Part): Set[Text]
-≔ { routineName(p.declarations[i]) | i ∈ indices(p.declarations) ∧ (match p.declarations[i] {
-    tree.Routine(_, _, _, clauses, _) ↦ promises(clauses)
-    _ ↦ false
-}) }
-
-fn promises(clauses: Seq[tree.Tree]): Bool
-≔ seqs.any(clauses, x ↦ ¬isClause(x, {"may"}))
-
-fn routineName(x: tree.Tree): Text
-{
-    match x {
-        tree.Routine(_, tree.Leaf(t), _, _, _) ↦ t.spelling
-        _ ↦ ""
+    Recovered {
+        program ≔ p with { routines ≔ [if p.routines[i].proves then p.routines[i] else p.routines[i] with { body ≔ bodiesOf(bodies[i]) } | i ∈ indices(p.routines)] }
+        judgements ≔ seqs.flat(bodies, xs ↦ judgementsOf(xs))
     }
 }
 
-record Key {
-    module: Text
-    name: Text
+// 反復に直した式と、その中の再帰についての判断
+record Looped {
+    body: typed.Expr
+    judgements: Seq[Judgement]
 }
 
-fn ownOf(p: Part, all: Seq[Candidate]): Seq[Candidate]
-≔ seqs.keep(all, x ↦ x.module = p.module)
+fn bodiesOf(xs: Seq[Looped]): Seq[typed.Expr]
+≔ seqs.map(xs, x ↦ x.body)
 
-fn misusedPart(p: Part, own: Seq[Candidate]): Set[Key]
+fn judgementsOf(xs: Seq[Looped]): Seq[Judgement]
+≔ seqs.flat(xs, x ↦ x.judgements)
+
+// 本体の中で宣言した関数を直してから、その本体を直す。
+fn looped(pairs: Seq[pairing.Pair], about: pairing.Declared, nested: Bool, clauses: Seq[typed.Clause], body: typed.Expr): Looped
 {
-    let bad: Set[Text] ≔ if 0 ∈ indices(own) then misused(chosen(p.declarations, own, ∅), own) else ∅
-    { Key { module ≔ p.module, name ≔ x } | x ∈ bad }
+    let public: Set[names.Place] ≔ { pairs[i].public | i ∈ indices(pairs) ∧ pairs[i].supplied = about.at }
+    let me: Own ≔ Own { about ≔ about, own ≔ public ∪ {about.at}, entities ≔ ∑(i ∈ indices(about.signature.effects)) 1, nested ≔ nested }
+    let inner: Looped ≔ within(pairs, body)
+    if ¬callsItself(me, [inner.body]) then inner
+    else match repeated(me, clauses, inner.body) {
+        Repeated(x) ↦ Looped { body ≔ x, judgements ≔ [Judgement { at ≔ about.at, outcome ≔ Turned }] ++ inner.judgements }
+        Unmet(why) ↦ inner with { judgements ≔ [Judgement { at ≔ about.at, outcome ≔ Kept(why) }] ++ inner.judgements }
+    }
 }
 
-// 名前 name が現れる回数。宣言した名前は数えない。
-fn mentions(name: Text, xs: Seq[tree.Tree]): ℕ
-≔ ∑(i ∈ indices(xs)) (match xs[i] {
-    tree.Leaf(t) ↦ if t.spelling = name then 1 else 0
-    tree.Select(x, t) ↦ mentions(name, [x]) + (if t.spelling = name then 1 else 0)
-    _ ↦ mentions(name, partsOf(xs[i]))
-})
-
-// 本体の中で宣言した関数を、内側から直す。
-fn within(t: tree.Tree): tree.Tree
+fn within(pairs: Seq[pairing.Pair], x: typed.Expr): Looped
 {
-    let x: tree.Tree ≔ rebuilt(t, y ↦ within(y))
-    match x {
-        tree.Body(lets, exit) ↦
-            let all: Seq[Candidate] ≔ seqs.reduce(lets, [], (out, y) ↦ out ++ candidates("", grouped(y)))
-            if 0 ∉ indices(all) then x
-            else
-                fn withAll(barred: Set[Text]): Seq[tree.Tree]
-                ≔ seqs.map(lets, y ↦ match y {
-                    tree.Inner(xs) ↦ tree.Inner(chosen(xs, all, barred))
-                    _ ↦ y
-                })
-                tree.Body(withAll(misused(withAll(∅) ++ [exit], all)), exit)
-        tree.Routine(_, _, _, clauses, _) ↦ if promises(clauses) then placed(x, []) else x
+    let declared: Seq[typed.Nested] ≔ match x.kind {
+        typed.Declares(ys) ↦ ys
+        _ ↦ []
+    }
+    let bodies: Seq[Looped] ≔ seqs.map(declared, y ↦ looped(pairs, y.routine.about, true, y.clauses ++ y.traces, y.body))
+    let parts: Seq[Looped] ≔ seqs.map(x.parts, y ↦ within(pairs, y))
+    let kind: typed.Kind ≔ match x.kind {
+        typed.Declares(ys) ↦ typed.Declares([if i ∈ indices(bodies) then ys[i] with { body ≔ bodies[i].body } else ys[i] | i ∈ indices(ys)])
+        _ ↦ x.kind
+    }
+    Looped { body ≔ x with { kind ≔ kind, parts ≔ bodiesOf(parts) }, judgements ≔ judgementsOf(bodies) ++ judgementsOf(parts) }
+}
+
+// Unmet は、満たさない条件
+type Attempt ≔ Repeated(typed.Expr) | Unmet(Text)
+
+fn repeated(me: Own, clauses: Seq[typed.Clause], body: typed.Expr): Attempt
+{
+    let g: Guard ≔ if let g: Guard ≔ guarded(body) then g else ret Unmet("the body is not one test of an index against a sequence")
+    let calls: Seq[typed.Expr] ≔ callsIn(me, [g.yes])
+    let first: typed.Expr ≔ if let x: typed.Expr ≔ seqs.first(calls, x ↦ true) then x else ret Unmet("it does not call itself where the index is in the sequence")
+    let index: ℕ ≔ if let k: ℕ ≔ placeAmong(me, g.index) then k else ret Unmet("the index is not one of its own arguments")
+    let ahead: typed.Expr ≔ if let x: typed.Expr ≔ partAt(first, index) then x else ret Unmet("the call does not give the index")
+    let pace: ℕ ≔ if let n: ℕ ≔ strideOf(ahead, g.index) then n else ret Unmet("the index does not advance by a written number")
+    let types: Seq[names.Term] ≔ me.about.signature.values
+    let fixed: Set[ℕ] ≔ { me.entities + k | k ∈ indices(types) ∧ seqs.all(calls, x ↦ k ∈ indices(x.parts) ∧ bare(x.parts[k]).kind = typed.LocalValue(me.entities + k)) }
+    let moving: Set[ℕ] ≔ { me.entities + k | k ∈ indices(types) } ∖ fixed
+    // 完走した後の計算が添字を読むなら、添字も状態に加える。
+    let late: Bool ≔ g.index ∈ readsIn([g.no])
+    let states: Seq[ℕ] ≔ [me.entities + k | k ∈ indices(types) ∧ me.entities + k ∉ fixed ∧ (me.entities + k ≠ g.index ∨ late)]
+    // 列、型、契約が段ごとに変わる値を読むなら、一段ごとの検査が要る。
+    // 仮引数の型の中で、その仮引数より後の番号は、型の中で導入した名前を指す。
+    let steady: Set[ℕ] ≔ readsIn([g.row] ++ seqs.map(clauses, x ↦ x.condition)) ∪ localsIn(me.about.signature.returned)
+        ∪ { n ∈ moving | ∃k ∈ indices(types). n < me.entities + k ∧ n ∈ localsIn([types[k]]) }
+    if ¬isPlainIndex(types, index) then Unmet("the type of the index is neither ℤ nor ℕ")
+    else if ¬isPure(g.row) then Unmet("computing the sequence may do more than give a value")
+    else if ∃k ∈ moving. k ∈ steady then Unmet("the sequence, a type or a contract reads an argument that changes")
+    else if callsItself(me, [g.row, g.no] ++ g.rest) then Unmet("it also calls itself where the index is past the sequence, or in the test")
+    else if ¬seqs.all(calls, x ↦ continues(me, x, index, g.index, pace)) then Unmet("the calls differ in the stride, the entities or the type arguments")
+    else
+        let w: typed.Walk ≔ typed.Walk { index ≔ g.index, pace ≔ pace, states ≔ states, types ≔ [types[k] | k ∈ indices(types) ∧ seqs.any(states, n ↦ n = me.entities + k)] }
+        let shapes: Seq[names.Term] ≔ shapesOf(me)
+        let whole: names.Term ≔ wholeOf([shapes[k] | k ∈ indices(shapes) ∧ seqs.any(states, n ↦ n = me.entities + k)])
+        let step: typed.Expr ≔ if let x: typed.Expr ≔ turned(me, w, whole, g.yes) then x else ret Unmet("something is left to do after it calls itself")
+        let checked: typed.Expr ≔ seqs.reduce(g.rest, step, (out, x) ↦ chosen(body, x, out, g.no, whole))
+        Repeated(body with { parts ≔ [first with { kind ≔ typed.Repeats(w), ty ≔ whole, absent ≔ false, parts ≔ [g.row, checked], evidence ≔ [] }] ++ g.no.parts })
+}
+
+// k 番の束縛が値の仮引数なら、その順番
+fn placeAmong(me: Own, k: ℕ): ℕ or none
+≔ if k ≥ me.entities ∧ k − me.entities ∈ indices(me.about.signature.values) then k − me.entities else none
+
+fn shapesOf(me: Own): Seq[names.Term]
+{
+    let groups: Seq[names.Term] ≔ shape.partsOf(me.about.inputs)
+    if 1 ∈ indices(groups) then shape.partsOf(groups[1]) else []
+}
+
+// 状態の全体の型。状態がなければ、使わない真偽値を置く。
+fn wholeOf(types: Seq[names.Term]): names.Term
+≔ if 0 ∉ indices(types) then names.Word("Bool") else if 1 ∉ indices(types) then types[0] else names.Node("tuple", types)
+
+fn isPlainIndex(types: Seq[names.Term], k: ℕ): Bool
+≔ k ∈ indices(types) ∧ types[k] ∈ {names.Word("ℕ"), names.Word("ℤ")}
+
+// 本体の全体が、添字の範囲を調べる if か
+fn guarded(body: typed.Expr): Guard or none
+{
+    let exit: typed.Expr ≔ onlyPart(body)?
+    let x: typed.Expr ≔ onlyPart(exit)?
+    if body.kind ≠ typed.BodyOf ∨ exit.kind ≠ typed.ExitOf(tree.Tail) ∨ x.kind ≠ typed.Choose ∨ 2 ∉ indices(x.parts) then none
+    else guardOf(x.parts[0], x.parts[1], x.parts[2])
+}
+
+fn partAt(x: typed.Expr, i: ℕ): typed.Expr or none
+≔ if i ∈ indices(x.parts) then x.parts[i] else none
+
+fn onlyPart(x: typed.Expr): typed.Expr or none
+≔ if 0 ∈ indices(x.parts) ∧ 1 ∉ indices(x.parts) then x.parts[0] else none
+
+fn guardOf(condition: typed.Expr, yes: typed.Expr, no: typed.Expr): Guard or none
+{
+    let op: Text ≔ operatorOf(condition)?
+    let a: typed.Expr ≔ partAt(condition, 0)?
+    let b: typed.Expr ≔ partAt(condition, 1)?
+    if op ∈ {"∈", "∉"} then
+        let i: ℕ ≔ localOf(a)?
+        if b.kind ≠ typed.BuiltIn("indices") then none
+        else if op = "∈" then Guard { index ≔ i, row ≔ b, rest ≔ [], yes ≔ yes, no ≔ no, inside ≔ true }
+        else Guard { index ≔ i, row ≔ b, rest ≔ [], yes ≔ no, no ≔ yes, inside ≔ false }
+    else if op ∉ {"∧", "∨"} then none
+    else
+        let g: Guard ≔ guardOf(a, yes, no)?
+        // i ∈ indices(xs) ∧ 条件 なら then が、i ∉ indices(xs) ∨ 条件 なら else が、範囲の中になる。
+        if op = "∧" ∧ g.inside then g with { rest ≔ [b] ++ g.rest }
+        else if op = "∨" ∧ ¬g.inside then g with { rest ≔ [b with { kind ≔ typed.Operator("¬"), parts ≔ [b], evidence ≔ [] }] ++ g.rest }
+        else none
+}
+
+fn operatorOf(x: typed.Expr): Text or none
+{
+    match x.kind {
+        typed.Operator(w) ↦ w
+        _ ↦ none
+    }
+}
+
+fn localOf(x: typed.Expr): ℕ or none
+{
+    match bare(x).kind {
+        typed.LocalValue(i) ↦ i
+        _ ↦ none
+    }
+}
+
+// 型引数を決めるために付けた型を外した式
+fn bare(x: typed.Expr): typed.Expr
+{
+    match x.kind {
+        typed.Written(_) ↦ if 0 ∈ indices(x.parts) then bare(x.parts[0]) else x
         _ ↦ x
     }
 }
 
-fn grouped(x: tree.Tree): Seq[tree.Tree]
+// 添字に足す幅
+fn strideOf(x: typed.Expr, index: ℕ): ℕ or none
+{
+    let y: typed.Expr ≔ bare(x)
+    let from: typed.Expr ≔ partAt(y, 0)?
+    let step: typed.Expr ≔ partAt(y, 1)?
+    if y.kind ≠ typed.Operator("+") ∨ bare(from).kind ≠ typed.LocalValue(index) then none
+    else match step.kind {
+        typed.Literal(w) ↦ smallIn(w)
+        _ ↦ none
+    }
+}
+
+// 1 から 999 までの、数字の綴りの値
+fn smallIn(w: Text): ℕ or none
+{
+    let n: ℕ ≔ seqs.reduce(w, 0, (out, x) ↦
+        let digit: ℤ ≔ spelling.codeOf(x) − 48
+        if digit < 0 then out else out × 10 + digit
+    )
+    if n = 0 ∨ 3 ∈ indices(w) then none else n
+}
+
+// 自分の呼び出し
+
+fn isOwnCall(me: Own, x: typed.Kind): Bool
 {
     match x {
-        tree.Inner(xs) ↦ xs
+        typed.CallOf(target) ↦ target ∈ me.own
+        typed.Performs(target, _) ↦ target ∈ me.own
+        typed.FunctionOf(target) ↦ target ∈ me.own
+        _ ↦ false
+    }
+}
+
+fn callsIn(me: Own, xs: Seq[typed.Expr]): Seq[typed.Expr]
+≔ seqs.flat(xs, x ↦ (if isOwnCall(me, x.kind) then [x] else []) ++ callsIn(me, x.parts ++ x.evidence ++ declaredIn(x)))
+
+fn callsItself(me: Own, xs: Seq[typed.Expr]): Bool
+≔ 0 ∈ indices(callsIn(me, xs))
+
+// 本体の中で宣言した関数の本体
+fn declaredIn(x: typed.Expr): Seq[typed.Expr]
+{
+    match x.kind {
+        typed.Declares(ys) ↦ seqs.map(ys, y ↦ y.body)
         _ ↦ []
     }
 }
 
-fn candidates(module: Text, xs: Seq[tree.Tree]): Seq[Candidate]
-≔ seqs.reduce(xs, [], (out, x) ↦ if let y: Candidate ≔ candidate(module, x) then out ++ [y] else out)
-
-// 候補のうち、barred にないものを、直した宣言に置き換える。
-fn chosen(xs: Seq[tree.Tree], all: Seq[Candidate], barred: Set[Text]): Seq[tree.Tree]
-≔ seqs.map(xs, x ↦
-    let name: Text ≔ nameOf(x)
-    if name = "" ∨ name ∈ barred then x
-    else if let y: Candidate ≔ seqs.first(all, y ↦ y.name = name) then y.made
-    else x
-)
-
-fn nameOf(x: tree.Tree): Text
+// 添字を一段進め、実体と型引数がそのままの呼び出しか
+fn continues(me: Own, x: typed.Expr, index: ℕ, local: ℕ, pace: ℕ): Bool
 {
-    match x {
-        tree.Routine(tree.Fn, tree.Leaf(t), _, _, bodies) ↦ if 0 ∈ indices(bodies) then t.spelling else ""
-        _ ↦ ""
+    let owners: Seq[ℕ] ≔ match x.kind {
+        typed.Performs(_, given) ↦ given
+        _ ↦ []
     }
+    let strides: Bool ≔ index ∈ indices(x.parts) ∧ (if let n: ℕ ≔ strideOf(x.parts[index], local) then n = pace else false)
+    strides ∧ 0 ∉ indices(x.evidence) ∧ indices(x.parts) = indices(me.about.signature.values)
+        ∧ indices(owners) = indices(me.about.signature.effects) ∧ (∀i ∈ indices(owners). owners[i] = i) ∧ keepsTypes(me, x)
 }
 
-// 添字に 0 を渡して呼ぶほかに使っている候補の名前。直した宣言を調べるので、末尾の再帰はもう現れない。
-fn misused(xs: Seq[tree.Tree], all: Seq[Candidate]): Set[Text]
-≔ ⋃(i ∈ indices(xs)) misusedIn(xs[i], all)
-
-fn misusedIn(t: tree.Tree, all: Seq[Candidate]): Set[Text]
+fn keepsTypes(me: Own, x: typed.Expr): Bool
 {
-    fn called(f: lexer.Token, args: Seq[tree.Tree]): Set[Text]
-    ≔ if seqs.all(all, x ↦ x.name ≠ f.spelling ∨ (x.at ∈ indices(args) ∧ isDigit(args[x.at], "0"))) then ∅ else {f.spelling}
-    match t {
-        tree.Leaf(f) ↦ if seqs.any(all, x ↦ x.name = f.spelling) then {f.spelling} else ∅
-        tree.Select(x, f) ↦ misusedIn(x, all) ∪ (if seqs.any(all, y ↦ y.module ≠ "" ∧ y.name = f.spelling) then {f.spelling} else ∅)
-        tree.Call(tree.Leaf(f), args) ↦ called(f, args) ∪ misused(args, all)
-        tree.EffectCall(tree.Leaf(f), effects, args) ↦ called(f, args) ∪ misused(effects ++ args, all)
-        _ ↦ misused(partsOf(t), all)
-    }
-}
-
-fn isDigit(x: tree.Tree, digit: Text): Bool
-{
-    match x {
-        tree.Leaf(t) ↦ t.kind = lexer.Integer ∧ t.spelling = digit
-        _ ↦ false
-    }
-}
-
-fn isName(x: tree.Tree, name: Text): Bool
-{
-    match x {
-        tree.Leaf(t) ↦ t.spelling = name
-        _ ↦ false
-    }
-}
-
-// 一つの関数
-
-fn candidate(module: Text, x: tree.Tree): Candidate or none
-{
-    match x {
-        tree.Routine(tree.Fn, tree.Leaf(name), tree.Signature(generics, effects, params, gives), clauses, bodies) ↦
-            let g: Guard ≔ guardedBy(bodies)?
-            let at: source.Pos ≔ g.at
-            let index: ℕ ≔ seqs.position(params, p ↦ paramName(p) = g.index)?
-            let calls: Seq[Again] ≔ callsIn(name.spelling, g.yes)
-            if 0 ∉ indices(calls) ∨ 0 ∈ indices(callsIn(name.spelling, g.no)) then none
-            else
-                let fixed: Set[ℕ] ≔ { k ∈ indices(params) | seqs.all(calls, y ↦ k ∈ indices(y.args) ∧ isName(y.args[k], paramName(params[k]))) }
-                let moving: Set[Text] ≔ { paramName(params[k]) | k ∈ indices(params) ∧ k ∉ fixed }
-                let states: Seq[tree.Tree] ≔ [params[k] | k ∈ indices(params) ∧ k ≠ index ∧ k ∉ fixed]
-                let w: Walk ≔ Walk {
-                    name ≔ name.spelling, effects ≔ seqs.map(effects, y ↦ paramName(y)), params ≔ params, index ≔ index, fixed ≔ fixed
-                    steady ≔ wordsIn([g.range]) ∪ { paramName(params[k]) | k ∈ indices(params) ∧ (k = index ∨ k ∈ fixed) } ∪ {name.spelling}
-                        ∪ { paramName(effects[k]) | k ∈ indices(effects) }
-                }
-                let types: Set[Text] ≔ wordsIn(seqs.map(states, y ↦ paramType(y)) ++ clauses)
-                // 条件や型が段ごとに変わる値を読むなら、一段ごとの検査が要る。範囲の外の計算が添字を読むなら、その値が残らない。
-                if ¬isPlainIndex(params[index]) ∨ hasEffect(g.range) ∨ (∃y ∈ moving. y ∈ types ∨ y ∈ wordsIn([g.range])) ∨ g.index ∈ wordsIn([g.no]) then none
-                else
-                    let step: tree.Tree ≔ stepOf(w, at, g)?
-                    let b: tree.Tree ≔ repeating(at, g, states, step, g.no)?
-                    Candidate {
-                        module ≔ module, name ≔ name.spelling, at ≔ index
-                        made ≔ tree.Routine(tree.Fn, tree.Leaf(name), tree.Signature(generics, effects, params, gives), clauses, [b])
-                    }
-        _ ↦ none
-    }
-}
-
-fn paramName(x: tree.Tree): Text
-{
-    match x {
-        tree.Typed(tree.Leaf(t), _) ↦ t.spelling
-        _ ↦ ""
-    }
-}
-
-fn paramType(x: tree.Tree): tree.Tree
-{
-    match x {
-        tree.Typed(_, ty) ↦ ty
-        _ ↦ x
-    }
-}
-
-// 0 から数えられる型
-fn isPlainIndex(x: tree.Tree): Bool
-≔ isName(paramType(x), "ℕ") ∨ isName(paramType(x), "ℤ")
-
-// 本体の全体が、添字の範囲を調べる if か
-fn guardedBy(bodies: Seq[tree.Tree]): Guard or none
-{
-    let body: tree.Tree ≔ single(bodies)?
-    match body {
-        tree.Body(lets, tree.Exit(_, tree.Tail, tree.If(at, condition, yes, no))) ↦ if 0 ∈ indices(lets) then none else guardOf(at, condition, yes, no)
-        _ ↦ none
-    }
-}
-
-// 条件が、添字が範囲にあることと残りの条件に分かれるなら、その分け方
-fn guardOf(at: source.Pos, condition: tree.Tree, yes: tree.Tree, no: tree.Tree): Guard or none
-{
-    match condition {
-        tree.Binary(op, tree.Leaf(i), range) ↦
-            if ¬isIndices(range) then none
-            else if op.spelling = "∈" then Guard { at ≔ at, index ≔ i.spelling, range ≔ range, rest ≔ [], yes ≔ yes, no ≔ no }
-            else if op.spelling = "∉" then Guard { at ≔ at, index ≔ i.spelling, range ≔ range, rest ≔ [], yes ≔ no, no ≔ yes }
-            else none
-        tree.Binary(op, a, b) ↦
-            if op.spelling ∉ {"∧", "∨"} then none
-            else
-                let g: Guard ≔ guardOf(at, a, yes, no)?
-                // i ∈ indices(xs) ∧ 条件 なら then が、i ∉ indices(xs) ∨ 条件 なら else が、範囲の中になる。
-                if op.spelling = "∧" ∧ g.yes = yes then g with { rest ≔ g.rest ++ [b] }
-                else if op.spelling = "∨" ∧ g.yes = no then g with { rest ≔ g.rest ++ [tree.Unary(token(at, lexer.Symbol, "¬"), b)] }
-                else none
-        _ ↦ none
-    }
-}
-
-fn isIndices(x: tree.Tree): Bool
-{
-    match x {
-        tree.Call(tree.Leaf(f), args) ↦ f.spelling = "indices" ∧ 0 ∈ indices(args) ∧ 1 ∉ indices(args)
-        _ ↦ false
-    }
-}
-
-// 関数 name の呼び出し
-fn callsIn(name: Text, t: tree.Tree): Seq[Again]
-{
-    let inner: Seq[Again] ≔ seqs.reduce(partsOf(t), [], (out, x) ↦ out ++ callsIn(name, x))
-    if let y: Again ≔ callOf(name, t) then [y] ++ inner else inner
-}
-
-fn callOf(name: Text, t: tree.Tree): Again or none
-{
-    match t {
-        tree.Call(tree.Leaf(f), args) ↦ if f.spelling = name then Again { effects ≔ [], args ≔ args } else none
-        tree.EffectCall(tree.Leaf(f), effects, args) ↦ if f.spelling = name then Again { effects ≔ effects, args ≔ args } else none
-        _ ↦ none
-    }
-}
-
-fn wordsIn(xs: Seq[tree.Tree]): Set[Text]
-≔ ⋃(i ∈ indices(xs)) (match xs[i] {
-    tree.Leaf(t) ↦ {t.spelling}
-    _ ↦ wordsIn(partsOf(xs[i]))
-})
-
-fn hasEffect(x: tree.Tree): Bool
-{
-    match x {
-        tree.EffectCall(_, _, _) ↦ true
-        _ ↦ seqs.any(partsOf(x), y ↦ hasEffect(y))
-    }
+    let own: Seq[Bool] ≔ me.about.signature.generics
+    if me.nested ∨ 0 ∉ indices(own) then true
+    else if let args: Seq[names.Term] ≔ generic.argumentsOf(me.about, seqs.map(x.parts, y ↦ y.ty), x.ty) then
+        names.allSame(args, [names.Generic(i) | i ∈ indices(own)])
+    else false
 }
 
 // 一段
 
-fn stepOf(w: Walk, at: source.Pos, g: Guard): tree.Tree or none
+// 本体の末尾の再帰を、次の段へ進む Proceeds に置き換える。末尾のほかで自分を呼ぶなら none。
+fn turned(me: Own, w: typed.Walk, whole: names.Term, x: typed.Expr): typed.Expr or none
 {
-    let yes: tree.Tree ≔ turned(w, g.yes, ∅)?
-    if 0 ∉ indices(g.rest) then yes
+    let exit: typed.Expr ≔ seqs.last(x.parts)?
+    let lines: Seq[typed.Expr] ≔ [x.parts[i] | i ∈ indices(x.parts) ∧ i + 1 ∈ indices(x.parts)]
+    if callsItself(me, lines) then none
+    else if exit.kind ≠ typed.ExitOf(tree.Tail) then (if callsItself(me, [exit]) then none else x)
+    else if let y: typed.Expr ≔ onlyPart(exit) then
+        let z: typed.Expr ≔ ended(me, w, whole, y)?
+        x with { absent ≔ z.absent, ty ≔ z.ty, parts ≔ lines ++ [exit with { absent ≔ z.absent, ty ≔ z.ty, parts ≔ [z] }] }
+    else x
+}
+
+fn ended(me: Own, w: typed.Walk, whole: names.Term, x: typed.Expr): typed.Expr or none
+{
+    if isOwnCall(me, x.kind) then
+        if callsItself(me, x.parts) then none
+        else x with { kind ≔ typed.Proceeds(w), ty ≔ whole, absent ≔ false, parts ≔ [x.parts[k] | k ∈ indices(x.parts) ∧ seqs.any(w.states, n ↦ n = me.entities + k)] }
+    else if ¬callsItself(me, [x]) then x
+    else if ¬branches(x.kind) ∨ 0 ∉ indices(x.parts) then none
+    else if callsItself(me, [x.parts[0]]) then none
     else
-        // 残りの条件が偽なら、範囲の外と同じ計算をして終わる。
-        let no: tree.Tree ≔ turned(w, g.no, ∅)?
-        let condition: tree.Tree ≔ seqs.reduce(seqs.tail(g.rest), g.rest[0], (out, x) ↦ tree.Binary(token(at, lexer.Symbol, "∧"), out, x))
-        plain(at, tree.If(at, condition, yes, no))
+        let arms: Seq[typed.Expr] ≔ armsTurned(me, w, whole, seqs.tail(x.parts))?
+        joined(x, [x.parts[0]] ++ arms, whole)
 }
 
-fn plain(at: source.Pos, x: tree.Tree): tree.Tree
-≔ tree.Body([], tree.Exit(at, tree.Tail, x))
-
-// ただ一つの要素
-fn single(xs: Seq[tree.Tree]): tree.Tree or none
+fn armsTurned(me: Own, w: typed.Walk, whole: names.Term, xs: Seq[typed.Expr]): Seq[typed.Expr] or none
 {
-    if 0 ∈ indices(xs) ∧ 1 ∉ indices(xs) then xs[0] else none
-}
-
-// 本体の末尾を直す。再帰なら次の状態に、ほかの値なら、反復の途中の出口にする。bound は、そこまでに束縛した名前。
-fn turned(w: Walk, t: tree.Tree, bound: Set[Text]): tree.Tree or none
-{
-    match t {
-        tree.Body(lets, tree.Exit(at, way, y)) ↦
-            let more: Set[Text] ≔ bound ∪ ⋃(i ∈ indices(lets)) boundIn(lets[i])
-            if way = tree.Fail then t
-            else if let again: Again ≔ callOf(w.name, y) then
-                let next: tree.Tree ≔ nextOf(w, at, again, more)?
-                tree.Body(lets, tree.Exit(at, tree.Tail, next))
-            else if way = tree.Ret then t
-            else match y {
-                tree.If(start, condition, yes, no) ↦
-                    let a: tree.Tree ≔ turned(w, yes, more ∪ boundIn(condition))?
-                    let b: tree.Tree ≔ turned(w, no, more)?
-                    tree.Body(lets, tree.Exit(at, way, tree.If(start, condition, a, b)))
-                tree.Match(start, x, arms) ↦
-                    let all: Seq[tree.Tree] ≔ allTurned(w, arms, more, 0, [])?
-                    tree.Body(lets, tree.Exit(at, way, tree.Match(start, x, all)))
-                _ ↦ tree.Body(lets, tree.Exit(at, tree.Ret, y))
-            }
-        _ ↦ none
+    fn go(i: ℕ, out: Seq[typed.Expr]): Seq[typed.Expr] or none
+    {
+        if i ∉ indices(xs) then out
+        else
+            let y: typed.Expr ≔ turned(me, w, whole, xs[i])?
+            go(i + 1, out ++ [y])
     }
+    go(0, [])
 }
 
-fn allTurned(w: Walk, arms: Seq[tree.Tree], bound: Set[Text], i: ℕ, out: Seq[tree.Tree]): Seq[tree.Tree] or none
-{
-    if i ∉ indices(arms) then out
-    else match arms[i] {
-        tree.Arm(p, y) ↦
-            let z: tree.Tree ≔ turned(w, y, bound ∪ namesBound(p))?
-            allTurned(w, arms, bound, i + 1, out ++ [tree.Arm(p, z)])
-        _ ↦ none
-    }
-}
-
-// パターンで束縛する名前。ケースの名前も含める。
-fn namesBound(p: tree.Tree): Set[Text]
-{
-    match p {
-        tree.Typed(x, _) ↦ namesBound(x)
-        tree.Tuple(xs) ↦ ⋃(i ∈ indices(xs)) namesBound(xs[i])
-        _ ↦ wordsIn([p]) ∖ {"_"}
-    }
-}
-
-fn boundIn(x: tree.Tree): Set[Text]
+fn branches(x: typed.Kind): Bool
 {
     match x {
-        tree.Let(_, p, _, _) ↦ namesBound(p)
-        tree.Inner(xs) ↦ { nameOf(xs[i]) | i ∈ indices(xs) }
-        _ ↦ ∅
-    }
-}
-
-// 次の段の状態。添字を一つ進め、ほかの引数と実体がそのままの呼び出しに限る。
-fn nextOf(w: Walk, at: source.Pos, x: Again, bound: Set[Text]): tree.Tree or none
-{
-    let states: Seq[tree.Tree] ≔ [x.args[k] | k ∈ indices(x.args) ∧ k ≠ w.index ∧ k ∉ w.fixed]
-    let fits: Bool ≔ indices(x.args) = indices(w.params) ∧ w.index ∈ indices(x.args) ∧ isNextTo(x.args[w.index], paramName(w.params[w.index]))
-        ∧ seqs.agree(x.effects, w.effects, (y, name) ↦ isName(y, name)) ∧ (∀y ∈ bound. y ∉ w.steady)
-    if fits then stated(at, states) else none
-}
-
-fn isNextTo(x: tree.Tree, name: Text): Bool
-{
-    match x {
-        tree.Binary(op, a, b) ↦ op.spelling = "+" ∧ isName(a, name) ∧ isDigit(b, "1")
+        typed.Choose ↦ true
+        typed.ChooseValue(_) ↦ true
+        typed.MatchOf(_) ↦ true
         _ ↦ false
     }
 }
 
-// 状態が一つならその値、いくつもあれば組。状態のない反復は、使わない真偽値を一つ持つ。
-fn stated(at: source.Pos, xs: Seq[tree.Tree]): tree.Tree
-≔ if 0 ∉ indices(xs) then word(at, lexer.Keyword, "true") else if 1 ∉ indices(xs) then xs[0] else tree.Tuple(xs)
-
-fn word(at: source.Pos, kind: lexer.Kind, spelling: Text): tree.Tree
-≔ tree.Leaf(token(at, kind, spelling))
-
-fn token(at: source.Pos, kind: lexer.Kind, spelling: Text): lexer.Token
-≔ lexer.Token { kind ≔ kind, spelling ≔ spelling, start ≔ at, end ≔ at.byte }
-
-// 反復で状態を求めてから、完走した後の計算をする本体
-fn repeating(at: source.Pos, g: Guard, states: Seq[tree.Tree], step: tree.Tree, ending: tree.Tree): tree.Tree or none
+// 枝を置き換えた分岐。どの枝も次の段へ進むなら、値は次の状態になる。
+fn joined(x: typed.Expr, parts: Seq[typed.Expr], whole: names.Term): typed.Expr
 {
-    let unused: tree.Tree ≔ tree.Typed(word(at, lexer.Discard, "_"), word(at, lexer.Name, "Bool"))
-    let starts: Seq[tree.Tree] ≔ if 0 ∉ indices(states) then [tree.Let(at, unused, word(at, lexer.Keyword, "true"), false)]
-        else seqs.map(states, x ↦ tree.Let(at, x, targetOf(x), false))
-    let loop: tree.Tree ≔ tree.Fold(at, starts, word(at, lexer.Name, g.index), g.range, step)
-    match ending {
-        tree.Body(lets, exit) ↦ tree.Body([tree.Let(at, if 0 ∉ indices(states) then unused else stated(at, states), loop, false)] ++ lets, exit)
-        _ ↦ none
-    }
+    let e: Ends ≔ endsOf(x with { parts ≔ parts })
+    x with { parts ≔ parts, absent ≔ ∃i ∈ indices(parts). i > 0 ∧ parts[i].absent, ty ≔ if e.leaves then x.ty else whole }
 }
 
-fn targetOf(x: tree.Tree): tree.Tree
+// 範囲と一緒に調べる条件が偽なら、範囲の外と同じ計算をして終わる。
+fn chosen(body: typed.Expr, condition: typed.Expr, yes: typed.Expr, no: typed.Expr, whole: names.Term): typed.Expr
 {
-    match x {
-        tree.Typed(name, _) ↦ name
-        _ ↦ x
+    let plain: typed.Expr ≔ condition with { evidence ≔ [], absent ≔ false }
+    let x: typed.Expr ≔ joined(plain with { kind ≔ typed.Choose, ty ≔ body.ty }, [condition, yes, no], whole)
+    let exit: typed.Expr ≔ x with { kind ≔ typed.ExitOf(tree.Tail), parts ≔ [x] }
+    x with { kind ≔ typed.BodyOf, parts ≔ [exit] }
+}
+
+impl fn endsOf(x: typed.Expr): Ends {
+    let here: Ends ≔ Ends { proceeds ≔ false, leaves ≔ true }
+    match x.kind {
+        typed.Proceeds(_) ↦ Ends { proceeds ≔ true, leaves ≔ false }
+        typed.BodyOf ↦ if let y: typed.Expr ≔ seqs.last(x.parts) then endsOf(y) else here
+        typed.ExitOf(way) ↦ if way = tree.Tail ∧ 0 ∈ indices(x.parts) then endsOf(x.parts[0]) else here
+        _ ↦
+            if ¬branches(x.kind) then here
+            else
+                let all: Seq[Ends] ≔ seqs.map(seqs.tail(x.parts), y ↦ endsOf(y))
+                Ends { proceeds ≔ seqs.any(all, y ↦ y.proceeds), leaves ≔ seqs.any(all, y ↦ y.leaves) }
     }
 }

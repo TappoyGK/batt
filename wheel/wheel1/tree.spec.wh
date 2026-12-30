@@ -26,7 +26,6 @@ type Tree ≔
     | If(source.Pos, Tree, Tree, Tree)             // 条件は式か Let
     | Match(source.Pos, Tree, Seq[Tree])
     | Arm(Tree, Tree)
-    | Fold(source.Pos, Seq[Tree], Tree, Tree, Tree)    // 状態の Let の並び、添字の名前、indices(…)、本体
     | Transaction(source.Pos, Tree, Tree, Tree)    // 開始前の実体、開始中の名前、本体
     | Active(Tree)                                 // 借りる取引の型 tx T
     | Created(Tree)

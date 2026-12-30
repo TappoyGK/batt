@@ -367,6 +367,9 @@ FEATURES = [
         f("s: Text, xs: Seq[ℤ]", "Bool", "xs ∈ Seq[indices(s)]", ('"ab", [0, 1]', "ret true")),
         f("p: Pair", "Bool", "p ∈ Good", types="record Pair {\n    a: ℤ\n}\ntype Good ≔ { p ∈ Pair | p.a > 0 }\n")]),
     ("05§5", "示せない所属に検査を残す", [
+        # 途中で終わる二つの枝の後で、届かない道の状態を違反に数えない。
+        f("x: ℕ, n: ℕ", "ℕ", "{\n    fn go(i: ℕ, s: ℕ, t: ℕ): ℕ\n    {\n        if i ∉ indices([1, 0, 2]) then s + t\n        else if [1, 0, 2][i] > x then s\n        else if [1, 0, 2][i] = n then i\n        else go(i + 1, s + [1, 0, 2][i], t + 1)\n    }\n    go(0, 0, 0)\n}",
+          ("1, 0", "ret 1"), ("5, 9", "ret 6"), ("0, 9", "ret 0")),
         f("xs: Seq[ℤ], n: ℤ", "ℤ", "{\n    let i: ℤ ≔ g(n)\n    xs[i]\n}", ("[5], 0", "ret 5"), more="fn g(n: ℤ): ℤ\n    failed ⇔ false\n≔ n\n"),
         f("m: ℤ ⇀ ℤ, n: ℤ", "ℤ", "{\n    let i: ℤ ≔ g(n)\n    m[i]\n}", ("{0 ↦ 5}, 0", "ret 5"), ("{0 ↦ 5}, 1", "violation pre"), more="fn g(n: ℤ): ℤ\n    failed ⇔ false\n≔ n\n"),
         f("n: ℤ", "Char", "{\n    let i: ℤ ≔ g(n)\n    Code(i)\n}", ("65", "ret Code(65)"), more="fn g(n: ℤ): ℤ\n    failed ⇔ false\n≔ n\n"),
@@ -495,6 +498,13 @@ FEATURES = [
         f("n: ℤ", "ℤ", "g(n)", contract="pre g(n)↓; " + FAILS, public=f"fn g(n: ℤ): ℤ\n    {FAILS}\n", more="impl fn g(n: ℤ): ℤ ≔ n\n")]),
     ("08§3", "証明 proof と assert", [
         f("n: ℤ", "ℤ", "n", public="proof p(n: ℕ)\n    pre n > 2\n    post n × 2 > 4\n", more="impl proof p(n: ℕ) {\n    assert n ≥ 3\n}\n")]),
+    ("03§6", "手順のない証明 { auto }", [
+        f("n: ℤ", "ℤ", "n", public="proof p(n: ℕ)\n    pre n > 2\n    post n × 2 > 4\n", more="impl proof p(n: ℕ) {\n    auto\n}\n"),
+        f("n: ℤ", "ℤ", "n", public="proof p(n: ℕ)\n    post n > 2\n", more="impl proof p(n: ℕ) {\n    auto\n}\n", want="reject"),
+        f("n: ℤ", "ℤ", "n", public="proof p(n: ℕ)\n    post n ≥ 0\n", more="impl proof p(n: ℕ) {\n    auto\n    assert n ≥ 0\n}\n", want="reject")]),
+    ("08§5", "一要素の所属で決まる集合の包含と等式", [
+        f("a: Set[ℤ], b: Set[ℤ]", "Set[ℤ]", "a ∩ b", ("{1, 2}, {2}", "ret {2}"), contract=FAILS + "; pre b ⊆ a; post result = b; post b ∖ result = ∅"),
+        f("a: Set[ℤ], b: Set[ℤ]", "Set[ℤ]", "a ∩ b", contract=FAILS + "; post result = b", want="reject")]),
     ("08§3", "証明の let、if、match", [
         f("n: ℤ", "ℤ", "n", types=HEALTH, public="proof p(n: ℤ)\n    post (if n > 0 then n else −n) ≥ 0\nproof q(h: Health)\n    post (match h { Hp(n) ↦ n + 1 }) > 0\n",
           more="impl proof p(n: ℤ) {\n    let m: ℤ ≔ −n\n    if n > 0 then assert m < 0 else assert m ≥ 0\n}\nimpl proof q(h: Health) {\n    match h {\n        Hp(n) ↦ assert n ≥ 0\n    }\n}\n")]),
@@ -520,7 +530,10 @@ FEATURES = [
         # 反復の構文はない。
         f("xs: Seq[ℤ]", "ℤ", "fold (s: ℤ ≔ 0) (i ∈ indices(xs)) { s + xs[i] }", want="reject"),
         f("fold: ℤ", "ℤ", "fold + 1", ("2", "ret 3"))]),
-    ("02§3", "局所 fn（提案）", [
+    ("03§3", "契約と証明の中の局所 fn の拒否", [
+        f("n: ℤ", "ℤ", "n", want="reject", contract=FAILS + "; post if n > 0 then\n        fn here(): Bool ≔ true\n        here()\n      else true"),
+        ({"m.spec.wh": "", "m.wh": "proof p()\n    post true\n{\n    assert if true then\n        fn here(): Bool ≔ true\n        here()\n      else false\n}\n"}, (), "reject")]),
+    ("03§3", "局所 fn", [
         f("xs: Seq[ℤ], k: ℤ", "ℤ", "{\n    fn from(i: ℕ, s: ℤ): ℤ ≔ if i ∈ indices(xs) then from(i + 1, s + xs[i] × k) else s\n    from(0, 0)\n}", ("[1, 2, 3], 2", "ret 12"), ("[], 5", "ret 0")),
         f("n: ℕ", "Bool", "{\n    fn even(i: ℕ): Bool ≔ if i = 0 then true else odd(i − 1)\n    fn odd(i: ℕ): Bool ≔ if i = 0 then false else even(i − 1)\n    even(n)\n}", ("5", "ret false"), ("6", "ret true")),
         f("n: ℤ", "ℤ", "{\n    let k: ℤ ≔ n + 1\n    fn add(x: ℤ): ℤ {\n        fn twice(y: ℤ): ℤ ≔ y × 2 + k\n        twice(x) + n\n    }\n    add(10)\n}", ("3", "ret 27")),
@@ -543,6 +556,14 @@ FEATURES = [
         f("n: ℤ", "ℤ", "n", more=JOINED + "proof p(rows: Seq[Text], c: Text)\n    post all(rows ++ [c]) = c ++ all(rows)\n{\n    assert true\n}\n", want="reject")]),
     # 見つけた不足。通るまで未完成と表示される。
     ("05§4", "別の値の同じ計算項目を使う計算項目", [
+        ({"m.spec.wh": "record A {\n    n: ℤ\n    next: Seq[A]\n    ok ≔ n > 0 ∧ (A { n ≔ n + 1, next ≔ next }).ok\n}\n"}, (), "reject"),
+        ({"m.spec.wh": "record A[T] {\n    x: T\n    next: Seq[A[T]]\n    ok ≔ ∀i ∈ indices(next). next[i].ok\n}\n"}, (), "accept"),
+        f("n: ℤ", "Bool", "{\n    let b: A ≔ A { n ≔ n, next ≔ [] }\n    let a: A ≔ A { n ≔ 5, next ≔ [b, b] }\n    a.ok\n}", ("3", "ret true"), types="record A {\n    n: ℤ\n    next: Seq[A]\n    ok ≔ ∀i ∈ indices(next). next[i].n ≥ 0 ∧ next[i].ok\n}\n"),
+        f("n: ℤ", "Bool", "{\n    let b: A ≔ A { n ≔ n, next ≔ [] }\n    let a: A ≔ A { n ≔ 5, next ≔ [b, b] }\n    a.ok\n}", ("-3", "ret false"), types="record A {\n    n: ℤ\n    next: Seq[A]\n    ok ≔ n ≥ 0 ∧ (∀i ∈ indices(next). next[i].ok)\n}\n"),
+        f("n: ℤ", "Bool", "{\n    let b: A ≔ A { n ≔ n, next ≔ [] }\n    let a: A ≔ A { n ≔ 5, next ≔ [b, b] }\n    a.even\n}", ("3", "ret false"), types="record A {\n    n: ℤ\n    next: Seq[A]\n    even ≔ ∀i ∈ indices(next). next[i].odd\n    odd ≔ ∃i ∈ indices(next). next[i].even\n}\n"),
+        f("n: ℤ", "ℤ", "{\n    let b: A ≔ A { n ≔ n, next ≔ [] }\n    let a: A ≔ A { n ≔ 5, next ≔ [b, b] }\n    need(a)\n}", ("3", "ret 5"), types="record A {\n    n: ℤ\n    next: Seq[A]\n    ok ≔ n ≥ 0 ∧ (∀i ∈ indices(next). next[i].ok)\n}\n", more="fn need(a: A): ℤ\n    pre a.ok\n    failed ⇔ false\n    post result ≥ 0\n≔ a.n\n"),
+        f("n: ℤ", "ℤ", "n", want="reject", types="record A {\n    n: ℤ\n    next: Seq[A]\n    ok ≔ n > 0 ∧ again\n    again ≔ ¬ok\n}\n"),
+        f("n: ℤ", "ℤ", "n", want="reject", types="record A {\n    n: ℤ\n    next: Seq[A]\n    ok ≔ n > 0 ∧ (A { n ≔ n + 1, next ≔ next }).ok\n}\n"),
         f("n: ℤ", "ℤ", "R { t ≔ N(R { t ≔ N(R { t ≔ L }) }) }.size", ("1", "ret 2"), types="type T ≔ L | N(R)\nrecord R {\n    t: T\n    size ≔ count(t)\n}\n",
           public="fn count(t: T): ℕ\n    failed ⇔ false\nproof p(t: T)\n    post count(t)↓\n",
           more="impl fn count(t: T): ℕ ≔ match t {\n    L ↦ 0\n    N(r) ↦ r.size + 1\n}\nimpl proof p(t: T) {\n    assert true\n}\n"),

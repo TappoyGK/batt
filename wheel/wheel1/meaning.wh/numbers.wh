@@ -155,7 +155,7 @@ fn fieldsReceived(c: Context, x: typed.Expr, written: Seq[Text], xs: Seq[Got], p
 }
 
 // ty は項目の型の形
-fn field(c: Context, ty: names.Term, y: Got, name: Text, p: Path): Step
+fn field(c: Context, ty: names.Term, y: Got, name: Text, at: source.Pos, p: Path): Step
 {
     if let t: names.Term ≔ storedType(c, y.ty, name) then
         let v: facts.Valued ≔ fieldValue(c, y, name, p)
@@ -164,7 +164,7 @@ fn field(c: Context, ty: names.Term, y: Got, name: Text, p: Path): Step
         let k: facts.Class ≔ facts.classOf(r.known, y.value)
         let Next(u) ≔ learnField(c, v.value, name, k.types, r)?
         One(plainGot(ty, v.value, code.FieldAt(y.ty, y.term, name)), u)
-    else computedField(c, ty, y, name, p)
+    else computedField(c, ty, y, name, at, p)
 }
 
 // 値の型の形からは消えている、型引数の条件
@@ -193,13 +193,31 @@ fn derivedValue(c: Context, d: typing.Derived, y: Got, p: Path): Step
 }
 
 // 計算で決まる項目の値は、定義の式の値として扱う。
-fn computedField(c: Context, ty: names.Term, y: Got, name: Text, p: Path): Step
+fn computedField(c: Context, ty: names.Term, y: Got, name: Text, at: source.Pos, p: Path): Step
 {
     if let d: typing.Derived ≔ derivedAt(c.whole.derived, y.ty, name) then
         let counted: Bool ≔ c.counted ∨ (¬c.plain ∧ c.routine.stopping ≠ ∅ ∧ d.module = c.routine.about.module)
-        let One(z, q) ≔ derivedValue(c with { counted ≔ counted }, d, y, marked(p, false, p.asked))?
-        One(z with { ty ≔ ty, term ≔ code.FieldAt(y.ty, y.term, name) }, quiet(p, q) with { sites ≔ if counted then q.sites else p.sites })
+        let of: Context ≔ c with { counted ≔ counted }
+        if d.circles then circularField(of, ty, y, d, at, p)
+        else
+            let One(z, q) ≔ derivedValue(of, d, y, marked(p, false, p.asked))?
+            One(z with { ty ≔ ty, term ≔ code.FieldAt(y.ty, y.term, name) }, quiet(p, q) with { sites ≔ if counted then q.sites else p.sites })
     else unsupported(c, "this field", c.routine.about.at.at)
+}
+
+// 別の値の同じ項目を読む項目。定義は一段だけ開き、その中で読む項目は名前だけの値にする。計算が終わることは、宣言した位置で調べる。
+fn circularField(c: Context, ty: names.Term, y: Got, d: typing.Derived, at: source.Pos, p: Path): Step
+{
+    let v: facts.Valued ≔ facts.build(p.known, facts.FieldOf(d.field), [y.value])
+    let own: Got ≔ plainGot(ty, v.value, code.FieldAt(y.ty, y.term, d.field))
+    let start: Path ≔ knowing(p, v.facts)
+    if c.counted then
+        let Sized(sizes, q) ≔ sizesOf(c, [d.owner], [y], start)?
+        One(own, noticedAt(c, at, false, d.at, sizes, q))
+    else if c.folded then One(own, start)
+    else
+        let One(z, q) ≔ derivedValue(c with { folded ≔ true }, d, y, marked(start, false, p.asked))?
+        One(own, assume(quiet(start, q), sameAs(own, z)))
 }
 
 fn fieldValue(c: Context, y: Got, name: Text, p: Path): facts.Valued
@@ -219,9 +237,13 @@ fn index(c: Context, x: typed.Expr, p: Path): Step
         let zs: code.Value ≔ termAt(both, 0)
         let k: code.Value ≔ termAt(both, 1)
         let Next(s) ≔ demanded(c, y, false, code.IsIndex(xs.ty, zs, k), Demand { kind ≔ "[]", doubt ≔ "deciding whether this index is one of the sequence" }, x.at, r2)?
-        let v: facts.Valued ≔ itemAt(s.known, xs.value, i.value)
-        let known: facts.Class ≔ facts.classOf(v.facts, xs.value)
-        let Next(t) ≔ learnItems(c, v.value, known.types, knowing(s, v.facts))?
+        let v: Spot ≔ spotIn(s.known, xs.value, i.value, 0)
+        let known: facts.Class ≔ facts.classOf(v.known, xs.value)
+        let Next(t0) ≔ learnItems(c, v.value, known.types, knowing(s, v.known))?
+        let range: facts.Valued ≔ facts.build(t0.known, facts.IndicesOf, [xs.value])
+        let Next(t1) ≔ specialized(atDepth(c, c.depth + 1), i.value, range.value, knowing(t0, range.facts))?
+        let own: facts.Valued ≔ facts.build(t1.known, facts.IndicesOf, [v.row])
+        let Next(t) ≔ (if v.row = xs.value then Next(t1) else specialized(atDepth(c, c.depth + 1), v.at, own.value, knowing(t1, own.facts)))?
         One(plainGot(x.ty, v.value, code.IndexAt(xs.ty, zs, k)), t)
     else
         let d: facts.Valued ≔ facts.build(r.known, facts.DomainOf, [xs.value])
@@ -249,8 +271,36 @@ fn keyDemanded(c: Context, yes: Bool, k: ℕ, d: ℕ, test: code.Value, at: sour
     enters(c, k, d, r)
 }
 
+// 列 row の at 番の要素 value を読むこと
+record Spot {
+    row: ℕ
+    at: ℕ
+    value: ℕ
+    known: facts.Facts
+}
+
+// 列 xs の i 番の要素。つないだ列なら、どちらの列の位置か分かるとき、つなぐ前の列の要素として読む。
+// 列が自分自身を部分に持つと分かることもあるので、6 段で止める。
+fn spotIn(f: facts.Facts, xs: ℕ, i: ℕ, depth: ℕ): Spot
+{
+    let here: facts.Valued ≔ writtenAt(f, xs, i)
+    let own: Spot ≔ Spot { row ≔ xs, at ≔ i, value ≔ here.value, known ≔ here.facts }
+    if depth ≥ 6 then own
+    else if let row: Seq[ℕ] ≔ facts.partsOf(f, xs, facts.JoinOf) then
+        let n: facts.Valued ≔ length(here.facts, row[0])
+        if facts.proves(n.facts, facts.atLeast(n.facts, n.value, i, 1)) then sameSpot(own, spotIn(n.facts, row[0], i, depth + 1))
+        else if facts.proves(n.facts, facts.atLeast(n.facts, i, n.value, 0)) then
+            let k: facts.Valued ≔ facts.sum(n.facts, i, n.value, −1)
+            sameSpot(own, spotIn(k.facts, row[1], k.value, depth + 1))
+        else own
+    else own
+}
+
+fn sameSpot(whole: Spot, x: Spot): Spot
+≔ x with { known ≔ facts.unite(x.known, whole.value, x.value) }
+
 // 書いた列の決まった位置なら、その要素の値
-fn itemAt(f: facts.Facts, xs: ℕ, i: ℕ): facts.Valued
+fn writtenAt(f: facts.Facts, xs: ℕ, i: ℕ): facts.Valued
 {
     let items: Seq[ℕ] ≔ facts.partsOf(f, xs, facts.ListOf) or []
     let k: facts.Class ≔ facts.classOf(f, i)
@@ -347,8 +397,8 @@ fn shortOf(c: Context, x: typed.Expr, w: Text, p: Path): Step
     let Next(guarded) ≔ (if w = "⇒" ∧ c.plain then withConsequences(c, part(x, 0), start) else Next(start))?
     let One(b, inner) ≔ eval(c, part(x, 1), guarded)?
     // 左だけで決まると分かっていれば、右の呼び出しは起きない。
-    // 左右とも成り立つときに使うので、右で作った集合の定義を残す。
-    let ended: Path ≔ if w = "∧" ∧ c.plain then left(q, inner) with { sets ≔ q.sets ++ loosened(inner.sets, q.sets) } else left(q, inner)
+    // 条件が成り立てば右の値を使えることがあるので、右で作った集合の定義を残す。
+    let ended: Path ≔ if c.plain then left(q, inner) with { sets ≔ q.sets ++ loosened(inner.sets, q.sets) } else left(q, inner)
     let r: Path ≔ marked(ended, ended.reached ∨ isSure(q, facts.negation(if w = "∨" then not else a.formula)), ended.asked)
     // 右の中だけで分かることを使って示せる結論は、出る前に確かめる。
     let right: facts.Formula ≔ if (c.plain ∨ inner.known.thorough) ∧ shows(inner, b.formula) then facts.Always(true) else b.formula
@@ -376,7 +426,7 @@ fn within(c: Context, x: typed.Expr, positive: Bool, p: Path): Step
         belongs(s, positive, z, code.IsIndex(xs.ty, xs.term, y.term))
     else if set.kind = typed.SetOf then
         let One(z, r) ≔ stored(c, y, q)?
-        among(c, z, set.parts, positive, false, false, code.Truth(false), r)
+        among(c, z, set.parts, positive, r)
     else
         let One(s, r) ≔ eval(c, set, q)?
         let Proven(yes, t) ≔ proveIn(c, y.value, s.value, r)?
@@ -390,21 +440,22 @@ fn belongs(p: Path, positive: Bool, x: facts.Formula, y: code.Value): Step
     if positive then condition(p, x, y) else condition(p, facts.negation(x), code.Not(y))
 }
 
-fn among(c: Context, x: Got, xs: Seq[typed.Expr], positive: Bool, found: Bool, open: Bool, out: code.Value, p: Path): Step
+// x が、書いた要素 xs のどれかと等しいか
+fn among(c: Context, x: Got, xs: Seq[typed.Expr], positive: Bool, p: Path): Step
 {
-    fn go(i: ℕ, found: Bool, open: Bool, out: code.Value, p: Path): Step
+    fn go(i: ℕ, found: facts.Formula, out: code.Value, p: Path): Step
     {
-        if i ∉ indices(xs) then
-            if found ∨ ¬open then belongs(p, positive, facts.Always(found), out)
-                else
-                    let v: facts.Valued ≔ facts.opaque(p.known)
-                    belongs(knowing(p, v.facts), positive, facts.Is(v.value, true), out)
+        if i ∉ indices(xs) then belongs(p, positive, found, out)
         else
             let One(y, q) ≔ eval(c, xs[i], p)?
-            let same: facts.Relation ≔ facts.compare(q.known, x.value, y.value)
-            go(i + 1, found ∨ same = facts.Equal, open ∨ same = facts.Open, code.Operation("∨", names.Word("Bool"), out, code.Operation("=", x.ty, x.term, y.term)), q)
+            let one: facts.Formula ≔ match facts.compare(q.known, x.value, y.value) {
+                facts.Equal ↦ facts.Always(true)
+                facts.Different ↦ facts.Always(false)
+                facts.Open ↦ sameAs(x, y)
+            }
+            go(i + 1, facts.either(found, one), code.Operation("∨", names.Word("Bool"), out, code.Operation("=", x.ty, x.term, y.term)), q)
     }
-    go(0, found, open, out, p)
+    go(0, facts.Always(false), code.Truth(false), p)
 }
 
 fn binary(c: Context, x: typed.Expr, w: Text, p: Path): Step
@@ -449,8 +500,11 @@ fn operated(c: Context, x: typed.Expr, w: Text, a: Got, b: Got, r: Path): Step
         One(plainGot(x.ty, v.value, y), knowing(r, withLength(s.facts, v.value, s.value)))
     else if w ∈ {"=", "⇔"} then
         let s: Path ≔ matched(c, a, b, r)
-        condition(s, equal(s.known, a, b), y)
-    else if w = "≠" then condition(r, facts.negation(equal(f, a, b)), y)
+        let same: facts.Formula ≔ equal(s.known, a, b)
+        if let _: names.Term ≔ elementOf(a.ty) then condition(s, sameSets(s, a.value, b.value, same), y) else condition(s, same, y)
+    else if w = "≠" then
+        let same: facts.Formula ≔ equal(f, a, b)
+        if let _: names.Term ≔ elementOf(a.ty) then condition(r, facts.negation(sameSets(r, a.value, b.value, same)), y) else condition(r, facts.negation(same), y)
     else if w = "<" then condition(r, facts.above(f, b.value, a.value), y)
     else if w = "≤" then condition(r, facts.atLeast(f, b.value, a.value, 0), y)
     else if w = ">" then condition(r, facts.above(f, a.value, b.value), y)
@@ -458,7 +512,9 @@ fn operated(c: Context, x: typed.Expr, w: Text, a: Got, b: Got, r: Path): Step
     else if isMap(a.ty) then united(c, a, b, x.at, r)
     else
         let v: facts.Valued ≔ facts.build(f, facts.SetJoin(w), [a.value, b.value])
-        if w ≠ "⊆" then made(r, v, x.ty, y)
+        if w ≠ "⊆" then made(r, joinedItems(v, w, a.value, b.value) or v, x.ty, y)
+        else if let yes: Bool ≔ includesItems(f, a.value, b.value) then condition(r, facts.Always(yes), y)
+        else if isPartOf(r, a.value, b.value) then condition(r, facts.Always(true), y)
         else if expands(c, r, a.value, b.value, 0) ∨ byMonotonicity(c, r, a.value, b.value)
             ∨ seqs.any(facts.relatedTo(f, facts.SetJoin("⊆"), 1, b.value), z ↦ byMonotonicity(c, r, a.value, z)) then condition(r, facts.Always(true), y)
         else if let xs: Seq[ℕ] ≔ facts.partsOf(f, a.value, facts.SetOf) then
@@ -666,6 +722,29 @@ fn next(i: ℕ, from: ℕ): ℕ
     if i ≥ from then i + 1 else i
 }
 
+// 集合を組み合わせた値 v を、要素を書いた集合と同じとしたもの。要素が決まらなければ none
+fn joinedItems(v: facts.Valued, op: Text, a: ℕ, b: ℕ): facts.Valued or none
+{
+    let xs: Seq[ℕ] ≔ facts.partsOf(v.facts, a, facts.SetOf)?
+    let ys: Seq[ℕ] ≔ facts.partsOf(v.facts, b, facts.SetOf)?
+    let items: Seq[ℕ] ≔ itemsJoined(v.facts, op, xs, ys)?
+    let whole: facts.Valued ≔ facts.build(v.facts, facts.SetOf, items)
+    facts.Valued { value ≔ v.value, facts ≔ facts.unite(whole.facts, v.value, whole.value) }
+}
+
+// 集合の等式。同じ要素を持つと分かるか、違うと分かれば、same の代わりにその真偽にする。
+fn sameSets(p: Path, a: ℕ, b: ℕ, same: facts.Formula): facts.Formula
+{
+    if isDecided(same) then same
+    else if let left: Bool ≔ includesItems(p.known, a, b) then
+        if let right: Bool ≔ includesItems(p.known, b, a) then facts.Always(left ∧ right) else same
+    else if isPartOf(p, a, b) ∧ isPartOf(p, b, a) then facts.Always(true)
+    else same
+}
+
+fn isDecided(x: facts.Formula): Bool
+≔ x = facts.Always(true) ∨ x = facts.Always(false)
+
 fn pushedTerm(t: names.Term, from: ℕ): names.Term
 {
     match t {
@@ -788,8 +867,8 @@ fn matched(c: Context, a: Got, b: Got, p: Path): Path
         seqs.reduce(fields, p, (p, name) ↦
             let ty: names.Term ≔ shapeOf(c, fieldType(c, a.ty, name))
             if ¬isMap(ty) then p
-            else match field(c, ty, a, name, p) {
-                One(x, q) ↦ match field(c, ty, b, name, q) {
+            else match field(c, ty, a, name, c.routine.about.at.at, p) {
+                One(x, q) ↦ match field(c, ty, b, name, c.routine.about.at.at, q) {
                     One(y, r) ↦ matched(c, x, y, r)
                     _ ↦ p
                 }
@@ -893,7 +972,6 @@ fn reached(c: Context, x: typed.Expr, reach: Reach, p: Path): Step
         typed.MatchOf(patterns) ↦ pickCase(c, x, patterns, false, reach, p)
         typed.ChooseValue(pattern) ↦ pickValue(c, x, pattern, false, reach, p)
         typed.OrElse ↦ orElse(c, x, false, reach, p)
-        typed.FoldOf(pattern) ↦ folded(c, x, pattern, reach, p)
         typed.Converts(patterns, gone) ↦
             let Called(y, q) ≔ converted(c, x, patterns, gone, p)?
             take(c, y, q)

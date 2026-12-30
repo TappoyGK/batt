@@ -80,7 +80,9 @@ impl fn thoroughly(f: Facts): Facts {
 }
 
 impl fn undecided(f: Facts, path: Facts): Formula {
-    newChoices(f.choices, path.choices, Always(true))
+    // 条件は後ろに足すので、f より後のものが経路で加わったもの
+    let rows: Seq[Linear] ≔ [path.rows[i] | i ∈ indices(path.rows) ∧ i ∉ indices(f.rows)]
+    newChoices(f.choices, path.choices, seqs.reduce(rows, Always(true), (out, x) ↦ both(out, AtLeast(x))))
 }
 
 fn newChoices(old: Choices, xs: Choices, out: Formula): Formula
@@ -294,20 +296,38 @@ fn naturalRows(f: Facts, values: Seq[ℕ], out: Seq[Linear]): Seq[Linear]
     )
 }
 
-// どの選び方も不可能なこと。新しい選択から調べる。
-// 選び方は一段ごとに倍になるので、10 段で止める。止めたときは、不可能とは言わない。
-fn isAbsurd(f: Facts, depth: ℕ): Bool
+// 選び方を調べた結果。Deeper は、段数の限りに届いて分からなかったこと。
+type Search ≔ Absurd | Possible | Deeper
+
+// どの選び方も不可能か。新しい選択から調べる。
+// 選び方は一段ごとに倍になるので、10 段で止める。
+fn searched(f: Facts, depth: ℕ): Search
 {
-    if isImpossible(f) then true
-    else if depth ≥ 10 then false
+    if isImpossible(f) then Absurd
     else match f.choices {
-        NoChoice ↦ false
+        NoChoice ↦ Possible
         Choice(a, b, others) ↦
             let rest: Facts ≔ withChoices(f, others)
-            isAbsurd(stated(rest, a), depth + 1) ∧ isAbsurd(stated(rest, b), depth + 1)
+            if depth ≥ 10 then Deeper
+            else match searched(stated(rest, a), depth + 1) {
+                Absurd ↦ searched(stated(rest, b), depth + 1)
+                Possible ↦ Possible
+                Deeper ↦ Deeper
+            }
+    }
+}
+
+// どの選び方も不可能なこと。分からなければ false
+fn isAbsurd(f: Facts): Bool
+{
+    match searched(f, 0) {
+        Absurd ↦ true
+        Possible ↦ false
+        // 新しい選択だけでは古いものに届かない。片方があり得ない選択を先に決めて、数を減らす。
+        Deeper ↦ isRefuted(deduced(f), 0)
     }
 }
 
 impl fn proves(f: Facts, x: Formula): Bool {
-    x = Always(true) ∨ (if f.thorough then isRefuted(assume(f, negation(x)), 0) else isAbsurd(stated(f, negation(x)), 0))
+    x = Always(true) ∨ (if f.thorough then isRefuted(assume(f, negation(x)), 0) else isAbsurd(stated(f, negation(x))))
 }

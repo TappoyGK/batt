@@ -160,6 +160,7 @@ fn block(b: Bridge, top: ℕ, x: code.Block): code.Block
     code.Again(entities, xs) ↦ code.Again(entities, values(b, xs))
     code.Branch(a, yes, no) ↦ code.Branch(value(b, a), block(b, top, yes), block(b, top, no))
     code.Next(xs) ↦ code.Next(values(b, xs))
+    code.Stop(xs) ↦ code.Stop(values(b, xs))
 }) }
 
 fn steps(b: Bridge, top: ℕ, xs: Seq[code.Step]): Seq[code.Step]
@@ -179,7 +180,8 @@ fn step(b: Bridge, top: ℕ, x: code.Step): Seq[code.Step]
         code.Make(slot, a, given) ↦ [code.Make(slot, value(b, a), values(b, given))]
         code.Require(ty, a, at, exits) ↦ [code.Require(ty, value(b, a), at, exits)]
         code.Loop(slot, kind, ty, range, item, inner, xs) ↦ [code.Loop(slot, kind, ty, value(b, range), item, steps(b, top, inner), values(b, xs))]
-        code.Fold(slot, states, starts, ty, range, item, inner) ↦ [code.Fold(slot, states, values(b, starts), ty, value(b, range), item, block(b, top, inner))]
+        code.Fold(slot, states, starts, ty, range, item, way, inner) ↦
+            [code.Fold(slot, states, values(b, starts), ty, value(b, range), item, way with { start ≔ value(b, way.start) }, block(b, top, inner))]
         code.Refuse(a) ↦ [code.Refuse(value(b, a))]
         code.Keep(n, kind, a, at) ↦ [code.Keep(n, kind, value(b, a), at)]
         code.Here(n, at) ↦ [code.Here(n, at)]

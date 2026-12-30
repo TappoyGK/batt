@@ -4,6 +4,7 @@
 
 名前の一部を渡すと、それを含む検査だけを流す。一つの検査も中で並列に動くので、同時に流す数はコア数の半分にする。
 --quick は日常の変更用。自動で作る入力を 1/20 にし、C が前と同じなら前の実行ファイルを使い、サニタイザなど設定違いの繰り返しを省く。
+自己ビルドは 40 秒ほどかかるので --quick には入れない。make -C wheel selfhost で単独に流す。
 ソースや種を変えた後は、先に make -C wheel で組み立てておく。
 長いものから始め、終わった順に所要時間と最後の一行を出す。一つでも失敗すれば、その出力の終わりを示して 1 で終わる。
 設計側の検査は wheel/design を使う。
@@ -46,7 +47,7 @@ def checks(wheel):
     for name in ("types", "pairing", "parser", "lexer"):
         out[f"{name} safe"] = one(name, wheel, *SAFE)
         out[f"{name} -O0"] = one(name, wheel, "-O0")
-    for name in ("search", "descent", "game", "proofs", "endings", "effects", "transactions", "folds", "repetition", "inner", "border", "births", "rationals", "memory"):
+    for name in ("search", "descent", "game", "proofs", "endings", "effects", "transactions", "folds", "repetition", "inner", "universals", "inclusions", "linear", "border", "births", "rationals", "memory"):
         out[name] = one(name, wheel)
     # 呼び出しのたびにメモリを片付け、返した所を塗りつぶす
     for name in ("meaning", "types", "pairing", "parser", "lexer"):
@@ -58,7 +59,7 @@ def checks(wheel):
         if file.stem != "check_conformance":
             out[f"design {file.stem[6:]}"] = python(file)
     # 設計側が期待値を決め、処理系の答えと比べるもの
-    for name in ("spec", "c_interface", "termination"):
+    for name in ("spec", "c_interface", "termination", "monotonicity", "public_proofs"):
         out[f"compared {name}"] = python(ROOT / "wheel" / "design" / f"check_{name}.py", "--compiler", wheel)
     # least の提案。proposals の検査は --wheel で処理系を受け取る。
     for name in ("premises", "least"):
@@ -91,7 +92,7 @@ def main():
         sys.exit(__doc__)
     wheel, wanted = Path(sys.argv[1]).resolve(), sys.argv[2:]
     chosen = {name: job for name, job in checks(wheel).items() if (not wanted or any(w in name for w in wanted))
-              and not (quick and name.endswith((" safe", "-O1", "-O2", " 7", "emit -O0")))}
+              and not (quick and name.endswith((" safe", "-O1", "-O2", " 7", "emit -O0", "selfhost")))}
 
     def run(name):
         command, seed = chosen[name]

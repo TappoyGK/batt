@@ -15,5 +15,5 @@ fn advance[T](u: Set[T], rule: fn(Set[u]): Set[u], x: Set[u]): Set[u]
 }
 
 impl proof leastStops[T](u: Set[T], rule: fn(Set[u]): Set[u]) {
-    assert true
+    auto
 }

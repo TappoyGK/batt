@@ -144,6 +144,15 @@ fn isBare(c: Context, t: names.Term): Bool
     names.same(shapeOf(c, t), t)
 }
 
+// 名前を付けて宣言した型か
+fn isDeclared(t: names.Term): Bool
+{
+    match shape.headOf(t) {
+        names.Named(_, _, _) ↦ true
+        _ ↦ false
+    }
+}
+
 fn moduleOf(t: names.Term): Text
 {
     match shape.headOf(t) {
@@ -260,7 +269,7 @@ fn hasMember(t: names.Term): Bool
 
 fn inside(c: Context, file: Text, locals: Seq[Got], ended: Seq[Exit]): Context
 {
-    c with { file ≔ file, plain ≔ true, locals ≔ locals, ended ≔ ended }
+    c with { file ≔ file, plain ≔ true, locals ≔ locals, ended ≔ ended, owners ≔ [] }
 }
 
 // 同じ集合を推論でたどった深さ。互いに等しい集合をたどり続けないための限りに使う。
@@ -324,7 +333,7 @@ fn learn(c: Context, v: ℕ, t: names.Term, p: Path): Step
     else
         let q: Path ≔ knowing(p, facts.asMember(p.known, v, t))
         if isNode(t, "tuple") then
-            let Many(xs, r) ≔ partsOf(c, plainGot(shapeOf(c, t), v, code.Truth(false)), facts.RecordOf("", "tuple"), "", shape.partsOf(t), q)?
+            let Many(xs, r) ≔ partsOf(c, plainGot(shapeOf(c, t), v, code.Truth(false)), facts.RecordOf("", "tuple"), shape.partsOf(t), q)?
             allLearnt(c, shape.partsOf(t), xs, r)
         else if let base: names.Term ≔ baseOf(c, t) then
             let Next(r) ≔ learn(c, v, base, q)?
@@ -374,7 +383,9 @@ fn membership(c: Context, x: Got, t: names.Term, p: Path): Step
         if isNode(item, "in") ∧ expands(c, p, x.value, regionOf(item), 0) then Holds(facts.Always(true), p)
         else if let xs: Seq[ℕ] ≔ facts.partsOf(p.known, x.value, facts.SetOf) then allMembers(c, xs, shapeOf(c, item), item, facts.Always(true), p)
         else
-            let Proven(yes, q) ≔ allIn(c, x.value, item, p)?
+            // 部分集合だと分かっている元の集合の要素がどれも属するなら、部分集合の中身は調べなくてよい。
+            let Proven(known, r) ≔ allAround(c, k.types, item, p)?
+            let Proven(yes, q) ≔ (if known then Proven(true, r) else allIn(c, x.value, item, p))?
             decided(yes, q)
     else if isMap(t) then mapMembership(c, x, shape.partsOf(t), isNode(t, "→"), p)
     else if isNode(t, "tuple") then tupleMembership(c, x, shape.partsOf(t), facts.Always(true), p)
@@ -389,6 +400,22 @@ fn membership(c: Context, x: Got, t: names.Term, p: Path): Step
     else unsupported(c, "a condition of this type", c.routine.about.at.at)
 }
 
+// types のどれかが、t に属する要素だけの集合の部分集合だと示しているか
+fn allAround(c: Context, types: Seq[names.Term], t: names.Term, p: Path): Step
+{
+    fn go(i: ℕ, p: Path): Step
+    {
+        if i ∉ indices(types) then Proven(false, p)
+        else
+            let item: names.Term ≔ elementOf(types[i]) or names.Untyped
+            if ¬isNode(item, "in") then go(i + 1, p)
+            else
+                let Proven(yes, q) ≔ allIn(c, regionOf(item), t, p)?
+                if yes then Proven(true, q) else go(i + 1, apart(p, q))
+    }
+    go(0, p)
+}
+
 // x が集合 s に属すること。要素を書いた集合なら、どれかと等しいこと。
 fn memberOf(x: ℕ, s: ℕ, p: Path): Step
 {
@@ -401,6 +428,7 @@ fn memberOf(x: ℕ, s: ℕ, p: Path): Step
             let Holds(b, r) ≔ memberOf(x, xs[1], q)?
             Holds(facts.both(a, facts.negation(b)), r)
         else Holds(facts.Is(v.value, true), knowing(p, v.facts))
+    else if let yes: Bool ≔ placeKnown(p, x, s) then Holds(facts.Always(yes), knowing(p, v.facts))
     else Holds(facts.Is(v.value, true), knowing(p, v.facts))
 }
 

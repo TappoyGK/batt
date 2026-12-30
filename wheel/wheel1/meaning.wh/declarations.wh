@@ -7,6 +7,7 @@ use package
 use pairing
 use parser
 use ratio
+use repetition
 use scope
 use seqs
 use shape
@@ -30,7 +31,7 @@ fn begin(): Path
 fn nowhere(whole: typing.Program, about: pairing.Declared): Context
 {
     Context {
-        whole ≔ whole, file ≔ about.at.file, plain ≔ false, locals ≔ [], ended ≔ [], session ≔ [], within ≔ false, mended ≔ false, folding ≔ [], goal ≔ [], sampled ≔ false, depth ≔ 0, open ≔ [], awaited ≔ [], counted ≔ false, leaning ≔ ∅, nests ≔ [], mode ≔ Running
+        whole ≔ whole, file ≔ about.at.file, plain ≔ false, locals ≔ [], ended ≔ [], session ≔ [], owners ≔ [], within ≔ false, mended ≔ false, folding ≔ [], turning ≔ false, goal ≔ [], sampled ≔ false, depth ≔ 0, open ≔ [], awaited ≔ [], counted ≔ false, folded ≔ false, leaning ≔ ∅, nests ≔ [], mode ≔ Running
         routine ≔ Routine {
             about ≔ about, own ≔ about.at, contract ≔ Contract { file ≔ about.at.file, clauses ≔ [], backing ≔ [], states ≔ [] }, inputs ≔ []
             returns ≔ returnsOf(about), optional ≔ isOptional(about), args ≔ [], since ≔ 0, traces ≔ [], stopping ≔ ∅
@@ -122,7 +123,7 @@ fn function(whole: typing.Program, r: typing.Routine, body: typed.Expr, args: Se
     let Next(p0) ≔ (if 0 ∈ indices(borrowed) ∧ 0 ∈ indices(shape.partsOf(borrowed[0])) then anyState(c, shape.partsOf(borrowed[0])[0], p00) else Next(p00))?
     let Typed(returns, p) ≔ settle(c, c.routine.returns, inputs, [], p0)?
     let inner: Context ≔ Context {
-        whole ≔ whole, file ≔ c.file, plain ≔ false, locals ≔ inputs, ended ≔ [], session ≔ [], within ≔ 0 ∈ indices(borrowed) ∨ seqs.any(args, t ↦ t = walk.joined()), mended ≔ false, folding ≔ [], goal ≔ [], sampled ≔ 0 ∈ indices(samples), depth ≔ 0, open ≔ [], awaited ≔ [], counted ≔ false, leaning ≔ ∅, nests ≔ [], mode ≔ Running
+        whole ≔ whole, file ≔ c.file, plain ≔ false, locals ≔ inputs, ended ≔ [], session ≔ [], owners ≔ [], within ≔ 0 ∈ indices(borrowed) ∨ seqs.any(args, t ↦ t = walk.joined()), mended ≔ false, folding ≔ [], turning ≔ false, goal ≔ [], sampled ≔ 0 ∈ indices(samples), depth ≔ 0, open ≔ [], awaited ≔ [], counted ≔ false, folded ≔ false, leaning ≔ ∅, nests ≔ [], mode ≔ Running
         routine ≔ Routine {
             about ≔ r.about, own ≔ own, contract ≔ Contract { file ≔ own.file, clauses ≔ clauses, backing ≔ [], states ≔ valuesOf(p0.standing) }, inputs ≔ inputs
             returns ≔ returns, optional ≔ c.routine.optional, args ≔ args, since ≔ p.known.count, traces ≔ traces, stopping ≔ stopping
@@ -334,7 +335,7 @@ fn choicesOf(c: Context, t: names.Term, depth: ℕ): Seq[Sample]
 }
 
 fn isEntity(c: Context, ty: names.Term): Bool
-≔ ¬seqs.any(c.definitions, x ↦ x.module = moduleOf(ty) ∧ x.name = nameOf(ty) ∧ x.meaning ≠ scope.Parameters) ∧ nameOf(ty) ≠ ""
+≔ ¬seqs.any(c.definitions, x ↦ x.module = moduleOf(ty) ∧ x.name = nameOf(ty) ∧ x.meaning ≠ scope.Parameters) ∧ isDeclared(ty)
 
 fn pairsWith(xs: Seq[Sample], out: Seq[Sample]): Seq[Sample]
 {
@@ -560,7 +561,9 @@ fn subsetsFrom(c: Context, all: Seq[scope.Definition], out: Seq[code.Subset], us
 
 impl fn program(files: Seq[package.File], roots: Seq[Text]): Meaning {
     match typing.program(files, roots) {
-        typing.Whole(whole) ↦ subsets(whole)
+        typing.Whole(whole) ↦
+            let x: repetition.Recovered ≔ repetition.recovered(whole)
+            subsets(x.program, x.judgements)
         typing.Unfit(problem) ↦ Unsound(judged(problem))
     }
 }
@@ -573,7 +576,8 @@ fn derivedFrom(c: Context, out: Seq[code.Derived], used: Path): Step
         if i ∉ indices(all) then Deriveds(out, used)
         else
             let ty: names.Term ≔ names.Named(names.TypeName, all[i].module, all[i].name)
-            if hasParameters(c, ty) then go(i + 1, out, used)
+            if all[i].circles ∧ ¬isDerivedEnding(c, all[i]) then Wrong(names.Problem { reason ≔ names.Contract, what ≔ "↓", at ≔ all[i].at, other ≔ [], given ≔ [] })
+            else if hasParameters(c, ty) then go(i + 1, out, used)
             else
                 let Deriveds(more, q) ≔ derivedOf(c, all[i], ty, out, used)?
                 go(i + 1, more, q)
@@ -589,7 +593,7 @@ fn derivedOf(c: Context, d: typing.Derived, ty: names.Term, out: Seq[code.Derive
 {
     let v: facts.Valued ≔ facts.any(facts.nothing())
     let start: Path ≔ marked(numbered(knowing(continued(used), v.facts)), false, false)
-    let One(y, q) ≔ derivedValue(c, d, plainGot(ty, v.value, code.Variable(1)), start)?
+    let One(y, q) ≔ derivedValue(c with { folded ≔ true }, d, plainGot(ty, v.value, code.Variable(1)), start)?
     Deriveds(out ++ [code.Derived { ty ≔ ty, field ≔ d.field, returns ≔ y.ty, value ≔ code.Side { steps ≔ q.steps, value ≔ y.term } }], q)
 }
 
@@ -676,20 +680,27 @@ fn testsFrom(c: Context, wanted: Seq[Instance], out: Seq[code.Subset], used: Pat
 fn testing(): names.Place
 ≔ names.Place { file ≔ "∈", at ≔ walk.applied().at }
 
-fn subsets(whole: typing.Program): Meaning
+fn subsets(whole: typing.Program, recursions: Seq[repetition.Judgement]): Meaning
 {
     let empty: Program ≔ Program {
         definitions ≔ whole.linked.definitions, functions ≔ [], subsets ≔ [], derived ≔ [], checks ≔ [], kept ≔ [], proofs ≔ [], outside ≔ [], births ≔ []
         boundary ≔ boundaryFrom(whole.linked, whole.linked.routines, []), hidden ≔ hiddenFrom(whole.linked.shared), resources ≔ if 0 ∈ indices(whole.linked.scopes) then resourcesFrom(whole.linked.scopes[0].whole.symbols) else []
         entities ≔ if 0 ∈ indices(whole.linked.scopes) then entitiesFrom(whole.linked.definitions, whole.linked.scopes[0].whole.symbols) else []
-        endless ≔ []
+        endless ≔ [], recursions ≔ recursions
     }
-    if 0 ∉ indices(whole.routines) then Sound(empty)
-    else match functions(withEndings(whole), nowhere(whole, whole.routines[0].about), empty) {
+    match functions(withEndings(whole), nowhere(whole, outsideRoutines(whole)), empty) {
         Assembled(p) ↦ Sound(p)
         Wrong(problem) ↦ Unsound(judged(problem))
         _ ↦ Sound(empty)
     }
+}
+
+// 型の宣言を調べる間の、関数の代わりの宣言
+fn outsideRoutines(whole: typing.Program): pairing.Declared
+≔ if 0 ∈ indices(whole.routines) then whole.routines[0].about
+  else pairing.Declared {
+    module ≔ if 0 ∈ indices(whole.linked.scopes) then whole.linked.scopes[0].file.module else "", name ≔ "", at ≔ testing(), inputs ≔ names.Untyped
+    signature ≔ scope.Signature { generics ≔ [], effects ≔ [], values ≔ [], returned ≔ [] }
 }
 
 fn functions(whole: typing.Program, c: Context, empty: Program): Step
@@ -722,6 +733,7 @@ fn functions(whole: typing.Program, c: Context, empty: Program): Step
         derived ≔ seqs.map(all.derived, x ↦ x with { value ≔ uniform.bridgedSide(bridge, x.value) }), checks ≔ checks, kept ≔ kept
         proofs ≔ proofs, outside ≔ outsideFrom(whole.routines, []), births ≔ birthsFrom(whole.routines, []), boundary ≔ empty.boundary, hidden ≔ empty.hidden, resources ≔ empty.resources, entities ≔ empty.entities
         endless ≔ seqs.map(seqs.keep(all.wanted, x ↦ isUnending(x)), x ↦ if x.target = testing() then c.routine.about.at else x.target)
+        recursions ≔ empty.recursions
     })
 }
 

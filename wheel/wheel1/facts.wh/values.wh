@@ -77,16 +77,13 @@ fn linksOf(f: Facts, root: ℕ): Links
 ≔ table.at(f.links, root) or unlinked()
 
 // 組の値を作ったもののうち、条件に合う最初のものの番号
-fn madeOf(f: Facts, root: ℕ, test: fn(x: Made): Bool
-): ℕ or none
+fn madeOf(f: Facts, root: ℕ, test: fn(x: Made): Bool): ℕ or none
 ≔ chosen(f, linksOf(f, root).made, test)
 
-fn chosen(f: Facts, xs: Seq[ℕ], test: fn(x: Made): Bool
-): ℕ or none
+fn chosen(f: Facts, xs: Seq[ℕ], test: fn(x: Made): Bool): ℕ or none
 ≔ seqs.first(xs, i ↦ if i ∈ indices(f.made) then test(f.made[i]) else false)
 
-fn anyMade(f: Facts, root: ℕ, test: fn(x: Made): Bool
-): Bool
+fn anyMade(f: Facts, root: ℕ, test: fn(x: Made): Bool): Bool
 ≔ if let _: ℕ ≔ madeOf(f, root, test) then true else false
 
 // 同じ部分から作ったものは、必ずこの中にある。
@@ -190,10 +187,20 @@ fn join(given: Facts, a: ℕ, b: ℕ): Facts
     let own: Links ≔ linksOf(f, i)
     let other: Links ≔ linksOf(f, find(f, b))
     let links: Links ≔ Links { made ≔ merged(own.made, other.made), used ≔ merged(own.used, other.used) }
-    let clash: Bool ≔ (x.constant ≠ Unknown ∧ y.constant ≠ Unknown) ∨ (x.domain = Whole ∧ isBroken(c)) ∨ areOtherCases(f, i, find(f, b)) ∨ areBornApart(f, i, find(f, b))
+    let clash: Bool ≔ (x.constant ≠ Unknown ∧ y.constant ≠ Unknown) ∨ (x.domain = Whole ∧ isBroken(c)) ∨ areOtherCases(f, i, find(f, b)) ∨ areOtherSets(f, i, find(f, b)) ∨ areBornApart(f, i, find(f, b))
     f with {
         roots ≔ redirected(f.roots, find(f, b), i), classes ≔ table.set(f.classes, i, both), links ≔ table.set(f.links, i, links), rows ≔ more.rows, impossible ≔ more.impossible ∨ clash ∨ (both.natural ∧ both.negative)
     }
+}
+
+// 要素を書いた二つの集合の片方に、もう片方のどの要素とも違うと分かる要素があるか
+fn areOtherSets(f: Facts, a: ℕ, b: ℕ): Bool
+{
+    fn hasOther(xs: Seq[ℕ], ys: Seq[ℕ]): Bool
+    ≔ seqs.any(xs, x ↦ seqs.all(ys, y ↦ compare(f, x, y) = Different))
+    if let xs: Seq[ℕ] ≔ partsOf(f, a, SetOf) then
+        if let ys: Seq[ℕ] ≔ partsOf(f, b, SetOf) then hasOther(xs, ys) ∨ hasOther(ys, xs) else false
+    else false
 }
 
 fn isBroken(x: Constant): Bool
@@ -297,6 +304,8 @@ impl fn partsOf(f: Facts, v: ℕ, how: How): Seq[ℕ] or none {
 
 fn argsAt(f: Facts, i: ℕ): Seq[ℕ] or none
 ≔ if i ∈ indices(f.made) then f.made[i].args else none
+
+impl fn groupOf(f: Facts, v: ℕ): ℕ ≔ find(f, v)
 
 impl fn relatedTo(f: Facts, how: How, i: ℕ, v: ℕ): Seq[ℕ] {
     let root: ℕ ≔ find(f, v)

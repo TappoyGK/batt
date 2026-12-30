@@ -13,7 +13,7 @@ python3 -B wheel/wheel1/check_features.py tmp/wheel/wheel --write    # 表を書
 - 表の後には、処理系が未対応と答える理由のうち、例が触れていないものを並べる。推論で示せないだけのものと、通常は出ないものを含む。
 
 <!-- ここから check_features.py が書く -->
-規則 126 件のうち、通らない例がある未完成の規則は 0 件。残る 126 件は置いた例が通るだけで、完成とは限らない。例は 434 個のうち 434 個が通る。
+規則 129 件のうち、通らない例がある未完成の規則は 0 件。残る 129 件は置いた例が通るだけで、完成とは限らない。例は 450 個のうち 450 個が通る。
 
 | 仕様 | 規則 | 状態 | 通る例 | 足りないもの |
 | --- | --- | --- | --- | --- |
@@ -68,7 +68,7 @@ python3 -B wheel/wheel1/check_features.py tmp/wheel/wheel --write    # 表を書
 | [05§4](../design/spec/05-types.md) | 自分自身を含む型の所属 | 例は通る | 2/2 |  |
 | [05§4](../design/spec/05-types.md) | 関数の代入 | 例は通る | 1/1 |  |
 | [05§4](../design/spec/05-types.md) | 型への所属を問う式 | 例は通る | 5/5 |  |
-| [05§5](../design/spec/05-types.md) | 示せない所属に検査を残す | 例は通る | 4/4 |  |
+| [05§5](../design/spec/05-types.md) | 示せない所属に検査を残す | 例は通る | 5/5 |  |
 | [05§5](../design/spec/05-types.md) | 到達する反例で拒否する | 例は通る | 7/7 |  |
 | [06§2](../design/spec/06-operations.md) | ℤ の四則と比較 | 例は通る | 1/1 |  |
 | [06§2](../design/spec/06-operations.md) | ℚ の計算 | 例は通る | 15/15 |  |
@@ -99,13 +99,16 @@ python3 -B wheel/wheel1/check_features.py tmp/wheel/wheel --write    # 表を書
 | [08§2](../design/spec/08-contracts.md) | 型の条件の中の呼び出し | 例は通る | 2/2 |  |
 | [08§5](../design/spec/08-contracts.md) | pre に書く停止の命題 | 例は通る | 1/1 |  |
 | [08§3](../design/spec/08-contracts.md) | 証明 proof と assert | 例は通る | 1/1 |  |
+| [03§6](../design/spec/03-declarations.md) | 手順のない証明 { auto } | 例は通る | 3/3 |  |
+| [08§5](../design/spec/08-contracts.md) | 一要素の所属で決まる集合の包含と等式 | 例は通る | 2/2 |  |
 | [08§3](../design/spec/08-contracts.md) | 証明の let、if、match | 例は通る | 1/1 |  |
 | [08§3](../design/spec/08-contracts.md) | 型のすべての値についての前提 | 例は通る | 4/4 |  |
 | [02§3](../design/spec/02-expressions.md) | 列を順にたどる再帰（提案） | 例は通る | 10/10 |  |
-| [02§3](../design/spec/02-expressions.md) | 局所 fn（提案） | 例は通る | 10/10 |  |
+| [03§3](../design/spec/03-declarations.md) | 契約と証明の中の局所 fn の拒否 | 例は通る | 2/2 |  |
+| [03§3](../design/spec/03-declarations.md) | 局所 fn | 例は通る | 10/10 |  |
 | [08§2](../design/spec/08-contracts.md) | 列を順にたどる再帰の途中で保つ条件（提案） | 例は通る | 4/4 |  |
 | [08§3](../design/spec/08-contracts.md) | 列を順にたどる再帰の値についての証明（提案） | 例は通る | 2/2 |  |
-| [05§4](../design/spec/05-types.md) | 別の値の同じ計算項目を使う計算項目 | 例は通る | 4/4 |  |
+| [05§4](../design/spec/05-types.md) | 別の値の同じ計算項目を使う計算項目 | 例は通る | 12/12 |  |
 | [08§4](../design/spec/08-contracts.md) | 項目、要素、組をたどる再帰の停止 | 例は通る | 4/4 |  |
 | [08§5](../design/spec/08-contracts.md) | 再帰関数の値についての等式の証明 | 例は通る | 2/2 |  |
 | [08§5](../design/spec/08-contracts.md) | 別の関数を通して呼び出す関数の trace | 例は通る | 7/7 |  |
@@ -144,7 +147,7 @@ python3 -B wheel/wheel1/check_features.py tmp/wheel/wheel --write    # 表を書
 | [10§3](../design/spec/10-tests.md) | 作用を持つ関数の探索 | 例は通る | 1/1 |  |
 | [10§3](../design/spec/10-tests.md) | 個体を受け取る関数の探索 | 例は通る | 2/2 |  |
 
-例が触れていない未対応の理由は 66 種類ある。
+例が触れていない未対応の理由は 65 種類ある。
 
 - `) ++ `
 - `? in a call in a proof`
@@ -158,7 +161,6 @@ python3 -B wheel/wheel1/check_features.py tmp/wheel/wheel --write    # 表を書
 - `a call that does not determine a type parameter`
 - `a check of this type`
 - `a computed field of this kind as a type`
-- `a computed field that uses itself in another value`
 - `a condition of this type`
 - `a function as a value here`
 - `a function chosen by this expression`

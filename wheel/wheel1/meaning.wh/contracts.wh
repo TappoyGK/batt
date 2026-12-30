@@ -247,13 +247,14 @@ fn agreesIn(c: Context, p: Path, x: typed.Expr, a: Seq[Meant], y: typed.Expr, b:
             u.word = w.word ∧ agreesAll(c, p, [part(x, 0)], a, [part(y, 0)], b, n)
                 ∧ agreesAll(c, p, u.rest, a ++ [Bound(n)], w.rest, b ++ [Bound(n)], n + 1)
         else false
+    else if let u: Walked ≔ walkedIn(x.kind) then
+        if let w: Walked ≔ walkedIn(y.kind) then u.pace = w.pace ∧ u.proceeds = w.proceeds ∧ agreesWalk(c, p, x, u, a, y, w, b, n) else false
     else if x.kind ≠ y.kind then false
     else match x.kind {
         // 枝ごとに、パターンの変数の数だけ束縛が増える。
         typed.MatchOf(patterns) ↦ agreesAll(c, p, [part(x, 0)], a, [part(y, 0)], b, n) ∧ (∀i ∈ indices(patterns). agreesWith(c, p, x, a, y, b, i + 1, namesOf([patterns[i]]), n))
         typed.ChooseValue(pattern) ↦ agreesAll(c, p, [part(x, 0)], a, [part(y, 0)], b, n) ∧ agreesWith(c, p, x, a, y, b, 1, namesOf([pattern]), n) ∧ agreesWith(c, p, x, a, y, b, 2, 0, n)
         typed.Lambda(_) ↦ agreesWith(c, p, x, a, y, b, 0, inputsOf(x.ty), n)
-        typed.FoldOf(pattern) ↦ agreesAll(c, p, [part(x, 0), part(x, 1)], a, [part(y, 0), part(y, 1)], b, n) ∧ agreesWith(c, p, x, a, y, b, 2, namesOf([pattern]) + 1, n)
         typed.BodyOf ↦ agreesBody(c, p, x.parts, a, y.parts, b, n)
         _ ↦ agreesAll(c, p, x.parts, a, y.parts, b, n)
     }
@@ -274,11 +275,49 @@ fn agreesBody(c: Context, p: Path, xs: Seq[typed.Expr], a: Seq[Meant], ys: Seq[t
                 let more: ℕ ≔ namesOf([pattern])
                 pattern = other ∧ passes = also ∧ agreesAll(c, p, xs[i].parts, a, ys[i].parts, b, n)
                     ∧ agreesFrom(i + 1, a ++ boundFrom(n, more), b ++ boundFrom(n, more), n + more)
+            (typed.Repeats(u), typed.Repeats(w)) ↦
+                let more: Seq[Meant] ≔ boundFrom(n, countStates(u))
+                agreesAll(c, p, [xs[i]], a, [ys[i]], b, n) ∧ agreesFrom(i + 1, replaced(a, u.states, more), replaced(b, w.states, more), n + countStates(u))
             _ ↦ agreesAll(c, p, [xs[i]], a, [ys[i]], b, n) ∧ agreesFrom(i + 1, a, b, n)
         }
     }
     agreesFrom(0, a, b, n)
 }
+
+// 反復か、次の段へ進む式。places は、状態と添字の束縛の番号
+record Walked {
+    pace: ℕ
+    places: Seq[ℕ]
+    proceeds: Bool
+}
+
+fn walkedIn(x: typed.Kind): Walked or none
+{
+    match x {
+        typed.Repeats(w) ↦ Walked { pace ≔ w.pace, places ≔ w.states ++ [w.index], proceeds ≔ false }
+        typed.Proceeds(w) ↦ Walked { pace ≔ w.pace, places ≔ w.states ++ [w.index], proceeds ≔ true }
+        _ ↦ none
+    }
+}
+
+fn countStates(w: typed.Walk): ℕ
+≔ ∑(i ∈ indices(w.states)) 1
+
+// 状態と添字は、始めの値が同じで、一段が同じなら同じ。番号の付け方は問わない。
+fn agreesWalk(c: Context, p: Path, x: typed.Expr, u: Walked, a: Seq[Meant], y: typed.Expr, w: Walked, b: Seq[Meant], n: ℕ): Bool
+{
+    let more: ℕ ≔ ∑(i ∈ indices(u.places)) 1
+    if u.proceeds then agreesAll(c, p, x.parts, a, y.parts, b, n)
+    else indices(u.places) = indices(w.places)
+        ∧ (∀i ∈ indices(u.places). i ∈ indices(w.places) ∧ u.places[i] ∈ indices(a) ∧ w.places[i] ∈ indices(b) ∧ agrees(c, p, a[u.places[i]], b[w.places[i]], n))
+        ∧ agreesAll(c, p, [part(x, 0)], a, [part(y, 0)], b, n)
+        ∧ agreesAll(c, p, [part(x, 1)], replaced(a, u.places, boundFrom(n, more)), [part(y, 1)], replaced(b, w.places, boundFrom(n, more)), n + more)
+}
+
+fn replaced(xs: Seq[Meant], places: Seq[ℕ], more: Seq[Meant]): Seq[Meant]
+≔ seqs.reduceAt(xs, [], (out, i, x) ↦
+    if let k: ℕ ≔ seqs.position(places, n ↦ n = i) then out ++ [if k ∈ indices(more) then more[k] else x] else out ++ [x]
+)
 
 fn boundFrom(n: ℕ, more: ℕ): Seq[Meant]
 ≔ if more = 0 then [] else [Bound(n)] ++ boundFrom(n + 1, more − 1)
@@ -347,7 +386,8 @@ fn isComparable(c: Context, x: typed.Kind): Bool
         typed.ChooseValue(_) ↦ true
         typed.Lambda(_) ↦ true
         typed.LetOf(_, _) ↦ true
-        typed.FoldOf(_) ↦ true
+        typed.Repeats(_) ↦ true
+        typed.Proceeds(_) ↦ true
         typed.ExitOf(_) ↦ true
         typed.BodyOf ↦ true
         typed.Updated ↦ true

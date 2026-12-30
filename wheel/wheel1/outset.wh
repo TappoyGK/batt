@@ -61,7 +61,7 @@ fn stagesOf(s: code.Side): Seq[code.Step]
 
 // どの命令も、一つの変数を決めるだけか
 fn allDefine(xs: Seq[code.Step]): Bool
-≔ ¬seqs.any(xs, x ↦ walk.definedBy(x) = 0)
+≔ seqs.all(xs, x ↦ if let _: ℕ ≔ walk.definedBy(x) then true else false)
 
 // 条件ごとに、まだ動かしていない必要な命令と、断る命令を並べる。done は動かした命令の番号。
 fn stagesFrom(steps: Seq[code.Step], all: Seq[code.Value], done: Seq[ℕ], out: Seq[code.Step]): Seq[code.Step]
@@ -91,10 +91,15 @@ fn neededFor(steps: Seq[code.Step], x: code.Step, done: Seq[ℕ]): Seq[ℕ]
         else
             let i: ℕ ≔ left − 1
             if i ∉ indices(steps) ∨ isIn(done, i) then neededFrom(i, users, out)
-            else if ¬isHere(steps[i]) ∧ anyUses(users, walk.definedBy(steps[i])) then neededFrom(i, users ++ [steps[i]], [i] ++ out)
+            else if isUsed(users, steps[i]) then neededFrom(i, users ++ [steps[i]], [i] ++ out)
             else neededFrom(i, users, out)
     }
     neededFrom(countOf(steps), [x], [])
+}
+
+fn isUsed(users: Seq[code.Step], x: code.Step): Bool
+{
+    if let id: ℕ ≔ walk.definedBy(x) then ¬isHere(x) ∧ anyUses(users, id) else false
 }
 
 fn isHere(x: code.Step): Bool
@@ -129,7 +134,7 @@ fn isStraight(b: code.Block): Bool
 fn allStraight(xs: Seq[code.Step]): Bool
 ≔ seqs.all(xs, x ↦ match x {
     code.Leave(_, _) ↦ false
-    code.Fold(_, _, _, _, _, _, _) ↦ false
+    code.Fold(_, _, _, _, _, _, _, _) ↦ false
     code.Take(_, _, absent) ↦ 0 ∉ indices(absent)
     _ ↦ true
 })
@@ -303,7 +308,7 @@ fn coveredBy(x: code.Value, set: names.Term): Shape
 
 fn definingAt(steps: Seq[code.Step], id: ℕ): ℕ or none
     post result ∈ indices(steps)
-≔ seqs.position(steps, x ↦ walk.definedBy(x) = id ∧ ¬isHere(x))
+≔ seqs.position(steps, x ↦ walk.defines(x, id) ∧ ¬isHere(x))
 
 record Checks {
     definitions: Seq[scope.Definition]

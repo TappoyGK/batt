@@ -76,7 +76,7 @@ fn madeBy(x: code.Step): Seq[ℕ]
         code.Take(_, _, absent) ↦
             seqs.flat(absent, x ↦ madeInBlock(x))
         code.Loop(_, _, _, _, _, inner, _) ↦ madeIn(inner)
-        code.Fold(_, _, _, _, _, _, b) ↦ madeInBlock(b)
+        code.Fold(_, _, _, _, _, _, _, b) ↦ madeInBlock(b)
         _ ↦ []
     }
 }
@@ -89,6 +89,7 @@ fn blockKeeps(l: layout.Layout, b: code.Block, id: ℕ): Bool
         code.Again(_, xs) ↦ seqs.any(xs, x ↦ walk.valueUses(x, id))
         code.Branch(a, yes, no) ↦ walk.valueUses(a, id) ∨ blockKeeps(l, yes, id) ∨ blockKeeps(l, no, id)
         code.Next(xs) ↦ seqs.any(xs, x ↦ walk.valueUses(x, id))
+        code.Stop(xs) ↦ seqs.any(xs, x ↦ walk.valueUses(x, id))
     }
 }
 
@@ -104,7 +105,7 @@ fn stepKeeps(l: layout.Layout, x: code.Step, id: ℕ): Bool
         code.Pick(_, a, yes, no) ↦ walk.valueUses(a, id) ∨ sideKeeps(l, yes, id) ∨ sideKeeps(l, no, id)
         code.Leave(a, b) ↦ walk.valueUses(a, id) ∨ blockKeeps(l, b, id)
         code.Take(n, _, absent) ↦ n = id ∨ seqs.any(absent, b ↦ blockKeeps(l, b, id))
-        code.Fold(_, _, starts, _, a, _, b) ↦ seqs.any([a] ++ starts, y ↦ walk.valueUses(y, id)) ∨ blockKeeps(l, b, id)
+        code.Fold(_, _, starts, _, a, _, way, b) ↦ seqs.any([a, way.start] ++ starts, y ↦ walk.valueUses(y, id)) ∨ blockKeeps(l, b, id)
         code.Loop(_, _, _, a, _, inner, xs) ↦ walk.valueUses(a, id) ∨ stepsKeep(l, inner, id) ∨ seqs.any(xs, y ↦ walk.valueUses(y, id))
         _ ↦ walk.stepUses(x, id)
     }
@@ -178,7 +179,7 @@ fn stepTells(x: code.Step): Bool
         code.Loop(_, _, _, _, _, inner, xs) ↦ anyTells(inner) ∨ anyValueTells(xs)
         code.Pick(_, _, yes, no) ↦ anyTells(yes.steps) ∨ anyTells(no.steps) ∨ anyValueTells([yes.value, no.value])
         code.Leave(_, b) ↦ tellsNew(b)
-        code.Fold(_, _, _, _, _, _, b) ↦ tellsNew(b)
+        code.Fold(_, _, _, _, _, _, _, b) ↦ tellsNew(b)
         code.Take(_, _, absent) ↦ anyBlockTells(absent)
         _ ↦ false
     }
@@ -203,11 +204,11 @@ fn marked(b: code.Block, d: ℕ, out: Text): Text
 
 fn bodyOf(whole: Context, f: code.Function, b: code.Block, i: ℕ, own: Text, out: Text): Text
 {
-    let c: Context ≔ labelled(whole, "f" ++ spelling.decimal(i) ++ own) with { keeps ≔ if needsStart(b) then keyOf(whole, f.returns) else "", steady ≔ { f.params[k].id | k ∈ indices(f.params) ∧ isSteady(b, k, f.params[k].id) },
+    let c: Context ≔ labelled(whole, "f" ++ spelling.decimal(i) ++ own) with { keeps ≔ if needsStart(b) then Frees(keyOf(whole, f.returns)) else Holds, steady ≔ { f.params[k].id | k ∈ indices(f.params) ∧ isSteady(b, k, f.params[k].id) },
         live ≔ seqs.map(f.params, x ↦ Held { id ≔ x.id, ty ≔ x.ty, exit ≔ false }), clears ≔ true }
     let named: Text ≔ if f.opens then own ++ "tx" else own
     let first: Text ≔ line(out ++ "\n", 0, head(c, f with { entities ≔ startedAll(f) }, i, named) ++ " {")
-    let start: Text ≔ if c.keeps = "" then first else line(first, 1, "[[maybe_unused]] wh_start wh_from = wh_mark();")
+    let start: Text ≔ if c.keeps = Holds then first else line(first, 1, "[[maybe_unused]] wh_start wh_from = wh_mark();")
     let body: Text ≔ if repeats(b) then line(block(c, b, 2, marked(b, 2, line(start, 1, "for (;;) {"))), 1, "}") else block(c, b, 1, marked(b, 1, start))
     let end: Text ≔ line(body, 0, "}")
     if f.opens then transactionOf(c, f, i, own, end) else end

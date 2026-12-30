@@ -1,11 +1,107 @@
 use code
 use facts
+use inclusion
 use names
 use seqs
 use typed
 use walk
 
 // 部分集合についての推論。集合の包含、単調な関数、部分集合の全称の前提を扱う。
+
+// 集合 a の要素がすべて b に属するか。任意の一要素の所属だけで決まる範囲で調べる。
+fn isPartOf(p: Path, a: ℕ, b: ℕ): Bool
+≔ isPlacedNowhere(p, [a], [b])
+
+// xs のすべてに属し ys のどれにも属さない要素が、あり得ないか
+fn isPlacedNowhere(p: Path, xs: Seq[ℕ], ys: Seq[ℕ]): Bool
+{
+    let inside: Set[ℕ] ≔ groupsOf(p, xs)
+    let outside: Set[ℕ] ≔ groupsOf(p, ys)
+    if let _: inclusion.Sides ≔ inclusion.placed(inclusionsNear(p, xs ++ ys), inclusion.Sides { inside ≔ inside, outside ≔ outside }) then false else true
+}
+
+// 値 x が集合 s に属するか。x の分かっている所属と、集合どうしの関係だけで決まらなければ none
+fn placeKnown(p: Path, x: ℕ, s: ℕ): Bool or none
+{
+    let own: ℕ ≔ facts.groupOf(p.known, x)
+    let told: Seq[facts.Made] ≔ seqs.keep(p.known.made, m ↦ m.how = facts.MemberOf ∧ 1 ∈ indices(m.args) ∧ facts.groupOf(p.known, m.args[0]) = own)
+    fn toldAs(b: Bool): Seq[ℕ]
+    ≔ seqs.flat(told, m ↦ if facts.classOf(p.known, m.value).constant = facts.Truth(b) then [m.args[1]] else [])
+    if isPlacedNowhere(p, toldAs(true), toldAs(false) ++ [s]) then true
+    else if isPlacedNowhere(p, toldAs(true) ++ [s], toldAs(false)) then false
+    else none
+}
+
+fn groupsOf(p: Path, xs: Seq[ℕ]): Set[ℕ]
+≔ { facts.groupOf(p.known, xs[i]) | i ∈ indices(xs) }
+
+// 集合 start とつながる集合について、分かっている演算と包含
+fn inclusionsNear(p: Path, start: Seq[ℕ]): inclusion.Known
+{
+    let made: Seq[facts.Made] ≔ seqs.keep(p.known.made, x ↦ match x.how {
+        facts.SetJoin(_) ↦ true
+        facts.SetOf ↦ 0 ∉ indices(x.args)
+        _ ↦ false
+    })
+    let joins: Seq[inclusion.Join] ≔ seqs.flat(made, x ↦ match x.how {
+        facts.SetJoin(op) ↦ if op = "⊆" ∨ 1 ∉ indices(x.args) then [] else [inclusion.Join {
+            op ≔ op, whole ≔ facts.groupOf(p.known, x.value), left ≔ facts.groupOf(p.known, x.args[0]), right ≔ facts.groupOf(p.known, x.args[1])
+        }]
+        _ ↦ []
+    })
+    let told: Seq[inclusion.Within] ≔ seqs.flat(made, x ↦ if x.how = facts.SetJoin("⊆") ∧ 1 ∈ indices(x.args) ∧ isTrue(p, x.value) then [withinOf(p, x.args[0], x.args[1])] else [])
+    let sifted: Seq[inclusion.Within] ≔ seqs.flat(p.sets, d ↦ if d.kind = "filter" then [withinOf(p, d.value, d.range)] else [])
+    let sets: Seq[ℕ] ≔ start ++ seqs.flat(joins, j ↦ [j.whole, j.left, j.right]) ++ seqs.flat(told ++ sifted, y ↦ [y.inner, y.outer])
+    let within: Seq[inclusion.Within] ≔ told ++ sifted ++ seqs.flat(sets, s ↦ boundsOf(p, s))
+    fn grown(near: Set[ℕ]): Set[ℕ]
+    {
+        let next: Set[ℕ] ≔ near ∪ ⋃(j ∈ indices(joins)) joinNear(joins[j], near) ∪ ⋃(k ∈ indices(within)) withinNear(within[k], near)
+        if next = near then near else grown(next)
+    }
+    let near: Set[ℕ] ≔ grown(groupsOf(p, start))
+    inclusion.Known {
+        joins ≔ seqs.keep(joins, j ↦ j.whole ∈ near)
+        within ≔ seqs.keep(within, y ↦ y.inner ∈ near)
+        empty ≔ { facts.groupOf(p.known, made[i].value) | i ∈ indices(made) ∧ made[i].how = facts.SetOf }
+    }
+}
+
+fn withinOf(p: Path, inner: ℕ, outer: ℕ): inclusion.Within
+≔ inclusion.Within { inner ≔ facts.groupOf(p.known, inner), outer ≔ facts.groupOf(p.known, outer) }
+
+fn joinNear(j: inclusion.Join, near: Set[ℕ]): Set[ℕ]
+{
+    let all: Set[ℕ] ≔ {j.whole, j.left, j.right}
+    if all ∩ near = ∅ then ∅ else all
+}
+
+fn withinNear(y: inclusion.Within, near: Set[ℕ]): Set[ℕ]
+≔ if y.inner ∈ near ∨ y.outer ∈ near then {y.inner, y.outer} else ∅
+
+// 型 Set[u] から分かる、集合 s の上限
+fn boundsOf(p: Path, s: ℕ): Seq[inclusion.Within]
+≔ seqs.flat(facts.classOf(p.known, s).types, t ↦
+    if let item: names.Term ≔ elementOf(t) then (if isNode(item, "in") then [withinOf(p, s, regionOf(item))] else []) else []
+)
+
+// 要素の決まった二つの集合を op で組み合わせた集合の要素。同じか違うかの分からない要素があれば none
+fn itemsJoined(f: facts.Facts, op: Text, xs: Seq[ℕ], ys: Seq[ℕ]): Seq[ℕ] or none
+{
+    fn isIn(x: ℕ, all: Seq[ℕ]): Bool
+    ≔ seqs.any(all, y ↦ facts.compare(f, x, y) = facts.Equal)
+    if ¬seqs.all(xs, x ↦ seqs.all(ys, y ↦ facts.compare(f, x, y) ≠ facts.Open)) then none
+    else if op = "∪" then xs ++ seqs.keep(ys, y ↦ ¬isIn(y, xs))
+    else seqs.keep(xs, x ↦ isIn(x, ys) = (op = "∩"))
+}
+
+// 要素の決まった二つの集合の包含の真偽。決まらなければ none
+fn includesItems(f: facts.Facts, a: ℕ, b: ℕ): Bool or none
+{
+    let xs: Seq[ℕ] ≔ facts.partsOf(f, a, facts.SetOf)?
+    let ys: Seq[ℕ] ≔ facts.partsOf(f, b, facts.SetOf)?
+    let rest: Seq[ℕ] ≔ itemsJoined(f, "∖", xs, ys)?
+    0 ∉ indices(rest)
+}
 
 // 範囲を広げて同じ式の和集合を取ると、元の要素はすべて残る。
 // 和集合の部分は、その和集合自身と等しいことがある。輪をたどり続けないように、4 段で止める。
@@ -19,11 +115,67 @@ fn expands(c: Context, p: Path, x: ℕ, y: ℕ, depth: ℕ): Bool
         if let ys: Seq[ℕ] ≔ facts.partsOf(p.known, y, facts.SetJoin("∪")) then
             expands(c, p, xs[0], ys[0], depth + 1) ∧ expands(c, p, xs[1], ys[1], depth + 1)
         else expands(c, p, xs[0], y, depth + 1) ∧ expands(c, p, xs[1], y, depth + 1)
-    else seqs.any(p.sets, a ↦ a.kind = "⋃" ∧ ¬a.loose ∧ isSame(p, a.value, x) ∧
-        seqs.any(p.sets, b ↦ ¬b.loose ∧
-            ((b.kind = "⋃" ∧ isSame(p, b.value, y) ∧ agreesAll(c, p, a.exprs, boundItems(a), b.exprs, boundItems(b), 1))
-                ∨ (b.kind = "∀" ∧ isTrue(p, b.value) ∧ boundsEach(c, p, a, b, y))) ∧
-            expands(c, p, a.range, b.range, depth + 1)))
+    else if let xs: Seq[ℕ] ≔ facts.partsOf(p.known, x, facts.SetJoin("∩")) then
+        if let ys: Seq[ℕ] ≔ facts.partsOf(p.known, y, facts.SetJoin("∩")) then
+            expands(c, p, xs[0], ys[0], depth + 1) ∧ expands(c, p, xs[1], ys[1], depth + 1)
+        else expands(c, p, xs[0], y, depth + 1) ∨ expands(c, p, xs[1], y, depth + 1)
+    else if let xs: Seq[ℕ] ≔ facts.partsOf(p.known, x, facts.SetJoin("∖")) then
+        if let ys: Seq[ℕ] ≔ facts.partsOf(p.known, y, facts.SetJoin("∖")) then
+            expands(c, p, xs[0], ys[0], depth + 1) ∧ expands(c, p, ys[1], xs[1], depth + 1)
+        else expands(c, p, xs[0], y, depth + 1)
+    else seqs.any(p.sets, a ↦ ¬a.loose ∧ isSame(p, a.value, x) ∧ seqs.any(p.sets, b ↦ ¬b.loose ∧ expandsTo(c, p, a, b, y, depth + 1)))
+}
+
+// 範囲から作った集合 a が、同じ作り方の集合 b か、∀ が示す上限 y に収まるか
+fn expandsTo(c: Context, p: Path, a: Described, b: Described, y: ℕ, depth: ℕ): Bool
+{
+    if a.kind = "⋃" ∧ b.kind = "∀" then isTrue(p, b.value) ∧ boundsEach(c, p, a, b, y) ∧ expands(c, p, a.range, b.range, depth)
+    else if a.kind ≠ b.kind ∨ ¬isSame(p, b.value, y) then false
+    else if a.kind = "⋂" then expands(c, p, b.range, a.range, depth) ∧ carriesAll(c, p, a.exprs, boundItems(a), b.exprs, boundItems(b), 1, depth)
+    else if a.kind ∈ {"⋃", "filter"} then expands(c, p, a.range, b.range, depth) ∧ carriesAll(c, p, a.exprs, boundItems(a), b.exprs, boundItems(b), 1, depth)
+    else a.kind = "Set" ∧ expands(c, p, a.range, b.range, depth) ∧ agreesAll(c, p, a.exprs, boundItems(a), b.exprs, boundItems(b), 1)
+}
+
+fn carriesAll(c: Context, p: Path, xs: Seq[typed.Expr], a: Seq[Meant], ys: Seq[typed.Expr], b: Seq[Meant], n: ℕ, depth: ℕ): Bool
+≔ indices(xs) = indices(ys) ∧ (∀i ∈ indices(xs). i ∈ indices(ys) ∧ carries(c, p, Formed(xs[i], a, []), Formed(ys[i], b, []), n, depth))
+
+// 集合の式なら x ⊆ y、条件なら x ⇒ y を、式の形から示せるか。
+// 部分に求める向きは、09-fixed-points の表のとおり。逆の向きは、x と y を入れ替えて調べる。
+fn carries(c: Context, p: Path, x: Meant, y: Meant, n: ℕ, depth: ℕ): Bool
+{
+    let v: Seq[ℕ] ≔ valueKnown(headOf(x))
+    let w: Seq[ℕ] ≔ valueKnown(headOf(y))
+    if agrees(c, p, x, y, n) then true
+    else if 0 ∈ indices(v) ∧ 0 ∈ indices(w) then expands(c, p, v[0], w[0], depth)
+    else match (headOf(x), headOf(y)) {
+        (Formed(d, a, _), Formed(e, b, _)) ↦
+            // i 番の部分が、k 個の束縛を加えて、同じ向きか逆の向きか
+            fn same(i: ℕ, k: ℕ): Bool
+            ≔ carries(c, p, Formed(part(d, i), a ++ boundFrom(n, k), []), Formed(part(e, i), b ++ boundFrom(n, k), []), n + k, depth)
+            fn reverse(i: ℕ, k: ℕ): Bool
+            ≔ carries(c, p, Formed(part(e, i), b ++ boundFrom(n, k), []), Formed(part(d, i), a ++ boundFrom(n, k), []), n + k, depth)
+            fn fixed(i: ℕ, k: ℕ): Bool
+            ≔ agrees(c, p, Formed(part(d, i), a ++ boundFrom(n, k), []), Formed(part(e, i), b ++ boundFrom(n, k), []), n + k)
+            if d.kind ≠ e.kind then false
+            else match d.kind {
+                typed.Operator(op) ↦
+                    if op ∈ {"∪", "∩", "∧", "∨"} then same(0, 0) ∧ same(1, 0)
+                    else if op = "∖" then same(0, 0) ∧ reverse(1, 0)
+                    else if op ∈ {"⊆", "⇒"} then reverse(0, 0) ∧ same(1, 0)
+                    else if op = "¬" then reverse(0, 0)
+                    else if op = "∈" then fixed(0, 0) ∧ same(1, 0)
+                    else op = "∉" ∧ fixed(0, 0) ∧ reverse(1, 0)
+                typed.Quantify(op, among, k) ↦ among = "∈" ∧ (if op = "∃" then same(0, 0) else reverse(0, 0)) ∧ same(1, k)
+                typed.Combine(op, more) ↦
+                    if op = "⋃" then same(0, 0) ∧ same(1, 1) ∧ (¬more ∨ same(2, 1))
+                    else op = "⋂" ∧ reverse(0, 0) ∧ (if more then reverse(1, 1) ∧ same(2, 1) else same(1, 1))
+                typed.Filter(kind, _) ↦ kind = "Set" ∧ same(0, 0) ∧ (∀i ∈ indices(d.parts). i = 0 ∨ same(i, 1))
+                // 最後の部分が要素。写像の内包表記は、値が同じでなければ比べない。
+                typed.Build(kind, _) ↦ kind = "Set" ∧ same(0, 0) ∧ (∀i ∈ indices(d.parts). i = 0 ∨ (if i + 1 ∈ indices(d.parts) then same(i, 1) else fixed(i, 1)))
+                _ ↦ false
+            }
+        _ ↦ false
+    }
 }
 
 fn boundedBy(p: Path, t: names.Term, y: ℕ): Bool
@@ -198,7 +350,7 @@ fn enumerates(xs: Seq[code.Step], prefix: Seq[code.Step]): Bool
     })
     code.Pick(_, _, a, b) ↦ enumerates(a.steps, []) ∨ enumerates(b.steps, [])
     code.Leave(_, b) ↦ enumerates(b.steps, [])
-    code.Fold(_, _, _, _, _, _, b) ↦ enumerates(b.steps, [])
+    code.Fold(_, _, _, _, _, _, _, b) ↦ enumerates(b.steps, [])
     code.Take(_, _, bs) ↦ seqs.any(bs, b ↦ enumerates(b.steps, []))
     code.Tally(_, rows) ↦ enumerates(rows.steps, []) ∨ enumerates(rows.inner, [])
     code.Spread(_, _, _, _, rows) ↦ enumerates(rows.steps, []) ∨ enumerates(rows.inner, [])

@@ -24,7 +24,6 @@ fn promisedBy(xs: Seq[typed.Expr], out: Seq[typed.Promise]): Seq[typed.Promise]
         match x.kind {
             typed.LetOf(typed.Declared(_, _, more), _) ↦ inner ++ more
             typed.ChooseValue(typed.Declared(_, _, more)) ↦ inner ++ more
-            typed.FoldOf(typed.Declared(_, _, more)) ↦ inner ++ more
             typed.Taken(_, more) ↦ inner ++ more
             _ ↦ inner
         }
@@ -87,7 +86,7 @@ fn plain(linked: pairing.Linked, s: scope.Scope, about: source.Pos): Context
 {
     Context {
         within ≔ s with { about ≔ about }
-        linked ≔ linked, generics ≔ [], returned ≔ [], optional ≔ false, clause ≔ "type", judged ≔ [], judging ≔ "", awaits ≔ names.Untyped, outcome ≔ names.Untyped, state ≔ []
+        linked ≔ linked, generics ≔ [], returned ≔ [], optional ≔ false, clause ≔ "type", judged ≔ [], judging ≔ "body", awaits ≔ names.Untyped, outcome ≔ names.Untyped, state ≔ []
     }
 }
 
@@ -165,14 +164,19 @@ fn storedTypes(xs: Seq[tree.Tree]): Seq[tree.Tree]
 // レコードの宣言の中。最初の束縛がそのレコード。
 fn ownerLocals(module: Text, name: Text, generics: Seq[tree.Tree], members: Seq[tree.Tree]): Locals
 {
+    Locals { env ≔ scope.Env { bindings ≔ genericNames(generics, []) ++ memberNames(module, name, members), next ≔ 1 }, shapes ≔ [ownType(module, name, generics)] }
+}
+
+// 宣言の中で見る、宣言した型そのもの
+fn ownType(module: Text, name: Text, generics: Seq[tree.Tree]): names.Term
+{
     let ty: names.Term ≔ names.Named(names.TypeName, module, name)
-    let own: names.Term ≔ if 0 ∈ indices(generics) then names.Node("apply", [ty] ++ [names.Generic(i) | i ∈ indices(generics)]) else ty
-    Locals { env ≔ scope.Env { bindings ≔ genericNames(generics, []) ++ memberNames(module, name, members), next ≔ 1 }, shapes ≔ [own] }
+    if 0 ∈ indices(generics) then names.Node("apply", [ty] ++ [names.Generic(i) | i ∈ indices(generics)]) else ty
 }
 
 fn genericNames(xs: Seq[tree.Tree], out: Seq[scope.Binding]): Seq[scope.Binding]
 {
-    out ++ [scope.Binding { name ≔ boundName(xs[i]), value ≔ names.Generic(i), ty ≔ [] } | i ∈ indices(xs)]
+    out ++ [scope.Binding { name ≔ boundName(xs[i]) or "_", value ≔ names.Generic(i), ty ≔ [] } | i ∈ indices(xs)]
 }
 
 fn isVariants(x: tree.Tree): Bool
@@ -256,7 +260,7 @@ fn derivedFrom(linked: pairing.Linked, xs: Seq[Computing], out: Seq[Derived]): S
     let Rest(more, rest, some, last) ≔ derivedOnce(linked, xs, [], out, [])?
     if 0 ∉ indices(rest) then
         let Next(_) ≔ acyclic(more, some)?
-        Computed(more, some)
+        Computed(more, seqs.map(some, x ↦ x with { circles ≔ returns(more, some, x, [x.value], true, []) }))
     else if (∑(i ∈ indices(rest)) 1) < (∑(i ∈ indices(xs)) 1) then derivedFrom(more, rest, some)
     else if 0 ∈ indices(last) then
         // 残りの項目はどれも、型の決まっていない項目を使う。使う項目をたどると同じ項目に戻る。
@@ -286,7 +290,8 @@ fn derivedOnce(linked: pairing.Linked, xs: Seq[Computing], rest: Seq[Computing],
                 }] }
                 go(i + 1, more, rest, out ++ [Derived {
                     module ≔ module, name ≔ name, field ≔ field
-                    at ≔ names.Place { file ≔ c.within.file.path, at ≔ place(c, xs[i].target) }, value ≔ v
+                    at ≔ names.Place { file ≔ c.within.file.path, at ≔ place(c, xs[i].target) }, value ≔ v, circles ≔ false
+                    owner ≔ ownType(module, name, xs[i].generics)
                 }], last)
             Wrong(problem) ↦
                 if problem.reason ≠ names.Unsupported ∨ problem.what ≠ waitsFor() then Wrong(problem)
@@ -329,11 +334,10 @@ fn memberName(x: tree.Tree): Text
 fn memberNames(module: Text, name: Text, xs: Seq[tree.Tree]): Seq[scope.Binding]
 ≔ seqs.map(xs, x ↦ scope.Binding { name ≔ memberName(x), value ≔ names.Member(module, name, memberName(x)), ty ≔ [] })
 
-// 計算が必ず終わるよう、項目の計算をたどって同じ項目に戻らないこと。
+// 一つの値を完成させる計算が、その値の同じ項目に戻らないこと。別の値の項目に戻る計算の停止は、意味層で調べる。
 fn acyclic(linked: pairing.Linked, xs: Seq[Derived]): Step
 ≔ seqs.firstOf(xs, x ↦
     if returns(linked, xs, x, [x.value], false, []) then problemAt(x, names.NeedsItself, x.field)
-    else if returns(linked, xs, x, [x.value], true, []) then problemAt(x, names.Unsupported, "a computed field that uses itself in another value")
     else none
 ) or Next(begin())
 
@@ -399,7 +403,7 @@ fn routine(linked: pairing.Linked, r: pairing.Routine, out: Seq[Routine]): Step
         let c: Context ≔ Context {
             within ≔ base.within, linked ≔ linked
             generics ≔ if 0 ∈ indices(s.generics) then required(base, s.generics, r.about.inputs, ty, []) else []
-            returned ≔ if r.proves then [] else [ty], optional ≔ isOptional(returned), clause ≔ "type", judged ≔ [], judging ≔ "", awaits ≔ returned, outcome ≔ present(returned)
+            returned ≔ if r.proves then [] else [ty], optional ≔ isOptional(returned), clause ≔ "type", judged ≔ [], judging ≔ "body", awaits ≔ returned, outcome ≔ present(returned)
             state ≔ if r.way = pairing.OperationWay then [names.Named(names.TypeName, r.about.module, receiverName(r.about.name, ""))] else []
         }
         let Conditions(some) ≔ signatureConditions(c, r.source, l)?
@@ -408,7 +412,7 @@ fn routine(linked: pairing.Linked, r: pairing.Routine, out: Seq[Routine]): Step
         if 0 ∉ indices(r.body) then
             Routines(out ++ [Routine { about ≔ r.about, proves ≔ r.proves, clauses ≔ traces(clauses, false), body ≔ [], needs ≔ [], gaps ≔ [], promises ≔ some, traces ≔ traces(clauses, true) }])
         else
-            let One(x, _) ≔ bodyOf(inClause(c, ""), r, l, ty)?
+            let One(x, _) ≔ bodyOf(inClause(c, "body"), r, l, ty)?
             let Needed(needs) ≔ neededIn(c, [x])?
             let Next(_) ≔ permitted(c, limitOf(r.about), length(s.effects), needs)?
             Routines(out ++ [Routine { about ≔ r.about, proves ≔ r.proves, clauses ≔ traces(clauses, false), body ≔ [x], needs ≔ needs, gaps ≔ [], promises ≔ some, traces ≔ traces(clauses, true) }])
@@ -426,7 +430,7 @@ fn bodyOf(c: Context, r: pairing.Routine, l: Locals, ty: names.Term): Step
 
 fn permissions(c: Context, xs: Seq[names.Term], d: pairing.Declared): Step
 ≔ seqs.firstOf(xs, x ↦
-    if operationIn(x) ≠ "" ∨ isJoint(x) ∨ isUnchosen(x) ∨ isNode(x, "variable") then none
+    if isOperation(x) ∨ isJoint(x) ∨ isUnchosen(x) ∨ isNode(x, "variable") then none
     else if let ty: names.Term ≔ bornIn(x) then (if isEntity(c, ty) then none else wrong(c, names.Effects, "fresh", d.at.at))
     else unsupported(c, "this limit of effects", d.at.at)
 ) or Next(begin())
@@ -442,7 +446,7 @@ fn grounded(c: Context, effects: Seq[names.Term], limit: Seq[names.Term], base: 
     }
     let bad: Bool ≔ borrowed > 1 ∨ seqs.any(limit, x ↦
         if isJoint(x) then borrowed > 0 ∨ ¬isGroup(c, effects, jointIn(x), base)
-        else operationIn(x) ≠ "" ∧ ¬isAllowed(x)
+        else isOperation(x) ∧ ¬isAllowed(x)
     )
     if bad then wrong(c, names.Effects, "tx", at) else Next(begin())
 }
@@ -474,14 +478,22 @@ fn bornIn(x: names.Term): names.Term or none
     }
 }
 
-fn operationIn(x: names.Term): Text
+fn operationIn(x: names.Term): Text or none
 {
     let xs: Seq[names.Term] ≔ shape.partsOf(x)
     match x {
-        names.Node(tag, _) ↦ if tag = "!" ∧ 1 ∈ indices(xs) then wordOf(xs[1]) else ""
-        _ ↦ ""
+        names.Node(tag, _) ↦ if tag = "!" ∧ 1 ∈ indices(xs) then wordOf(xs[1]) else none
+        _ ↦ none
     }
 }
+
+fn isOperation(x: names.Term): Bool
+{
+    if let _: Text ≔ operationIn(x) then true else false
+}
+
+fn operationsIn(xs: Seq[names.Term]): Seq[Text]
+≔ seqs.flat(xs, x ↦ if let w: Text ≔ operationIn(x) then [w] else [])
 
 fn entityIn(x: names.Term): ℕ
 {
@@ -583,14 +595,15 @@ fn needsFrom(limit: Seq[names.Term], given: Seq[ℕ], from: ℕ, at: source.Pos,
             let joint: Seq[names.Term] ≔ jointIn(x)
             let k: ℕ ≔ (if 0 ∈ indices(joint) then entityIn(joint[0]) else 0) + from
             if k ∉ indices(given) then out
-            else withNeed(out, Access { want ≔ Starts(given[k], seqs.map(joint, operationIn)), at ≔ at })
+            else withNeed(out, Access { want ≔ Starts(given[k], operationsIn(joint)), at ≔ at })
         else if let ty: names.Term ≔ bornIn(x) then withNeed(out, Access { want ≔ Bears(ty), at ≔ at })
         // アプリがまだ選んでいない上限は、選んだ後に調べる。
         else if isUnchosen(x) then out
         else
             let k: ℕ ≔ entityIn(x) + from
             if k ∉ indices(given) then out
-            else withNeed(out, Access { want ≔ Runs(given[k], operationIn(x)), at ≔ at })
+            else if let name: Text ≔ operationIn(x) then withNeed(out, Access { want ≔ Runs(given[k], name), at ≔ at })
+            else out
     )
 }
 
@@ -656,11 +669,11 @@ fn permitted(c: Context, limit: Seq[names.Term], own: ℕ, needs: Seq[Access]): 
 fn isPermitted(limit: Seq[names.Term], own: ℕ, x: Access): Bool
 {
     seqs.any(limit, y ↦ match x.want {
-        Runs(k, name) ↦ operationIn(y) = name ∧ entityIn(y) = k
+        Runs(k, name) ↦ (if let own: Text ≔ operationIn(y) then own = name else false) ∧ entityIn(y) = k
         Starts(k, all) ↦
             let ops: Seq[names.Term] ≔ jointIn(y)
             // 必要な操作のすべてを、一つの組が許すこと。二つの組は合わせない。
-            within(all, seqs.map(ops, operationIn)) ∧ seqs.all(ops, z ↦ entityIn(z) = k)
+            within(all, operationsIn(ops)) ∧ seqs.all(ops, z ↦ entityIn(z) = k)
         Bears(ty) ↦ if let z: names.Term ≔ bornIn(y) then names.same(z, ty) else false
         Follows(variable, k, ordered) ↦ y = variable ∧ ordered ∧ k = own
     })

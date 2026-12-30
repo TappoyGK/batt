@@ -102,7 +102,7 @@ fn soughtIn(whole: typing.Program, found: Seq[ℕ], aim: Aim): Sought
         let d: pairing.Declared ≔ r.about
         let args: Seq[names.Term] ≔ typesIn(r.within, aim.args) or []
         match reachable(nowhere(whole, d), [d.at] ++ conditioned(whole, d.at), 0) {
-            Places(all) ↦ match subsets(onlyOf(whole, d.at, args, all)) {
+            Places(all) ↦ match subsets(onlyOf(whole, d.at, args, all), []) {
                 Sound(p) ↦ Found(p, d.at, args)
                 Unsound(problem) ↦ Lost(problem)
             }

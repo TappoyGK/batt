@@ -3,10 +3,12 @@ use source
 use tree
 
 // 式を続ける改行を除いた字句。converting は fail { … } の右辺にいるかどうか。
+// declaring は、関数を宣言できる実装の本体の中にいるかどうか。契約と証明の手順の中では宣言できない。
 record Input {
     tokens: Seq[lexer.Token]
     end: lexer.Token
     converting: Bool
+    declaring: Bool
 }
 
 // 読めた部分とその次の字句の添字。失敗では、求めたものとその位置の字句。

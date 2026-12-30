@@ -197,9 +197,9 @@ fn ranged(a: span.Span): names.Term
 {
     match (a.low, a.high) {
         (span.At(m), span.At(n)) ↦
-            let width: Text ≔ widthOf(m, n)
-            if width = "" then names.Word("ℤ")
-            else names.Node("ranged", [names.Word(width), names.Word(inC(m)), names.Word(inC(n)), names.Node("∧", [compared("≥", m), compared("≤", n)])])
+            if let width: Text ≔ widthOf(m, n) then
+                names.Node("ranged", [names.Word(width), names.Word(inC(m)), names.Word(inC(n)), names.Node("∧", [compared("≥", m), compared("≤", n)])])
+            else names.Word("ℤ")
         (span.At(m), _) ↦ if m = 0 then names.Word("ℕ") else names.Word("ℤ")
         _ ↦ names.Word("ℤ")
     }
@@ -209,9 +209,9 @@ fn compared(op: Text, n: ℤ): names.Term
 ≔ names.Node(op, [names.Local(0), if n < 0 then names.Node("−", [names.Word(spelling.signed(−n))]) else names.Word(spelling.signed(n))])
 
 // 全区間が収まる、最初の C の型
-fn widthOf(m: ℤ, n: ℤ): Text
+fn widthOf(m: ℤ, n: ℤ): Text or none
 {
-    if m > n then ""
+    if m > n then none
     else if m ≥ 0 ∧ n ≤ 255 then "uint8"
     else if m ≥ 0 ∧ n ≤ 65535 then "uint16"
     else if m ≥ 0 ∧ n ≤ 4294967295 then "uint32"
@@ -219,7 +219,7 @@ fn widthOf(m: ℤ, n: ℤ): Text
     else if m ≥ −32768 ∧ n ≤ 32767 then "int16"
     else if m ≥ −2147483648 ∧ n ≤ 2147483647 then "int32"
     else if m ≥ −9223372036854775808 ∧ n ≤ 9223372036854775807 then "int64"
-    else ""
+    else none
 }
 
 // 内部の一語に収まらない数は、C の定数として書けないものがあるので、最小の数からの差で書く。

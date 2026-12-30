@@ -85,10 +85,14 @@ record Context {
     routine: Routine
     // 取引の本体なら、開始中の取引の束縛の番号
     session: Seq[ℕ]
+    // 呼び先の本体をその場で調べているなら、その実体の番号に当たる、この関数の実体の番号
+    owners: Seq[ℕ]
     // 失敗を fail { … } が受け取る位置か
     mended: Bool
     // 本体を調べている反復。完走した後の計算と、入力を決めて反例を確かめているか
     folding: Seq[Folding]
+    // 反復の一段の途中か。関数を終える枝の中でも真
+    turning: Bool
     goal: Seq[Goal]
     sampled: Bool
     // 取引の本体か、取引を借りる関数の中か。届いた失敗は、値を受け取る前に渡す。
@@ -99,6 +103,8 @@ record Context {
     awaited: Seq[names.Term]
     // 停止を調べている本体から読んだ計算項目の中か。その中の呼び出しも、本体の呼び出しに数える。
     counted: Bool
+    // 輪になる計算項目の定義の中か。その中で読む同じ種類の項目は、定義を開かない。
+    folded: Bool
     // by の根拠を使っている途中の呼び出し。同じ呼び出しへ戻る根拠は使えない。
     leaning: Set[names.Place]
     // 見えている、本体の中で宣言した関数

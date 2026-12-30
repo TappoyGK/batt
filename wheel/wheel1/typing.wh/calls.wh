@@ -178,7 +178,7 @@ fn builtIn(c: Context, at: source.Pos, name: Text, xs: Seq[typed.Expr], st: Stat
 // 作用を伴う呼び出し。関数か操作に、実体の仮引数の名前と値を渡す。
 fn performed(c: Context, at: source.Pos, f: tree.Tree, effects: Seq[tree.Tree], args: Seq[tree.Tree], l: Locals, st: State, want: Seq[names.Term], omit: Bool): Step
 {
-    if c.clause ∉ {"", "trace"} ∨ 0 ∉ indices(c.returned) then wrong(c, names.Effects, "!", at)
+    if c.clause ∉ {"body", "trace"} ∨ 0 ∉ indices(c.returned) then wrong(c, names.Effects, "!", at)
     else
         let Shape(g) ≔ resolved(c, scope.head(c.within, f, l.env))?
         let Entities(given, types) ≔ entities(c, effects, l, [], [])?
@@ -196,7 +196,8 @@ fn performed(c: Context, at: source.Pos, f: tree.Tree, effects: Seq[tree.Tree], 
                 let i: ℕ ≔ if 0 ∈ indices(xs) then localIn(xs[0]) else 0
                 if let k: ℕ ≔ scope.innerIn(g) then innerCalled(c, at, f, k, xs, true, given, types, args, l, st, want, omit)
                 else if i ∉ indices(l.shapes) ∨ 1 ∉ indices(xs) then wrong(c, names.Effects, "", at)
-                else operated(c, at, l.shapes[i], wordOf(xs[1]), [i] ++ given, types, args, l, st, omit)
+                else if let name: Text ≔ wordOf(xs[1]) then operated(c, at, l.shapes[i], name, [i] ++ given, types, args, l, st, omit)
+                else wrong(c, names.Effects, "", at)
             _ ↦ wrong(c, names.WrongKind, "", at)
         }
 }
@@ -347,7 +348,7 @@ fn placed(xs: Seq[names.Term], base: ℕ, out: Seq[names.Term]): Seq[names.Term]
 {
     seqs.reduce(xs, out, (out, x) ↦
         let k: ℕ ≔ entityIn(x)
-        out ++ [if operationIn(x) ≠ "" ∧ k ≥ base then names.Node("!", [names.Local(k − base), word(operationIn(x))]) else x]
+        out ++ [if let w: Text ≔ operationIn(x) then (if k ≥ base then names.Node("!", [names.Local(k − base), word(w)]) else x) else x]
     )
 }
 
@@ -398,7 +399,7 @@ fn isInput(t: names.Term): Bool
 
 fn unaliased(c: Context, t: names.Term): names.Term
 {
-    if moduleOf(t) = "" then t
+    if ¬isDeclared(t) then t
     else if let x: names.Term ≔ shape.definitionOf(c.linked.definitions, moduleOf(t), nameOf(t), "", scope.Alias, 0) then unaliased(c, x)
     else t
 }
@@ -527,11 +528,11 @@ fn localIn(t: names.Term): ℕ
     }
 }
 
-fn wordOf(t: names.Term): Text
+fn wordOf(t: names.Term): Text or none
 {
     match t {
         names.Word(w) ↦ w
-        _ ↦ ""
+        _ ↦ none
     }
 }
 
@@ -556,7 +557,7 @@ fn startedFrom(t: names.Term): names.Term
 
 fn isOffered(c: Context, t: names.Term, category: package.Category): Bool
 {
-    moduleOf(t) ≠ "" ∧ isEffectIn(c.within.whole.symbols, moduleOf(t), nameOf(t), category)
+    isDeclared(t) ∧ isEffectIn(c.within.whole.symbols, moduleOf(t), nameOf(t), category)
 }
 
 fn isEffectIn(all: Seq[package.Symbol], module: Text, name: Text, category: package.Category): Bool
@@ -665,7 +666,7 @@ fn requires(c: Context, t: names.Term, i: ℕ, seen: Seq[names.Term]): Bool
     if 0 ∉ indices(xs) then false
     else if isList(t, "Set") ∧ 1 ∈ indices(xs) then mentions(xs[1], i) ∨ anyRequires(c, xs, i, seen)
     else if isMap(t) then mentions(xs[0], i) ∨ anyRequires(c, xs, i, seen)
-    else if moduleOf(t) ≠ "" then
+    else if isDeclared(t) then
         // 宣言の中身では、型引数が i 番を使うかどうかだけを区別する。再帰先で型引数の綴りが伸び続けても、組は有限個になる。
         let args: Seq[names.Term] ≔ seqs.map(rest(xs, 1), x ↦ if mentions(x, i) then names.Generic(i) else word("ℤ"))
         let one: names.Term ≔ names.Node("apply", [xs[0]] ++ args)

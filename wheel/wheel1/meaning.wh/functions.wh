@@ -170,7 +170,7 @@ fn callValue(c: Context, x: typed.Expr, entities: Seq[ℕ], p: Path): Step
         // by の証明が示すのは、この位置の関数型の pre
         let given: typed.Expr ≔ x with { parts ≔ [x.parts[i] | i ∈ indices(x.parts) ∧ i > 0], evidence ≔ [] }
         let contract: Contract ≔ s.contract with { backing ≔ seqs.map(x.evidence, e ↦ Backing { call ≔ given, proves ≔ e }) }
-        let callee: Callee ≔ calleeOf(f, s with { contract ≔ contract }, entities)
+        let callee: Callee ≔ calleeOf(f, s with { contract ≔ contract }, ownersOf(c, entities))
         // 取引の中では、同じ引数でも取引の外とは違う出口になり得る。
         let joined: Bool ≔ c.within ∧ ¬c.plain ∧ ¬neverFails(contract.clauses)
         // 前提から止まって値を渡すと分かる呼び出しは、停止の判定で循環とみなさない。

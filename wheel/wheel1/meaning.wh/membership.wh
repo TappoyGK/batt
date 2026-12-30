@@ -114,7 +114,7 @@ fn extentOf(c: Context, t: names.Term, within: Seq[names.Term], p: Path): Step
         let fields: Seq[Text] ≔ fieldNames(c.definitions, t, [])
         let types: Seq[names.Term] ≔ [fieldType(c, t, fields[i]) | i ∈ indices(fields)]
         let cases: Seq[scope.Definition] ≔ seqs.keep(c.definitions, d ↦ d.meaning = scope.CaseOf ∧ d.module = moduleOf(t) ∧ d.name = nameOf(t))
-        if nameOf(t) = "" ∨ seqs.any(types, x ↦ depends(x)) then extent(Uncounted, p)
+        if ¬isDeclared(t) ∨ seqs.any(types, x ↦ depends(x)) then extent(Uncounted, p)
         else if 0 ∈ indices(fields) then everyRow(c, types, within ++ [t], facts.RecordOf(moduleOf(t), nameOf(t)), xs ↦ code.Fields(t, xs), t, p)
         else if 0 ∈ indices(cases) then extentOfCases(c, t, cases, within ++ [t], EachOf([]), p)
         else extent(Uncounted, p)

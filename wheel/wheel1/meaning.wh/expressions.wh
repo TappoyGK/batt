@@ -3,6 +3,7 @@ use facts
 use generic
 use grid
 use names
+use repetition
 use seqs
 use shape
 use source
@@ -74,7 +75,7 @@ fn evaluated(c: Context, x: typed.Expr, p: Path): Step
         typed.ChooseValue(pattern) ↦ pickValue(c, x, pattern, false, Pure, p)
         typed.Converts(_, _) ↦ leaves(c, "fail", x.at)
         typed.MatchOf(patterns) ↦ matchedValue(c, x, patterns, p)
-        typed.FoldOf(pattern) ↦ folded(c, x, pattern, Pure, p)
+        typed.Proceeds(_) ↦ proceeding(c, x, p)
         typed.TupleOf ↦ tupleWritten(c, x, p)
         typed.SetOf ↦ setWritten(c, x, p)
         typed.MapOf ↦ mapWritten(c, x, p)
@@ -149,7 +150,7 @@ fn constructed(c: Context, x: typed.Expr, module: Text, ty: Text, name: Text, p:
 fn fieldRead(c: Context, x: typed.Expr, name: Text, p: Path): Step
 {
     let One(y, q) ≔ eval(c, part(x, 0), p)?
-    field(c, x.ty, y, name, q)
+    field(c, x.ty, y, name, x.at, q)
 }
 
 fn belongsTo(c: Context, x: typed.Expr, w: Text, t: names.Term, p: Path): Step
@@ -180,7 +181,26 @@ fn matchedValue(c: Context, x: typed.Expr, patterns: Seq[typed.Pattern], p: Path
 {
     let One(y, q) ≔ eval(calm(c), part(x, 0), p)?
     let One(z, r) ≔ stored(c, y, q)?
-    restOf(c, x, Cases(z, patterns, 0), false, Pure, r)
+    let One(whole, s) ≔ restOf(c, x, Cases(z, patterns, 0), false, Pure, r)?
+    // 条件がまだ決まらなければ、分ける値のケースが分かった所で計算し直す。
+    if whole.ty ≠ names.Word("Bool") ∨ ¬c.plain ∨ whole.formula = facts.Always(true) then One(whole, s)
+    else One(whole, withSet(s, Described { value ≔ whole.value, kind ≔ "match", range ≔ z.value, item ≔ x.ty, exprs ≔ [x], inner ≔ c, loose ≔ false }))
+}
+
+// 値 v のケースが分かったので、v を分ける条件のうち、まだ決まっていなかったものを計算し直す。
+fn matchesLearnt(v: ℕ, p: Path): Path
+≔ seqs.reduce(p.sets, p, (q, d) ↦
+    if d.kind ≠ "match" ∨ ¬isSame(q, d.range, v) ∨ 0 ∉ indices(d.exprs) then q
+    else match eval(d.inner, d.exprs[0], q) {
+        One(y, r) ↦ knowing(quiet(q, r), facts.assume(r.known, facts.iff(facts.Is(d.value, true), y.formula)))
+        _ ↦ q
+    })
+
+// 直和型の値を、ケース how の部分に分ける。
+fn caseOpened(c: Context, x: Got, how: facts.How, types: Seq[names.Term], p: Path): Step
+{
+    let Many(xs, q) ≔ partsOf(c, x, how, types, p)?
+    if let _: Seq[ℕ] ≔ facts.partsOf(p.known, x.value, how) then Many(xs, q) else Many(xs, matchesLearnt(x.value, q))
 }
 
 fn tupleWritten(c: Context, x: typed.Expr, p: Path): Step
@@ -275,6 +295,10 @@ fn calledPlainly(c: Context, x: typed.Expr, target: names.Place, p: Path): Step
             let Next(r) ≔ noticing(c, x, k.routine.about, xs, q)?
             // 同じ経路で終わった同じ呼び出しは、その値を使う。
             if let v: ℕ ≔ facts.knownAs(r.known, facts.Called(target), valuesOf(xs)) then One(plainGot(x.ty, v, code.Truth(false)), r)
+            // 調べている呼び出しの輪に入らず、止まると分かっている関数は、値も計算する。
+            else if isEnding(c, target, ∅) then
+                let One(y, t) ≔ valueCalled(c with { counted ≔ false }, x, target, r)?
+                One(y, t with { sites ≔ r.sites })
             else assumed(c, x, k.routine, xs, r)
         else unsupported(c, "this call", x.at)
     else if isEnding(c, target, ∅) then valueCalled(c, x, target, p)
@@ -431,6 +455,11 @@ fn bodyExit(c: Context, ty: names.Term, xs: Seq[typed.Expr], i: ℕ, onward: Seq
                 let Opened(more, q) ≔ binding(c, xs[i], pattern, false, Pure, p)?
                 bodyExit(withLocals(c, more), ty, xs, i + 1, onward, q)
         typed.Declares(_) ↦ bodyExit(c, ty, xs, i + 1, onward, p)
+        typed.Repeats(w) ↦
+            if leavesFrom(c, [xs[i]]) then foldExit(c, ty, xs, i, w, onward, p)
+            else
+                let Entered(d, q) ≔ folded(c, xs, i, w, Pure, p)?
+                bodyExit(d, ty, xs, i + 1, onward, q)
         typed.ExitOf(way) ↦
             let next: Seq[After] ≔ if way = tree.Tail then onward else [Leaves(way = tree.Fail)]
             if 0 ∈ indices(xs[i].parts) then exitThrough(c, ty, xs[i].parts[0], next, p)
@@ -447,19 +476,31 @@ fn leavesFrom(c: Context, xs: Seq[typed.Expr]): Bool
     typed.Converts(_, _) ↦ true
     typed.LetOf(_, passes) ↦ passes ∨ leavesFrom(c, x.parts)
     typed.ExitOf(way) ↦ way ≠ tree.Tail ∨ leavesFrom(c, x.parts)
+    // 一段の途中で関数を終えるか
+    typed.Repeats(_) ↦ repetition.endsOf(part(x, 1)).leaves ∨ leavesFrom(c, x.parts)
     // ほかの式の部分は、値を直接使う位置にある。
-    typed.FoldOf(_) ↦ leavesFrom(c, x.parts)
     _ ↦ (isChoosing(x) ∨ x.kind = typed.BodyOf) ∧ leavesFrom(c, x.parts)
 }))
+
+fn isRound(onward: Seq[After]): Bool
+{
+    if 0 ∉ indices(onward) then false
+    else match onward[0] {
+        Repeats(_, _, _, _, _) ↦ true
+        _ ↦ false
+    }
+}
 
 // 式の出口を onward に渡す。
 fn exitThrough(c: Context, ty: names.Term, x: typed.Expr, onward: Seq[After], p: Path): Step
 {
-    if ¬leavesFrom(c, [x]) then
+    let ends: repetition.Ends ≔ if isRound(onward) then repetition.endsOf(x) else repetition.Ends { proceeds ≔ false, leaves ≔ false }
+    // 反復の一段の末尾で次の段へ進まない式は、関数の出口になる。
+    if ends.leaves ∧ ¬ends.proceeds then exitThrough(c, ty, x, seqs.tail(onward), p)
+    else if ¬leavesFrom(c, [x]) ∧ ¬ends.leaves then
         let One(y, q) ≔ eval(c, x, p)?
         arriveWith(c, ty, y, [], onward, x.at, q)
     else match x.kind {
-        typed.FoldOf(pattern) ↦ foldExit(c, ty, x, pattern, onward, p)
         typed.Choose ↦ exitThrough(c, part(x, 0).ty, part(x, 0), [Chooses(c, x)] ++ onward, p)
         typed.MatchOf(_) ↦ exitThrough(c, part(x, 0).ty, part(x, 0), [Chooses(c, x)] ++ onward, p)
         typed.ChooseValue(_) ↦ exitThrough(c, part(x, 0).ty, part(x, 0), [Chooses(c, x)] ++ onward, p)
@@ -630,9 +671,9 @@ fn bothExits(c: Context, ty: names.Term, here: facts.Formula, first: Step, secon
             if one.known.impossible then Called(b, two)
             else if two.known.impossible then Called(a, resumed(one, two))
             else
-                let Called(y, q) ≔ pickedExit(c, ty, code.Truth(true), a, one, b, two, left(p, one))?
-                // どちらの出口かも覚える。
                 let not: facts.Formula ≔ if here = facts.Always(true) then here else facts.negation(here)
+                let Called(y, q) ≔ pickedExit(c, ty, code.Truth(true), here, not, a, one, b, two, left(p, one))?
+                // どちらの出口かも覚える。
                 let choice: facts.Formula ≔ facts.either(facts.both(here, sameExit(y, a)), facts.both(not, sameExit(y, b)))
                 let start: facts.Facts ≔ facts.assume(y.absent.known, choice)
                 Called(y with { absent ≔ knowing(y.absent, start) }, knowing(q, facts.assume(q.known, choice)))
@@ -649,17 +690,20 @@ fn sameExit(y: Asked, a: Asked): facts.Formula
 fn isEnding(c: Context, target: names.Place, open: Set[names.Place]): Bool
 {
     fn areEnding(xs: Seq[typed.Expr], open: Set[names.Place]): Bool
-    ≔ seqs.all(xs, x ↦ isEndingHere(c, x.kind, open) ∧ areEnding(computing(c, x), open) ∧ areEnding(x.parts, open))
+    ≔ seqs.all(xs, x ↦ isEndingHere(c, x.kind, open) ∧ isComputed(computing(c, x), open) ∧ areEnding(x.parts, open))
+    // 項目どうしの輪が終わることは、宣言した位置で調べる。
+    fn isComputed(xs: Seq[typing.Derived], open: Set[names.Place]): Bool
+    ≔ seqs.all(xs, d ↦ (d.circles ∧ d.at ∈ open) ∨ areEnding([d.value], open ∪ {d.at}))
     if let r: typing.Routine ≔ implementationOf(c.whole, target) then
         r.about.module = c.routine.about.module ∧ r.about.at ∉ open ∧ areEnding(r.body, open ∪ {r.about.at})
     else false
 }
 
-// 計算で決まる項目を読む式なら、その項目を決める式
-fn computing(c: Context, x: typed.Expr): Seq[typed.Expr]
+// 計算で決まる項目を読む式なら、その項目
+fn computing(c: Context, x: typed.Expr): Seq[typing.Derived]
 {
     match x.kind {
-        typed.FieldOf(name) ↦ if let d: typing.Derived ≔ derivedAt(c.whole.derived, part(x, 0).ty, name) then [d.value] else []
+        typed.FieldOf(name) ↦ if let d: typing.Derived ≔ derivedAt(c.whole.derived, part(x, 0).ty, name) then [d] else []
         _ ↦ []
     }
 }

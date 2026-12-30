@@ -2,18 +2,15 @@
 fn least[T](
     u: Set[T],
     rule: fn(Set[u]): Set[u]
-        failed ⇔ false
 ): Set[u]
     pre ∀s ⊆ u. rule(s)↓
     pre ∀s, t ⊆ u. s ⊆ t ⇒ rule(s) ⊆ rule(t)
-    failed ⇔ false
     post rule(result) = result
     post ∀c ⊆ u. rule(c) ⊆ c ⇒ result ⊆ c
 
 proof leastStops[T](
     u: Set[T],
     rule: fn(Set[u]): Set[u]
-        failed ⇔ false
 )
     pre ∀s ⊆ u. rule(s)↓
     pre ∀s, t ⊆ u. s ⊆ t ⇒ rule(s) ⊆ rule(t)

@@ -5,7 +5,6 @@ use names
 use scope
 use seqs
 use shape
-use source
 use spelling
 use walk
 
@@ -27,7 +26,7 @@ fn spreadsIn(xs: Seq[code.Step]): Bool
 {
     seqs.any(xs, x ↦ match x {
         code.Spread(_, _, _, _, _) ↦ true
-        code.Fold(_, _, _, _, _, _, y) ↦ spreads(y)
+        code.Fold(_, _, _, _, _, _, _, y) ↦ spreads(y)
         _ ↦ false
     })
 }
@@ -37,6 +36,8 @@ record Placing {
     functions: Seq[code.Function]
     definitions: Seq[scope.Definition]
     function: ℕ
+    // 位置の分からない命令は、関数の位置で示す。
+    at: names.Place
     owned: Seq[ℕ]
     used: Seq[ℕ]
     notes: Seq[Note]
@@ -74,7 +75,7 @@ fn place(p: meaning.Program, xs: Seq[code.Function], i: ℕ, owned: Seq[ℕ]): P
 {
     let empty: code.Block ≔ code.Block { steps ≔ [], end ≔ code.Return(0) }
     placedBlock(Placing {
-        functions ≔ xs, definitions ≔ p.definitions, function ≔ i, owned ≔ owned, used ≔ [], notes ≔ []
+        functions ≔ xs, definitions ≔ p.definitions, function ≔ i, at ≔ if i ∈ indices(xs) then xs[i].at else walk.applied(), owned ≔ owned, used ≔ [], notes ≔ []
         block ≔ if i ∈ indices(xs) then xs[i].body else empty
     }, [], 0)
 }
@@ -102,6 +103,7 @@ fn repeats(b: code.Block): Bool
         code.Again(_, _) ↦ true
         code.Branch(_, yes, no) ↦ repeats(yes) ∨ repeats(no)
         code.Next(_) ↦ false
+        code.Stop(_) ↦ false
     }
 }
 
@@ -164,25 +166,24 @@ fn placedStep(x: Placing, past: Seq[code.Step], i: ℕ): Placing
     if i ∉ indices(b.steps) then x
     else match b.steps[i] {
         code.Spread(slot, a, _, op, r) ↦
-            let why: Text ≔ obstacle(x, a, [code.Tally(slot, r)], past ++ part(b.steps, 0, i), i)
-            let y: Placing ≔ if why = "" then withUsed(x, rootOf(x, a)) else x
-            let z: Placing ≔ withBlock(y, replacedAt(b, i, [code.Spread(slot, a, why = "", op, r)]))
-            spreadNoted(z, placeOf(b.steps, slot.id), slot.id, a, op, why)
-        code.Fold(slot, states, starts, ty, a, item, y) ↦
+            let way: Storage ≔ if let why: Text ≔ obstacle(x, a, [code.Tally(slot, r)], past ++ part(b.steps, 0, i), i) then Copies(why) else Overwrites
+            let y: Placing ≔ if way = Overwrites then withUsed(x, rootOf(x, a)) else x
+            let z: Placing ≔ withBlock(y, replacedAt(b, i, [code.Spread(slot, a, way = Overwrites, op, r)]))
+            spreadNoted(z, placeOf(b.steps, slot.id) or x.at, slot.id, a, op, way)
+        code.Fold(slot, states, starts, ty, a, item, way, y) ↦
             // 外の値は次の段でも読めるので、段の中で作った値だけを引き継ぐ。0 は、どの変数の番号でもない。
             let inner: Placing ≔ placedBlock(withBlock(x, y) with { owned ≔ if 0 ∈ indices(x.owned) then [0] else [] }, [], 0)
-            withBlock(inner with { owned ≔ x.owned }, replacedAt(b, i, [code.Fold(slot, states, starts, ty, a, item, inner.block)]))
+            withBlock(inner with { owned ≔ x.owned }, replacedAt(b, i, [code.Fold(slot, states, starts, ty, a, item, way, inner.block)]))
         code.Tally(slot, _) ↦
-            withNote(x, Code, placeOf(b.steps, slot.id), "\"plan " ++ mark(x, slot.id)
+            withNote(x, Code, placeOf(b.steps, slot.id) or x.at, "\"plan " ++ mark(x, slot.id)
                 ++ "\" in the C: one loop over the rows makes the table of sums; a key finds its entry by its hash")
         code.Call(slot, target, types, entities, xs) ↦
             if let f: code.Function ≔ algebra.functionAt(x.functions, target, types) then
                 if 0 ∉ indices(f.owned) then x
                 else
                     let wanted: Seq[ℕ] ≔ f.owned[0].params
-                    let why: Text ≔ obstacles(x, xs, wanted, past ++ part(b.steps, 0, i), i)
                     let name: Text ≔ f.name
-                    if why ≠ "" then withNote(x, Layout, target, "lends the arguments of this " ++ name ++ ", which copies: " ++ why)
+                    if let why: Text ≔ obstacles(x, xs, wanted, past ++ part(b.steps, 0, i), i) then withNote(x, Layout, target, "lends the arguments of this " ++ name ++ ", which copies: " ++ why)
                     else
                         let y: Placing ≔ usedFrom(x, xs, wanted)
                         withNote(withBlock(y, replacedAt(b, i, [code.Call(slot, target, types, entities, handed(xs, wanted))])), Layout, target,
@@ -192,11 +193,16 @@ fn placedStep(x: Placing, past: Seq[code.Step], i: ℕ): Placing
     }
 }
 
-fn spreadNoted(x: Placing, at: names.Place, id: ℕ, a: code.Value, op: Text, why: Text): Placing
+// 元の写像の領域に書くか、理由があって複製するか
+type Storage ≔ Overwrites | Copies(Text)
+
+fn spreadNoted(x: Placing, at: names.Place, id: ℕ, a: code.Value, op: Text, way: Storage): Placing
 {
     let map: Text ≔ algebra.shown(algebra.termOf(algebra.baseOf(x.definitions, [], []), algebra.Env { all ≔ [], next ≔ 0 }, a))
-    let y: Placing ≔ withNote(x, Layout, at, (if why = "" then "writes into the storage of " ++ map ++ ": this is its last use, and no other value holds it"
-        else "copies the map " ++ map ++ " once and writes into the copy: " ++ why))
+    let y: Placing ≔ withNote(x, Layout, at, match way {
+        Overwrites ↦ "writes into the storage of " ++ map ++ ": this is its last use, and no other value holds it"
+        Copies(why) ↦ "copies the map " ++ map ++ " once and writes into the copy: " ++ why
+    })
     let z: Placing ≔ withNote(y, Layout, at, "the entry of a row is found by its place when the keys count up by one, and else by the hash of its key; a number is in one word, or in as many limbs as it needs")
     withNote(z, Code, at, "\"plan " ++ mark(x, id) ++ "\" in the C: one loop over the rows, in order, reads and writes one value for each"
         ++ (if op = "∸" then "; the amount is compared with the value before the subtraction" else ""))
@@ -213,22 +219,19 @@ fn usedFrom(x: Placing, xs: Seq[code.Value], wanted: Seq[ℕ]): Placing
     )
 }
 
-fn obstacles(x: Placing, xs: Seq[code.Value], wanted: Seq[ℕ], past: Seq[code.Step], i: ℕ): Text
+fn obstacles(x: Placing, xs: Seq[code.Value], wanted: Seq[ℕ], past: Seq[code.Step], i: ℕ): Text or none
 ≔ seqs.firstOf(wanted, k ↦
     if k ∉ indices(xs) then "an argument is missing"
-    else
-        let others: code.Step ≔ code.Call(code.Slot { id ≔ 0, ty ≔ names.Word("ℤ") }, names.Place { file ≔ "", at ≔ source.start() }, [], [], without(xs, k, []))
-        let why: Text ≔ obstacle(x, xs[k], [others], past, i)
-        if why = "" then none else why
-) or ""
+    else obstacle(x, xs[k], seqs.map(without(xs, k, []), y ↦ code.Set(code.Slot { id ≔ 0, ty ≔ names.Word("ℤ") }, y)), past, i)
+)
 
 fn without(xs: Seq[code.Value], n: ℕ, out: Seq[code.Value]): Seq[code.Value]
 {
     out ++ [xs[i] | i ∈ indices(xs) ∧ i ≠ n]
 }
 
-// 値 a の写像を上書きできない理由。できれば空。same は同じ命令の中の、ほかの読み取り。
-fn obstacle(x: Placing, a: code.Value, same: Seq[code.Step], past: Seq[code.Step], i: ℕ): Text
+// 値 a の写像を上書きできない理由。できれば none。same は同じ命令の中の、ほかの読み取り。
+fn obstacle(x: Placing, a: code.Value, same: Seq[code.Step], past: Seq[code.Step], i: ℕ): Text or none
 {
     // 同じ変数の、別の格納した項目。引き継げる値は、入口で読んだ引数か、その部分か、新しく作った写像なので、
     // 中の写像どうしが領域を分け合うことはない。
@@ -250,7 +253,7 @@ fn obstacle(x: Placing, a: code.Value, same: Seq[code.Step], past: Seq[code.Step
         if usesAny(code.Block { steps ≔ same, end ≔ code.Again([], []) }, hidden, ids) then "the same step also reads " ++ name
         else if usesAny(tail, hidden, ids) then name ++ " is used later"
         else if ¬isIn(x.owned, root) ∧ ¬isFresh(past, root) then name ++ " may be held by the caller or by another value"
-        else ""
+        else none
 }
 
 fn usesAny(b: code.Block, hidden: Seq[code.Value], ids: Seq[ℕ]): Bool
@@ -304,9 +307,9 @@ fn separateFrom(all: Seq[scope.Definition], ty: names.Term, root: code.Value, la
 fn aliases(xs: Seq[code.Step], hidden: Seq[code.Value], out: Seq[ℕ]): Seq[ℕ]
 {
     seqs.reduce(xs, out, (out, x) ↦
-        let id: ℕ ≔ walk.definedBy(x)
-        let one: code.Block ≔ code.Block { steps ≔ [x], end ≔ code.Again([], []) }
-        if id ≠ 0 ∧ ¬isIn(out, id) ∧ ¬isNumber(x) ∧ usesAny(one, hidden, out) then out ++ [id]
+        if let id: ℕ ≔ walk.definedBy(x) then
+            let one: code.Block ≔ code.Block { steps ≔ [x], end ≔ code.Again([], []) }
+            if ¬isIn(out, id) ∧ ¬isNumber(x) ∧ usesAny(one, hidden, out) then out ++ [id] else out
         else out
     )
 }

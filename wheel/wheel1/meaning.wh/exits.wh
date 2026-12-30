@@ -137,6 +137,10 @@ fn branchOf(c: Context, xs: Seq[typed.Expr], whole: Bool, reach: Reach, p: Path)
             typed.Declares(ys) ↦
                 let Entered(d, q) ≔ declaring(c, ys, p)?
                 go(i + 1, d, q)
+            typed.Repeats(w) ↦
+                let goal: Seq[Goal] ≔ if 0 ∈ indices(c.goal) then [Goal { within ≔ c, lines ≔ xs, from ≔ i }] ++ c.goal else []
+                let Entered(d, q) ≔ folded(c with { goal ≔ goal }, xs, i, w, reach, p)?
+                go(i + 1, d with { goal ≔ c.goal }, q)
             typed.ExitOf(way) ↦
                 if way ≠ tree.Tail then if reach = Pure then leaves(c, wordOf(way), xs[i].at) else leaving(c, xs[i], way, p)
                 else if 0 ∈ indices(xs[i].parts) then resultOf(c, xs[i].parts[0], whole, reach, p)
@@ -267,24 +271,58 @@ fn partedFrom(c: Context, x: typed.Expr, d: Got, first: Step, one: Path, other: 
             }
         (One(a, _), One(b, two)) ↦
             let One(v, s) ≔ picked(c, x.ty, d.term, a, one, b, two, r)?
-            let states: Bool ≔ c.plain ∧ s.known.thorough
-            // 停止を調べるときは、枝ごとに大きさの変わり方が違う。
-            let ending: Bool ≔ c.routine.stopping ≠ ∅ ∧ ¬hasArrow(x.ty)
-            if ¬states ∧ ¬ending ∧ (¬c.static ∨ ¬isNumber(x.ty) ∨ ¬isBody(other)) then One(v, s)
-            else if states ∨ ending then
-                // 取引の状態の契約と停止の検査では、どの型でも、どちらの枝の値かを覚える。
-                let f: facts.Facts ≔ if ending ∧ isRow(x.ty) then length(length(length(s.known, a.value).facts, b.value).facts, v.value).facts else s.known
-                let yes: facts.Formula ≔ facts.both(facts.both(d.formula, sameAs(v, a)), facts.both(facts.undecided(r.known, one.known), filled(f, x.ty, a, one)))
-                let no: facts.Formula ≔ facts.both(facts.both(not, sameAs(v, b)), facts.both(facts.undecided(r.known, two.known), filled(f, x.ty, b, two)))
-                One(v, knowing(s, facts.assume(f, facts.either(yes, no))))
+            // 真偽値は、どちらの枝でも真と分かれば真。枝の中で分かったことは、合流した後には残らない。
+            if c.plain ∧ x.ty = names.Word("Bool") ∧ shows(one, a.formula) ∧ shows(two, b.formula) then truth(s, true, v.term)
+            // 取引の状態の契約と停止の検査では、match の枝も覚える。呼び出しの契約を仮定するときは、ケースが分かった所で枝を調べ直すので要らない。
+            else if ¬isBody(other) ∧ (c.routine.stopping = ∅ ∨ c.mode = Assuming) ∧ ¬(c.plain ∧ s.known.thorough) then One(v, s)
             else
-                // 証明の中では、どちらの枝の値かも覚える。
-                let yes: facts.Formula ≔ facts.both(d.formula, facts.Same(v.value, a.value, true, true))
-                let no: facts.Formula ≔ facts.both(not, facts.Same(v.value, b.value, true, true))
-                One(v, knowing(s, facts.assume(s.known, facts.either(yes, no))))
-        (Called(a, _), Called(b, two)) ↦ pickedExit(c, x.ty, d.term, a, one, b, two, r)
+                let Next(t) ≔ oneOfBranches(c, v, Side { given ≔ a, here ≔ d.formula, path ≔ one }, Side { given ≔ b, here ≔ not, path ≔ two }, r, s)?
+                One(v, t)
+        (Called(a, _), Called(b, two)) ↦ pickedExit(c, x.ty, d.term, d.formula, not, a, one, b, two, r)
         _ ↦ second
     }
+}
+
+// 合流する枝の値と、枝に進む条件、枝の終わりで分かっていること
+record Side {
+    given: Got
+    here: facts.Formula
+    path: Path
+}
+
+// 合流した値 v が、どちらの枝の値か。枝の中で分かったことも、その枝の値である間は成り立つ。from は、枝に分かれる前
+fn oneOfBranches(c: Context, v: Got, first: Side, second: Side, from: Path, p: Path): Step
+{
+    fn heldIn(x: Side, p: Path): Step
+    {
+        let Holds(own, q) ≔ typesHeld(c, x.given, x.path, p)?
+        let known: facts.Formula ≔ facts.both(facts.undecided(from.known, x.path.known), filled(q.known, v.ty, x.given, x.path))
+        Holds(facts.both(facts.both(x.here, facts.both(sameAs(v, x.given), own)), known), q)
+    }
+    if hasArrow(v.ty) then Next(p)
+    else
+        let f: facts.Facts ≔ if isRow(v.ty) then length(length(length(p.known, first.given.value).facts, second.given.value).facts, v.value).facts
+            else seqs.reduce(measured(first) ++ measured(second), p.known, (f, xs) ↦ length(f, xs).facts)
+        let Holds(yes, q) ≔ heldIn(first, knowing(p, f))?
+        let Holds(no, r) ≔ heldIn(second, q)?
+        Next(knowing(r, facts.assume(r.known, facts.either(yes, no))))
+}
+
+// その枝の値が列の長さなら、その列
+fn measured(x: Side): Seq[ℕ]
+≔ facts.partsOf(x.path.known, x.given.value, facts.LengthOf) or []
+
+// 枝の中で分かった部分型の条件。その枝の値である間だけ成り立つ。
+fn typesHeld(c: Context, x: Got, branch: Path, p: Path): Step
+{
+    let types: Seq[names.Term] ≔ seqs.keep(facts.classOf(branch.known, x.value).types, t ↦ if let _: names.Term ≔ baseOf(c, t) then true else false)
+    seqs.reduce(types, Holds(facts.Always(true), p), (out, t) ↦ match out {
+        Holds(y, q) ↦ match membership(c, x, t, q) {
+            Holds(z, r) ↦ Holds(facts.both(y, z), quiet(q, r))
+            _ ↦ out
+        }
+        _ ↦ out
+    })
 }
 
 fn sameAs(x: Got, y: Got): facts.Formula
@@ -301,16 +339,24 @@ fn isBody(x: Other): Bool
 }
 
 // 二つの枝の値の一方。first と second は枝を調べ終えた経路、r はその前の経路。
-// 枝の中で空でないと分かった列は、枝を出た後も空でない。
+// 枝の中で長さが決まった列はその長さのまま、空でないと分かった列は空でないまま、列の長さだと分かった数はその長さのまま、枝を出る。
 fn filled(f: facts.Facts, ty: names.Term, x: Got, branch: Path): facts.Formula
 {
-    if ¬isRow(ty) then facts.Always(true)
+    if ¬isRow(ty) then
+        if ty ≠ names.Word("ℤ") then facts.Always(true)
+        else seqs.reduce(facts.partsOf(branch.known, x.value, facts.LengthOf) or [], facts.Always(true), (out, xs) ↦
+            facts.both(out, facts.Same(x.value, length(f, xs).value, true, true))
+        )
     else
         let inner: facts.Valued ≔ length(branch.known, x.value)
+        let own: facts.Constant ≔ facts.classOf(inner.facts, inner.value).constant
         let zero: facts.Valued ≔ facts.constant(inner.facts, facts.integer(0))
-        if ¬facts.proves(zero.facts, facts.above(zero.facts, inner.value, zero.value)) then facts.Always(true)
+        let n: facts.Valued ≔ length(f, x.value)
+        if own ≠ facts.Unknown then
+            let size: facts.Valued ≔ facts.constant(n.facts, own)
+            facts.both(facts.atLeast(size.facts, n.value, size.value, 0), facts.atLeast(size.facts, size.value, n.value, 0))
+        else if ¬facts.proves(zero.facts, facts.above(zero.facts, inner.value, zero.value)) then facts.Always(true)
         else
-            let n: facts.Valued ≔ length(f, x.value)
             let bottom: facts.Valued ≔ facts.constant(n.facts, facts.integer(0))
             facts.above(bottom.facts, n.value, bottom.value)
 }
@@ -335,8 +381,9 @@ fn either(c: Context, ty: names.Term, a: ℕ, first: Path, b: ℕ, second: Path,
         let types: Seq[names.Term] ≔ if tuple then shape.partsOf(ty) else seqs.map(fields, x ↦ shapeOf(c, fieldType(c, ty, x)))
         let how: facts.How ≔ if tuple then facts.RecordOf("", "tuple") else facts.RecordOf(moduleOf(ty), nameOf(ty))
         // 組やレコードを両方の枝で作ったなら、項目ごとに合流する。
-        if let xs: Seq[ℕ] ≔ facts.partsOf(first.known, a, how) then
-            if let ys: Seq[ℕ] ≔ facts.partsOf(second.known, b, how) then
+        // 届かない道では、もう片方の項目がそのまま残る。
+        if let xs: Seq[ℕ] ≔ (if first.known.impossible then facts.partsOf(second.known, b, how) else facts.partsOf(first.known, a, how)) then
+            if let ys: Seq[ℕ] ≔ (if second.known.impossible then facts.partsOf(first.known, a, how) else facts.partsOf(second.known, b, how)) then
                 let news: Fresh ≔ eitherAll(c, types, xs, first, ys, second, Fresh { values ≔ [], known ≔ known })
                 let w: facts.Valued ≔ facts.build(news.known, how, news.values)
                 facts.Valued { value ≔ v.value, facts ≔ facts.unite(w.facts, v.value, w.value) }
@@ -391,7 +438,7 @@ fn withTypes(c: Context, f: facts.Facts, v: ℕ, xs: Seq[names.Term], other: ℕ
 }
 
 // 二つの枝の出口の一方
-fn pickedExit(c: Context, ty: names.Term, test: code.Value, a: Asked, first: Path, b: Asked, second: Path, r: Path): Step
+fn pickedExit(c: Context, ty: names.Term, test: code.Value, here: facts.Formula, not: facts.Formula, a: Asked, first: Path, b: Asked, second: Path, r: Path): Step
 {
     let s: Path ≔ numbered(left(r, second))
     let slot: code.Slot ≔ code.Slot { id ≔ s.numbers, ty ≔ names.Node("exit", [ty]) }
@@ -404,7 +451,10 @@ fn pickedExit(c: Context, ty: names.Term, test: code.Value, a: Asked, first: Pat
     let e: Exit ≔ Exit { id ≔ s.numbers, period ≔ ownPeriod(c), has ≔ has.value, fails ≔ fails.value, given ≔ plainGot(ty, v.value, code.ExitValue(s.numbers)), states ≔ [], terms ≔ [] }
     let t: Path ≔ marked(does(knowing(s, v.facts), code.Pick(slot, test, code.Side { steps ≔ first.steps, value ≔ code.ExitWhole(a.exit.id) },
         code.Side { steps ≔ second.steps, value ≔ code.ExitWhole(b.exit.id) })), s.reached, s.asked)
-    Called(asking(c, e, optional, a.never ∧ b.never, t), knowing(t, facts.unite(t.known, e.has, yes.value)))
+    // 値があるときは、どちらの枝の値かも覚える。
+    let Next(u) ≔ oneOfBranches(c, e.given, Side { given ≔ a.exit.given, here ≔ here, path ≔ first }, Side { given ≔ b.exit.given, here ≔ not, path ≔ second }, r,
+        knowing(t, facts.unite(t.known, e.has, yes.value)))?
+    Called(asking(c, e, optional, a.never ∧ b.never, t), u)
 }
 
 // 値がなくても失敗ではないこと

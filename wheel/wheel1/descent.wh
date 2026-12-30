@@ -8,7 +8,7 @@ impl fn reached(all: Seq[Call], xs: Set[names.Place]): Set[names.Place] {
 }
 
 impl proof reaches(all: Seq[Call], xs: Set[names.Place]) {
-    assert true
+    auto
 }
 
 impl fn isDescending(all: Seq[Call]): Bool {

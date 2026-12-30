@@ -126,7 +126,7 @@ fn innerRun(c: Context, x: typed.Nested, r: typing.Routine, inputs: Seq[Got], p1
         let params: Seq[code.Slot] ≔ slotsOf(afterReceivers(inputs, effects, []))
         let own: names.Place ≔ r.about.at
         let inner: Context ≔ c with {
-            file ≔ own.file, plain ≔ false, locals ≔ inputs, ended ≔ [], session ≔ [], within ≔ 0 ∈ indices(borrowed), mended ≔ false, folding ≔ [], goal ≔ []
+            file ≔ own.file, plain ≔ false, locals ≔ inputs, ended ≔ [], session ≔ [], owners ≔ [], within ≔ 0 ∈ indices(borrowed), mended ≔ false, folding ≔ [], turning ≔ false, goal ≔ []
             awaited ≔ [], counted ≔ false, mode ≔ Running
             routine ≔ Routine {
                 about ≔ r.about, own ≔ own, contract ≔ Contract { file ≔ own.file, clauses ≔ r.clauses, backing ≔ [], states ≔ valuesOf(p2.standing) }, inputs ≔ inputs

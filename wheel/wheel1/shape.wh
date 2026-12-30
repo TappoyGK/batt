@@ -262,7 +262,7 @@ fn derivedType(k: Known, x: names.Term, field: Text, seen: Seq[names.Term]): Sha
 fn isQuestion(x: names.Term): Bool
 {
     match x {
-        names.Node(tag, _) ↦ tag ∈ {"=", "≠", "<", "≤", ">", "≥", "∈", "∉", "⊆", "∧", "∨", "⇒", "⇔", "¬"}
+        names.Node(tag, _) ↦ tag ∈ {"=", "≠", "<", "≤", ">", "≥", "∈", "∉", "⊆", "∧", "∨", "⇒", "⇔", "¬", "∀", "∃"}
         _ ↦ false
     }
 }

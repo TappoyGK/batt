@@ -40,8 +40,11 @@ record Context {
     clears: Bool                   // 呼び出しの前に片付けてよい所か。ループの中では、作りかけの値があるので片付けない
     made: Bool                     // 今の命令より前に、ほかの呼び出しがあるか
     states: Seq[code.Slot]         // 囲む反復の状態
-    keeps: Text                    // 関数を出るときに残す値の型の key。空なら領域を返さない
+    keeps: Keeping                 // 関数を出るときの領域の扱い
 }
+
+// Frees は、key の型の値だけを残して領域を返すこと
+type Keeping ≔ Holds | Frees(Text)
 
 // ty は値の型。exit なら、その値を渡す出口
 record Held {
@@ -100,7 +103,7 @@ fn contextOf(l: layout.Layout, all: Seq[code.Function], sought: Seq[Goal]): Cont
 {
     Context {
         plan ≔ l, targets ≔ targetsFrom(all, []), params ≔ [], label ≔ "", hashed ≔ hashedFrom(l, l.kinds, ∅), sought ≔ sought
-        outside ≔ false, quick ≔ false, flat ≔ false, tested ≔ [], places ≔ [], near ≔ [], steady ≔ ∅, live ≔ [], later ≔ ∅, clears ≔ false, made ≔ false, states ≔ [], keeps ≔ ""
+        outside ≔ false, quick ≔ false, flat ≔ false, tested ≔ [], places ≔ [], near ≔ [], steady ≔ ∅, live ≔ [], later ≔ ∅, clears ≔ false, made ≔ false, states ≔ [], keeps ≔ Holds
     }
 }
 

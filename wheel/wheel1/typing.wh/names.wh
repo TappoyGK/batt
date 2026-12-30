@@ -15,7 +15,7 @@ record Context {
     generics: Seq[Bool]
     returned: Seq[names.Term]
     optional: Bool
-    clause: Text                    // 本体なら空。契約なら節、型の条件なら type
+    clause: Text                    // 本体なら body、契約なら節、型の条件なら type
     judged: Seq[names.Term]         // post に書いた匿名関数の中で、result の型
     judging: Text                   // 匿名関数を書いた契約の節の種類。その関数の出口を読める
     awaits: names.Term              // 調べる式を受け取る場所に宣言した型。分からなければ Untyped
@@ -136,7 +136,6 @@ fn start(x: tree.Tree, last: source.Pos): source.Pos
         tree.If(at, _, _, _) ↦ at
         tree.Match(at, _, _) ↦ at
         tree.Transaction(at, _, _, _) ↦ at
-        tree.Fold(at, _, _, _, _) ↦ at
         tree.List(at, _) ↦ at
         tree.Record(y, _) ↦ start(y, last)
         tree.Pair(y, _) ↦ start(y, last)
@@ -289,7 +288,7 @@ fn promise(c: Context, f: tree.Tree, clauses: Seq[tree.Tree], t: names.Term, l: 
         let xs: Seq[names.Term] ≔ shape.partsOf(whole)
         let local: Locals ≔ Locals { env ≔ env, shapes ≔ l.shapes ++ allOf(whole) }
         let inner: Context ≔ c with {
-            returned ≔ if 2 ∈ indices(xs) then [xs[2]] else [], optional ≔ 0 ∈ indices(s.returned) ∧ isOptional(s.returned[0]), clause ≔ "type", judged ≔ [], judging ≔ "", awaits ≔ names.Untyped
+            returned ≔ if 2 ∈ indices(xs) then [xs[2]] else [], optional ≔ 0 ∈ indices(s.returned) ∧ isOptional(s.returned[0]), clause ≔ "type", judged ≔ [], judging ≔ "body", awaits ≔ names.Untyped
             outcome ≔ if 0 ∈ indices(s.returned) then present(s.returned[0]) else names.Untyped
         }
         let Clauses(cs) ≔ clausesFrom(inner, scope.effective(clauses, place(c, f)), local, [])?

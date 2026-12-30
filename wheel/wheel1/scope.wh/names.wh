@@ -74,6 +74,17 @@ fn declare(s: Scope, xs: Seq[Text], seen: Seq[Text], e: Env): Found
 fn spellings(xs: Seq[tree.Tree]): Seq[Text]
 ≔ seqs.map(xs, x ↦ spelling(x))
 
+// 名前か、型や値の付いた名前か
+fn isWritten(x: tree.Tree): Bool
+{
+    match x {
+        tree.Leaf(_) ↦ true
+        tree.Typed(y, _) ↦ isWritten(y)
+        tree.Field(y, _) ↦ isWritten(y)
+        _ ↦ false
+    }
+}
+
 // 名前と、型や値の付いた名前の綴り
 fn spelling(x: tree.Tree): Text
 {
@@ -242,7 +253,6 @@ impl fn term(s: Scope, x: tree.Tree, e: Env, space: names.Space): Found {
         tree.If(_, c, yes, no) ↦ conditional(s, c, yes, no, e)
         tree.Match(_, y, arms) ↦ cases(s, "match", y, arms, e, false)
         tree.Transaction(_, x, name, y) ↦ transaction(s, x, name, y, e)
-        tree.Fold(_, states, name, range, y) ↦ folding(s, states, name, range, y, e)
         tree.Active(y) ↦ node(s, "active", [y], e, names.TypeName)
         tree.Created(y) ↦ values(s, "created", [y], e)
         tree.Fresh(y) ↦ node(s, "fresh", [y], e, names.TypeName)

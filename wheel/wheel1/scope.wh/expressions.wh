@@ -41,7 +41,7 @@ fn qualifier(s: Scope, x: tree.Tree, e: Env): Found
                 let Scoped(first, local) ≔ qualifier(s, a, e)?
                 let One(rest) ≔ value(s, b, local)?
                 Scoped(names.Node("∧", [first, rest]), local)
-            else if op.spelling = "∈" ∧ spelling(a) ≠ "" then
+            else if op.spelling = "∈" ∧ isWritten(a) then
                 let One(range) ≔ value(s, b, e)?
                 Scoped(names.Node("∈", [range]), bind(e, spelling(a), names.Local(e.next), []))
             else wrong(s, names.Binder, op)
@@ -127,41 +127,6 @@ fn position(s: Scope, index: tree.Tree, e: Env): Found
     else
         let One(i) ≔ value(s, index, e)?
         Scoped(i, e)
-}
-
-// 反復。初期値と列は外側の名前だけを使い、状態と添字は本体だけで見える。
-fn folding(s: Scope, states: Seq[tree.Tree], name: tree.Tree, range: tree.Tree, y: tree.Tree, e: Env): Found
-{
-    let Many(starts) ≔ initials(s, states, e, [])?
-    let One(r) ≔ value(s, range, e)?
-    let own: Seq[Text] ≔ seqs.keep(seqs.map(states, x ↦ stateName(x)), x ↦ x ≠ "_")
-    let Opened(local) ≔ declare(s, own ++ [spelling(name)], [], e)?
-    let One(b) ≔ value(s, y, local)?
-    One(names.Node("fold", [names.Count(length(own)), r, b] ++ starts))
-}
-
-fn stateName(x: tree.Tree): Text
-{
-    match x {
-        tree.Let(_, p, _, _) ↦ spelling(p)
-        _ ↦ "_"
-    }
-}
-
-fn initials(s: Scope, states: Seq[tree.Tree], e: Env, out: Seq[names.Term]): Found
-{
-    fn go(i: ℕ, out: Seq[names.Term]): Found
-    {
-        if i ∉ indices(states) then Many(out)
-        else match states[i] {
-            tree.Let(_, tree.Typed(_, ty), y, _) ↦
-                let One(t) ≔ annotation(s, ty, e)?
-                let One(z) ≔ value(s, y, e)?
-                go(i + 1, out ++ [t, z])
-            _ ↦ vague(s, names.WrongKind, "fold")
-        }
-    }
-    go(0, out)
 }
 
 // 枝とパターン

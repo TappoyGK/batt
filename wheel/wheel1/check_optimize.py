@@ -114,6 +114,44 @@ TURNS = f"""fn turns(seen: Seq[World], w: World, hits: Set[Bullet], target: hits
         turns(seen ++ [v], v, hits, target, power, n − 1)
 }}
 """
+# 列を順に読み、途中で終わることがある計算。終わった段の状態と、読み終えたときの状態で、違う式を返す。
+STAIRS = """fn stairs(x: ℕ, n: ℕ): ℕ
+    failed ⇔ false
+{
+    fn go(i: ℕ, s: ℕ, t: ℕ): ℕ
+    {
+        if i ∉ indices([1, 0, 2, 3]) then s + t
+        else if [1, 0, 2, 3][i] > x then s × 10 + t
+        else if [1, 0, 2, 3][i] = n then i
+        else go(i + 1, s + i, t + n)
+    }
+    go(0, 0, n)
+}
+fn within(x: ℕ, n: ℕ): Bool
+    failed ⇔ false
+{
+    fn go(i: ℕ): Bool
+    {
+        if i ∉ indices([1, 0, 2]) then false
+        else if [1, 0, 2][i] + n = x then true
+        else go(i + 1)
+    }
+    go(0)
+}
+"""
+
+
+def stairs(x, n):
+    s, t = 0, n
+    for i, e in enumerate([1, 0, 2, 3]):
+        if e > x:
+            return s * 10 + t
+        if e == n:
+            return i
+        s, t = s + i, t + n
+    return s + t
+
+
 CASES = {
     "plain": (W, hp(SUM), ROW, 0, each(floor)),
     "swapped": (W, hp(SUM.replace("target[b] = p", "p = target[b]")), ROW, 0, each(floor)),
@@ -127,6 +165,12 @@ CASES = {
     "picked": (W, hp(SUM.replace("power[b]", "(if power[b] > n then 1 else power[b])")), ROW, 0, capped),
     "strong": (W, "w with { hp[p ∈ { target[b] | b ∈ hits ∧ power[b] > n }] ≔ max(0, w.hp[p] − "
                   "∑(b ∈ hits | target[b] = p ∧ power[b] > n) power[b]) }", ROW, 0, strong),
+    "early": (W, hp(SUM.replace("power[b]", "stairs(power[b], n)")), ROW, 0, lambda h, hits, n: each(floor)(h, [(q, stairs(x, n)) for q, x in hits], n)),
+    "earlySums": (W, hp(SUM.replace("power[b]", "stairs(power[b], n)"), "max(1, w.hp[p] − {})"), SUMS, 1,
+                  lambda h, hits, n: each(lambda h, s, n: max(1, h - s))(h, [(q, stairs(x, n)) for q, x in hits], n)),
+    "earlyTest": (W, "w with { hp[p ∈ { target[b] | b ∈ hits ∧ within(power[b], n) }] ≔ max(0, w.hp[p] − "
+                     "∑(b ∈ hits | target[b] = p ∧ within(power[b], n)) power[b]) }", ROW, 0,
+                  lambda h, hits, n: each(floor)(h, [(q, x) for q, x in hits if x - n in (0, 1, 2)], n)),
     # 根拠のない変形はしない。
     "others": (W, hp(SUM.replace("= p", "≠ p")), SEARCH, 1, others),
     "unequalRows": (W, hp(SUM.replace("= p", "= p ∧ power[b] > n")), SEARCH, 1, strong),
@@ -266,7 +310,7 @@ def package(more, cases):
     for name, (returns, value, *_) in cases.items():
         add(name, HEAD, returns, value)
     if cases:
-        body.append(TURNS)
+        body.append(TURNS + STAIRS)
         for name, (params, returns, value) in PAIRS.items():
             add(name, params, returns, value)
         add("signed", HEAD.replace("power: hits → ℕ", "power: hits → ℤ"), W, hp(SUM))

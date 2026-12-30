@@ -162,9 +162,163 @@ fn stepped(b: Base, env: Env, x: code.Step, depth: ℕ): Env or none
             bound(env, slot.id, t)
         code.Make(slot, a, given) ↦
             if a = code.Truth(false) ∧ 0 ∈ indices(given) then bound(env, slot.id, termOf(b, env, given[0])) else none
+        code.Fold(slot, _, _, _, _, _, _, _) ↦
+            // 途中で関数を終える反復は、関数の本体の側で式にする。
+            let whole: Passed ≔ passed(b, env, x, code.Block { steps ≔ [], end ≔ code.Return(slot.id) }, slot.ty, depth)?
+            if leaves(whole.fold.step) then none else bound(atNext(env, whole.next), slot.id, Fold(whole.fold))
         code.Here(_, _) ↦ env
         _ ↦ none
     }
+}
+
+// 反復と、その後の番号
+record Passed {
+    fold: Folding
+    next: ℕ
+}
+
+// 行き先と、その後の番号
+record Moved {
+    move: Move
+    next: ℕ
+}
+
+// 反復 x と、その後に続く rest。ty は rest が渡す値の型
+fn passed(b: Base, env: Env, x: code.Step, rest: code.Block, ty: names.Term, depth: ℕ): Passed or none
+{
+    match x {
+        code.Fold(slot, states, starts, over, a, item, way, y) ↦
+            let count: ℕ ≔ ∑(i ∈ indices(states)) 1
+            let own: code.Slot ≔ code.Slot { id ≔ env.next, ty ≔ item.ty }
+            let held: Seq[code.Slot] ≔ [code.Slot { id ≔ env.next + 1 + i, ty ≔ states[i].ty } | i ∈ indices(states)]
+            let start: Env ≔ given(states, seqs.map(held, s ↦ Item(s.id)), bound(atNext(env, env.next + 1 + count), item.id, Item(own.id)))
+            let step: Moved ≔ moved(b, start, y, ty, depth)?
+            let last: Env ≔ bound(atNext(env, step.next), slot.id, packed(slot.ty, held))
+            let finish: Moved ≔ moved(b, last, rest, ty, depth)?
+            Passed {
+                fold ≔ Folding {
+                    ty ≔ ty, over ≔ over, range ≔ termOf(b, env, a), start ≔ termOf(b, env, way.start), pace ≔ way.pace
+                    item ≔ own, states ≔ held, starts ≔ termsOf(b, env, starts), step ≔ step.move, finish ≔ finish.move
+                }
+                next ≔ finish.next
+            }
+        _ ↦ none
+    }
+}
+
+// 反復の結果。最後の状態で、二つ以上なら組
+fn packed(ty: names.Term, states: Seq[code.Slot]): Term
+{
+    let xs: Seq[Term] ≔ seqs.map(states, s ↦ Item(s.id))
+    if 1 ∈ indices(xs) then Made(code.Fields(ty, seqs.map(states, s ↦ code.Truth(false))), xs) else at(xs, 0)
+}
+
+fn moved(b: Base, env: Env, x: code.Block, ty: names.Term, depth: ℕ): Moved or none
+{
+    match x.end {
+        code.Next(xs) ↦
+            let y: Env ≔ steppedFrom(b, env, x.steps, depth)?
+            Moved { move ≔ Onward(termsOf(b, y, xs)), next ≔ y.next }
+        code.Branch(c, yes, no) ↦
+            let y: Env ≔ steppedFrom(b, env, x.steps, depth)?
+            let p: Moved ≔ moved(b, y, yes, ty, depth)?
+            let q: Moved ≔ moved(b, atNext(y, p.next), no, ty, depth)?
+            Moved { move ≔ forked(termOf(b, y, c), p.move, q.move), next ≔ q.next }
+        code.Return(n) ↦
+            if let y: Env ≔ steppedFrom(b, env, x.steps, depth) then
+                if let t: Term ≔ known(y, n) then Moved { move ≔ Ends(Gives(t)), next ≔ y.next } else none
+            else
+                // 出口を決める命令は、値として読まずに終わり方にする。
+                let k: ℕ ≔ seqs.position(x.steps, s ↦ if let id: ℕ ≔ walk.definedBy(s) then id = n else false)?
+                let y: Env ≔ steppedFrom(b, env, [x.steps[i] | i ∈ indices(x.steps) ∧ i < k], depth)?
+                if k ∉ indices(x.steps) ∨ ¬seqs.all([x.steps[i] | i ∈ indices(x.steps) ∧ i > k], s ↦ isPlace(s)) then none
+                else
+                    let end: Outcome ≔ outcomeOf(b, y, x.steps[k])?
+                    Moved { move ≔ Ends(end), next ≔ y.next }
+        code.Stop(_) ↦ none
+        code.Again(_, _) ↦ none
+    }
+}
+
+fn isPlace(x: code.Step): Bool
+{
+    match x {
+        code.Here(_, _) ↦ true
+        _ ↦ false
+    }
+}
+
+fn forked(c: Term, yes: Move, no: Move): Move
+{
+    if c = truth(true) ∨ yes = no then yes
+    else if c = truth(false) then no
+    else Fork(c, yes, no)
+}
+
+// 出口を決める命令の終わり方
+fn outcomeOf(b: Base, env: Env, x: code.Step): Outcome or none
+{
+    match x {
+        code.Make(_, a, xs) ↦
+            if a = code.Truth(true) then if 0 ∈ indices(xs) then Breaks(termOf(b, env, xs[0])) else BreaksEmpty
+            else if a = code.Truth(false) then if 0 ∈ indices(xs) then Gives(termOf(b, env, xs[0])) else Lacks
+            else none
+        code.Call(_, target, _, entities, xs) ↦ if 0 ∈ indices(entities) then none else Passes(target, termsOf(b, env, xs))
+        _ ↦ none
+    }
+}
+
+impl fn leaves(x: Move): Bool {
+    match x {
+        Onward(_) ↦ false
+        Ends(_) ↦ true
+        Fork(_, yes, no) ↦ leaves(yes) ∨ leaves(no)
+    }
+}
+
+// どの行き先も、次の状態か一つの値か
+fn isValued(x: Move): Bool
+{
+    match x {
+        Onward(_) ↦ true
+        Ends(Gives(_)) ↦ true
+        Ends(_) ↦ false
+        Fork(_, yes, no) ↦ isValued(yes) ∧ isValued(no)
+    }
+}
+
+impl fn valueOf(ty: names.Term, x: Move): Term or none {
+    match x {
+        Ends(Gives(t)) ↦ t
+        Fork(c, yes, no) ↦
+            let a: Term ≔ valueOf(ty, yes)?
+            let b: Term ≔ valueOf(ty, no)?
+            chosen(ty, c, a, b)
+        _ ↦ none
+    }
+}
+
+// 前後を式に戻せる、最初の反復
+fn passIn(b: Base, env: Env, x: code.Block, ty: names.Term, depth: ℕ): Passed or none
+{
+    seqs.firstOf([i | i ∈ indices(x.steps) ∧ isPass(x.steps[i])], k ↦
+        let y: Env ≔ steppedFrom(b, env, [x.steps[i] | i ∈ indices(x.steps) ∧ i < k], depth)?
+        if k ∉ indices(x.steps) then none
+        else passed(b, y, x.steps[k], x with { steps ≔ [x.steps[i] | i ∈ indices(x.steps) ∧ i > k] }, ty, depth)
+    )
+}
+
+fn isPass(x: code.Step): Bool
+{
+    match x {
+        code.Fold(_, _, _, _, _, _, _, _) ↦ true
+        _ ↦ false
+    }
+}
+
+impl fn passOf(b: Base, f: code.Function): Folding or none {
+    let x: Passed ≔ passIn(b, Env { all ≔ [], next ≔ 0 }, f.body, f.returns, 0)?
+    x.fold
 }
 
 fn called(b: Base, env: Env, id: ℕ, f: code.Function, xs: Seq[Term], depth: ℕ): Env or none
@@ -190,13 +344,22 @@ record Ended {
 
 fn ended(b: Base, env: Env, x: code.Block, ty: names.Term, depth: ℕ): Ended or none
 {
-    let y: Env ≔ steppedFrom(b, env, x.steps, depth)?
+    if let y: Env ≔ steppedFrom(b, env, x.steps, depth) then endedAfter(b, y, x, ty, depth)
+    else
+        let p: Passed ≔ passIn(b, env, x, ty, depth)?
+        if isValued(p.fold.step) ∧ isValued(p.fold.finish) then Ended { term ≔ Fold(p.fold), next ≔ p.next } else none
+}
+
+// y は x の命令の後
+fn endedAfter(b: Base, y: Env, x: code.Block, ty: names.Term, depth: ℕ): Ended or none
+{
     match x.end {
         code.Return(n) ↦
             let t: Term ≔ known(y, n)?
             Ended { term ≔ t, next ≔ y.next }
         code.Again(_, _) ↦ none
         code.Next(_) ↦ none
+        code.Stop(_) ↦ none
         code.Branch(c, yes, no) ↦
             let p: Ended ≔ ended(b, y, yes, ty, depth)?
             let q: Ended ≔ ended(b, atNext(y, p.next), no, ty, depth)?
@@ -250,7 +413,7 @@ fn comparisonOf(c: Term): Comparison or none
 {
     match c {
         Made(x, xs) ↦
-            let w: Text ≔ operatorOf(x)
+            let w: Text ≔ operatorOf(x)?
             if w ∈ {"≥", ">"} then Comparison { more ≔ at(xs, 0), less ≔ at(xs, 1) }
             else if w ∈ {"≤", "<"} then Comparison { more ≔ at(xs, 1), less ≔ at(xs, 0) }
             else none
@@ -258,12 +421,18 @@ fn comparisonOf(c: Term): Comparison or none
     }
 }
 
-fn operatorOf(x: code.Value): Text
+// ℤ の演算か比較の記号
+fn operatorOf(x: code.Value): Text or none
 {
     match x {
-        code.Operation(w, ty, _, _) ↦ if ty = names.Word("ℤ") then w else ""
-        _ ↦ ""
+        code.Operation(w, ty, _, _) ↦ if ty = names.Word("ℤ") then w else none
+        _ ↦ none
     }
+}
+
+fn isOperator(x: code.Value, words: Set[Text]): Bool
+{
+    if let w: Text ≔ operatorOf(x) then w ∈ words else false
 }
 
 fn zero(): Term
@@ -283,6 +452,8 @@ fn givenBy(ty: names.Term): names.Term
 fn chosen(ty: names.Term, c: Term, yes: Term, no: Term): Term
 {
     if alike(yes, no) then yes
+    // 右側に命令が要る ∧ は、枝に分けて計算している。
+    else if no = truth(false) ∧ ty = names.Word("Bool") then conjunction(code.Operation("∧", ty, code.Truth(false), code.Truth(false)), c, yes)
     else if let x: Comparison ≔ comparisonOf(c) then
         // 0 ≥ h − s なら 0、そうでなければ h − s
         if yes = zero() ∧ x.more = zero() ∧ alike(x.less, no) then monus(ty, c, yes, no)
@@ -297,7 +468,7 @@ fn chosen(ty: names.Term, c: Term, yes: Term, no: Term): Term
 fn isDifference(t: Term, a: Term, b: Term): Bool
 {
     match t {
-        Made(x, xs) ↦ operatorOf(x) = "−" ∧ alike(at(xs, 0), a) ∧ alike(at(xs, 1), b)
+        Made(x, xs) ↦ isOperator(x, {"−"}) ∧ alike(at(xs, 0), a) ∧ alike(at(xs, 1), b)
         _ ↦ false
     }
 }
@@ -306,7 +477,7 @@ fn monus(ty: names.Term, c: Term, yes: Term, no: Term): Term
 {
     match if yes = zero() then no else yes {
         Made(x, xs) ↦
-            if operatorOf(x) = "−" then Made(code.Operation("∸", names.Word("ℤ"), code.Truth(false), code.Truth(false)), xs)
+            if isOperator(x, {"−"}) then Made(code.Operation("∸", names.Word("ℤ"), code.Truth(false), code.Truth(false)), xs)
             else Choose(ty, c, yes, no)
         _ ↦ Choose(ty, c, yes, no)
     }
@@ -337,10 +508,45 @@ impl fn isNatural(b: Base, t: Term): Bool {
         Item(_) ↦ false
         Choose(_, c, yes, no) ↦ (isNatural(b, yes) ∨ isTested(c, yes)) ∧ (isNatural(b, no) ∨ isTestedNot(c, no))
         Each(g) ↦ g.kind ∈ {"∑", "∏"} ∧ isNatural(b, at(g.values, 0))
+        Fold(x) ↦ isNaturalPass(b, x)
         Made(code.ValueAt(_, _, _), xs) ↦ areNatural(at(xs, 0))
         Made(x, xs) ↦
-            let w: Text ≔ operatorOf(x)
-            w = "∸" ∨ (w ∈ {"+", "×"} ∧ isNatural(b, at(xs, 0)) ∧ isNatural(b, at(xs, 1)))
+            isOperator(x, {"∸"}) ∨ (isOperator(x, {"+", "×"}) ∧ isNatural(b, at(xs, 0)) ∧ isNatural(b, at(xs, 1)))
+    }
+}
+
+// 初めが 0 以上で、どの段でも 0 以上のまま進む状態を使って、どの終わりの値も 0 以上と示せるか
+fn isNaturalPass(b: Base, x: Folding): Bool
+{
+    // 添字と、held の番号の状態が 0 以上と分かっている一段の中
+    fn within(held: Seq[ℕ]): Base
+    ≔ b with { natural ≔ b.natural ++ [Item(x.item.id)] ++ [Item(x.states[i].id) | i ∈ indices(x.states) ∧ i ∈ { held[k] | k ∈ indices(held) }] }
+    fn kept(held: Seq[ℕ]): Seq[ℕ]
+    {
+        let rest: Seq[ℕ] ≔ seqs.keep(held, i ↦ seqs.all(onwards(x.step), xs ↦ isNatural(within(held), at(xs, i))))
+        if rest = held then held else kept(rest)
+    }
+    let held: Seq[ℕ] ≔ kept([i | i ∈ indices(x.states) ∧ isNatural(b, at(x.starts, i))])
+    isValued(x.step) ∧ isValued(x.finish) ∧ seqs.all(givens(x.step) ++ givens(x.finish), t ↦ isNatural(within(held), t))
+}
+
+// 一段の後の状態の、すべての組
+fn onwards(x: Move): Seq[Seq[Term]]
+{
+    match x {
+        Onward(xs) ↦ [xs]
+        Ends(_) ↦ []
+        Fork(_, yes, no) ↦ onwards(yes) ++ onwards(no)
+    }
+}
+
+// 値を渡す終わりの、すべての値
+fn givens(x: Move): Seq[Term]
+{
+    match x {
+        Ends(Gives(t)) ↦ [t]
+        Fork(_, yes, no) ↦ givens(yes) ++ givens(no)
+        _ ↦ []
     }
 }
 
@@ -364,7 +570,62 @@ impl fn alike(a: Term, b: Term): Bool {
             g.kind = h.kind ∧ g.ty = h.ty ∧ g.out = h.out ∧ g.item.ty = h.item.ty ∧ alike(g.range, h.range)
                 ∧ alike(g.test, swapped(h.test, Item(h.item.id), Item(g.item.id)))
                 ∧ allAlike(g.values, swappedAll(h.values, Item(h.item.id), Item(g.item.id)))
+        (Fold(x), Fold(y)) ↦
+            let own: Seq[ℕ] ≔ boundIn(x)
+            let others: Seq[ℕ] ≔ boundIn(y)
+            x.ty = y.ty ∧ x.over = y.over ∧ x.pace = y.pace ∧ x.item.ty = y.item.ty ∧ indices(own) = indices(others)
+                ∧ alike(x.range, y.range) ∧ alike(x.start, y.start) ∧ allAlike(x.starts, y.starts)
+                ∧ allAlike(termsIn(x.step), seqs.map(termsIn(y.step), t ↦ renumbered(t, others, own)))
+                ∧ allAlike(termsIn(x.finish), seqs.map(termsIn(y.finish), t ↦ renumbered(t, others, own)))
+                ∧ sameShape(x.step, y.step) ∧ sameShape(x.finish, y.finish)
         _ ↦ false
+    }
+}
+
+// 一段の中だけで見える番号
+fn boundIn(x: Folding): Seq[ℕ]
+≔ [x.item.id] ++ seqs.map(x.states, s ↦ s.id)
+
+fn renumbered(t: Term, old: Seq[ℕ], new: Seq[ℕ]): Term
+≔ seqs.reduceAt(old, t, (t, i, n) ↦ if i ∈ indices(new) then swapped(t, Item(n), Item(new[i])) else t)
+
+// 行き先の中の式。条件、真の側、偽の側の順
+fn termsIn(x: Move): Seq[Term]
+{
+    match x {
+        Onward(xs) ↦ xs
+        Ends(Gives(t)) ↦ [t]
+        Ends(Breaks(t)) ↦ [t]
+        Ends(Passes(_, xs)) ↦ xs
+        Ends(Lacks) ↦ []
+        Ends(BreaksEmpty) ↦ []
+        Fork(c, yes, no) ↦ [c] ++ termsIn(yes) ++ termsIn(no)
+    }
+}
+
+// 中の式のほかは同じか
+fn sameShape(a: Move, b: Move): Bool
+{
+    match (a, b) {
+        (Onward(xs), Onward(ys)) ↦ indices(xs) = indices(ys)
+        (Fork(_, p, q), Fork(_, r, s)) ↦ sameShape(p, r) ∧ sameShape(q, s)
+        (Ends(Gives(_)), Ends(Gives(_))) ↦ true
+        (Ends(Breaks(_)), Ends(Breaks(_))) ↦ true
+        (Ends(Passes(f, _)), Ends(Passes(g, _))) ↦ f = g
+        _ ↦ a = b
+    }
+}
+
+fn swappedMove(x: Move, old: Term, new: Term): Move
+{
+    match x {
+        Onward(xs) ↦ Onward(swappedAll(xs, old, new))
+        Ends(Gives(t)) ↦ Ends(Gives(swapped(t, old, new)))
+        Ends(Breaks(t)) ↦ Ends(Breaks(swapped(t, old, new)))
+        Ends(Passes(f, xs)) ↦ Ends(Passes(f, swappedAll(xs, old, new)))
+        Ends(Lacks) ↦ x
+        Ends(BreaksEmpty) ↦ x
+        Fork(c, yes, no) ↦ Fork(swapped(c, old, new), swappedMove(yes, old, new), swappedMove(no, old, new))
     }
 }
 
@@ -379,6 +640,10 @@ impl fn swapped(t: Term, old: Term, new: Term): Term {
         Made(x, xs) ↦ Made(x, swappedAll(xs, old, new))
         Choose(ty, c, yes, no) ↦ Choose(ty, swapped(c, old, new), swapped(yes, old, new), swapped(no, old, new))
         Each(g) ↦ Each(g with { range ≔ swapped(g.range, old, new), test ≔ swapped(g.test, old, new), values ≔ swappedAll(g.values, old, new) })
+        Fold(x) ↦ Fold(x with {
+            range ≔ swapped(x.range, old, new), start ≔ swapped(x.start, old, new)
+            starts ≔ swappedAll(x.starts, old, new), step ≔ swappedMove(x.step, old, new), finish ≔ swappedMove(x.finish, old, new)
+        })
     }
 }
 
@@ -392,6 +657,7 @@ impl fn mentions(t: Term, id: ℕ): Bool {
         Made(_, xs) ↦ anyMentions(xs, id)
         Choose(_, c, yes, no) ↦ mentions(c, id) ∨ mentions(yes, id) ∨ mentions(no, id)
         Each(g) ↦ mentions(g.range, id) ∨ mentions(g.test, id) ∨ anyMentions(g.values, id)
+        Fold(x) ↦ mentions(x.range, id) ∨ mentions(x.start, id) ∨ anyMentions(x.starts, id) ∨ anyMentions(termsIn(x.step) ++ termsIn(x.finish), id)
     }
 }
 
@@ -423,6 +689,7 @@ fn sumAt(t: Term, id: ℕ): Term or none
         Each(g) ↦ if g.kind = "∑" ∧ mentions(t, id) then t else none
         Made(_, xs) ↦ sumIn(xs, 0, id)
         Choose(_, c, yes, no) ↦ sumIn([c, yes, no], 0, id)
+        Fold(_) ↦ none
         Leaf(_) ↦ none
         Item(_) ↦ none
     }
@@ -457,15 +724,12 @@ record Rest {
 fn without(t: Term, key: Term, p: Term): Rest
 {
     match t {
-        Made(x, xs) ↦
-            let w: Text ≔ match x {
-                code.Operation(op, _, _, _) ↦ op
-                _ ↦ ""
-            }
-            if w = "=" then
+        Made(code.Operation(op, ty, a, b), xs) ↦
+            if op = "=" then
                 let same: Bool ≔ (alike(at(xs, 0), key) ∧ at(xs, 1) = p) ∨ (at(xs, 0) = p ∧ alike(at(xs, 1), key))
                 Rest { found ≔ same, test ≔ if same then truth(true) else t }
-            else if w = "∧" then
+            else if op = "∧" then
+                let x: code.Value ≔ code.Operation(op, ty, a, b)
                 let a: Rest ≔ without(at(xs, 0), key, p)
                 let c: Rest ≔ without(at(xs, 1), key, p)
                 if a.found then Rest { found ≔ true, test ≔ conjunction(x, a.test, at(xs, 1)) }
@@ -481,7 +745,7 @@ fn without(t: Term, key: Term, p: Term): Rest
 impl fn acting(b: Base, g: Gathering, x: Grouping, map: Term): Acting {
     match at(g.values, 1) {
         Made(y, ys) ↦
-            let w: Text ≔ operatorOf(y)
+            let w: Text ≔ if let w: Text ≔ operatorOf(y) then w else ret Stays("the new value is not one step from the old value by the sum")
             let h: Term ≔ if w = "+" ∧ alike(at(ys, 0), x.sum) then at(ys, 1) else at(ys, 0)
             let other: Term ≔ if w = "+" ∧ alike(at(ys, 0), x.sum) then at(ys, 0) else at(ys, 1)
             if w ∉ {"+", "−", "∸"} ∨ ¬alike(other, x.sum) then Stays("the new value is not one step from the old value by the sum")
@@ -514,6 +778,26 @@ impl fn shown(t: Term): Text {
             if g.kind ∈ {"∑", "∏", "⋃", "⋂", "∀", "∃"} then g.kind ++ "(" ++ rows ++ ") " ++ shown(at(g.values, 0))
             else if g.kind ∈ {"→", "↦"} then "{ " ++ shown(at(g.values, 0)) ++ " ↦ " ++ shown(at(g.values, 1)) ++ " | " ++ rows ++ " }"
             else "{ " ++ shown(at(g.values, 0)) ++ " | " ++ rows ++ " }"
+        Fold(x) ↦ shownPass(x)
+    }
+}
+
+impl fn shownPass(x: Folding): Text {
+    let begun: Seq[Text] ≔ [shown(Item(x.states[i].id)) ++ " ≔ " ++ shown(at(x.starts, i)) | i ∈ indices(x.states)]
+    let row: Text ≔ shown(Item(x.item.id)) ++ " from " ++ shown(x.start) ++ " by " ++ spelling.decimal(x.pace) ++ " in " ++ shown(x.range)
+    "fold(" ++ spelling.joined([row] ++ begun, ", ") ++ ") " ++ shownMove(x.step) ++ " finish " ++ shownMove(x.finish)
+}
+
+fn shownMove(x: Move): Text
+{
+    match x {
+        Onward(xs) ↦ "next(" ++ shownFrom(xs, "") ++ ")"
+        Ends(Gives(t)) ↦ "ret " ++ shown(t)
+        Ends(Breaks(t)) ↦ "fail " ++ shown(t)
+        Ends(Lacks) ↦ "ret none"
+        Ends(BreaksEmpty) ↦ "fail none"
+        Ends(Passes(f, xs)) ↦ "forward " ++ f.file ++ ":" ++ spelling.decimal(f.at.line) ++ "(" ++ shownFrom(xs, "") ++ ")"
+        Fork(c, yes, no) ↦ "(if " ++ shown(c) ++ " then " ++ shownMove(yes) ++ " else " ++ shownMove(no) ++ ")"
     }
 }
 

@@ -121,6 +121,9 @@ type Relation ≔ Equal | Different | Open
 
 fn nothing(): Facts
 
+// 等しいと分かっている値をまとめた組の番号
+fn groupOf(f: Facts, v: ℕ): ℕ
+
 // 任意の値
 fn any(f: Facts): Valued
 
@@ -227,7 +230,7 @@ fn above(f: Facts, a: ℕ, b: ℕ): Formula
 
 fn thoroughly(f: Facts): Facts
 
-// f から始めた経路で加わり、まだ決まっていない選択
+// f から始めた経路で加わった、数の条件と、まだ決まっていない選択
 fn undecided(f: Facts, path: Facts): Formula
 
 fn assume(f: Facts, x: Formula): Facts

@@ -81,9 +81,9 @@ fn apart(p: Path, q: Path): Path
     p with { numbers ≔ q.numbers, wanted ≔ q.wanted }
 }
 
-// 枝の中で加わった、集合の定義
+// 枝の中で加わった、集合と全称の定義
 fn loosened(xs: Seq[Described], from: Seq[Described]): Seq[Described]
-≔ [xs[i] with { loose ≔ true } | i ∈ indices(xs) ∧ i ∉ indices(from) ∧ xs[i].kind ∈ {"filter", "Set", "⋃", "⋂"}]
+≔ [xs[i] with { loose ≔ true } | i ∈ indices(xs) ∧ i ∉ indices(from) ∧ xs[i].kind ∈ {"filter", "Set", "⋃", "⋂", "∀"}]
 
 fn withSet(p: Path, x: Described): Path
 {
@@ -188,7 +188,7 @@ fn wordIn(t: names.Term): Text
 fn memberValue(c: Context, y: Got, name: Text, p: Path): Step
 {
     match shape.ofField(c.definitions, moduleOf(y.ty), nameOf(y.ty), name) {
-        shape.One(ty) ↦ field(c, solve.instantiate(ty, shape.argumentsOf(y.ty)), y, name, p)
+        shape.One(ty) ↦ field(c, solve.instantiate(ty, shape.argumentsOf(y.ty)), y, name, c.routine.about.at.at, p)
         _ ↦ unsupported(c, "this type", c.routine.about.at.at)
     }
 }
@@ -315,11 +315,30 @@ fn enters(c: Context, x: ℕ, s: ℕ, p: Path): Step
                 Next(holding(knowing(r, within.facts), within.value))
             else Next(r)
     else
-        let Next(r) ≔ entersFrom(c, x, s, q.sets, holding(q, v.value))?
+        let Next(r0) ≔ entersFrom(c, x, s, q.sets, holding(q, v.value))?
+        let Next(r) ≔ specialized(c, x, s, r0)?
         let Next(t) ≔ entersMade(c, x, s, r)?
         let k: facts.Class ≔ facts.classOf(t.known, s)
         let Next(u) ≔ entersTypes(c, x, k.types, t)?
         entersWider(c, x, facts.relatedTo(u.known, facts.SetJoin("⊆"), 0, s), u)
+}
+
+// 範囲 s のすべての要素について成り立つ条件を、s に属する x に当てはめる。
+fn specialized(c: Context, x: ℕ, s: ℕ, p: Path): Step
+{
+    let all: Seq[Described] ≔ seqs.keep(p.sets, d ↦ d.kind = "∀" ∧ isSame(p, d.range, s))
+    fn go(i: ℕ, p: Path): Step
+    {
+        if i ∉ indices(all) then Next(p)
+        else if ¬isTrue(p, all[i].value) ∧ ¬facts.proves(p.known, facts.Is(all[i].value, true)) then go(i + 1, p)
+        else match applied(c, all[i], 0, x, p) {
+            One(y, q) ↦
+                let Next(r) ≔ follow(c, y.formula, knowing(q, facts.assume(q.known, y.formula)))?
+                go(i + 1, r)
+            _ ↦ go(i + 1, p)
+        }
+    }
+    if isTired(c, p, 1) then Next(p) else go(0, p)
 }
 
 // s を含む集合にも属する。
@@ -443,7 +462,8 @@ fn follow(c: Context, x: facts.Formula, p: Path): Step
             else if let x: facts.Asking ≔ facts.askingOf(p.known, v) then learn(c, x.value, x.ty, p)
             else if let xs: Seq[ℕ] ≔ facts.ownPartsOf(p.known, v, facts.MemberOf) then
                 let Next(q) ≔ entersFrom(atDepth(c, c.depth + 1), xs[0], xs[1], p.sets, p)?
-                let Next(r) ≔ entersMade(atDepth(c, c.depth + 1), xs[0], xs[1], q)?
+                let Next(q1) ≔ specialized(c, xs[0], xs[1], q)?
+                let Next(r) ≔ entersMade(atDepth(c, c.depth + 1), xs[0], xs[1], q1)?
                 let k: facts.Class ≔ facts.classOf(r.known, xs[1])
                 entersTypes(c, xs[0], k.types, r)
             else Next(p)

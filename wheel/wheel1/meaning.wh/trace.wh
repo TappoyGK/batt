@@ -455,7 +455,7 @@ fn arePlain(xs: Seq[code.Step], calls: Bool): Bool
     code.Here(_, _) ↦ true
     code.Pick(_, _, yes, no) ↦ arePlain(yes.steps, false) ∧ arePlain(no.steps, false)
     code.Loop(_, _, _, _, _, inner, _) ↦ arePlain(inner, false)
-    code.Fold(_, _, _, _, _, _, inner) ↦ calls ∧ isPlainBlock(inner)
+    code.Fold(_, _, _, _, _, _, _, inner) ↦ calls ∧ isPlainBlock(inner)
     _ ↦ false
 })
 
@@ -492,7 +492,7 @@ fn fieldsLearned(c: Context, x: Got, fields: Seq[Text], p: Path): Step
     {
         if i ∉ indices(fields) then Next(p)
         else
-            let One(_, q) ≔ field(c, x.ty, x, fields[i], p)?
+            let One(_, q) ≔ field(c, x.ty, x, fields[i], c.routine.about.at.at, p)?
             go(i + 1, q)
     }
     go(0, p)

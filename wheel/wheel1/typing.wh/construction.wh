@@ -332,39 +332,6 @@ fn joined(at: source.Pos, r: typed.Expr, z: typed.Expr): typed.Expr
     else expr(at, both, word("Bool"), [r, z])
 }
 
-// 反復。一段の本体の値は次の状態で、どの経路でも値を渡す。本体の出口は、囲む関数のものを使う。
-fn folding(c: Context, at: source.Pos, states: Seq[tree.Tree], name: tree.Tree, range: tree.Tree, y: tree.Tree, l: Locals, st: State): Step
-{
-    let targets: Seq[tree.Tree] ≔ seqs.map(states, x ↦ stateTarget(x))
-    let starts: Seq[tree.Tree] ≔ seqs.map(states, x ↦ stateStart(x))
-    let one: Bool ≔ 1 ∉ indices(states)
-    let pattern: tree.Tree ≔ if one ∧ 0 ∈ indices(targets) then targets[0] else tree.Tuple(targets)
-    let start: tree.Tree ≔ if one ∧ 0 ∈ indices(starts) then starts[0] else tree.Tuple(starts)
-    let Received(z, p, local, st1) ≔ receive(c, at, pattern, start, l, isolated(st), false, false)?
-    let Finished(first) ≔ finish(c, z, st1)?
-    let One(r, st2) ≔ infer(c, range, l, isolated(restored(st, st1)), false)?
-    let Finished(among) ≔ finish(c, r, st2)?
-    let inner: Locals ≔ introduce(local, boundName(name), [word("ℤ")], [])
-    let One(b, st3) ≔ body(c, y, inner, restored(st, st2), first.ty, false)?
-    One(branching(at, typed.FoldOf(p), first.ty, [first, among, b], false), st3)
-}
-
-fn stateTarget(x: tree.Tree): tree.Tree
-{
-    match x {
-        tree.Let(_, p, _, _) ↦ p
-        _ ↦ x
-    }
-}
-
-fn stateStart(x: tree.Tree): tree.Tree
-{
-    match x {
-        tree.Let(_, _, y, _) ↦ y
-        _ ↦ x
-    }
-}
-
 // 枝
 
 fn choose(c: Context, at: source.Pos, condition: tree.Tree, yes: tree.Tree, no: tree.Tree, l: Locals, st: State, want: names.Term, omit: Bool): Step
@@ -453,7 +420,7 @@ fn leaving(c: Context, x: tree.Tree, l: Locals, st: State, want: names.Term, omi
                     else
                         let Finished(v) ≔ finish(c, z, more)?
                         One(branching(at, kind, want, [v], v.absent), restored(st, more))
-            else if c.clause ≠ "" ∨ 0 ∉ indices(c.returned) then wrong(c, names.WrongKind, "", at)
+            else if c.clause ≠ "body" ∨ 0 ∉ indices(c.returned) then wrong(c, names.WrongKind, "", at)
             else if isNone(y) then absence(c, at, kind, c.returned[0], c.optional, false, st)
             else
                 let One(z, more) ≔ given(c, y, l, isolated(st), c.returned[0], false)?
@@ -512,25 +479,25 @@ fn annotations(c: Context, patterns: Seq[tree.Tree], l: Locals, types: Seq[names
     go(0, types, shapes, promises)
 }
 
-fn boundName(x: tree.Tree): Text
+fn boundName(x: tree.Tree): Text or none
 {
     match x {
         tree.Typed(y, _) ↦ boundName(y)
-        tree.Leaf(t) ↦ if t.kind = lexer.Name then t.spelling else ""
-        _ ↦ ""
+        tree.Leaf(t) ↦ if t.kind = lexer.Name then t.spelling else none
+        _ ↦ none
     }
 }
 
 fn namesIn(xs: Seq[tree.Tree]): Seq[Bool]
-≔ seqs.map(xs, x ↦ boundName(x) ≠ "")
+≔ seqs.map(xs, x ↦ if let _: Text ≔ boundName(x) then true else false)
 
 fn introduceTyped(l: Locals, xs: Seq[tree.Tree], types: Seq[names.Term], shapes: Seq[names.Term]): Locals
 {
     fn go(i: ℕ, l: Locals): Locals
     {
         if i ∉ indices(xs) ∨ i ∉ indices(shapes) then l
-        else if boundName(xs[i]) = "" then go(i + 1, l)
-        else go(i + 1, introduce(l, boundName(xs[i]), [shapes[i]], if i ∈ indices(types) then [types[i]] else []))
+        else if let name: Text ≔ boundName(xs[i]) then go(i + 1, introduce(l, name, [shapes[i]], if i ∈ indices(types) then [types[i]] else []))
+        else go(i + 1, l)
     }
     go(0, l)
 }
@@ -545,7 +512,7 @@ fn receiveCase(c: Context, at: source.Pos, pattern: tree.Tree, x: tree.Tree, l: 
         let Taken(p, local) ≔ patternIn(c, pattern, ty, writtenOf(c, l, y), l)?
         if let other: typed.Pattern ≔ uncovered(c, [p], ty) then
             if ¬passes then wrong(c, names.LeavesOut, patternText(other), at)
-            else if c.clause ≠ "" ∨ 0 ∉ indices(c.returned) then wrong(c, names.WrongKind, "?", at)
+            else if c.clause ≠ "body" ∨ 0 ∉ indices(c.returned) then wrong(c, names.WrongKind, "?", at)
             else if isUnlike(ty, c.returned[0]) then
                 let Next(st2) ≔ passed(c, p, ty, c.returned[0], at, st1)?
                 Received(y, p, local, st2)

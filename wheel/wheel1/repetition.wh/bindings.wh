@@ -1,0 +1,51 @@
+use names
+use seqs
+use shape
+use typed
+
+// 束縛の番号
+
+fn readsIn(xs: Seq[typed.Expr]): Set[ℕ]
+≔ ⋃(i ∈ indices(xs)) (readsOf(xs[i].kind) ∪ readsIn(xs[i].parts ++ xs[i].evidence))
+
+fn readsOf(x: typed.Kind): Set[ℕ]
+{
+    match x {
+        typed.LocalValue(i) ↦ {i}
+        typed.Performs(_, given) ↦ { given[i] | i ∈ indices(given) }
+        typed.Transacts(i, _) ↦ {i}
+        typed.Invokes(given, limit) ↦ { given[i] | i ∈ indices(given) } ∪ localsIn(limit)
+        typed.Written(t) ↦ localsIn([t])
+        typed.Taken(t, _) ↦ localsIn([t])
+        typed.Belongs(_, t) ↦ localsIn([t])
+        typed.TypeRange(t) ↦ localsIn([t])
+        typed.LetOf(p, _) ↦ typesRead([p])
+        typed.ChooseValue(p) ↦ typesRead([p])
+        typed.MatchOf(ps) ↦ typesRead(ps)
+        typed.Declares(ys) ↦ ⋃(i ∈ indices(ys)) { ys[i].captured[k] | k ∈ indices(ys[i].captured) }
+        _ ↦ ∅
+    }
+}
+
+fn typesRead(ps: Seq[typed.Pattern]): Set[ℕ]
+≔ ⋃(i ∈ indices(ps)) (match ps[i] {
+    typed.Declared(types, _, _) ↦ localsIn(types)
+    _ ↦ ∅
+})
+
+fn localsIn(xs: Seq[names.Term]): Set[ℕ]
+≔ ⋃(i ∈ indices(xs)) (match xs[i] {
+    names.Local(k) ↦ {k}
+    names.Unordered(_, ys) ↦ localsIn(ys)
+    _ ↦ localsIn(shape.partsOf(xs[i]))
+})
+
+// 何度計算しても同じ値になり、外部の操作をしない式か
+fn isPure(x: typed.Expr): Bool
+≔ (match x.kind {
+    typed.Performs(_, _) ↦ false
+    typed.Transacts(_, _) ↦ false
+    typed.Invokes(_, _) ↦ false
+    typed.Bears ↦ false
+    _ ↦ true
+}) ∧ seqs.all(x.parts, y ↦ isPure(y))

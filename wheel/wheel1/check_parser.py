@@ -185,6 +185,8 @@ def tree(node):
             return ("≔", tree(x), tree(y))
         case ("Body", lets, (_, _, (way,), x)):
             return ("body", *many(lets), (way.lower(), tree(x)))
+        case ("Inner", xs):
+            return ("functions", *map(inner, xs))
         case ("Let", _, x, y, passes):
             return ("let?" if passes else "let", tree(x), tree(y))
         case ("Case", x, xs):
@@ -206,6 +208,12 @@ def tree(node):
         case ("Variants", xs):
             return ("variants", *(tree(x) if x[0] == "Case" else ("case", tree(x)) for x in xs))
     raise AssertionError(node)
+
+
+def inner(node):
+    """本体の中で宣言した関数。名前、仮引数、戻り値、契約、本体の順に並べる。"""
+    _, name, (_, values, returned), contract, body = declaration(node)
+    return (name, values, returned, contract, body)
 
 
 def declaration(node):

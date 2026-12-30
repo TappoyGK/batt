@@ -10,6 +10,7 @@ type Term ≔
     | Made(code.Value, Seq[Term])                 // 部分を Truth(false) にした値と、その部分
     | Choose(names.Term, Term, Term, Term)
     | Each(Gathering)
+    | Fold(Folding)
 
 // 範囲の要素のうち test が真のものについて、values を計算して集める。kind は code.Loop と同じ。
 record Gathering {
@@ -22,6 +23,28 @@ record Gathering {
     test: Term
     values: Seq[Term]
 }
+
+// 列の順に状態を進める反復。一段ごとに step で行き先を選び、列を最後まで読んだら finish で終わる。途中の終わりは finish を通らない。
+// item と states の番号は Item の番号。item は step の中だけ、states は step と finish の中だけで使う。
+record Folding {
+    // ty は終わりで渡す値の型、over は列の型
+    ty: names.Term
+    over: names.Term
+    range: Term
+    start: Term
+    pace: ℕ
+    item: code.Slot
+    states: Seq[code.Slot]
+    starts: Seq[Term]
+    step: Move
+    finish: Move
+}
+
+// 一段の行き先。Onward は次の状態で、finish には現れない。
+type Move ≔ Onward(Seq[Term]) | Ends(Outcome) | Fork(Term, Move, Move)
+
+// 関数の終わり方。四つの出口と、呼び出しの出口をそのまま渡すもの。Term の中の反復は Gives だけで終わる。
+type Outcome ≔ Gives(Term) | Breaks(Term) | Lacks | BreaksEmpty | Passes(names.Place, Seq[Term])
 
 // 式に戻すときに使う宣言と、引数について分かっていること
 record Base {
@@ -59,8 +82,16 @@ fn bound(env: Env, id: ℕ, t: Term): Env
 
 fn known(env: Env, id: ℕ): Term or none
 
-// 呼び出し先の番号。なければ列の長さ。
 fn functionAt(xs: Seq[code.Function], target: names.Place, types: Seq[names.Term]): code.Function or none
+
+// 本体が一つの反復とその前後の計算なら、その反復。異常な終わりも含む。値の計算だけでない一段を持つものは none。
+fn passOf(b: Base, f: code.Function): Folding or none
+
+// 列を読み終える前に終わる行き先があるか
+fn leaves(x: Move): Bool
+
+// どの行き先も値を一つ渡して終わるなら、その値
+fn valueOf(ty: names.Term, x: Move): Term or none
 
 // 呼び出しが必ず終わり、違反せず、値を一つ返すと、本体から分かる。
 fn isPlain(b: Base, target: names.Place, types: Seq[names.Term]): Bool
@@ -97,3 +128,5 @@ fn mentions(t: Term, id: ℕ): Bool
 
 // 記録に書く綴り
 fn shown(t: Term): Text
+
+fn shownPass(x: Folding): Text

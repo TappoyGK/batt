@@ -19,7 +19,7 @@ fn nested(c: Context, xs: Seq[tree.Tree], l: Locals): Step
     }
     let from: ℕ ≔ ∑(i ∈ indices(c.linked.routines)) 1
     let at: source.Pos ≔ if 0 ∈ indices(xs) then place(c, xs[0]) else c.within.about
-    if c.clause ≠ "" ∨ 0 ∉ indices(c.returned) then wrong(c, names.WrongKind, "fn", at)
+    if c.clause ≠ "body" ∨ 0 ∉ indices(c.returned) then wrong(c, names.WrongKind, "fn", at)
     else
         let (terms: Seq[names.Term], env: scope.Env) ≔ (match scope.together(c.within, xs, l.env, from) {
             scope.Scoped(t, e) ↦ (shape.partsOf(t), e)

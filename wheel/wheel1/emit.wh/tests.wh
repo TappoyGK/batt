@@ -68,6 +68,11 @@ fn subsetHeads(c: Context, out: Text): Text
     seqs.reduceAt(xs, out, (out, i, x) ↦ line(out, 0, subsetHead(c, i, x.base) ++ ";"))
 }
 
+fn fitsWord(range: span.Span): Bool
+{
+    if let _: Text ≔ span.widthOf(range) then true else false
+}
+
 fn subsetsFrom(c: Context, out: Text): Text
 {
     let xs: Seq[code.Subset] ≔ c.plan.subsets
@@ -75,7 +80,7 @@ fn subsetsFrom(c: Context, out: Text): Text
         let start: Text ≔ line(out ++ "\n", 0, subsetHead(c, i, x.base) ++ " {")
         let base: Text ≔ if names.same(x.base, x.ty) then start else line(start, 1, "if (!" ++ member(c, x.base, "v1") ++ ") return false;")
         let range: span.Span ≔ span.ofType(c.plan.definitions, x.ty)
-        let body: Text ≔ if span.isExact(c.plan.definitions, x.ty) ∧ span.widthOf(range) ≠ "" then inRange(range, start)
+        let body: Text ≔ if span.isExact(c.plan.definitions, x.ty) ∧ fitsWord(range) then inRange(range, start)
             else given(labelled(c, "s" ++ spelling.decimal(i)), x.condition, base)
         line(body, 0, "}")
     )

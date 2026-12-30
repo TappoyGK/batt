@@ -1,0 +1,106 @@
+use generic
+use names
+use repetition
+use seqs
+use tree
+use typed
+use typing
+
+// 契約のある関数が、反復で始まる関数を呼ぶところ。呼び先の本体を実引数の値でその場で調べ、
+// 結果の契約と trace を反復と一緒に示す。呼び先の関数はそのまま残るので、その本体の検査は省かない。
+
+// 値を渡す位置で、その場で調べる呼び出し先。型引数は決めてある。
+fn loopCalled(c: Context, x: typed.Expr, optional: Bool, p: Path): typing.Routine or none
+{
+    let target: names.Place ≔ calledAt(x.kind)?
+    let checks: Seq[typed.Clause] ≔ seqs.keep(c.routine.contract.clauses, k ↦ k.kind ∉ {"pre", "may"} ∧ ¬neverFails([k]))
+    let whole: typing.Routine ≔ implementationOf(c.whole, target)?
+    let own: names.Place ≔ whole.about.at
+    // 停止は、呼び出しの記録から調べる。
+    let idle: Bool ≔ c.mode ≠ Running ∨ c.routine.stopping ≠ ∅ ∨ c.static ∨ c.plain ∨ 0 ∈ indices(c.session) ∨ 0 ∈ indices(c.folding) ∨ 0 ∈ indices(x.evidence)
+    // 本体の中で宣言した関数の型と条件は、囲む関数の値を使うことがあるので、いつもその場で調べる。
+    if idle ∨ (0 ∉ indices(checks) ∧ 0 ∉ indices(c.routine.traces) ∧ ¬isInner(c, target)) then none
+    else if own = c.routine.about.at ∨ own.file ≠ c.file ∨ whole.about.module ≠ c.routine.about.module ∨ ¬seqs.any(whole.body, y ↦ isPlaceable(y)) then none
+    else
+        let r: typing.Routine ≔ generic.routineWith(whole, argumentsFor(c, whole.about, x, p))
+        let ty: names.Term ≔ returnsOf(r.about)
+        // 呼び先の出口を、呼び出し元の契約でそのまま調べられる場合に限る。
+        if seqs.any(r.clauses, k ↦ k.kind ≠ "may" ∧ ¬neverFails([k])) ∨ depends(ty) ∨ (isOptional(r.about) ∧ ¬optional) then none else r
+}
+
+fn calledAt(x: typed.Kind): names.Place or none
+{
+    match x {
+        typed.CallOf(target) ↦ target
+        typed.Performs(target, _) ↦ target
+        _ ↦ none
+    }
+}
+
+// 反復で始まり、関数の宣言も取引もない本体。宣言した関数や取引の本体は、写すたびに別の関数になってしまう。
+fn isPlaceable(x: typed.Expr): Bool
+≔ 0 ∈ indices(x.parts) ∧ isLoop(x.parts[0]) ∧ ¬makesFunctions(x)
+
+fn makesFunctions(x: typed.Expr): Bool
+≔ (match x.kind {
+    typed.Declares(_) ↦ true
+    typed.Transacts(_, _) ↦ true
+    _ ↦ false
+}) ∨ seqs.any(x.parts, y ↦ makesFunctions(y))
+
+fn isLoop(x: typed.Expr): Bool
+{
+    match x.kind {
+        typed.Repeats(_) ↦ true
+        _ ↦ false
+    }
+}
+
+// 途中で関数を終えるか、値のない出口があるか
+fn exitsEarly(x: typed.Expr): Bool
+≔ x.absent ∨ (match x.kind {
+    typed.ExitOf(way) ↦ way ≠ tree.Tail
+    typed.LetOf(_, passes) ↦ passes
+    typed.Repeats(_) ↦ repetition.endsOf(part(x, 1)).leaves
+    _ ↦ false
+}) ∨ seqs.any(x.parts, y ↦ exitsEarly(y))
+
+// 呼び先の本体を調べる文脈。実引数を受け取り、呼び先の実体の番号から、この関数の実体の番号を引けるようにする。
+fn entering(c: Context, x: typed.Expr, r: typing.Routine, p: Path): Step
+{
+    let given: Seq[ℕ] ≔ match x.kind {
+        typed.Performs(_, xs) ↦ xs
+        _ ↦ []
+    }
+    let effects: Seq[names.Term] ≔ r.about.signature.effects
+    let Many(xs, q) ≔ received(c, x.parts, r.about.signature.values, "argument", p, receivers(effects))?
+    fn go(i: ℕ, p: Path, out: Seq[Got]): Step
+    {
+        if i ∉ indices(xs) then Many(out, p)
+        else if i ∈ indices(effects) then go(i + 1, p, out ++ [xs[i]])
+        else
+            let One(y, r) ≔ stored(c, xs[i], p)?
+            go(i + 1, r, out ++ [y])
+    }
+    let Many(ys, s) ≔ go(0, q, [])?
+    Entered(calm(c) with { locals ≔ ys, owners ≔ ownersOf(c, given) }, s)
+}
+
+// 渡す実体の、この関数での番号
+fn ownersOf(c: Context, given: Seq[ℕ]): Seq[ℕ]
+≔ seqs.map(given, x ↦ if x ∈ indices(c.owners) then c.owners[x] else x)
+
+// 末尾で呼ぶなら、呼び先の出口がこの関数の出口になる。
+fn endWithin(c: Context, x: typed.Expr, r: typing.Routine, p: Path): Step
+{
+    let Entered(d, q) ≔ entering(c, x, r, p)?
+    if 0 ∈ indices(r.body) then block(d, r.body[0], q) else unsupported(c, "this body", x.at)
+}
+
+// let の右辺で呼ぶなら、途中の出口を持たない本体の値を受け取る。goal は、その値を受け取った後の計算
+fn valueWithin(c: Context, x: typed.Expr, r: typing.Routine, goal: Goal, p: Path): Step
+{
+    let Entered(d, q) ≔ entering(c, x, r, p)?
+    if 0 ∉ indices(r.body) then unsupported(c, "this body", x.at)
+    else branchOf(d with { goal ≔ [goal] }, r.body[0].parts, false, Receiving, q)
+}

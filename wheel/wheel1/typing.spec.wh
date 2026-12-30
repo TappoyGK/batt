@@ -30,13 +30,15 @@ record Routine {
     traces: Seq[typed.Clause]       // trace の右辺。clauses には入れない
 }
 
-// 計算で決まる項目。Local(0) がそのレコード。
+// 計算で決まる項目。Local(0) がそのレコード。circles は、別の値の同じ項目を読むこと。
 record Derived {
     module: Text
     name: Text
     field: Text
     at: names.Place
+    owner: names.Term
     value: typed.Expr
+    circles: Bool
 }
 
 // sought は、入力を列挙する関数の本体の位置。given はその型引数、asked は探索で応答を作る操作の宣言。全数検査のときだけ持つ。

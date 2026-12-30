@@ -26,7 +26,7 @@ fn slotOf(x: code.Step): Seq[code.Slot]
         code.Bear(s) ↦ [s]
         code.Pick(s, _, _, _) ↦ [s]
         code.Loop(s, _, _, _, _, _, _) ↦ [s]
-        code.Fold(s, _, _, _, _, _, _) ↦ [s]
+        code.Fold(s, _, _, _, _, _, _, _) ↦ [s]
         _ ↦ []
     }
 }

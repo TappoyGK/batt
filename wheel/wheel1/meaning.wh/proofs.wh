@@ -115,11 +115,28 @@ fn sampleMade(c: Context, ty: names.Term, v: ℕ, x: Sample, p: Path): Step
         Filled(xs) ↦
             let types: Seq[names.Term] ≔ if isNode(ty, "tuple") then shape.partsOf(ty) else fieldTypes(c, ty)
             let Many(ys, q) ≔ samplesMade(c, types, xs, p, [])?
-            sameAs(v, facts.build(q.known, if isNode(ty, "tuple") then facts.RecordOf("", "tuple") else facts.RecordOf(moduleOf(ty), nameOf(ty)), valuesOf(ys)), q)
+            let Next(r) ≔ sameAs(v, facts.build(q.known, if isNode(ty, "tuple") then facts.RecordOf("", "tuple") else facts.RecordOf(moduleOf(ty), nameOf(ty)), valuesOf(ys)), q)?
+            if isNode(ty, "tuple") then Next(r) else fieldsFitted(c, plainGot(ty, v, code.Truth(false)), r)
         Cased(name, xs) ↦
             let Many(ys, q) ≔ samplesMade(c, payload(c, ty, moduleOf(ty), nameOf(ty), name), xs, p, [])?
             sameAs(v, facts.build(q.known, facts.CaseOf(moduleOf(ty), nameOf(ty), name), valuesOf(ys)), q)
     }
+}
+
+// ほかの項目に依存する型の項目が、その型に属すること。示せない見本は、あり得ない入力にする。
+fn fieldsFitted(c: Context, x: Got, p: Path): Step
+{
+    let bound: Seq[Text] ≔ seqs.keep(fieldNames(c.definitions, x.ty, []), y ↦ depends(fieldType(c, x.ty, y)))
+    seqs.reduce(bound, Next(p), (out, name) ↦
+        let Next(q) ≔ out?
+        let v: facts.Valued ≔ fieldValue(c, x, name, q)
+        let t: names.Term ≔ fieldType(c, x.ty, name)
+        let Typed(s, r) ≔ settle(c, t, [], [x], knowing(q, v.facts))?
+        match membership(c, plainGot(shapeOf(c, t), v.value, code.Truth(false)), s, r) {
+            Holds(y, u) ↦ if facts.proves(u.known, y) then Next(u) else Next(assume(q, facts.Always(false)))
+            _ ↦ Next(assume(q, facts.Always(false)))
+        }
+    )
 }
 
 fn sameAs(v: ℕ, x: facts.Valued, p: Path): Step
@@ -219,7 +236,7 @@ fn givenFrom(bindings: Seq[scope.Binding], samples: Seq[Sample], out: Seq[Text])
 
 fn boundAt(bindings: Seq[scope.Binding], n: ℕ): Text
 {
-    if let i: ℕ ≔ seqs.position(bindings, x ↦ x.value = names.Local(n) ∧ x.name ≠ "") then bindings[i].name else "_"
+    if let i: ℕ ≔ seqs.position(bindings, x ↦ x.value = names.Local(n)) then bindings[i].name else "_"
 }
 
 fn shownSample(x: Sample): Text
@@ -269,7 +286,7 @@ fn proving(whole: typing.Program, r: typing.Routine, own: names.Place, samples: 
     let c: Context ≔ inMode(nowhere(whole, r.about), Proving(∅))
     let Opened(inputs, p) ≔ inputsFrom(c, r.about.signature.values, samples, 0, begin(), [])?
     let inner: Context ≔ Context {
-        whole ≔ whole, file ≔ c.file, plain ≔ true, locals ≔ inputs, ended ≔ [], session ≔ [], within ≔ false, mended ≔ false, folding ≔ [], goal ≔ [], sampled ≔ false, depth ≔ 0, open ≔ [], awaited ≔ [], counted ≔ false, leaning ≔ ∅, nests ≔ [], mode ≔ Proving(∅)
+        whole ≔ whole, file ≔ c.file, plain ≔ true, locals ≔ inputs, ended ≔ [], session ≔ [], owners ≔ [], within ≔ false, mended ≔ false, folding ≔ [], turning ≔ false, goal ≔ [], sampled ≔ false, depth ≔ 0, open ≔ [], awaited ≔ [], counted ≔ false, folded ≔ false, leaning ≔ ∅, nests ≔ [], mode ≔ Proving(∅)
         routine ≔ Routine {
             about ≔ r.about, own ≔ own, contract ≔ Contract { file ≔ own.file, clauses ≔ clauses, backing ≔ [], states ≔ [] }, inputs ≔ inputs
             returns ≔ names.Untyped, optional ≔ false, args ≔ [], since ≔ 0, traces ≔ [], stopping ≔ ∅
@@ -396,12 +413,12 @@ fn byCases(c: Context, x: typed.Expr, reason: names.Reason, what: Text, at: sour
             typed.OfCase(module, ty, name, inner) ↦
                 if ¬hasCase(p, z.value) then z
                 else if let _: Seq[ℕ] ≔ facts.partsOf(p.known, z.value, facts.CaseOf(module, ty, name)) then
-                    match partsOf(c, z, facts.CaseOf(module, ty, name), name, payload(c, z.ty, module, ty, name), p) {
+                    match partsOf(c, z, facts.CaseOf(module, ty, name), payload(c, z.ty, module, ty, name), p) {
                         Many(ys, q) ↦ splitAmong(ys, inner, q)
                         _ ↦ none
                     }
                 else none
-            typed.OfTuple(inner) ↦ match partsOf(c, z, facts.RecordOf("", "tuple"), "", shape.partsOf(z.ty), p) {
+            typed.OfTuple(inner) ↦ match partsOf(c, z, facts.RecordOf("", "tuple"), shape.partsOf(z.ty), p) {
                 Many(ys, q) ↦ splitAmong(ys, inner, q)
                 _ ↦ none
             }

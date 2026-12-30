@@ -4,7 +4,7 @@ use source
 use tree
 
 impl fn input(tokens: Seq[lexer.Token], end: lexer.Token): Input {
-    Input { tokens ≔ tokens, end ≔ end, converting ≔ false }
+    Input { tokens ≔ tokens, end ≔ end, converting ≔ false, declaring ≔ false }
 }
 
 fn inside(p: Input, converting: Bool): Input
@@ -526,6 +526,7 @@ impl fn body(p: Input, i: ℕ): Parse {
         if is(p, i, "let") then
             let One(x, j) ≔ binding(p, i, ¬p.converting)?
             if is(p, j, "\n") then bodyFrom(j + 1, lets ++ [x]) else missing(p, j, "the end of the line")
+        else if is(p, i, "fn") ∧ ¬p.declaring then missing(p, i, "a body that can declare functions")
         else if is(p, i, "fn") then
             let Many(xs, j) ≔ innerFrom(i, [])?
             bodyFrom(j, lets ++ [tree.Inner(xs)])
@@ -542,10 +543,11 @@ impl fn body(p: Input, i: ℕ): Parse {
 
 fn innerBody(p: Input, i: ℕ): Parse
 {
-    if is(p, i, "≔") then ownBody(p, i + 1)
+    let within: Input ≔ p with { declaring ≔ true }
+    if is(p, i, "≔") then ownBody(within, i + 1)
     else if ¬is(p, i, "{") then missing(p, i, "{")
     else
-        let One(b, j) ≔ ownBody(p, i + 1)?
+        let One(b, j) ≔ ownBody(within, i + 1)?
         if is(p, j, "}") then One(b, j + 1) else missing(p, j, "}")
 }
 
@@ -773,6 +775,7 @@ fn access(p: Input, i: ℕ): Parse
 }
 
 impl fn clauses(p: Input, i: ℕ, form: Form): Parse {
+    let within: Input ≔ p with { declaring ≔ false }
     fn clausesFrom(i: ℕ, traced: Bool, out: Seq[tree.Tree]): Parse
     {
         let j: ℕ ≔ skip(p, i, "\n")
@@ -785,7 +788,7 @@ impl fn clauses(p: Input, i: ℕ, form: Form): Parse {
             else if ¬is(p, j + 1, "result") then missing(p, j + 1, "result")
             else if ¬is(p, j + 2, "=") then missing(p, j + 2, "=")
             else
-                let One(x, k) ≔ expr(p, j + 3)?
+                let One(x, k) ≔ expr(within, j + 3)?
                 if isTrace(x) then clausesFrom(k, true, out ++ [tree.Clause(at(p, j), x)])
                 else missing(p, j + 3, "a sequence of calls")
         // 異常終了を許す節は一つだけで、条件と一緒には書けない。
@@ -794,7 +797,7 @@ impl fn clauses(p: Input, i: ℕ, form: Form): Parse {
             if is(p, j + 1, "fail") then clausesFrom(j + 2, traced, out ++ [tree.Clause(at(p, j), leaf(p, j + 1))]) else missing(p, j + 1, "fail")
         else if word ∈ {"defined", "failed"} ∧ ¬is(p, j + 1, "⇔") then missing(p, j + 1, "⇔")
         else
-            let One(x, k) ≔ expr(p, if word ∈ {"defined", "failed"} then j + 2 else j + 1)?
+            let One(x, k) ≔ expr(within, if word ∈ {"defined", "failed"} then j + 2 else j + 1)?
             clausesFrom(k, traced, out ++ [tree.Clause(at(p, j), x)])
     }
     clausesFrom(i, false, [])

@@ -1,0 +1,61 @@
+use seqs
+
+impl fn placed(all: Known, x: Sides): Sides or none {
+    let sets: Seq[ℕ] ≔ seqs.flat(all.joins, j ↦ [j.whole, j.left, j.right]) ++ seqs.flat(all.within, y ↦ [y.inner, y.outer])
+    choose(all, sets, x with { outside ≔ x.outside ∪ all.empty })
+}
+
+// 決まる所属をすべて決めた後、残った集合に、属さない場合と属する場合を順に試す。
+fn choose(all: Known, sets: Seq[ℕ], x: Sides): Sides or none
+    failed ⇔ false
+{
+    let y: Sides ≔ spread(all, x)
+    if y.inside ∩ y.outside ≠ ∅ then none
+    else if let s: ℕ ≔ seqs.first(sets, s ↦ s ∉ (y.inside ∪ y.outside)) then
+        choose(all, sets, y with { outside ≔ y.outside ∪ {s} }) or choose(all, sets, y with { inside ≔ y.inside ∪ {s} })
+    else y
+}
+
+// 分かっている所属から決まる所属を、増えなくなるまで加える。
+fn spread(all: Known, x: Sides): Sides
+    failed ⇔ false
+{
+    let joined: Sides ≔ seqs.reduce(all.joins, x, (x, j) ↦ x with { inside ≔ x.inside ∪ added(j, x), outside ≔ x.outside ∪ removed(j, x) })
+    let next: Sides ≔ seqs.reduce(all.within, joined, (x, y) ↦ Sides {
+        inside ≔ x.inside ∪ (if y.inner ∈ x.inside then {y.outer} else ∅)
+        outside ≔ x.outside ∪ (if y.outer ∈ x.outside then {y.inner} else ∅)
+    })
+    if next = x then x else spread(all, next)
+}
+
+// j の三つの集合のうち、要素が属すると決まるもの
+fn added(j: Join, x: Sides): Set[ℕ]
+    failed ⇔ false
+{
+    let whole: Bool ≔ j.whole ∈ x.inside
+    let left: Bool ≔ j.left ∈ x.inside
+    let right: Bool ≔ j.right ∈ x.inside
+    if j.op = "∪" then
+        (if left ∨ right then {j.whole} else ∅) ∪ (if whole ∧ j.left ∈ x.outside then {j.right} else ∅)
+            ∪ (if whole ∧ j.right ∈ x.outside then {j.left} else ∅)
+    else if j.op = "∩" then (if left ∧ right then {j.whole} else ∅) ∪ (if whole then {j.left, j.right} else ∅)
+    else
+        (if whole then {j.left} else ∅) ∪ (if left ∧ j.right ∈ x.outside then {j.whole} else ∅)
+            ∪ (if left ∧ j.whole ∈ x.outside then {j.right} else ∅)
+}
+
+// j の三つの集合のうち、要素が属さないと決まるもの
+fn removed(j: Join, x: Sides): Set[ℕ]
+    failed ⇔ false
+{
+    let whole: Bool ≔ j.whole ∈ x.outside
+    let left: Bool ≔ j.left ∈ x.outside
+    let right: Bool ≔ j.right ∈ x.outside
+    if j.op = "∪" then (if left ∧ right then {j.whole} else ∅) ∪ (if whole then {j.left, j.right} else ∅)
+    else if j.op = "∩" then
+        (if left ∨ right then {j.whole} else ∅) ∪ (if whole ∧ j.left ∈ x.inside then {j.right} else ∅)
+            ∪ (if whole ∧ j.right ∈ x.inside then {j.left} else ∅)
+    else
+        (if j.whole ∈ x.inside then {j.right} else ∅) ∪ (if left ∨ j.right ∈ x.inside then {j.whole} else ∅)
+            ∪ (if whole ∧ right then {j.left} else ∅)
+}

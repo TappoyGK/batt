@@ -39,8 +39,7 @@ impl fn set[A](t: Table[A], i: ℕ, x: A): Table[A]
 fn replaced[A](xs: Seq[A], k: ℕ, x: A): Seq[A]
 ≔ [if i = k then x else xs[i] | i ∈ indices(xs)]
 
-impl fn find[A](t: Table[A], test: fn(x: A): Bool
-): ℕ or none
+impl fn find[A](t: Table[A], test: fn(x: A): Bool): ℕ or none
 {
     if let k: ℕ ≔ seqs.position(t.chunks, x ↦ seqs.any(x.items, test)) then
         let j: ℕ ≔ seqs.position(t.chunks[k].items, test)?
@@ -49,6 +48,5 @@ impl fn find[A](t: Table[A], test: fn(x: A): Bool
     else none
 }
 
-impl fn any[A](t: Table[A], test: fn(x: A): Bool
-): Bool
+impl fn any[A](t: Table[A], test: fn(x: A): Bool): Bool
 ≔ seqs.any(t.chunks, x ↦ seqs.any(x.items, test)) ∨ seqs.any(t.late, test)

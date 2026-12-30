@@ -14,9 +14,9 @@ fn parameters(s: Scope, xs: Seq[tree.Tree], e: Env, seen: Seq[Text], out: Seq[na
         else
             let (name: Text, written: tree.Tree) ≔ match xs[i] {
                 tree.Typed(x, ty) ↦ (spelling(x), ty)
-                _ ↦ ("", xs[i])
+                _ ↦ ("_", xs[i])
             }
-            if name ≠ "" ∧ has(seen, name) then vague(s, names.Duplicate, name)
+            if isTyped(xs[i]) ∧ has(seen, name) then vague(s, names.Duplicate, name)
             else
                 let One(ty) ≔ annotation(s, written, e)?
                 // 名前のない仮引数にも位置がある。
@@ -74,19 +74,19 @@ fn requirements(xs: Seq[tree.Tree]): Seq[Bool]
 impl fn effective(clauses: Seq[tree.Tree], at: source.Pos): Seq[tree.Tree] {
     let failure: lexer.Token ≔ lexer.Token { kind ≔ lexer.Keyword, spelling ≔ "failed", start ≔ at, end ≔ at.byte }
     let quiet: tree.Tree ≔ tree.Clause(failure, tree.Leaf(failure with { spelling ≔ "false" }))
-    let own: Seq[tree.Tree] ≔ seqs.keep(clauses, x ↦ clauseWord(x) ∈ {"may", "failed"})
-    let rest: Seq[tree.Tree] ≔ seqs.keep(clauses, x ↦ clauseWord(x) ∉ {"may", "failed"})
+    let own: Seq[tree.Tree] ≔ seqs.keep(clauses, x ↦ isClause(x, {"may", "failed"}))
+    let rest: Seq[tree.Tree] ≔ seqs.keep(clauses, x ↦ ¬isClause(x, {"may", "failed"}))
     if 0 ∉ indices(own) then [quiet] ++ rest
-    else if clauseWord(own[0]) = "may" then rest
+    else if isClause(own[0], {"may"}) then rest
     else if 1 ∉ indices(own) ∧ isQuiet(own[0]) then own ++ rest
     else clauses
 }
 
-fn clauseWord(x: tree.Tree): Text
+fn isClause(x: tree.Tree, words: Set[Text]): Bool
 {
     match x {
-        tree.Clause(word, _) ↦ word.spelling
-        _ ↦ ""
+        tree.Clause(word, _) ↦ word.spelling ∈ words
+        _ ↦ false
     }
 }
 

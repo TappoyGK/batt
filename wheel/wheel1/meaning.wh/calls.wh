@@ -262,7 +262,7 @@ fn countTerms(xs: Seq[names.Term]): ℕ
 
 // 取引の本体では、開始中の取引が、切り出した関数のただ一つの実体になる。
 fn heldBy(c: Context, given: Seq[ℕ]): Seq[ℕ]
-≔ seqs.map(given, x ↦ if 0 ∈ indices(c.session) ∧ x = c.session[0] then 0 else x)
+≔ seqs.map(ownersOf(c, given), x ↦ if 0 ∈ indices(c.session) ∧ x = c.session[0] then 0 else x)
 
 fn calling(c: Context, ty: names.Term, at: source.Pos, f: Callee, xs: Seq[Got], p: Path): Step
 {

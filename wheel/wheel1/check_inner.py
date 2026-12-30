@@ -187,7 +187,9 @@ def known(wheel, cases):
                         (cases["mutual"], lambda xs: xs[0] + len(xs) if xs else 0)):
         n += values(wheel, local.testfile("visit", src), answer, INPUTS)
     reject(wheel, "visit", cases["seven"].replace("≔ 7", "≔ 8"), "contract")
-    for name, src, left in (("合流", both.replace("else 7", "else 8"), 1), ("checked", cases["checked"], 1), ("unknown", cases["unknown"], 1), ("later", cases["later"], 1)):
+    # 片方の枝だけが約束を破るのも、検査の時点で分かる。
+    reject(wheel, "visit", both.replace("else 7", "else 8"), "contract")
+    for name, src, left in (("checked", cases["checked"], 1), ("unknown", cases["unknown"], 1), ("later", cases["later"], 1)):
         r = invoke(wheel, {**local.testfile("visit", src), **NEXT}, "pair.wh")
         assert r.returncode == 0 and len(r.stdout.splitlines()) == 1 + left, (name, r.stdout, r.stderr)
         n += 1

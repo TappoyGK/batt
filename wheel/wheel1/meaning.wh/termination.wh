@@ -1,3 +1,4 @@
+use code
 use descent
 use facts
 use names
@@ -61,7 +62,7 @@ fn rowsOf(c: Context, xs: Seq[Got], f: facts.Facts): (Seq[Row], ℕ, facts.Facts
     {
         if k ∉ indices(xs) then (out, n, f)
         else if isRow(xs[k].ty) then go(k + 1, out ++ [Row { at ≔ k, items ≔ xs[k].value, field ≔ false }], n, f)
-        else if moduleOf(xs[k].ty) = "" then go(k + 1, out, n, f)
+        else if ¬isDeclared(xs[k].ty) then go(k + 1, out, n, f)
         else
             let (more: Seq[Row], count: ℕ, g: facts.Facts) ≔ fieldRows(c, xs[k], out, n, f)
             go(k + 1, more, count, g)
@@ -385,7 +386,10 @@ fn endingFrom(c: Context, xs: Seq[names.Place], i: ℕ, calls: Seq[descent.Call]
 {
     // 本体に書いた呼び出しが、すべて記録にあること
     fn areNoticed(xs: Seq[typed.Expr], sites: Seq[Site]): Bool
-    ≔ seqs.all(xs, x ↦ (¬isActive(x.kind) ∨ seqs.any(sites, y ↦ y.at = x.at)) ∧ areNoticed(x.parts, sites) ∧ areNoticed(innerBodies(x), sites) ∧ areNoticed(computing(c, x), sites))
+    ≔ seqs.all(xs, x ↦ (¬isActive(x.kind) ∨ seqs.any(sites, y ↦ y.at = x.at)) ∧ areNoticed(x.parts, sites) ∧ areNoticed(innerBodies(x), sites) ∧ isRead(x, computing(c, x), sites))
+    // 輪になる項目は、読むことを呼び出しとして記録する。
+    fn isRead(x: typed.Expr, xs: Seq[typing.Derived], sites: Seq[Site]): Bool
+    ≔ seqs.all(xs, d ↦ if d.circles then d.module ≠ c.routine.about.module ∨ seqs.any(sites, y ↦ y.at = x.at) else areNoticed([d.value], sites))
     let never: Ending ≔ Ending { ends ≔ false, circles ≔ false, safe ≔ false, wanted ≔ [] }
     if i ∉ indices(xs) then
         let falls: Bool ≔ descent.isDescending(calls)
@@ -404,13 +408,38 @@ fn endingFrom(c: Context, xs: Seq[names.Place], i: ℕ, calls: Seq[descent.Call]
                         endingFrom(c, more, i + 1, calls ++ seqs.map(own, x ↦ x.call), safe ∧ 0 ∉ indices(checks) ∧ 0 ∉ indices(kept), wanted ++ used)
                 _ ↦ never
             }
+        else if let d: typing.Derived ≔ seqs.first(c.whole.derived, x ↦ x.at = xs[i] ∧ x.module = c.routine.about.module) then
+            match derivedSites(c, d, c.routine.stopping ∪ { xs[j] | j ∈ indices(xs) }) {
+                Functions(_, checks, kept, used, _, sites) ↦
+                    if seqs.any(sites, x ↦ x.open ∨ x.call.from ≠ xs[i]) ∨ ¬areNoticed([d.value], sites) then never
+                    else
+                        let own: Seq[Site] ≔ seqs.keep(sites, x ↦ isOwnModule(c, x.call.to))
+                        let more: Seq[names.Place] ≔ seqs.reduce(own, xs, (out, x) ↦ if isOpenIn(out, x.call.to) then out else out ++ [x.call.to])
+                        endingFrom(c, more, i + 1, calls ++ seqs.map(own, x ↦ x.call), safe ∧ 0 ∉ indices(checks) ∧ 0 ∉ indices(kept), wanted ++ used)
+                _ ↦ never
+            }
         else never
 }
 
 fn isOwnModule(c: Context, target: names.Place): Bool
 {
-    if let r: pairing.Routine ≔ linkedAt(c.whole, target) then r.about.module = c.routine.about.module else false
+    if let r: pairing.Routine ≔ linkedAt(c.whole, target) then r.about.module = c.routine.about.module
+    else seqs.any(c.whole.derived, d ↦ d.at = target ∧ d.module = c.routine.about.module)
 }
+
+// 項目 d を求める計算から、同じモジュールの呼び出しと項目を集める。
+fn derivedSites(c: Context, d: typing.Derived, stopping: Set[names.Place]): Step
+{
+    let v: facts.Valued ≔ facts.any(facts.nothing())
+    let y: Got ≔ plainGot(d.owner, v.value, code.Variable(1))
+    let own: Context ≔ c with { counted ≔ true, routine ≔ c.routine with { own ≔ d.at, inputs ≔ [y], stopping ≔ stopping } }
+    let One(_, q) ≔ derivedValue(own, d, y, marked(numbered(knowing(begin(), v.facts)), false, false))?
+    Functions([], q.checks, q.kept, q.wanted, [], q.sites)
+}
+
+// 項目 d を求める計算が必ず終わるか
+fn isDerivedEnding(c: Context, d: typing.Derived): Bool
+≔ endingFrom(nowhere(c.whole, c.routine.about with { module ≔ d.module }), [d.at], 0, [], true, []).ends
 
 fn isActive(x: typed.Kind): Bool
 {

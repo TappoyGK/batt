@@ -3,11 +3,9 @@
 // 要素が一つはある列
 type Full[A] ≔ { xs ∈ Seq[A] | 0 ∈ indices(xs) }
 
-fn any[A](xs: Seq[A], test: fn(x: A): Bool
-): Bool
+fn any[A](xs: Seq[A], test: fn(x: A): Bool): Bool
 
-fn all[A](xs: Seq[A], test: fn(x: A): Bool
-): Bool
+fn all[A](xs: Seq[A], test: fn(x: A): Bool): Bool
 
 // 最後の要素
 fn last[A](xs: Seq[A]): A or none
@@ -16,40 +14,30 @@ fn last[A](xs: Seq[A]): A or none
 fn tail[A](xs: Seq[A]): Seq[A]
 
 // 条件に合う最初の要素
-fn first[A](xs: Seq[A], test: fn(x: A): Bool
-): A or none
+fn first[A](xs: Seq[A], test: fn(x: A): Bool): A or none
 
 // f が値を返す最初の要素について、その値
-fn firstOf[A, B](xs: Seq[A], f: fn(x: A): B or none
-): B or none
+fn firstOf[A, B](xs: Seq[A], f: fn(x: A): B or none): B or none
 
 // 条件に合う最初の要素の位置
-fn position[A](xs: Seq[A], test: fn(x: A): Bool
-): ℕ or none
+fn position[A](xs: Seq[A], test: fn(x: A): Bool): ℕ or none
     post result ∈ indices(xs)
 
 // 長さが同じで、同じ位置の要素の組がどれも条件に合うか
-fn agree[A, B](xs: Seq[A], ys: Seq[B], test: fn(x: A, y: B): Bool
-): Bool
+fn agree[A, B](xs: Seq[A], ys: Seq[B], test: fn(x: A, y: B): Bool): Bool
 
 // 同じ位置の要素の組。長い方の残りは除く。
-fn pairs[A, B](xs: Seq[A], ys: Seq[B]
-): Seq[(A, B)]
+fn pairs[A, B](xs: Seq[A], ys: Seq[B]): Seq[(A, B)]
 
-fn map[A, B](xs: Seq[A], f: fn(x: A): B
-): Seq[B]
+fn map[A, B](xs: Seq[A], f: fn(x: A): B): Seq[B]
 
 // 条件に合う要素だけを、元の順に並べる。
-fn keep[A](xs: Seq[A], test: fn(x: A): Bool
-): Seq[A]
+fn keep[A](xs: Seq[A], test: fn(x: A): Bool): Seq[A]
 
 // f が作る列を、順につなぐ。
-fn flat[A, B](xs: Seq[A], f: fn(x: A): Seq[B]
-): Seq[B]
+fn flat[A, B](xs: Seq[A], f: fn(x: A): Seq[B]): Seq[B]
 
-fn reduce[A, B](xs: Seq[A], start: B, f: fn(out: B, x: A): B
-): B
+fn reduce[A, B](xs: Seq[A], start: B, f: fn(out: B, x: A): B): B
 
 // 要素の位置も渡す reduce
-fn reduceAt[A, B](xs: Seq[A], start: B, f: fn(out: B, i: ℕ, x: A): B
-): B
+fn reduceAt[A, B](xs: Seq[A], start: B, f: fn(out: B, i: ℕ, x: A): B): B

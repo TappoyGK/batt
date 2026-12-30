@@ -45,9 +45,9 @@ fn step(c: Context, x: code.Step, d: ℕ, out: Text): Text
             let broken: Text ≔ "!" ++ value(c, a)
             let head: Text ≔ if 0 ∈ indices(exits) then exit(exits[0]) ++ ".defined && " ++ broken else broken
             line(out, d, "if (" ++ head ++ ") " ++ violation(report.shown(ty), at))
-        code.Loop(slot, kind, _, code.KeysOf(map, m), item, inner, xs) ↦ loop(c, slot, kind, map, m, ".key", item, inner, xs, d, out)
-        code.Loop(slot, kind, ty, a, item, inner, xs) ↦ loop(c, slot, kind, ty, a, "", item, inner, xs, d, out)
-        code.Fold(slot, states, starts, _, a, item, b) ↦ folded(c, slot, states, starts, a, item, b, d, out)
+        code.Loop(slot, kind, _, code.KeysOf(map, m), item, inner, xs) ↦ loop(c, slot, kind, map, m, Keys, item, inner, xs, d, out)
+        code.Loop(slot, kind, ty, a, item, inner, xs) ↦ loop(c, slot, kind, ty, a, Items, item, inner, xs, d, out)
+        code.Fold(slot, states, starts, _, a, item, way, b) ↦ folded(c, slot, states, starts, a, item, way, b, d, out)
         code.Here(_, _) ↦ out
         code.Refuse(a) ↦ line(out, d, "if (!" ++ value(c, a) ++ ") return false;")
         code.Tally(slot, r) ↦
@@ -70,27 +70,31 @@ fn step(c: Context, x: code.Step, d: ℕ, out: Text): Text
 }
 
 // 反復。状態は変数に置き、一段ごとに次の値をすべて計算してから置き換える。
-fn folded(c: Context, slot: code.Slot, states: Seq[code.Slot], starts: Seq[code.Value], a: code.Value, item: code.Slot, b: code.Block, d: ℕ, out: Text): Text
+fn folded(c: Context, slot: code.Slot, states: Seq[code.Slot], starts: Seq[code.Value], a: code.Value, item: code.Slot, way: code.Course, b: code.Block, d: ℕ, out: Text): Text
 {
     let n: Text ≔ spelling.decimal(slot.id)
     let begun: Text ≔ seqs.reduceAt(states, out, (out, i, x) ↦ if i ∉ indices(starts) then out else line(out, d, declared(c, x) ++ " = " ++ value(c, starts[i]) ++ ";"))
     let size: Text ≔ line(begun, d, "const size_t r" ++ n ++ " = " ++ value(c, a) ++ ".len;")
-    let head: Text ≔ line(line(size, d, "for (size_t i" ++ n ++ " = 0; i" ++ n ++ " < r" ++ n ++ "; i" ++ n ++ "++) {"), d + 1, declared(c, item) ++ " = wh_small((int64_t)i" ++ n ++ ");")
+    let zero: Bool ≔ way.start = code.Integer(false, "0")
+    let begins: Text ≔ if zero then size else line(size, d, "const wh_int s" ++ n ++ " = " ++ value(c, way.start) ++ ";")
+    let first: Text ≔ if zero then "0" else "wh_is_index(s" ++ n ++ ", r" ++ n ++ ") ? (size_t)s" ++ n ++ ".small : r" ++ n
+    let onward: Text ≔ if way.pace = 1 then "++" else " += " ++ spelling.decimal(way.pace)
+    let head: Text ≔ line(line(begins, d, "for (size_t i" ++ n ++ " = " ++ first ++ "; i" ++ n ++ " < r" ++ n ++ "; i" ++ n ++ onward ++ ") {"), d + 1, declared(c, item) ++ " = wh_small((int64_t)i" ++ n ++ ");")
     let inner: Context ≔ c with { quick ≔ false, flat ≔ false, tested ≔ [], states ≔ states, live ≔ c.live ++ [Held { id ≔ states[i].id, ty ≔ states[i].ty, exit ≔ false } | i ∈ indices(states)] ++ variableOf(item) }
     let whole: Text ≔ line(block(inner, b, d + 1, head), d, "}")
     let last: Seq[code.Value] ≔ [code.Variable(states[i].id) | i ∈ indices(states)]
-    line(whole, d, declared(c, slot) ++ " = " ++ (if 0 ∈ indices(last) ∧ 1 ∉ indices(last) then value(c, last[0]) else value(c, code.Fields(slot.ty, last))) ++ ";")
+    line(whole, d, declared(c, slot) ++ " = " ++ (if 0 ∉ indices(last) then "false" else if 1 ∉ indices(last) then value(c, last[0]) else value(c, code.Fields(slot.ty, last))) ++ ";")
 }
 
-// 次の状態。領域が増えていれば、続きで使う値だけを残す。
-fn advanced(c: Context, xs: Seq[code.Value], d: ℕ, out: Text): Text
+// 次の状態を決めて、way のとおりに進むか終わる。領域が増えていれば、続きで使う値だけを残す。
+fn advanced(c: Context, xs: Seq[code.Value], way: Text, d: ℕ, out: Text): Text
 {
     let changed: Seq[ℕ] ≔ [i | i ∈ indices(xs) ∧ i ∈ indices(c.states) ∧ xs[i] ≠ code.Variable(c.states[i].id)]
     let given: Text ≔ seqs.reduce(changed, line(out, d, "{"), (out, i) ↦ if i ∉ indices(xs) ∨ i ∉ indices(c.states) then out else line(out, d + 1, typeOf(c, c.states[i].ty) ++ " a" ++ spelling.decimal(i) ++ " = " ++ value(c, xs[i]) ++ ";"))
     let ready: Text ≔ seqs.reduce(changed, given, (out, i) ↦ if i ∉ indices(c.states) then out else line(out, d + 1, variable(c.states[i].id) ++ " = a" ++ spelling.decimal(i) ++ ";"))
     let kept: Seq[Held] ≔ seqs.keep(c.live, h ↦ h.id ∈ c.later ∧ h.id ∉ c.steady) ++ [Held { id ≔ c.states[i].id, ty ≔ c.states[i].ty, exit ≔ false } | i ∈ indices(c.states)]
-    let cleans: Bool ≔ c.clears ∧ c.keeps ≠ "" ∧ ¬seqs.any(kept, h ↦ seqs.any(c.near, n ↦ n = h.id))
-    line(line(if cleans then line(ready, d + 1, "WH_AGAIN(" ++ movesOf(c, kept) ++ ");") else ready, d + 1, "continue;"), d, "}")
+    let cleans: Bool ≔ c.clears ∧ c.keeps ≠ Holds ∧ ¬seqs.any(kept, h ↦ seqs.any(c.near, n ↦ n = h.id))
+    line(line(if cleans then line(ready, d + 1, "WH_AGAIN(" ++ movesOf(c, kept) ++ ");") else ready, d + 1, way), d, "}")
 }
 
 fn movesOf(c: Context, kept: Seq[Held]): Text
@@ -175,7 +179,7 @@ fn directFrom(xs: Seq[code.Step], out: Seq[code.Value]): Seq[code.Value]
 fn rowLooks(c: Context, r: code.Rows): Seq[Look]
 {
     let steps: Seq[code.Step] ≔ r.steps ++ r.inner
-    looksFrom(c, {r.item.id} ∪ { walk.definedBy(steps[i]) | i ∈ indices(steps) }, directFrom(steps, []) ++ [r.test, r.key, r.amount], [])
+    looksFrom(c, {r.item.id} ∪ walk.definedIn(steps), directFrom(steps, []) ++ [r.test, r.key, r.amount], [])
 }
 
 fn isItem(x: code.Value, item: ℕ): Bool
@@ -345,30 +349,35 @@ fn rowOf(c: Context, id: ℕ, r: code.Rows, some: Seq[Look], d: ℕ, out: Text):
     stepsFrom(c, r.inner, d + 1, test)
 }
 
-// 範囲は一度だけ計算し、要素を一つずつ取り出す。part は、範囲が写像の定義域なら対からキーを取る。
-fn loop(whole: Context, slot: code.Slot, kind: Text, ty: names.Term, range: code.Value, part: Text, item: code.Slot, inner: Seq[code.Step], xs: Seq[code.Value], d: ℕ, out: Text): Text
+// 反復が順に読むもの。集合か列の要素、長さの分かる列の位置、要素の型の key が分かる集合の部分集合
+type Source ≔ Elements | Places(Text) | Subsets(Text)
+
+// 範囲から取り出すもの。写像の定義域を範囲にすると、対からキーを取る。
+type Taking ≔ Items | Keys
+
+// 範囲は一度だけ計算し、要素を一つずつ取り出す。
+fn loop(whole: Context, slot: code.Slot, kind: Text, ty: names.Term, range: code.Value, taking: Taking, item: code.Slot, inner: Seq[code.Step], xs: Seq[code.Value], d: ℕ, out: Text): Text
 {
     let n: Text ≔ spelling.decimal(slot.id)
     // 定義域を調べる写像では、要素の位置がキーの位置になる。
-    let own: Seq[Found] ≔ if part ≠ "" ∧ isPath(whole, range) then [Found { all ≔ range, key ≔ code.Variable(item.id), run ≔ false, name ≔ "i" ++ n }] else []
-    let some: Seq[Look] ≔ besides(looksFrom(whole, {item.id} ∪ { walk.definedBy(inner[i]) | i ∈ indices(inner) }, directFrom(inner, []) ++ xs, []), own)
+    let own: Seq[Found] ≔ if taking = Keys ∧ isPath(whole, range) then [Found { all ≔ range, key ≔ code.Variable(item.id), run ≔ false, name ≔ "i" ++ n }] else []
+    let some: Seq[Look] ≔ besides(looksFrom(whole, {item.id} ∪ walk.definedIn(inner), directFrom(inner, []) ++ xs, []), own)
     let c: Context ≔ placedIn(whole, own ++ foundFrom(some, item.id, slot.id, []) ++ whole.places)
     let unit: Text ≔ if keyOf(whole, slot.ty) = "ratio" then "wh_ratio_of(wh_small(" else "(wh_small("
     let start: Text ≔ if kind = "∑" then unit ++ "0))" else if kind = "∏" then unit ++ "1))" else if kind = "∀" then "true"
         else if kind = "∃" then "false" else "{ .len = 0 }"
     // 列の位置と部分集合は、範囲の集合を作らずに番号で数える。
     let all: Text ≔ "b" ++ n
-    let subsets: Text ≔ match range {
-        code.SubsetsOf(own, _) ↦ keyOf(c, own)
-        _ ↦ ""
+    let source: Source ≔ match range {
+        code.SubsetsOf(own, _) ↦ Subsets(keyOf(c, own))
+        code.IndicesOf(_, a) ↦ if kind = "filter" then Elements else Places(value(whole, a) ++ ".len")
+        _ ↦ Elements
     }
-    let positions: Text ≔ match range {
-        code.SubsetsOf(_, _) ↦ "wh_subsets(" ++ all ++ ".len)"
-        code.IndicesOf(_, a) ↦ if kind = "filter" then "" else value(whole, a) ++ ".len"
-        _ ↦ ""
+    let over: Text ≔ match source {
+        Elements ↦ "const " ++ typeOf(c, ty) ++ " r" ++ n ++ " = " ++ value(whole, range) ++ ";"
+        Places(size) ↦ "const struct { size_t len; } r" ++ n ++ " = { " ++ size ++ " };"
+        Subsets(_) ↦ "const struct { size_t len; } r" ++ n ++ " = { wh_subsets(" ++ all ++ ".len) };"
     }
-    let over: Text ≔ if positions = "" then "const " ++ typeOf(c, ty) ++ " r" ++ n ++ " = " ++ value(whole, range) ++ ";"
-        else "const struct { size_t len; } r" ++ n ++ " = { " ++ positions ++ " };"
     let begun: Text ≔ line(out, d, declared(c, slot) ++ " = " ++ start ++ ";")
     let given: Text ≔ match range {
         code.SubsetsOf(own, a) ↦ line(begun, d, "const " ++ typeOf(c, own) ++ " " ++ all ++ " = " ++ value(whole, a) ++ ";")
@@ -377,18 +386,18 @@ fn loop(whole: Context, slot: code.Slot, kind: Text, ty: names.Term, range: code
     let first: Text ≔ line(given, d, over)
     let ready: Text ≔ runsFrom(whole, some, item.id, slot.id, d, seen(c, slot.id, kind, d, first))
     let key: Text ≔ keyOf(c, slot.ty)
-    let shares: Bool ≔ kind = "filter" ∧ part = "" ∧ keyOf(c, ty) = key
+    let shares: Bool ≔ kind = "filter" ∧ taking = Items ∧ keyOf(c, ty) = key
     let small: Bool ≔ kind ∈ {"∀", "∃"} ∧ 0 ∉ indices(inner)
     // 写像の値の下限から答えが分かれば、一つも調べない。
-    let known: Text ≔ if kind = "∀" ∧ part ≠ "" then flooredFrom(whole, xs, range, item.id, "") else ""
-    let counted: Text ≔ if known = "" then ready else line(ready, d, "if (" ++ known ++ ") " ++ skipped(c, slot.id, "r" ++ n ++ ".len"))
+    let floors: Seq[Text] ≔ if kind = "∀" ∧ taking = Keys then flooredFrom(whole, xs, range, item.id) else []
+    let counted: Text ≔ seqs.reduce(floors, ready, (out, known) ↦ line(out, d, "if (" ++ known ++ ") " ++ skipped(c, slot.id, "r" ++ n ++ ".len")))
     let made: Text ≔ if shares then line(line(counted, d, typeOf(c, item.ty) ++ " *w" ++ n ++ " = nullptr;"), d, "size_t k" ++ n ++ " = 0;")
         else if kind ∈ {"→", "Seq"} then line(line(counted, d, "wh_room *m" ++ n ++ " = nullptr;"), d,
             "typeof_unqual(*" ++ variable(slot.id) ++ ".items) *w" ++ n ++ " = r" ++ n ++ ".len == 0 ? nullptr : wh_items_" ++ key ++ "(r" ++ n ++ ".len, r" ++ n ++ ".len, &m" ++ n ++ ");")
         else counted
     let index: Text ≔ "i" ++ n
     let depth: ℕ ≔ if small then d + 1 else d
-    let from: Text ≔ if known = "" then "0" else known ++ " ? r" ++ n ++ ".len : 0"
+    let from: Text ≔ if 0 ∈ indices(floors) then floors[0] ++ " ? r" ++ n ++ ".len : 0" else "0"
     let to: Text ≔ variable(slot.id)
     let x: Text ≔ valuesFrom(c, xs, "")
     if shares then
@@ -410,9 +419,11 @@ fn loop(whole: Context, slot: code.Slot, kind: Text, ty: names.Term, range: code
                     "const size_t z" ++ n ++ " = r" ++ n ++ ".len - " ++ index ++ " < 256 ? r" ++ n ++ ".len : " ++ index ++ " + 256;"), d + 1,
                     "for (; " ++ index ++ " < z" ++ n ++ "; " ++ index ++ "++) {")
             else line(made, d, "for (size_t " ++ index ++ " = 0; " ++ index ++ " < r" ++ n ++ ".len; " ++ index ++ "++) {")
-        let element: Text ≔ if positions = "" then "r" ++ n ++ ".items[" ++ index ++ "]" ++ part
-            else if subsets ≠ "" then "wh_subset_" ++ subsets ++ "(" ++ all ++ ", " ++ index ++ ")"
-            else "wh_small((int64_t)" ++ index ++ ")"
+        let element: Text ≔ match source {
+            Elements ↦ "r" ++ n ++ ".items[" ++ index ++ (if taking = Keys then "].key" else "]")
+            Subsets(own) ↦ "wh_subset_" ++ own ++ "(" ++ all ++ ", " ++ index ++ ")"
+            Places(_) ↦ "wh_small((int64_t)" ++ index ++ ")"
+        }
         let taken: Text ≔ nearFrom(whole, some, item.id, slot.id, depth + 1, line(head, depth + 1, declared(c, item) ++ " = " ++ element ++ ";"))
         let body: Text ≔ stepsFrom(c, inner, depth + 1, taken)
         if small then
@@ -422,8 +433,8 @@ fn loop(whole: Context, slot: code.Slot, kind: Text, ty: names.Term, range: code
             // 要素の数は決まっているので、場所を先に取ってある。
             let one: Text ≔ if kind = "Seq" then x else "(wh_p" ++ key ++ "){ " ++ x ++ " }"
             let filled: Text ≔ line(line(body, d + 1, "w" ++ n ++ "[" ++ index ++ "] = " ++ one ++ ";"), d, "}")
-            let told: Text ≔ if kind = "Seq" ∨ part ≠ "" ∨ ¬startsWith(xs, code.Variable(item.id)) then filled
-                else line(filled, d, "if (m" ++ n ++ " != nullptr) " ++ (if positions = "" then "wh_alike(m" ++ n ++ ", r" ++ n ++ ".items, r" ++ n ++ ".len);"
+            let told: Text ≔ if kind = "Seq" ∨ taking = Keys ∨ ¬startsWith(xs, code.Variable(item.id)) then filled
+                else line(filled, d, "if (m" ++ n ++ " != nullptr) " ++ (if source = Elements then "wh_alike(m" ++ n ++ ", r" ++ n ++ ".items, r" ++ n ++ ".len);"
                     else "((wh_table *)m" ++ n ++ ")->run = r" ++ n ++ ".len;"))
             line(line(told, d, "wh_filled(m" ++ n ++ ");"), d, to ++ " = (" ++ typeOf(c, slot.ty) ++ "){ r" ++ n ++ ".len, w" ++ n ++ ", m" ++ n ++ " };")
         else line(line(body, d + 1, gathered(key, kind, to, variable(item.id), index, x)), d, "}")
@@ -450,8 +461,10 @@ fn alike(c: Context, slot: code.Slot, item: code.Slot, key: Text, some: Seq[Look
     let i: Text ≔ "i" ++ n
     let end: Text ≔ "l" ++ n
     let same: Text ≔ line(out, d, "if (" ++ likeFrom(c, some, end, "r" ++ n, "true") ++ ") {")
-    let known: Text ≔ if 0 ∈ indices(some) then flooredFrom(c, xs, some[0].all, item.id, "") else ""
-    let whole: Text ≔ if known = "" then same else line(line(line(line(same, d + 1, "if (" ++ known ++ ") {"), d + 2, i ++ " = " ++ end ++ ";"), d + 2, skipped(c, slot.id, end)), d + 1, "}")
+    let floors: Seq[Text] ≔ if 0 ∈ indices(some) then flooredFrom(c, xs, some[0].all, item.id) else []
+    let whole: Text ≔ seqs.reduce(floors, same, (out, known) ↦
+        line(line(line(line(out, d + 1, "if (" ++ known ++ ") {"), d + 2, i ++ " = " ++ end ++ ";"), d + 2, skipped(c, slot.id, end)), d + 1, "}")
+    )
     let start: Text ≔ line(line(whole, d + 1, "for (; " ++ i ++ " + 64 <= " ++ end ++ "; " ++ i ++ " += 64) {"), d + 2, "bool wh_odd = false;")
     let block: Text ≔ line(line(start, d + 2, "for (size_t g" ++ n ++ " = " ++ i ++ ", " ++ i ++ " = g" ++ n ++ "; " ++ i ++ " < g" ++ n ++ " + 64; " ++ i ++ "++) {"), d + 3, "wh_odd |= !" ++ tested(c, slot, item, some, xs) ++ ";")
     let blocks: Text ≔ line(line(line(block, d + 2, "}"), d + 2, "if (wh_odd) break;"), d + 1, "}")
@@ -463,32 +476,26 @@ fn alike(c: Context, slot: code.Slot, item: code.Slot, key: Text, some: Seq[Look
     line(line(line(stored, d + 2, "}"), d + 1, "}"), d, "}")
 }
 
-// どの条件も、写像 m の値の下限から真と分かるときの、C の条件。下限と比べられない条件があれば空。
-fn flooredFrom(c: Context, xs: Seq[code.Value], m: code.Value, item: ℕ, out: Text): Text
+// どの条件も、写像 m の値の下限から真と分かるときの、C の条件を一つ。下限と比べられない条件があれば空列。
+fn flooredFrom(c: Context, xs: Seq[code.Value], m: code.Value, item: ℕ): Seq[Text]
 {
-    fn go(i: ℕ, out: Text): Text
-    {
-        if i ∉ indices(xs) then out
-        else
-            let one: Text ≔ floored(c, xs[i], m, item)
-            if one = "" then "" else if out = "" then go(i + 1, one) else go(i + 1, out ++ " && " ++ one)
-    }
-    go(0, out)
+    let all: Seq[Text] ≔ seqs.flat(xs, x ↦ if let one: Text ≔ floored(c, x, m, item) then [one] else [])
+    if indices(all) = indices(xs) ∧ 0 ∈ indices(all) then [spelling.joined(all, " && ")] else []
 }
 
-fn floored(c: Context, x: code.Value, m: code.Value, item: ℕ): Text
+fn floored(c: Context, x: code.Value, m: code.Value, item: ℕ): Text or none
 {
     let lowest: Text ≔ "wh_lowest(" ++ value(c, m) ++ ".room, " ++ value(c, m) ++ ".len)"
     match x {
-        code.IsMember(ty, a) ↦ if ty = names.Word("ℕ") ∧ isValueOf(a, m, item) then lowest ++ " >= 0" else ""
+        code.IsMember(ty, a) ↦ if ty = names.Word("ℕ") ∧ isValueOf(a, m, item) then lowest ++ " >= 0" else none
         code.Operation(w, _, a, b) ↦
-            if w = "∧" then flooredFrom(c, [a, b], m, item, "")
-            else if w ∉ {">", "≥"} ∨ ¬isValueOf(a, m, item) then ""
+            if w = "∧" then seqs.first(flooredFrom(c, [a, b], m, item), x ↦ true)
+            else if w ∉ {">", "≥"} ∨ ¬isValueOf(a, m, item) then none
             else match b {
-                code.Integer(negative, digits) ↦ if negative ∨ 18 ∈ indices(digits) then "" else lowest ++ (if w = ">" then " > " else " >= ") ++ digits
-                _ ↦ ""
+                code.Integer(negative, digits) ↦ if negative ∨ 18 ∈ indices(digits) then none else lowest ++ (if w = ">" then " > " else " >= ") ++ digits
+                _ ↦ none
             }
-        _ ↦ ""
+        _ ↦ none
     }
 }
 
@@ -619,6 +626,7 @@ fn isSteady(b: code.Block, k: ℕ, id: ℕ): Bool
     code.Again(_, xs) ↦ if k ∈ indices(xs) then xs[k] = code.Variable(id) else false
     code.Branch(_, yes, no) ↦ isSteady(yes, k, id) ∧ isSteady(no, k, id)
     code.Next(_) ↦ true
+    code.Stop(_) ↦ true
 })
 
 // 途中で終わる枝の中にも、繰り返しがある。
@@ -644,6 +652,7 @@ fn blockMakes(b: code.Block, values: Bool): Bool
         code.Again(_, xs) ↦ values ∧ seqs.any(xs, x ↦ valueMakes(x))
         code.Branch(a, yes, no) ↦ (values ∧ valueMakes(a)) ∨ blockMakes(yes, values) ∨ blockMakes(no, values)
         code.Next(xs) ↦ values ∧ seqs.any(xs, x ↦ valueMakes(x))
+        code.Stop(xs) ↦ values ∧ seqs.any(xs, x ↦ valueMakes(x))
     }
 }
 
@@ -659,7 +668,7 @@ fn stepMakes(x: code.Step, values: Bool): Bool
         code.Make(_, a, xs) ↦ values ∧ seqs.any([a] ++ xs, y ↦ valueMakes(y))
         code.Loop(_, kind, _, a, _, inner, xs) ↦ seqs.any(inner, y ↦ stepMakes(y, values)) ∨ (values ∧ (kind ∉ {"∀", "∃"} ∨ seqs.any([a] ++ xs, y ↦ valueMakes(y))))
         // 値を作りながら繰り返すなら、呼び出しと同じに扱う。
-        code.Fold(_, _, starts, _, _, _, b) ↦ blockMakes(b, true) ∨ (values ∧ seqs.any(starts, y ↦ valueMakes(y)))
+        code.Fold(_, _, starts, _, _, _, way, b) ↦ blockMakes(b, true) ∨ (values ∧ seqs.any([way.start] ++ starts, y ↦ valueMakes(y)))
         code.Here(_, _) ↦ false
         _ ↦ values
     }
@@ -791,7 +800,7 @@ fn along(c: Context, b: code.Block, size: ℕ, d: ℕ, out: Text): Text
                 code.Pick(_, _, _, _) ↦ if c.clears then c with { later ≔ { c.live[k].id | k ∈ indices(c.live) ∧ isLater(c, b, i + 1, c.live[k].id) } } else c
                 code.Loop(_, _, _, _, _, _, _) ↦ c with { clears ≔ false }
                 // 後の段でも使う値は、一段の終わりでも残す。
-                code.Fold(_, _, _, _, _, _, body) ↦ if c.clears then c with {
+                code.Fold(_, _, _, _, _, _, _, body) ↦ if c.clears then c with {
                     later ≔ { c.live[k].id | k ∈ indices(c.live) ∧ (isLater(c, b, i + 1, c.live[k].id) ∨ walk.laterUses(body, 0, c.live[k].id)) }, made ≔ c.made ∨ stepMakes(x, false)
                 } else c
                 _ ↦ c
@@ -813,7 +822,7 @@ fn heldBy(x: code.Step): Seq[Held]
         code.Set(slot, _) ↦ variableOf(slot)
         code.Take(_, slot, _) ↦ variableOf(slot)
         code.Loop(slot, _, _, _, _, _, _) ↦ variableOf(slot)
-        code.Fold(slot, _, _, _, _, _, _) ↦ variableOf(slot)
+        code.Fold(slot, _, _, _, _, _, _, _) ↦ variableOf(slot)
         code.Tally(slot, _) ↦ variableOf(slot)
         code.Spread(slot, _, _, _, _) ↦ variableOf(slot)
         code.Pick(slot, _, _, _) ↦ if let ty: names.Term ≔ layout.exitOf(slot.ty) then [Held { id ≔ slot.id, ty ≔ ty, exit ≔ true }] else variableOf(slot)
@@ -830,7 +839,7 @@ fn cleared(c: Context, b: code.Block, i: ℕ, d: ℕ, out: Text): Text
         code.Call(_, _, _, _, _) ↦ true
         _ ↦ false
     }) else false
-    if ¬calls ∨ ¬c.clears ∨ ¬c.made ∨ c.keeps = "" then out
+    if ¬calls ∨ ¬c.clears ∨ ¬c.made ∨ c.keeps = Holds then out
     else
         let kept: Seq[Held] ≔ seqs.keep(c.live, h ↦ h.id ∉ c.steady ∧ isLater(c, b, i, h.id))
         // この関数の変数に置いた関数の値は、中身を移せない。
@@ -843,24 +852,28 @@ fn block(c: Context, b: code.Block, d: ℕ, out: Text): Text
 {
     let size: ℕ ≔ ∑(i ∈ indices(b.steps)) 1
     let start: Text ≔ match b.end {
-        code.Return(n) ↦ if c.keeps ≠ "" ∧ endsWithCall(b.steps, n) then lastCall(c, b, d, out) else along(c, b, size, d, out)
+        code.Return(n) ↦ if c.keeps ≠ Holds ∧ endsWithCall(b.steps, n) then lastCall(c, b, d, out) else along(c, b, size, d, out)
         _ ↦ along(c, b, size, d, out)
     }
     match b.end {
         // 最後の呼び出しの結果をそのまま返すなら、呼び先が既に片付けている。
-        code.Return(n) ↦ line(start, d, if c.keeps = "" ∨ endsWithCall(b.steps, n) then "return " ++ exit(n) ++ ";" else "WH_GIVE(" ++ exit(n) ++ ", " ++ c.keeps ++ ");")
+        code.Return(n) ↦ line(start, d, match c.keeps {
+            Holds ↦ "return " ++ exit(n) ++ ";"
+            Frees(key) ↦ if endsWithCall(b.steps, n) then "return " ++ exit(n) ++ ";" else "WH_GIVE(" ++ exit(n) ++ ", " ++ key ++ ");"
+        })
         code.Again(entities, args) ↦
             // すべて計算してから置き換える。
             let given: Text ≔ givenFrom(c, args, d + 1, movedFrom(entities, false, d + 1, line(start, d, "{")))
             let ready: Text ≔ replacedFrom(c.params, d + 1, movedFrom(entities, true, d + 1, given))
             let moves: Text ≔ seqs.reduce(c.params, "", (out, x) ↦ if isFlat(c.plan, x.ty) ∨ x.id ∈ c.steady then out else out ++ "WH_MOVED(" ++ keyOf(c, x.ty) ++ ", " ++ variable(x.id) ++ ") ")
-            line(line(if c.keeps = "" then ready else line(ready, d + 1, "WH_AGAIN(" ++ moves ++ ");"), d + 1, "continue;"), d, "}")
+            line(line(if c.keeps = Holds then ready else line(ready, d + 1, "WH_AGAIN(" ++ moves ++ ");"), d + 1, "continue;"), d, "}")
         code.Branch(a, yes, no) ↦
             // 枝の中では、ここまでに決めた変数も残す。
             let inside: Context ≔ if c.clears then c with { live ≔ c.live ++ seqs.flat(b.steps, x ↦ heldBy(x)), made ≔ c.made ∨ seqs.any(b.steps, x ↦ stepMakes(x, false)) } else c
             let first: Text ≔ block(inside, yes, d + 1, line(start, d, "if (" ++ value(c, a) ++ ") {"))
             line(block(inside, no, d + 1, line(first, d, "} else {")), d, "}")
-        code.Next(xs) ↦ advanced(c, xs, d, start)
+        code.Next(xs) ↦ advanced(c, xs, "continue;", d, start)
+        code.Stop(xs) ↦ advanced(c, xs, "break;", d, start)
     }
 }
 
@@ -901,5 +914,6 @@ fn repeats(b: code.Block): Bool
         code.Again(_, _) ↦ true
         code.Branch(_, yes, no) ↦ repeats(yes) ∨ repeats(no)
         code.Next(_) ↦ false
+        code.Stop(_) ↦ false
     }
 }

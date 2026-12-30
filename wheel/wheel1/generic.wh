@@ -119,7 +119,8 @@ fn kindWith(x: typed.Kind, args: Seq[names.Term]): typed.Kind
         typed.TypeRange(t) ↦ typed.TypeRange(solve.instantiate(t, args))
         typed.ChooseValue(p) ↦ typed.ChooseValue(patternWith(p, args))
         typed.LetOf(p, passes) ↦ typed.LetOf(patternWith(p, args), passes)
-        typed.FoldOf(p) ↦ typed.FoldOf(patternWith(p, args))
+        typed.Repeats(w) ↦ typed.Repeats(w with { types ≔ typesWith(w.types, args) })
+        typed.Proceeds(w) ↦ typed.Proceeds(w with { types ≔ typesWith(w.types, args) })
         typed.MatchOf(ps) ↦ typed.MatchOf(patternsWith(ps, args))
         _ ↦ x
     }

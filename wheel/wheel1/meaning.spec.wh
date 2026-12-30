@@ -1,6 +1,7 @@
 use code
 use names
 use package
+use repetition
 use scope
 use source
 
@@ -85,6 +86,8 @@ record Program {
     entities: Seq[names.Term]
     // 使う型が限りなく増えるので、実行するものを作り終えられない関数。検査の結果には影響しない。
     endless: Seq[names.Place]
+    // 自分を呼ぶ関数を反復に直したか
+    recursions: Seq[repetition.Judgement]
 }
 
 // Unnamed は、本体のある関数がその名前にないこと

@@ -16,8 +16,12 @@ fn stepUses(x: code.Step, id: ℕ): Bool
 // from 番の命令から先と、終わり方で使うか
 fn laterUses(b: code.Block, from: ℕ, id: ℕ): Bool
 
-// 命令が決める変数か出口。なければ 0。
-fn definedBy(x: code.Step): ℕ
+// 命令が決める変数か出口
+fn definedBy(x: code.Step): ℕ or none
+
+fn defines(x: code.Step, id: ℕ): Bool
+
+fn definedIn(xs: Seq[code.Step]): Set[ℕ]
 
 // 値と等しい部分を、別の値に置き換える。
 fn swapBlock(b: code.Block, old: code.Value, new: code.Value): code.Block

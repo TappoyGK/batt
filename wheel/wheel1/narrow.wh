@@ -165,6 +165,7 @@ fn ending(env: Env, x: code.End): code.End
         code.Again(entities, xs) ↦ code.Again(entities, valuesFrom(env, xs))
         code.Branch(a, yes, no) ↦ code.Branch(value(env, a), block(env, yes), block(env, no))
         code.Next(xs) ↦ code.Next(valuesFrom(env, xs))
+        code.Stop(xs) ↦ code.Stop(valuesFrom(env, xs))
     }
 }
 
@@ -220,8 +221,8 @@ fn step(env: Env, x: code.Step): code.Step
             let more: Env ≔ if isPositions(a) then knowing(env, item.id, span.between(0, 281474976710655)) else env
             let y: Stepped ≔ stepsFrom(more, inner, [])
             code.Loop(slot, kind, ty, value(env, a), item, y.steps, valuesFrom(y.env, xs))
-        code.Fold(slot, states, starts, ty, a, item, b) ↦
-            code.Fold(slot, states, valuesFrom(env, starts), ty, value(env, a), item, block(knowing(env, item.id, span.between(0, 281474976710655)), b))
+        code.Fold(slot, states, starts, ty, a, item, way, b) ↦
+            code.Fold(slot, states, valuesFrom(env, starts), ty, value(env, a), item, way with { start ≔ value(env, way.start) }, block(knowing(env, item.id, span.between(0, 281474976710655)), b))
         code.Refuse(a) ↦ code.Refuse(value(env, a))
         code.Keep(n, kind, a, place) ↦ code.Keep(n, kind, value(env, a), place)
         code.Here(_, _) ↦ x

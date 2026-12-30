@@ -450,6 +450,9 @@ fn bodyValue(c: Context, xs: Seq[typed.Expr], i: ℕ, at: source.Pos, p: Path): 
                 let Opened(more, q) ≔ binding(c, xs[i], pattern, false, Pure, p)?
                 bodyValue(withLocals(c, more), xs, i + 1, at, q)
         typed.Declares(_) ↦ bodyValue(c, xs, i + 1, at, p)
+        typed.Repeats(w) ↦
+            let Entered(d, q) ≔ folded(c, xs, i, w, Pure, p)?
+            bodyValue(d, xs, i + 1, at, q)
         typed.ExitOf(way) ↦
             if isStopping(c) ∧ 0 ∉ indices(xs[i].parts) then truth(p, true, code.Truth(true))
             else if (way = tree.Fail ∧ ¬isStopping(c)) ∨ 0 ∉ indices(xs[i].parts) then unsupported(c, "a call in a proof that does not give a value", at)

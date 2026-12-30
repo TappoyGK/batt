@@ -67,9 +67,9 @@ type Step ≔
     | Make(Slot, Value, Seq[Value])               // 出口、異常かどうか、値
     | Require(names.Term, Value, names.Place, Seq[ℕ])   // 型、属する条件。最後は値が属する出口。値がなければ調べない
     | Loop(Slot, Text, names.Term, Value, Slot, Seq[Step], Seq[Value])   // 結果、集め方、範囲の型と値、要素、要素ごとの計算
-    // 結果、状態とその初期値、列の型と値、添字、一段。一段は、次の状態を Next で渡すか、囲む関数から出る。
+    // 結果、状態とその初期値、列の型と値、添字とその進み方、一段。一段は、次の状態を Next で渡すか、囲む関数から出る。
     // 状態と添字は一段の中だけで見える。結果は最後の状態で、二つ以上なら組。列は変数で、添字を取る範囲にだけ使う。
-    | Fold(Slot, Seq[Slot], Seq[Value], names.Term, Value, Slot, Block)
+    | Fold(Slot, Seq[Slot], Seq[Value], names.Term, Value, Slot, Course, Block)
     | Refuse(Value)                               // 外から受け取った引数が、条件に合わなければ断る。outset の中だけで使う
     | Keep(ℕ, Text, Value, names.Place)           // 出口に対する契約の節。pre なら呼び出す前の条件で、出口は 0
     | Here(ℕ, names.Place)                        // 次に作る変数の、ソースでの位置
@@ -78,11 +78,18 @@ type Step ≔
 
 // 関数の値を呼ぶときも Call を使う。宣言の位置は walk.applied()、型引数の代わりに関数の型の形、最初の実引数に関数の値を置く。
 
+// 反復の添字は start から始めて pace ずつ進み、列の範囲を出たら終わる。
+record Course {
+    start: Value
+    pace: ℕ
+}
+
 type End ≔
     Return(ℕ)
     | Again(Seq[ℕ], Seq[Value])                   // 後に処理の残らない自分の呼び出し。渡す実体、実引数
     | Branch(Value, Block, Block)
     | Next(Seq[Value])                            // 囲む Fold の次の状態
+    | Stop(Seq[Value])                            // 囲む Fold の最後の状態。残りの要素は読まない。最適化だけが作る
 
 // 範囲の要素を一つずつ読む行。steps の後で test を調べ、真の行だけが inner の後で key に amount を届ける。
 record Rows {

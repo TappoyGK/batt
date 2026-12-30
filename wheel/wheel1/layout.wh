@@ -372,6 +372,7 @@ fn block(l: Layout, b: code.Block): Layout
         code.Again(_, xs) ↦ visitAll(more, xs)
         code.Branch(x, yes, no) ↦ block(block(visit(more, x), yes), no)
         code.Next(xs) ↦ visitAll(more, xs)
+        code.Stop(xs) ↦ visitAll(more, xs)
     }
 }
 
@@ -394,9 +395,9 @@ fn step(l: Layout, x: code.Step): Layout
         code.Require(_, a, _, _) ↦ visit(l, a)
         code.Loop(slot, _, ty, a, item, inner, xs) ↦
             visitAll(stepsFrom(add(add(visit(add(l, ty), a), slot.ty), item.ty), inner), xs)
-        code.Fold(slot, states, starts, ty, a, item, b) ↦
+        code.Fold(slot, states, starts, ty, a, item, way, b) ↦
             let more: Layout ≔ seqs.reduce(states, add(add(add(l, ty), slot.ty), item.ty), (l, x) ↦ add(l, x.ty))
-            block(visit(visitAll(more, starts), a), b)
+            block(visit(visitAll(more, [way.start] ++ starts), a), b)
         code.Refuse(a) ↦ visit(l, a)
         code.Keep(_, _, a, _) ↦ visit(l, a)
         code.Here(_, _) ↦ l

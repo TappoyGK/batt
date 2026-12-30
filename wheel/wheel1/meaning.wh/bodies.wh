@@ -1,6 +1,7 @@
 use code
 use facts
 use names
+use repetition
 use scope
 use seqs
 use shape
@@ -24,12 +25,19 @@ fn blockFrom(c: Context, xs: Seq[typed.Expr], p: Path): Step
         if i ∉ indices(xs) then unsupported(c, "this body", c.routine.about.at.at)
         else match xs[i].kind {
             typed.LetOf(pattern, passes) ↦
-                let d: Context ≔ if passes ∨ 0 ∈ indices(c.folding) ∨ ¬isFolding(part(xs[i], 0)) then c else c with { goal ≔ [Through(c, xs, i)] }
-                let Opened(more, q) ≔ binding(d, xs[i], pattern, passes, Receiving, p)?
+                let from: typed.Expr ≔ part(xs[i], 0)
+                let loops: Seq[typing.Routine] ≔ if passes then [] else if let r: typing.Routine ≔ loopCalled(c, from, false, p) then (if seqs.any(r.body, y ↦ exitsEarly(y)) then [] else [r]) else []
+                let Opened(more, q) ≔ (if 0 ∉ indices(loops) then binding(c, xs[i], pattern, passes, Receiving, p)
+                    else
+                        let One(y, r) ≔ valueWithin(c, from, loops[0], Goal { within ≔ c, lines ≔ xs, from ≔ i }, p)?
+                        openedAs(c, xs[i], y, [], pattern, r))?
                 go(i + 1, withLocals(c, more), q)
             typed.Declares(ys) ↦
                 let Entered(d, q) ≔ declaring(c, ys, p)?
                 go(i + 1, d, q)
+            typed.Repeats(w) ↦
+                let Entered(d, q) ≔ folded(c with { goal ≔ [Goal { within ≔ c, lines ≔ xs, from ≔ i }] }, xs, i, w, Receiving, p)?
+                go(i + 1, d with { goal ≔ c.goal }, q)
             typed.ExitOf(way) ↦ leaving(c, xs[i], way, p)
             _ ↦ unsupported(c, "this body", xs[i].at)
         }
@@ -177,27 +185,30 @@ fn fits(c: Context, ty: names.Term, x: code.Value, pattern: typed.Pattern): code
     match pattern {
         typed.OfCase(module, name, one, ps) ↦
             let here: code.Value ≔ if hasOther(c.definitions, module, name, one) then code.IsCase(ty, x, one) else code.Truth(true)
-            fitsParts(c, ty, x, one, payload(c, ty, module, name, one), ps, here)
-        typed.OfTuple(ps) ↦ fitsParts(c, ty, x, "", shape.partsOf(ty), ps, code.Truth(true))
+            fitsParts(c, ty, x, facts.CaseOf(module, name, one), payload(c, ty, module, name, one), ps, here)
+        typed.OfTuple(ps) ↦ fitsParts(c, ty, x, facts.RecordOf("", "tuple"), shape.partsOf(ty), ps, code.Truth(true))
         _ ↦ code.Truth(true)
     }
 }
 
 // 中身は、外側のケースに合うと分かってから読む。
-fn fitsParts(c: Context, ty: names.Term, x: code.Value, one: Text, types: Seq[names.Term], ps: Seq[typed.Pattern], out: code.Value): code.Value
+fn fitsParts(c: Context, ty: names.Term, x: code.Value, how: facts.How, types: Seq[names.Term], ps: Seq[typed.Pattern], out: code.Value): code.Value
 {
     fn go(i: ℕ, out: code.Value): code.Value
     {
         if i ∉ indices(ps) ∨ i ∉ indices(types) then out
-        else go(i + 1, bothOf(out, fits(c, shapeOf(c, types[i]), partAt(ty, x, one, i), ps[i])))
+        else go(i + 1, bothOf(out, fits(c, shapeOf(c, types[i]), partAt(ty, x, how, i), ps[i])))
     }
     go(0, out)
 }
 
-// 組なら one は空
-fn partAt(ty: names.Term, x: code.Value, one: Text, i: ℕ): code.Value
+// how の作り方で値を作った、i 番の部分
+fn partAt(ty: names.Term, x: code.Value, how: facts.How, i: ℕ): code.Value
 {
-    if one = "" then code.FieldAt(ty, x, spelling.decimal(i)) else code.PayloadAt(ty, x, one, i)
+    match how {
+        facts.CaseOf(_, _, one) ↦ code.PayloadAt(ty, x, one, i)
+        _ ↦ code.FieldAt(ty, x, spelling.decimal(i))
+    }
 }
 
 // 範囲を付けて宣言した変数。後の段階が範囲を使えるよう、宣言した型を残す。
@@ -263,7 +274,7 @@ fn casePassed(c: Context, x: Got, returned: names.Term, name: Text, stays: code.
     let q: Path ≔ enter(p, facts.Always(true))
     let module: Text ≔ moduleOf(x.ty)
     let types: Seq[names.Term] ≔ payload(c, x.ty, module, nameOf(x.ty), name)
-    let Many(xs, r) ≔ partsOf(c, x, facts.CaseOf(module, nameOf(x.ty), name), name, types, q)?
+    let Many(xs, r) ≔ caseOpened(c, x, facts.CaseOf(module, nameOf(x.ty), name), types, q)?
     let Next(s) ≔ allLearned(c, xs, types, r)?
     let y: Got ≔ x with { ty ≔ returned, term ≔ code.CaseValue(returned, name, codesOf(xs)) }
     let Next(t) ≔ passOn(c, y, stays, typed.Anything, asked, at, withSteps(s, []) with { reached ≔ false })?
@@ -309,8 +320,8 @@ fn opened(c: Context, x: Got, pattern: typed.Pattern, at: source.Pos, p: Path): 
         typed.Named ↦ Opened([x], p)
         typed.Declared(types, flags, _) ↦
             if 1 ∈ indices(types) then
-                let Many(xs, q1) ≔ partsOf(c, x, facts.RecordOf("", "tuple"), "", types, p)?
-                let Next(q) ≔ functionsLearnt(c, x, xs, "", q1)?
+                let Many(xs, q1) ≔ partsOf(c, x, facts.RecordOf("", "tuple"), types, p)?
+                let Next(q) ≔ functionsLearnt(c, x, xs, facts.RecordOf("", "tuple"), q1)?
                 let Next(r) ≔ allReceived(c, xs, types, at, q)?
                 Opened(named(xs, flags, []), r)
             else if 0 ∉ indices(types) ∨ 0 ∉ indices(flags) then unsupported(c, "this pattern", at)
@@ -323,13 +334,13 @@ fn opened(c: Context, x: Got, pattern: typed.Pattern, at: source.Pos, p: Path): 
             Opened(if 0 ∈ indices(ps) ∧ ps[0] = typed.Named then [n] else [], q)
         typed.OfCase(module, ty, name, ps) ↦
             let types: Seq[names.Term] ≔ payload(c, x.ty, module, ty, name)
-            let Many(xs, q1) ≔ partsOf(c, x, facts.CaseOf(module, ty, name), name, types, p)?
-            let Next(q) ≔ functionsLearnt(c, x, xs, name, q1)?
+            let Many(xs, q1) ≔ caseOpened(c, x, facts.CaseOf(module, ty, name), types, p)?
+            let Next(q) ≔ functionsLearnt(c, x, xs, facts.CaseOf(module, ty, name), q1)?
             openedAll(c, xs, types, ps, at, q, [])
         typed.OfTuple(ps) ↦
             let types: Seq[names.Term] ≔ shape.partsOf(x.ty)
-            let Many(xs, q1) ≔ partsOf(c, x, facts.RecordOf("", "tuple"), "", types, p)?
-            let Next(q) ≔ functionsLearnt(c, x, xs, "", q1)?
+            let Many(xs, q1) ≔ partsOf(c, x, facts.RecordOf("", "tuple"), types, p)?
+            let Next(q) ≔ functionsLearnt(c, x, xs, facts.RecordOf("", "tuple"), q1)?
             openedAll(c, xs, types, ps, at, q, [])
         typed.Excluded(inner) ↦
             // 契約から届かないと分からなければ、枝が足りない。
@@ -339,8 +350,8 @@ fn opened(c: Context, x: Got, pattern: typed.Pattern, at: source.Pos, p: Path): 
     }
 }
 
-// x が属すると分かっている型から、中身の関数の型を知る。one はケースの名前で、組なら空。
-fn functionsLearnt(c: Context, x: Got, xs: Seq[Got], one: Text, p: Path): Step
+// x が属すると分かっている型から、中身の関数の型を知る。how は、値を分けた作り方。
+fn functionsLearnt(c: Context, x: Got, xs: Seq[Got], how: facts.How, p: Path): Step
 {
     let all: Seq[names.Term] ≔ if hasArrow(x.ty) then typesKnown(p, x.value) else []
     fn go(i: ℕ, p: Path): Step
@@ -348,8 +359,10 @@ fn functionsLearnt(c: Context, x: Got, xs: Seq[Got], one: Text, p: Path): Step
         if i ∉ indices(all) then Next(p)
         else
             let t: names.Term ≔ all[i]
-            let own: Seq[names.Term] ≔ if one = "" then (if isNode(t, "tuple") then shape.partsOf(t) else [])
-                else if moduleOf(t) = moduleOf(x.ty) ∧ nameOf(t) = nameOf(x.ty) then payload(c, t, moduleOf(t), nameOf(t), one) else []
+            let own: Seq[names.Term] ≔ match how {
+                facts.CaseOf(_, _, one) ↦ if moduleOf(t) = moduleOf(x.ty) ∧ nameOf(t) = nameOf(x.ty) then payload(c, t, moduleOf(t), nameOf(t), one) else []
+                _ ↦ if isNode(t, "tuple") then shape.partsOf(t) else []
+            }
             let Next(q) ≔ eachLearnt(c, xs, own, p)?
             go(i + 1, q)
     }
@@ -402,24 +415,33 @@ fn named(xs: Seq[Got], flags: Seq[Bool], out: Seq[Got]): Seq[Got]
 }
 
 // how で作った値の部分
-fn partsOf(c: Context, x: Got, how: facts.How, one: Text, types: Seq[names.Term], p: Path): Step
+fn partsOf(c: Context, x: Got, how: facts.How, types: Seq[names.Term], p: Path): Step
 {
-    if let known: Seq[ℕ] ≔ facts.partsOf(p.known, x.value, how) then Many(partGots(c, x, one, types, known, []), p)
+    if let known: Seq[ℕ] ≔ facts.partsOf(p.known, x.value, how) then Many(partGots(c, x, how, types, known, []), p)
     else
-        let news: Fresh ≔ freshFrom(types, Fresh { values ≔ [], known ≔ p.known })
+        // 計算の結果の部分は、入力のような任意の値ではない。
+        let whole: facts.Class ≔ facts.classOf(p.known, x.value)
+        let start: Fresh ≔ Fresh { values ≔ [], known ≔ p.known }
+        let news: Fresh ≔ if whole.computed ∨ whole.derived then opaqueFrom(types, start) else freshFrom(types, start)
         let v: facts.Valued ≔ facts.build(news.known, how, news.values)
-        Many(partGots(c, x, one, types, news.values, []), knowing(p, facts.unite(v.facts, x.value, v.value)))
+        Many(partGots(c, x, how, types, news.values, []), knowing(p, facts.unite(v.facts, x.value, v.value)))
 }
 
-fn partGots(c: Context, x: Got, one: Text, types: Seq[names.Term], vs: Seq[ℕ], out: Seq[Got]): Seq[Got]
+fn partGots(c: Context, x: Got, how: facts.How, types: Seq[names.Term], vs: Seq[ℕ], out: Seq[Got]): Seq[Got]
 {
-    out ++ [plainGot(shapeOf(c, types[i]), vs[i], partAt(x.ty, x.term, one, i)) | i ∈ indices(vs) ∧ i ∈ indices(types)]
+    out ++ [plainGot(shapeOf(c, types[i]), vs[i], partAt(x.ty, x.term, how, i)) | i ∈ indices(vs) ∧ i ∈ indices(types)]
 }
 
 record Fresh {
     values: Seq[ℕ]
     known: facts.Facts
 }
+
+fn opaqueFrom(types: Seq[names.Term], x: Fresh): Fresh
+≔ seqs.reduce(types, x, (x, t) ↦
+    let v: facts.Valued ≔ facts.opaque(x.known)
+    Fresh { values ≔ x.values ++ [v.value], known ≔ v.facts }
+)
 
 fn freshFrom(types: Seq[names.Term], x: Fresh): Fresh
 {
@@ -434,18 +456,8 @@ fn done(p: Path, end: code.End): Step
     Done(code.Block { steps ≔ p.steps, end ≔ end }, p)
 }
 
-fn isFolding(x: typed.Expr): Bool
-{
-    match x.kind {
-        typed.FoldOf(_) ↦ true
-        _ ↦ false
-    }
-}
-
 fn leaving(c: Context, x: typed.Expr, way: tree.Way, p: Path): Step
 {
-    if way = tree.Tail ∧ 0 ∈ indices(c.folding) ∧ 0 ∈ indices(x.parts) then turning(c, c.folding[0], x.parts[0], x.at, p)
-    else
     if 0 ∉ indices(x.parts) then
         let q: Path ≔ numbered(p)
         let no: facts.Valued ≔ facts.constant(q.known, facts.Truth(false))
@@ -454,14 +466,23 @@ fn leaving(c: Context, x: typed.Expr, way: tree.Way, p: Path): Step
         let Next(s) ≔ keepContract(c, withoutValue(c, q.numbers, no.value, fails.value), false, r)?
         done(s, code.Return(q.numbers))
     else if way = tree.Tail then tail(c, x.parts[0], x.at, p)
-    else give(if isFolding(x.parts[0]) ∧ way = tree.Ret then c with { folding ≔ [], goal ≔ [Direct] } else c with { folding ≔ [] }, x.parts[0], way, x.at, p)
+    else give(c with { folding ≔ [] }, x.parts[0], way, x.at, p)
 }
 
-fn tail(c: Context, x: typed.Expr, at: source.Pos, p: Path): Step
+// 末尾の呼び出し。outer は、反復の一段の途中かどうかが分かる文脈
+fn endCall(c: Context, outer: Context, x: typed.Expr, target: names.Place, at: source.Pos, p: Path): Step
+≔ if let r: typing.Routine ≔ loopCalled(outer, x, c.routine.optional, p) then
+    if names.same(returnsOf(r.about), returnsOf(c.routine.about)) then endWithin(c, x, r, p) else handOn(c, x, target, at, p)
+else handOn(c, x, target, at, p)
+
+// 枝を選ぶ式と Proceeds のほかは、反復の途中でも関数を終える。
+fn tail(given: Context, x: typed.Expr, at: source.Pos, p: Path): Step
 {
+    let c: Context ≔ if repetition.endsOf(x).proceeds then given else given with { folding ≔ [] }
     match x.kind {
-        typed.CallOf(target) ↦ handOn(c, x, target, at, p)
-        typed.Performs(target, _) ↦ handOn(c, x, target, at, p)
+        typed.Proceeds(_) ↦ turning(c, x, p)
+        typed.CallOf(target) ↦ endCall(c, given, x, target, at, p)
+        typed.Performs(target, _) ↦ endCall(c, given, x, target, at, p)
         typed.Transacts(_, _) ↦
             let Called(y, q) ≔ transacted(c, x, c.routine.returns, p)?
             let Next(r) ≔ handed(c, y, at, q)?
@@ -494,7 +515,6 @@ fn tail(c: Context, x: typed.Expr, at: source.Pos, p: Path): Step
             let One(z, r) ≔ stored(c, y, q)?
             let Blocks(blocks, s) ≔ arms(c, z, patterns, x, r, [])?
             matched(c, z, patterns, blocks, x.at, resumed(r, s))
-        typed.FoldOf(_) ↦ give(c with { goal ≔ [Direct] }, x, tree.Tail, at, p)
         _ ↦ give(c, x, tree.Tail, at, p)
     }
 }
@@ -540,7 +560,8 @@ fn handOn(c: Context, x: typed.Expr, target: names.Place, at: source.Pos, p: Pat
 {
     let Called(y, q) ≔ call(c, x, target, p)?
     let Next(t) ≔ handed(c, y, at, q)?
-    if y.target = c.routine.own ∧ y.types = c.routine.args ∧ steps(t.steps) = steps(q.steps) then
+    // 反復の一段の途中からは、関数の始めへ戻れない。
+    if ¬c.turning ∧ y.target = c.routine.own ∧ y.types = c.routine.args ∧ steps(t.steps) = steps(q.steps) then
         done(withSteps(t, dropped(t.steps, [])), code.Again(y.entities, y.args))
     else done(t, code.Return(y.exit.id))
 }

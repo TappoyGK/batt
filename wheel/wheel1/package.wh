@@ -1,7 +1,6 @@
 use lexer
 use names
 use parser
-use repetition
 use seqs
 use source
 use spelling
@@ -33,7 +32,7 @@ impl fn open(files: Seq[File], roots: Seq[Text]): Opened {
         else wrong(names.MissingFile, queue[i].path, queue[i].source)
     }
     let Files(found) ≔ load(needs(roots), 0, [])?
-    let Files(linked) ≔ link(repeating(found), [])?
+    let Files(linked) ≔ link(found, [])?
     let Symbols(symbols) ≔ symbolsFrom(linked, [])?
     let Operations(operations) ≔ operationsFrom(linked, symbols, [])?
     Ready(Package { files ≔ linked, symbols ≔ symbols, operations ≔ operations })
@@ -66,11 +65,20 @@ fn stem(path: Text, out: Text): Text
     go(0, out)
 }
 
-fn moduleOf(path: Text, role: parser.Role, platform: Text): Text
+fn moduleOf(path: Text, role: parser.Role, platform: Host): Text
 {
     if role = parser.Implementation then stem(path, "") ++ ".spec.wh"
-    else if role = parser.Entry then platform ++ ".platform.wh"
+    else if role = parser.Entry then hostName(platform) ++ ".platform.wh"
     else path
+}
+
+// 診断とファイル名に使う綴り
+fn hostName(x: Host): Text
+{
+    match x {
+        On(name) ↦ name
+        Anywhere ↦ ""
+    }
 }
 
 // ファイルを読む
@@ -113,9 +121,9 @@ fn arranged(files: Seq[File], path: Text, unit: parser.Unit): Opened
 {
     let role: parser.Role ≔ roleOf(path)
     let start: names.Place ≔ place(path, source.start())
-    let platform: Text ≔ if 0 ∈ indices(unit.platform) then unit.platform[0].spelling else ""
+    let platform: Host ≔ if 0 ∈ indices(unit.platform) then On(unit.platform[0].spelling) else Anywhere
     let module: Text ≔ moduleOf(path, role, platform)
-    let above: Seq[Need] ≔ if platform = "" then [] else [Need { path ≔ platform ++ ".platform.wh", source ≔ start }]
+    let above: Seq[Need] ≔ if platform = Anywhere then [] else [Need { path ≔ hostName(platform) ++ ".platform.wh", source ≔ start }]
     let header: Seq[Need] ≔ if role = parser.Implementation then [Need { path ≔ module, source ≔ start }] else []
     let Aliases(aliases, more) ≔ imports(files, path, role, unit.imports, [], above ++ header)?
     Read(Loaded {
@@ -155,13 +163,6 @@ impl fn aliasOf(f: Loaded, name: Text): Text or none {
 
 // on と use の対応を調べ、プラットフォームが選んだエフェクトの修飾名を加える。
 
-// 末尾再帰を反復に直す。名前と型は、直した後に調べる。
-fn repeating(files: Seq[Loaded]): Seq[Loaded]
-{
-    let parts: Seq[repetition.Part] ≔ repetition.recovered(seqs.map(files, f ↦ repetition.Part { module ≔ f.module, declarations ≔ f.unit.declarations }))
-    [files[i] with { unit ≔ files[i].unit with { declarations ≔ parts[i].declarations } } | i ∈ indices(files) ∧ i ∈ indices(parts)]
-}
-
 fn link(files: Seq[Loaded], out: Seq[Loaded]): Opened
 {
     fn go(i: ℕ, out: Seq[Loaded]): Opened
@@ -170,9 +171,9 @@ fn link(files: Seq[Loaded], out: Seq[Loaded]): Opened
         else
             let f: Loaded ≔ files[i]
             let start: names.Place ≔ place(f.path, source.start())
-            if f.role = parser.Implementation ∧ f.platform ≠ "" ∧ platformOf(files, f.module) ≠ f.platform then
-                wrong(names.PlatformMismatch, f.platform, start)
-            else if ¬reaches(files, f) then wrong(names.PlatformMismatch, f.platform, start)
+            if f.role = parser.Implementation ∧ f.platform ≠ Anywhere ∧ platformOf(files, f.module) ≠ f.platform then
+                wrong(names.PlatformMismatch, hostName(f.platform), start)
+            else if ¬reaches(files, f) then wrong(names.PlatformMismatch, hostName(f.platform), start)
             else
                 let Aliases(aliases, _) ≔ effects(f.path, aliasesOf(files, f.platform), f.aliases)?
                 go(i + 1, out ++ [f with { aliases ≔ aliases }])
@@ -180,19 +181,19 @@ fn link(files: Seq[Loaded], out: Seq[Loaded]): Opened
     go(0, out)
 }
 
-fn platformOf(files: Seq[Loaded], path: Text): Text
+fn platformOf(files: Seq[Loaded], path: Text): Host
 {
-    if let f: Loaded ≔ loadedAt(files, path) then f.platform else ""
+    if let f: Loaded ≔ loadedAt(files, path) then f.platform else Anywhere
 }
 
-fn aliasesOf(files: Seq[Loaded], platform: Text): Seq[Alias]
+fn aliasesOf(files: Seq[Loaded], platform: Host): Seq[Alias]
 {
-    if let f: Loaded ≔ loadedAt(files, platform ++ ".platform.wh") then f.aliases else []
+    if let f: Loaded ≔ loadedAt(files, hostName(platform) ++ ".platform.wh") then f.aliases else []
 }
 
 // use した先は、on がないか同じ on を持つか。
 fn reaches(files: Seq[Loaded], f: Loaded): Bool
-≔ ¬seqs.any(f.aliases, x ↦ platformOf(files, x.target) ∉ {"", f.platform})
+≔ ¬seqs.any(f.aliases, x ↦ platformOf(files, x.target) ∉ {Anywhere, f.platform})
 
 fn effects(path: Text, given: Seq[Alias], out: Seq[Alias]): Opened
 {
@@ -350,7 +351,7 @@ impl fn search(p: Package, f: Loaded, space: names.Space, module: Text, name: Te
 fn searchFrom(all: Seq[Symbol], f: Loaded, space: names.Space, module: Text, name: Text, hidden: Bool): Hit
 {
     let same: Seq[Symbol] ≔ seqs.keep(all, x ↦ x.name = name ∧ x.space = space ∧ x.module = module ∧ (x.public ∨ hidden))
-    if seqs.any(same, x ↦ x.platform ∈ {"", f.platform} ∨ f.role = parser.Platform) then Visible
+    if seqs.any(same, x ↦ x.platform ∈ {Anywhere, f.platform} ∨ f.role = parser.Platform) then Visible
     else if 0 ∈ indices(same) then Elsewhere
     else Absent
 }

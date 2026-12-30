@@ -205,7 +205,7 @@ fn lambda(c: Context, at: source.Pos, xs: Seq[tree.Tree], y: tree.Tree, l: Local
             let own: Seq[names.Term] ≔ shape.partsOf(unaliased(c, c.awaits))
             let gives: Seq[names.Term] ≔ if 2 ∈ indices(own) then shape.partsOf(own[2]) else []
             let outer: Locals ≔ Locals { env ≔ l.env, shapes ≔ [if isEffect(c, l.shapes[i]) then names.Untyped else l.shapes[i] | i ∈ indices(l.shapes)] }
-            let inner: Context ≔ c with { returned ≔ [parts[2]], optional ≔ true, clause ≔ "", judged ≔ if c.clause = "post" then c.returned else c.judged, judging ≔ if c.clause ≠ "" ∧ 0 ∈ indices(c.returned) then c.clause else c.judging, awaits ≔ present(typeAt(gives, 0)) }
+            let inner: Context ≔ c with { returned ≔ [parts[2]], optional ≔ true, clause ≔ "body", judged ≔ if c.clause = "post" then c.returned else c.judged, judging ≔ if c.clause ≠ "body" ∧ 0 ∈ indices(c.returned) then c.clause else c.judging, awaits ≔ present(typeAt(gives, 0)) }
             let One(z, more) ≔ body(inner, y, introduceNames(outer, xs, types, shape.partsOf(typeAt(own, 1))), st, parts[2], true)?
             let Needed(needs) ≔ neededIn(inner, [settled(more.solved, z)])?
             One(expr(at, typed.Lambda([limitFor(needs[i]) | i ∈ indices(needs)]), want, [z]), more)
@@ -223,7 +223,7 @@ fn introduceNames(l: Locals, xs: Seq[tree.Tree], types: Seq[names.Term], own: Se
     fn go(i: ℕ, l: Locals): Locals
     {
         if i ∉ indices(xs) ∨ i ∉ indices(types) then l
-        else go(i + 1, introduce(l, boundName(xs[i]), [types[i]], declaredFunction(types[i], typeAt(own, i))))
+        else go(i + 1, introduce(l, boundName(xs[i]) or "_", [types[i]], declaredFunction(types[i], typeAt(own, i))))
     }
     go(0, l)
 }
@@ -281,7 +281,6 @@ fn infer(c: Context, x: tree.Tree, l: Locals, st: State, omit: Bool): Step
         tree.Transaction(_, owner, name, y) ↦
             let vars: State ≔ unknowns(st, 1, at)
             transaction(c, at, owner, name, y, l, vars, names.Var(st.solved.next), omit)
-        tree.Fold(_, states, name, range, y) ↦ folding(c, at, states, name, range, y, l, st)
         tree.Created(y) ↦ newness(c, at, y, l, st)
         tree.Fresh(y) ↦ bearing(c, at, y, l, st)
         _ ↦ wrong(c, names.WrongKind, "", at)
@@ -291,7 +290,7 @@ fn infer(c: Context, x: tree.Tree, l: Locals, st: State, omit: Bool): Step
 // 取引。本体は自分の出口を持つ。操作は、開始中の取引のものだけを使える。
 fn transaction(c: Context, at: source.Pos, owner: tree.Tree, name: tree.Tree, y: tree.Tree, l: Locals, st: State, want: names.Term, omit: Bool): Step
 {
-    if c.clause ≠ "" ∨ 0 ∉ indices(c.returned) then wrong(c, names.Effects, "tx", at)
+    if c.clause ≠ "body" ∨ 0 ∉ indices(c.returned) then wrong(c, names.Effects, "tx", at)
     else
         let Entities(given, types) ≔ entities(c, [owner], l, [], [])?
         if 0 ∉ indices(given) ∨ 0 ∉ indices(types) then wrong(c, names.Effects, "tx", at)
@@ -300,7 +299,7 @@ fn transaction(c: Context, at: source.Pos, owner: tree.Tree, name: tree.Tree, y:
             let session: names.Term ≔ names.Node("active", [types[0]])
             let kind: typed.Kind ≔ typed.Transacts(given[0], l.env.next)
             let inner: Context ≔ c with { returned ≔ [want], optional ≔ true }
-            let One(z, more) ≔ body(inner, y, introduce(l, boundName(name), [session], [session]), st, want, true)?
+            let One(z, more) ≔ body(inner, y, introduce(l, boundName(name) or "_", [session], [session]), st, want, true)?
             let Needed(_) ≔ neededIn(inner, [expr(at, kind, want, [z])])?
             if z.absent ∧ ¬omit then wrong(c, names.NeedValue, "tx", at)
             else
@@ -342,7 +341,7 @@ fn grouped(c: Context, xs: Seq[Access], owner: ℕ, session: ℕ, at: source.Pos
 // fresh T。呼び出しと同じく、契約と証明の中には書けない。
 fn bearing(c: Context, at: source.Pos, x: tree.Tree, l: Locals, st: State): Step
 {
-    if c.clause ≠ "" ∨ 0 ∉ indices(c.returned) then wrong(c, names.Effects, "fresh", at)
+    if c.clause ≠ "body" ∨ 0 ∉ indices(c.returned) then wrong(c, names.Effects, "fresh", at)
     else
         let Shape(t) ≔ resolved(c, scope.term(c.within, x, l.env, names.TypeName))?
         if isEntity(c, t) then simple(at, typed.Bears, t, [], st) else wrong(c, names.Effects, "fresh", at)
@@ -361,7 +360,7 @@ fn newness(c: Context, at: source.Pos, x: tree.Tree, l: Locals, st: State): Step
 // entity で宣言した種類。中身の宣言を持たない。
 fn isEntity(c: Context, t: names.Term): Bool
 {
-    moduleOf(t) ≠ "" ∧ isPlainData(c.within.whole.symbols, moduleOf(t), nameOf(t)) ∧ ¬hasDefinition(c.linked.definitions, moduleOf(t), nameOf(t))
+    isDeclared(t) ∧ isPlainData(c.within.whole.symbols, moduleOf(t), nameOf(t)) ∧ ¬hasDefinition(c.linked.definitions, moduleOf(t), nameOf(t))
 }
 
 fn isPlainData(all: Seq[package.Symbol], module: Text, name: Text): Bool
@@ -391,8 +390,8 @@ fn literal(c: Context, t: lexer.Token, st: State): Step
         simple(t.start, typed.SetOf, listOf("Set", item), [], waiting(unknowns(st, 1, t.start), item, Comparable, t.start))
     else if t.spelling = "defined" ∧ c.clause ∈ {"failed", "post"} ∧ 0 ∈ indices(c.returned) then simple(t.start, kind, word("Bool"), [], st)
     else if t.spelling = "failed" ∧ c.clause = "post" ∧ 0 ∈ indices(c.returned) then simple(t.start, kind, word("Bool"), [], st)
-    else if c.clause = "" ∧ ((t.spelling = "defined" ∧ c.judging ∈ {"failed", "post"}) ∨ (t.spelling = "failed" ∧ c.judging = "post")) then simple(t.start, kind, word("Bool"), [], st)
-    else if t.spelling = "result" ∧ c.clause = "" ∧ 0 ∈ indices(c.judged) then simple(t.start, typed.ResultValue, c.judged[0], [], st)
+    else if c.clause = "body" ∧ ((t.spelling = "defined" ∧ c.judging ∈ {"failed", "post"}) ∨ (t.spelling = "failed" ∧ c.judging = "post")) then simple(t.start, kind, word("Bool"), [], st)
+    else if t.spelling = "result" ∧ c.clause = "body" ∧ 0 ∈ indices(c.judged) then simple(t.start, typed.ResultValue, c.judged[0], [], st)
     else if t.spelling = "result" ∧ c.clause = "post" ∧ 0 ∈ indices(c.returned) then simple(t.start, typed.ResultValue, c.returned[0], [], st)
     else if t.spelling ∈ {"before", "after"} ∧ 0 ∈ indices(c.state) ∧ (t.spelling = "before" ∨ c.clause = "post") then
         simple(t.start, typed.StateOf(t.spelling = "after"), c.state[0], [], st)
@@ -410,7 +409,7 @@ fn isWord(x: tree.Tree, word: Text): Bool
 // 取引を借りる関数の契約に書く before.s、after.s の、状態の型
 fn borrowedState(c: Context, x: tree.Tree, t: lexer.Token, l: Locals): names.Term or none
 {
-    if c.clause = "" ∨ 0 ∈ indices(c.state) ∨ ¬(isWord(x, "before") ∨ isWord(x, "after")) then none
+    if c.clause = "body" ∨ 0 ∈ indices(c.state) ∨ ¬(isWord(x, "before") ∨ isWord(x, "after")) then none
     else match scope.term(c.within, tree.Leaf(t), l.env, names.ValueName) {
         scope.One(names.Local(i)) ↦ if i ∈ indices(l.shapes) ∧ isActive(c, l.shapes[i]) then startedFrom(l.shapes[i]) else none
         _ ↦ none
@@ -466,8 +465,8 @@ fn selectedFrom(c: Context, x: tree.Tree, y: tree.Tree, t: lexer.Token, l: Local
 fn field(c: Context, x: typed.Expr, name: Text, at: source.Pos, st: State): Step
 {
     let ty: names.Term ≔ known(st, x.ty)
-    if solve.isOpen(ty) ∧ moduleOf(ty) = "" then wrong(c, names.NeedType, name, x.at)
-    else if moduleOf(ty) = "" ∨ ¬hasPart(c, moduleOf(ty), nameOf(ty), name) then wrong(c, names.TypeMismatch, name, at)
+    if solve.isOpen(ty) ∧ ¬isDeclared(ty) then wrong(c, names.NeedType, name, x.at)
+    else if ¬isDeclared(ty) ∨ ¬hasPart(c, moduleOf(ty), nameOf(ty), name) then wrong(c, names.TypeMismatch, name, at)
     else match shape.ofField(c.linked.definitions, moduleOf(ty), nameOf(ty), name) {
         shape.One(s) ↦ simple(x.at, typed.FieldOf(name), solve.instantiate(s, argsOf(ty)), [x], st)
         shape.Undecided(_) ↦ unsupported(c, waitsFor(), at)
@@ -480,6 +479,16 @@ fn hasPart(c: Context, module: Text, name: Text, part: Text): Bool
     let all: Seq[scope.Definition] ≔ c.linked.definitions
     if let _: names.Term ≔ shape.definitionOf(all, module, name, part, scope.Stored, 0) or shape.definitionOf(all, module, name, part, scope.Computed, 0) then true
     else false
+}
+
+// 名前を付けて宣言した型か
+fn isDeclared(t: names.Term): Bool
+{
+    match t {
+        names.Named(_, _, _) ↦ true
+        names.Node(tag, xs) ↦ tag = "apply" ∧ 0 ∈ indices(xs) ∧ isDeclared(xs[0])
+        _ ↦ false
+    }
 }
 
 // 宣言したデータ型の宣言元、名前、型引数。ほかの型なら空。
@@ -656,7 +665,7 @@ fn orElse(c: Context, at: source.Pos, a: tree.Tree, b: tree.Tree, l: Locals, st:
 // 呼び出し先の失敗を詰め替え、この関数からも失敗で出る。枝のない失敗は、返す先と型が同じならそのまま渡す。
 fn converted(c: Context, at: source.Pos, y: tree.Tree, arms: Seq[tree.Tree], l: Locals, st: State, omit: Bool): Step
 {
-    if c.clause ≠ "" ∨ 0 ∉ indices(c.returned) then wrong(c, names.WrongKind, "fail", at)
+    if c.clause ≠ "body" ∨ 0 ∉ indices(c.returned) then wrong(c, names.WrongKind, "fail", at)
     else
         let One(x, st1) ≔ infer(c, y, l, st, omit)?
         let ty: names.Term ≔ known(st1, x.ty)
@@ -732,7 +741,7 @@ fn operate(c: Context, at: source.Pos, op: lexer.Token, x: typed.Expr, y: typed.
     let s: names.Term ≔ known(st, x.ty)
     let t: names.Term ≔ known(st, y.ty)
     let bool: names.Term ≔ word("Bool")
-    if w ∈ {"+", "−"} ∧ moduleOf(s) ≠ "" then
+    if w ∈ {"+", "−"} ∧ isDeclared(s) then
         let Chosen(d, more) ≔ selected(c, op.start, moduleOf(s), w, false, [], [x, y], st)?
         called(c, at, d, typed.CallOf(d.at), [x, y], more, false)
     else if w ∈ {"+", "−", "×", "÷"} then

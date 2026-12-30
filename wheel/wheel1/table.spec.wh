@@ -26,8 +26,6 @@ fn push[A](t: Table[A], x: A): Table[A]
 fn set[A](t: Table[A], i: ℕ, x: A): Table[A]
 
 // 条件に合う最初の要素の番号
-fn find[A](t: Table[A], test: fn(x: A): Bool
-): ℕ or none
+fn find[A](t: Table[A], test: fn(x: A): Bool): ℕ or none
 
-fn any[A](t: Table[A], test: fn(x: A): Bool
-): Bool
+fn any[A](t: Table[A], test: fn(x: A): Bool): Bool

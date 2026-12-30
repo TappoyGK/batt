@@ -40,7 +40,7 @@ REASONS = {
     "Duplicate": ("duplicate",),
     "Unknown": ("unknown type", "unknown value", "unknown proof", "unknown operation", "unknown effect"),
     "Arity": ("type arity",),
-    "WrongKind": ("effect used as type", "type used as effect", "expected proof", "expected case"),
+    "WrongKind": ("local function used as value", "effect used as type", "type used as effect", "expected proof", "expected case"),
     "Unused": ("unused pattern variable",),
     "Binder": ("expected a comprehension binder",),
     "ZeroDivisor": ("zero divisor",),
@@ -116,8 +116,8 @@ def expected(files, roots):
     except Invalid:
         return ("reject", "Syntax")
     except InvalidModule as error:
-        if str(error).startswith("expected tx"):
-            return ("tx", str(error))
+        if str(error).startswith(("expected tx", "record fields")):
+            return ("later", str(error))  # wheel1 では、この後の型検査で拒否する。
         return ("reject", reason_of(str(error)))
     except (AttributeError, IndexError, KeyError, TypeError, ValueError) as error:
         return ("model", repr(error))
@@ -322,8 +322,8 @@ def main():
         with ProcessPoolExecutor(CORES) as pool:
             results = list(pool.map(compare, [(program, folder, i, *x) for i, x in enumerate(inputs)], chunksize=4))
     skipped = sum(b[0] == "model" for _, _, b in results)
-    later = sum(b[0] == "tx" for _, _, b in results)
-    different = [(i, a, b) for i, (equal, a, b) in zip(inputs, results) if not equal and b[0] not in ("model", "tx")]
+    later = sum(b[0] == "later" for _, _, b in results)
+    different = [(i, a, b) for i, (equal, a, b) in zip(inputs, results) if not equal and b[0] not in ("model", "later")]
     # 無作為に変えて問題が二つ以上になった入力では、先に見つける方が違ってよい。
     # 変えていない入力では、理由の種類も同じでなければならない。
     original = [(files, roots) for files, roots in packages]
@@ -335,7 +335,7 @@ def main():
     if different:
         sys.exit(f"{len(different)} of {len(inputs)} inputs differ")
     print(f"wheel1 pairing: {len(inputs)} packages, {sum(a[0] == 'accept' for _, a, _ in results)} accepted, "
-          f"{skipped} skipped (the model stops), {later} with tx, {len(order)} rejected for another reason first")
+          f"{skipped} skipped (the model stops), {later} left to a later stage, {len(order)} rejected for another reason first")
     print("reasons:", dict(Counter(a[1] for _, a, _ in results if a[0] == "reject")))
 
 

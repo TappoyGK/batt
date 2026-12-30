@@ -1,0 +1,32 @@
+// 一つの要素が各集合に属するかどうかだけで決まる、集合の包含と等式。集合は番号で表す。
+
+// whole は left と right を op で組み合わせた集合。op は ∪、∩、∖
+record Join {
+    op: Text
+    whole: ℕ
+    left: ℕ
+    right: ℕ
+}
+
+// inner は outer の部分集合
+record Within {
+    inner: ℕ
+    outer: ℕ
+}
+
+// 分かっていること。empty は空集合
+record Known {
+    joins: Seq[Join]
+    within: Seq[Within]
+    empty: Set[ℕ]
+}
+
+// 一つの要素が属する集合と、属さない集合
+record Sides {
+    inside: Set[ℕ]
+    outside: Set[ℕ]
+}
+
+// x で決めた所属と、分かっていることのすべてに合う所属。なければ none
+fn placed(all: Known, x: Sides): Sides or none
+    failed ⇔ false
