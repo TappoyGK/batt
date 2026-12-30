@@ -239,11 +239,11 @@ fn matchesLearnt(v: ℕ, p: Path): Path
 
 fn matchLearnt(p: Path, d: Described): Path
 {
-    let others: Seq[Described] ≔ seqs.keep(p.sets, e ↦ e.kind ≠ "match" ∨ ¬isSame(p, e.range, d.range))
+    let old: Path ≔ p with { sets ≔ seqs.keep(p.sets, e ↦ e.kind ≠ "match" ∨ ¬isSame(p, e.range, d.range)) }
     if 0 ∉ indices(d.exprs) then p
-    else match eval(d.inner, d.exprs[0], p with { sets ≔ others }) {
+    else match eval(d.inner, d.exprs[0], old) {
         One(y, r) ↦
-            match followMade(atDepth(d.inner, 0), others, knowing(quiet(p, r), facts.assume(r.known, facts.iff(facts.Is(d.value, true), y.formula)))) {
+            match followMade(atDepth(d.inner, 0), old, knowing(quiet(p, r), facts.assume(r.known, facts.iff(facts.Is(d.value, true), y.formula)))) {
                 Next(t) ↦ t
                 _ ↦ p
             }
@@ -255,7 +255,25 @@ fn matchLearnt(p: Path, d: Described): Path
 fn showsPressed(p: Path, x: facts.Formula): Bool
 {
     let waiting: Seq[Described] ≔ seqs.keep(p.sets, d ↦ d.kind = "match")
-    (p.spare ≠ facts.Always(true) ∧ shows(knowing(p, facts.assume(p.known, p.spare)), x)) ∨ 0 ∈ indices(waiting) ∧ (shows(pressed(waiting, p), x) ∨ seqs.any(waiting, d ↦ ¬facts.hasCase(p.known, d.range) ∧ showsEach(waiting, d, 0, p, x)))
+    fn holdsIn(q: Path): Bool
+    ≔ 0 ∈ indices(waiting) ∧ (shows(pressed(waiting, q), x) ∨ seqs.any(waiting, d ↦ ¬facts.hasCase(q.known, d.range) ∧ showsEach(waiting, d, 0, q, x)))
+    // 控えの条件 y を仮定して示せるか。だめなら、y の中の選択を一つずつ、どちらの場合にも示せるかを調べる。
+    fn showsWith(y: facts.Formula, q: Path): Bool
+    {
+        let r: Path ≔ knowing(q, facts.assume(q.known, y))
+        shows(r, x) ∨ holdsIn(r) ∨ seqs.any(conjunctsOf(y), z ↦ match z {
+            facts.Either(a, b) ↦ showsWith(a, r) ∧ showsWith(b, r)
+            _ ↦ false
+        })
+    }
+    if p.spare = facts.Always(true) then holdsIn(p) else showsWith(p.spare, p)
+}
+
+// ∧ で並べた条件
+fn conjunctsOf(x: facts.Formula): Seq[facts.Formula]
+≔ match x {
+    facts.Both(a, b) ↦ conjunctsOf(a) ++ conjunctsOf(b)
+    _ ↦ [x]
 }
 
 fn pressed(waiting: Seq[Described], p: Path): Path
@@ -271,7 +289,9 @@ fn showsEach(waiting: Seq[Described], d: Described, i: ℕ, p: Path, x: facts.Fo
               let z: Got ≔ plainGot(part(d.exprs[0], 0).ty, d.range, code.Truth(false))
               match opened(d.inner, z, patterns[i], d.exprs[0].at, enter(p, facts.Always(true))) {
                   Opened(_, q) ↦
-                      (q.known.impossible ∨ shows(pressed(seqs.keep(waiting, e ↦ isSame(p, e.range, d.range)), q), x))
+                      // このケースと決めたことで d の値と等しくなった値も、同じケースになる。
+                      let r: Path ≔ knowing(q, facts.simplified(q.known))
+                      (r.known.impossible ∨ shows(pressed(seqs.keep(waiting, e ↦ isSame(r, e.range, d.range)), r), x))
                           ∧ showsEach(waiting, d, i + 1, passing(z, patterns[i], p), x)
                   _ ↦ false
               }

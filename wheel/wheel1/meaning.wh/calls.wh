@@ -86,10 +86,10 @@ fn narrowed(c: Context, d: pairing.Declared, args: Seq[names.Term], known: Seq[n
     seqs.keep(if near = far then [near] else [near, far], xs ↦ xs ≠ known)
 }
 
-// 整数を ℕ に替えた型
+// 整数を ℕ に替えた型。列、集合、型引数のある型は apply
 fn naturals(t: names.Term): names.Term
 ≔ match t {
-    names.Node(tag, xs) ↦ if tag ∈ {"Seq", "Set", "tuple"} then names.Node(tag, seqs.map(xs, x ↦ naturals(x))) else t
+    names.Node(tag, xs) ↦ if tag ∈ {"apply", "tuple"} then names.Node(tag, seqs.map(xs, x ↦ naturals(x))) else t
     _ ↦ if t = names.Word("ℤ") then names.Word("ℕ") else t
 }
 

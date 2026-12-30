@@ -193,7 +193,7 @@ fn pick(c: Context, x: typed.Expr, whole: Bool, reach: Reach, p: Path): Step
     if c.plain ∧ shows(q, d.formula) then restOf(c, x, Body(part(x, 1)), whole, reach, q)
     else if c.plain ∧ shows(q, not) then restOf(c, x, Body(part(x, 2)), whole, reach, q)
     else
-        let Next(start) ≔ follow(c, d.formula, chosen(taken(q, d.formula), d.formula))?
+        let Next(start) ≔ followAll(c, d.formula, q, chosen(taken(q, d.formula), d.formula))?
         parted(c, x, d, restOf(c, x, Body(part(x, 1)), whole, reach, start), Body(part(x, 2)), whole, reach, q)
 }
 

@@ -434,7 +434,7 @@ fn assumePremises(c: Context, p: Path): Step
         else
             let One(y, q) ≔ eval(inside(c, contract.file, c.routine.inputs, [notYet() with { states ≔ contract.states }]), contract.clauses[i].condition, p)?
             let Next(r) ≔ granted(c, y.formula, withSteps(q, p.steps))?
-            let Next(s) ≔ followMade(c, p.sets, r)?
+            let Next(s) ≔ followMade(c, p, r)?
             go(i + 1, s)
     }
     go(0, p)

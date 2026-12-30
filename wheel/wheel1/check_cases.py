@@ -752,6 +752,96 @@ ENDED = {
 }
 
 
+# 正しい書き方と、そこから一か所だけ変えた誤った書き方。名前、変える前、変えた後、本体
+WAITS = """type K ≔ M(Seq[ℕ]) | N
+fn h(k: K, xs: Seq[ℕ]): Bool
+    post result = (match k {
+        M(ps) ↦ ∀i ∈ indices(ps). i + 1 ∈ indices(xs)
+        _ ↦ true
+    })
+≔ match k {
+    M(ps) ↦ ∀i ∈ indices(ps). i + 1 ∈ indices(xs)
+    _ ↦ true
+}
+"""
+KEYS = """record P {
+    keys: Set[ℕ]
+    at: keys → ℕ
+}
+"""
+SPREAD = """fn fl[A, B](xs: Seq[A], f: fn(x: A): Seq[B]): Seq[B]
+≔ if 0 ∉ indices(xs) then [] else f(xs[0]) ++ fl([xs[i] | i ∈ indices(xs) ∧ i > 0], f)
+"""
+COPIED = """type Kind ≔ Leaf(ℕ) | One | Two | Mat(Seq[ℕ]) | Rec(Seq[Text])
+fn formed(k: Kind, xs: Seq[Expr]): Bool
+    post result = (match k {
+        One ↦ 0 ∈ indices(xs)
+        Two ↦ 0 ∈ indices(xs) ∧ 1 ∈ indices(xs)
+        Mat(ps) ↦ 0 ∈ indices(xs) ∧ (∀i ∈ indices(ps). i + 1 ∈ indices(xs))
+        Rec(ns) ↦ indices(ns) = indices(xs)
+        _ ↦ true
+    })
+≔ match k {
+    One ↦ 0 ∈ indices(xs)
+    Two ↦ 0 ∈ indices(xs) ∧ 1 ∈ indices(xs)
+    Mat(ps) ↦ 0 ∈ indices(xs) ∧ (∀i ∈ indices(ps). i + 1 ∈ indices(xs))
+    Rec(ns) ↦ indices(ns) = indices(xs)
+    _ ↦ true
+}
+proof ends(k: Kind, xs: Seq[Expr])
+    post formed(k, xs)↓
+{ auto }
+record Expr {
+    kind: Kind
+    parts: {xs ∈ Seq[Expr] | formed(kind, xs)}
+    more: Seq[Expr]
+}
+fn mp[A, B](xs: Seq[A], f: fn(x: A): B): Seq[B]
+    post indices(result) = indices(xs)
+≔ [f(xs[i]) | i ∈ indices(xs)]
+fn f(x: Expr): Expr
+{
+    let k: Kind ≔ match x.kind {
+        Leaf(n) ↦ Leaf(n + 1)
+        Mat(ps) ↦ Mat(ps)
+        _ ↦ x.kind
+    }
+    x with { kind ≔ k, parts ≔ mp(x.parts, y ↦ y) }
+}
+"""
+PAIRS = {
+    "契約の中の ∀": ("xs[j + 1]", "xs[j + 2]", WAITS + """fn f(k: K, xs: Seq[ℕ], j: ℕ): ℕ
+    pre h(k, xs)
+≔ match k {
+    M(ps) ↦ if j ∈ indices(ps) then xs[j + 1] else 0
+    _ ↦ 0
+}
+"""),
+    "枝の中で確かめた ∀": ("xs[j + 1]", "xs[j + 2]", WAITS + """fn f(k: K, xs: Seq[ℕ], j: ℕ): ℕ
+≔ match k {
+    M(ps) ↦ if h(k, xs) ∧ j ∈ indices(ps) then xs[j + 1] else 0
+    _ ↦ 0
+}
+"""),
+    "内包表記の鍵": ("at[xs[i]]", "at[xs[i] + 1]", KEYS + """fn f(p: P, xs: Seq[ℕ], i: ℕ): P
+    pre p.keys = { xs[i] | i ∈ indices(xs) }
+    pre i ∈ indices(xs)
+≔ p with { at[xs[i]] ≔ 3 }
+"""),
+    "呼び出しで作った鍵": ("at[g(xs[i])]", "at[xs[i]]", KEYS + """fn f(xs: Seq[ℕ], g: fn(x: ℕ): ℕ): P
+{
+    let keys: Set[ℕ] ≔ { g(xs[i]) | i ∈ indices(xs) }
+    fn go(i: ℕ, out: P): P
+        pre out.keys = keys
+    ≔ if i ∉ indices(xs) then out else go(i + 1, out with { at[g(xs[i])] ≔ i })
+    go(0, P { keys ≔ keys, at ≔ { k ↦ 0 | k ∈ keys } })
+}
+"""),
+    "列の列を写す": ("k ↦ k", "k ↦ [k[i] − 1 | i ∈ indices(k)]", SPREAD + "fn f(a: Seq[ℕ]): Seq[ℕ] ≔ fl([a, a], k ↦ k)\n"),
+    "選んだ種類で写す": ("        Leaf(n) ↦ Leaf(n + 1)", "        Leaf(n) ↦ if n = 0 then One else Leaf(n)", COPIED),
+}
+
+
 def joined(post, body):
     return {"m.spec.wh": f"fn f(n: ℕ): ℕ\n    post result = {post}\n", "m.wh": f"{CHOICES}impl fn f(n: ℕ): ℕ\n{{\n{body}\n}}\n"}
 
@@ -783,6 +873,8 @@ def main():
     bad = [(k, SPEC, BODY + v) for k, v in WRONG.items()] + [(k, "", v, "check ") for k, v in LOOSE.items()]
     good += [(k, joined(RIGHT, v), "") for k, v in JOINED.items()] + [(k, ended(x[0], x[2]), "") for k, x in ENDED.items()]
     bad += [(k, joined(OFF, v), "") for k, v in JOINED.items()] + [(k, ended(x[1], x[2]), "") for k, x in ENDED.items()]
+    good += [(k, "", v, ("contract m.f", "contract m.go", "check ")) for k, (_, _, v) in PAIRS.items()]
+    bad += [(k, "", v.replace(x, y), ("contract m.f", "contract m.go", "check ")) for k, (x, y, v) in PAIRS.items()]
     with ThreadPoolExecutor(4) as pool:
         found = list(pool.map(lambda x: left(*x[1:]), good + bad))
     wrong = [f"{x[0]}: {n}" for x, n in zip(good, found) if n != 0]

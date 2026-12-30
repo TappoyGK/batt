@@ -513,16 +513,23 @@ fn follow(c: Context, x: facts.Formula, p: Path): Step
     }
 }
 
-// 成り立つと決めた条件を計算する間に作った量化のうち、真と決まったものから、さらに分かること。
-// 呼び出しの契約や match の中にある量化は、決めた条件そのものには現れない。from は、計算する前の集まり
-fn followMade(c: Context, from: Seq[Described], p: Path): Step
+// 条件を成り立つと決めたことで、新しく真と分かった量化から、さらに分かること。old は、その条件を計算する前。
+// 呼び出しの契約や match の中にある量化は、決めた条件そのものには現れない。前に作ってあり、今になって真と決まることもある。
+fn followMade(c: Context, old: Path, p: Path): Step
 {
     let q: Path ≔ knowing(p, facts.simplified(p.known))
-    let made: Seq[Described] ≔ [q.sets[i] | i ∈ indices(q.sets) ∧ i ∉ indices(from) ∧ q.sets[i].kind ∈ {"∀", "∃"}]
+    let made: Seq[Described] ≔ [q.sets[i] | i ∈ indices(q.sets) ∧ q.sets[i].kind ∈ {"∀", "∃"} ∧ (i ∉ indices(old.sets) ∨ ¬isTrue(old, q.sets[i].value))]
     seqs.reduce(made, Next(q), (out, d) ↦ match out {
         Next(r) ↦ if isTrue(r, d.value) then follow(c, facts.Is(d.value, true), r) else out
         _ ↦ out
     })
+}
+
+// 条件 x を仮定した p で、x の中の所属と、x から真と決まった量化の両方をたどる。old は、仮定する前。
+fn followAll(c: Context, x: facts.Formula, old: Path, p: Path): Step
+{
+    let Next(q) ≔ follow(c, x, p)?
+    followMade(c, old, q)
 }
 
 // 添字の範囲が s になる列は、どれも同じ長さになる。
@@ -706,8 +713,35 @@ fn proveSome(c: Context, x: ℕ, d: Described, p: Path): Step
 {
     let Proven(own, q) ≔ proveIn(atDepth(c, c.depth + 1), x, d.range, p)?
     let ks: Seq[ℕ] ≔ itemsOf(q, d.range)
-    proveWith(c, x, d, if own then ks ++ [x] else ks, q)
+    let Proven(yes, r) ≔ proveWith(c, x, d, if own then ks ++ [x] else ks, q)?
+    if yes ∨ d.kind ≠ "Set" then Proven(yes, r) else proveMatched(c, x, d, r)
 }
+
+// 範囲の任意の要素 k から作った値と x を見比べ、k の所にある値が範囲に属し、そこから x を作れるか。
+// 大小だけで範囲に入ると分かる添字は、範囲に属する値として並んでいない。
+fn proveMatched(c: Context, x: ℕ, d: Described, p: Path): Step
+{
+    fn go(ks: Seq[ℕ], p: Path): Step
+    {
+        if 0 ∉ indices(ks) then Proven(false, p)
+        else
+            let Proven(yes, q) ≔ proveIn(atDepth(c, c.depth + 1), ks[0], d.range, p)?
+            let Proven(also, r) ≔ (if yes then proveWith(c, x, d, [ks[0]], q) else Proven(false, q))?
+            if also then Proven(true, r) else go(seqs.tail(ks), r)
+    }
+    let k: facts.Valued ≔ facts.any(p.known)
+    let Next(some) ≔ enters(atDepth(c, c.depth + 1), k.value, d.range, knowing(p, k.facts))?
+    let One(y, q) ≔ applied(c, d, 0, k.value, some)?
+    go(placesOf(q.known, y.value, k.value, p.known, x, 0), p)
+}
+
+// f で値 y を作る式の k の所に、g の値 x では何があるか。作り方は輪になり得るので、4 段で止める。
+fn placesOf(f: facts.Facts, y: ℕ, k: ℕ, g: facts.Facts, x: ℕ, depth: ℕ): Seq[ℕ]
+≔ if y = k then [x]
+  else if depth ≥ 4 then []
+  else seqs.flat(facts.makingsOf(f, y), a ↦ seqs.flat(facts.makingsOf(g, x), b ↦
+      if a.how ≠ b.how then []
+      else seqs.flat([placesOf(f, a.args[i], k, g, b.args[i], depth + 1) | i ∈ indices(a.args) ∧ i ∈ indices(b.args)], ks ↦ ks)))
 
 fn proveWith(c: Context, x: ℕ, d: Described, ks: Seq[ℕ], p: Path): Step
 {

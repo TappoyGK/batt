@@ -468,7 +468,7 @@ fn shortOf(c: Context, x: typed.Expr, w: Text, p: Path): Step
 {
     let One(a, q) ≔ eval(c, part(x, 0), p)?
     let not: facts.Formula ≔ facts.negation(a.formula)
-    let Next(start) ≔ follow(c, if w = "∨" then not else a.formula, taken(q, if w = "∨" then not else a.formula))?
+    let Next(start) ≔ followAll(c, if w = "∨" then not else a.formula, q, taken(q, if w = "∨" then not else a.formula))?
     let Next(guarded) ≔ (if w = "⇒" then withConsequences(c, part(x, 0), start) else Next(start))?
     let One(b, inner) ≔ eval(c, part(x, 1), guarded)?
     // 左だけで決まると分かっていれば、右の呼び出しは起きない。
