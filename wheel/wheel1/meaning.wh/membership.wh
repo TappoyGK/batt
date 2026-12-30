@@ -43,7 +43,7 @@ fn allIn(c: Context, s: ℕ, t: names.Term, p: Path): Step
 
 fn bothIn(c: Context, xs: Seq[ℕ], t: names.Term, p: Path): Step
 {
-    if 0 ∉ indices(xs) ∨ 1 ∉ indices(xs) ∨ c.depth > 5 then Proven(false, p)
+    if 0 ∉ indices(xs) ∨ 1 ∉ indices(xs) ∨ isTooDeep(c) then Proven(false, p)
     else
         let inner: Context ≔ atDepth(c, c.depth + 1)
         let Proven(yes, q) ≔ allIn(inner, xs[0], t, p)?
@@ -374,8 +374,7 @@ fn withoutPoints(x: names.Term): names.Term
 
 fn untilPoint(w: Text): Text
 {
-    let i: ℕ ≔ seqs.position(w, x ↦ spelling.codeOf(x) = 46)
-    if i ∈ indices(w) then [w[j] | j ∈ indices(w) ∧ j < i] else w
+    if let i: ℕ ≔ seqs.position(w, x ↦ spelling.codeOf(x) = 46) then [w[j] | j ∈ indices(w) ∧ j < i] else w
 }
 
 fn everyNumber(m: ℤ, n: ℤ, out: Seq[Got], p: Path): Step
@@ -476,7 +475,7 @@ fn allValues(c: Context, m: ℕ, domain: ℕ, t: names.Term, p: Path): Step
         let b: facts.Valued ≔ facts.build(a.facts, facts.DomainOf, [xs[1]])
         let Proven(yes, q) ≔ allValues(c, xs[0], a.value, t, knowing(p, b.facts))?
         if yes then allValues(c, xs[1], b.value, t, q) else Proven(false, q)
-    else if keyedAt(p, m) ∈ indices(p.sets) then allApplied(c, p.sets[keyedAt(p, m)], 1, t, p)
+    else if let d: Described ≔ keyedAt(p, m) then allApplied(c, d, 1, t, p)
     else if let xs: Seq[ℕ] ≔ facts.partsOf(p.known, m, facts.PairsOf) then allListed(c, xs, 1, 2, t, p)
     else
         let k: facts.Valued ≔ facts.any(p.known)
@@ -549,7 +548,7 @@ fn tupleMembership(c: Context, x: Got, types: Seq[names.Term], out: facts.Formul
 
 fn truthOf(x: code.Value): Got
 {
-    Got { ty ≔ names.Word("Bool"), value ≔ 0, term ≔ x, formula ≔ facts.Always(true), limits ≔ [] }
+    Got { ty ≔ names.Word("Bool"), value ≔ 0, term ≔ x, formula ≔ facts.Always(true), limits ≔ [], lent ≔ false }
 }
 
 fn bothOf(a: code.Value, b: code.Value): code.Value
@@ -561,8 +560,7 @@ fn bothOf(a: code.Value, b: code.Value): code.Value
 
 fn regionTerm(p: Path, v: ℕ): code.Value or none
 {
-    let i: ℕ ≔ seqs.position(p.regions, x ↦ x.value = v)
-    if i ∈ indices(p.regions) then p.regions[i].term else none
+    if let i: ℕ ≔ seqs.position(p.regions, x ↦ x.value = v) then p.regions[i].term else none
 }
 
 // within は、外から受け取った値の中をたどってきた型。空なら受け取った値ではなく、項目の型は成り立っている。

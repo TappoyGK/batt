@@ -8,6 +8,7 @@ use source
 use spelling
 use tree
 use typed
+use typing
 
 // 本体
 
@@ -90,18 +91,11 @@ fn lastPart(x: typed.Expr): typed.Expr
 }
 
 fn anyMayFail(c: Context, xs: Seq[typed.Expr], from: ℕ): Bool
-{
-    fold (found: Bool ≔ false) (i ∈ indices(xs)) {
-        if i < from then found
-        else if mayFail(c, xs[i]) then ret true
-        else found
-    }
-}
+≔ ∃i ∈ indices(xs). i ≥ from ∧ mayFail(c, xs[i])
 
 fn isNeverFailing(c: Context, target: names.Place): Bool
 {
-    let k: ℕ ≔ routineAt(c.whole.linked.routines, target)
-    k ∈ indices(c.whole.routines) ∧ neverFails(c.whole.routines[k].clauses)
+    if let r: typing.Routine ≔ routineAt(c.whole, target) then neverFails(r.clauses) else false
 }
 
 fn binding(c: Context, x: typed.Expr, pattern: typed.Pattern, passes: Bool, reach: Reach, p: Path): Step

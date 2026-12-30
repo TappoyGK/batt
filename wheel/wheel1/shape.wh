@@ -2,6 +2,7 @@ use names
 use scope
 use seqs
 use solve
+use spelling
 
 // assigned は、先行する仮引数の形。
 record Known {
@@ -27,6 +28,14 @@ impl fn partsOf(x: names.Term): Seq[names.Term] {
         names.Node(_, xs) ↦ xs
         _ ↦ []
     }
+}
+
+impl fn labelAt(all: Seq[scope.Definition], ty: names.Term, label: Text): ℕ or none {
+    let labels: Seq[Text] ≔ match headOf(ty) {
+        names.Named(_, module, name) ↦ seqs.map(seqs.keep(all, x ↦ x.module = module ∧ x.name = name ∧ x.meaning = scope.Stored), x ↦ x.field)
+        _ ↦ [spelling.decimal(i) | i ∈ indices(partsOf(ty))]
+    }
+    seqs.first([i | i ∈ indices(labels)], i ↦ labels[i] = label)
 }
 
 impl fn headOf(t: names.Term): names.Term {
@@ -108,7 +117,7 @@ fn shape(k: Known, t: names.Term, seen: Seq[names.Term]): Shaped
 fn expanded(k: Known, t: names.Term, module: Text, name: Text, seen: Seq[names.Term]): Shaped
 {
     if let x: names.Term ≔ definitionOf(k.all, module, name, "", scope.Alias, 0) then
-        if seenIn(seen, t) then Unclear(name) else shape(k, x, seen ++ [t])
+        shape(k, x, seen ++ [t])
     else One(t)
 }
 

@@ -180,18 +180,18 @@ fn placedStep(x: Placing, past: Seq[code.Step], i: ℕ): Placing
             withNote(x, Code, placeOf(b.steps, slot.id), "\"plan " ++ mark(x, slot.id)
                 ++ "\" in the C: one loop over the rows makes the table of sums; a key finds its entry by its hash")
         code.Call(slot, target, types, entities, xs) ↦
-            let k: ℕ ≔ algebra.functionAt(x.functions, target, types, 0)
-            if k ∉ indices(x.functions) then x
-            else if 0 ∉ indices(x.functions[k].owned) then x
-            else
-                let wanted: Seq[ℕ] ≔ x.functions[k].owned[0].params
-                let why: Text ≔ obstacles(x, xs, wanted, past ++ part(b.steps, 0, i), i)
-                let name: Text ≔ x.functions[k].name
-                if why ≠ "" then withNote(x, Layout, target, "lends the arguments of this " ++ name ++ ", which copies: " ++ why)
+            if let f: code.Function ≔ algebra.functionAt(x.functions, target, types) then
+                if 0 ∉ indices(f.owned) then x
                 else
-                    let y: Placing ≔ usedFrom(x, xs, wanted)
-                    withNote(withBlock(y, replacedAt(b, i, [code.Call(slot, target, types, entities, handed(xs, wanted))])), Layout, target,
-                        "hands over the arguments of this " ++ name ++ ": this is their last use, and no other value holds their maps")
+                    let wanted: Seq[ℕ] ≔ f.owned[0].params
+                    let why: Text ≔ obstacles(x, xs, wanted, past ++ part(b.steps, 0, i), i)
+                    let name: Text ≔ f.name
+                    if why ≠ "" then withNote(x, Layout, target, "lends the arguments of this " ++ name ++ ", which copies: " ++ why)
+                    else
+                        let y: Placing ≔ usedFrom(x, xs, wanted)
+                        withNote(withBlock(y, replacedAt(b, i, [code.Call(slot, target, types, entities, handed(xs, wanted))])), Layout, target,
+                            "hands over the arguments of this " ++ name ++ ": this is their last use, and no other value holds their maps")
+            else x
         _ ↦ x
     }
 }
@@ -219,15 +219,13 @@ fn usedFrom(x: Placing, xs: Seq[code.Value], wanted: Seq[ℕ]): Placing
 }
 
 fn obstacles(x: Placing, xs: Seq[code.Value], wanted: Seq[ℕ], past: Seq[code.Step], i: ℕ): Text
-{
-    fold (found: Text ≔ "") (k ∈ indices(wanted)) {
-        if wanted[k] ∉ indices(xs) then ret "an argument is missing"
-        else
-            let others: code.Step ≔ code.Call(code.Slot { id ≔ 0, ty ≔ names.Word("ℤ") }, names.Place { file ≔ "", at ≔ source.start() }, [], [], without(xs, wanted[k], []))
-            let why: Text ≔ obstacle(x, xs[wanted[k]], [others], past, i)
-            if why ≠ "" then ret why else found
-    }
-}
+≔ seqs.firstOf(wanted, k ↦
+    if k ∉ indices(xs) then "an argument is missing"
+    else
+        let others: code.Step ≔ code.Call(code.Slot { id ≔ 0, ty ≔ names.Word("ℤ") }, names.Place { file ≔ "", at ≔ source.start() }, [], [], without(xs, k, []))
+        let why: Text ≔ obstacle(x, xs[k], [others], past, i)
+        if why = "" then none else why
+) or ""
 
 fn without(xs: Seq[code.Value], n: ℕ, out: Seq[code.Value]): Seq[code.Value]
 {
@@ -298,12 +296,7 @@ fn makes(x: code.Step, id: ℕ): Bool
 }
 
 fn isFresh(xs: Seq[code.Step], id: ℕ): Bool
-{
-    fold (found: Bool ≔ false) (i ∈ indices(xs)) {
-        let one: Bool ≔ makes(xs[i], id)
-        if one then ret true else found
-    }
-}
+≔ seqs.any(xs, x ↦ makes(x, id))
 
 fn separateFrom(all: Seq[scope.Definition], ty: names.Term, root: code.Value, label: Text): Seq[code.Value]
 {

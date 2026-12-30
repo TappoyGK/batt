@@ -11,6 +11,11 @@ fn quoted(s: Text): Text
 // 論理パスから、宣言を指すときに使うモジュールの名前
 fn moduleOf(path: Text): Text
 
+// s の i 以降が end とちょうど一致するか
+fn restIs(s: Text, i: ℕ, end: Text): Bool
+
+fn ends(s: Text, end: Text): Bool
+
 // ASCII の英数字と下線だけからなる。
 fn isPlain(s: Text): Bool
 

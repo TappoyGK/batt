@@ -247,14 +247,14 @@ fn callsFrom(c: Context, xs: Seq[code.Function], out: Text): Text
 }
 
 // コマンドの引数から読める型。ℤ の列はファイルのバイト、その列は一覧に書いた複数のファイル。
-fn isReadable(c: Context, xs: Seq[code.Slot]): Bool
+fn isReadableType(c: Context, ty: names.Term): Bool
 {
-    fold (agreed: Bool ≔ true) (i ∈ indices(xs)) {
-        let x: layout.Kind ≔ layout.kindOf(c.plan, xs[i].ty)
-        if isParsed(c, xs[i].ty, ∅) ∨ isFile(c, x.key) ∨ isChoice(variantsOf(x)) then agreed
-        else ret false
-    }
+    let x: layout.Kind ≔ layout.kindOf(c.plan, ty)
+    isParsed(c, ty, ∅) ∨ isFile(c, x.key) ∨ isChoice(variantsOf(x))
 }
+
+fn isReadable(c: Context, xs: Seq[code.Slot]): Bool
+≔ seqs.all(xs, x ↦ isReadableType(c, x.ty))
 
 fn isFile(c: Context, key: Text): Bool
 {

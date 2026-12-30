@@ -128,6 +128,17 @@ state("型が違う", "type", contract="    post after.total = true\n")
 state("状態にエフェクト", "effect", state="    total: Io\n")
 state("関数の契約の before", "name", post="    post before.io.total = n\n")
 
+# 部分型の基底をたどって同じ定義に戻る宣言。使わなくても拒否する。
+for name, types, want in [
+    ("自分の部分型", "type U ≔ { x ∈ U | true }", "type"),
+    ("互いの部分型", "type A ≔ { x ∈ B | true }\n\ntype B ≔ { x ∈ A | true }", "type"),
+    ("自分の列の部分型", "type U ≔ { x ∈ Seq[U] | true }", "type"),
+    ("型引数のある自分の部分型", "type U[T] ≔ { x ∈ U[T] | true }", "type"),
+    ("型引数が伸び続ける部分型", "type U[T] ≔ { x ∈ U[Seq[T]] | true }", "type"),
+    ("型引数に自分を渡す使い方", "type Id[T] ≔ { x ∈ T | true }\n\ntype Two ≔ { x ∈ Id[Id[ℤ]] | true }", "accept"),
+]:
+    add(name, "fn f(n: ℤ): ℤ"+F, types+"\n\nimpl fn f(n: ℤ): ℤ ≔ n\n", want)
+
 # 二つのモジュールが互いを呼ぶ。どちらの停止も、相手の停止の証明を根拠にする。
 RING = {}
 for a, b, f, g, p in ("abfgp", "bagfq"):

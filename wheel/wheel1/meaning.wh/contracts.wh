@@ -1,18 +1,20 @@
 use code
 use facts
 use names
+use pairing
 use seqs
 use shape
 use source
 use tree
 use typed
+use typing
 
 // 契約
 
 // pre の中で使う、まだない出口
 fn notYet(): Exit
 {
-    Exit { id ≔ 0, period ≔ Period { id ≔ 0, since ≔ 0 }, has ≔ 0, fails ≔ 0, given ≔ plainGot(names.Word(""), 0, code.Truth(false)), states ≔ [], terms ≔ [] }
+    Exit { id ≔ 0, period ≔ Period { id ≔ 0, since ≔ 0 }, has ≔ 0, fails ≔ 0, given ≔ plainGot(names.Untyped, 0, code.Truth(false)), states ≔ [], terms ≔ [] }
 }
 
 // 呼び出し先の pre を示すか、呼び出す前の検査として残す。
@@ -96,7 +98,6 @@ fn coveredBy(c: Context, file: Text, condition: typed.Expr, xs: Seq[Got], x: typ
         typed.Backs(types) ↦ types
         _ ↦ []
     }
-    let k: ℕ ≔ routineAt(c.whole.linked.routines, target)
     // 証明の中なら、展開している関数へ戻る根拠は使えない。
     let mode: Mode ≔ match c.mode {
         Proving(_) ↦ c.mode
@@ -104,8 +105,7 @@ fn coveredBy(c: Context, file: Text, condition: typed.Expr, xs: Seq[Got], x: typ
     }
     let Peeled(items, rest, q) ≔ peeled(inMode(inside(c, file, xs, []), mode), condition, types, [], enter(p, facts.Always(true)))?
     if 0 ∉ indices(rest) then Proven(false, p)
-    else if k ∉ indices(c.whole.routines) then unsupported(c, "this proof", e.at)
-    else
+    else if let _: typing.Routine ≔ routineAt(c.whole, target) then
         let own: Seq[Meant] ≔ seqs.map(c.locals, y ↦ Settled(y.value))
         let z: typed.Expr ≔ part(e, 0)
         let Many(ys, r) ≔ applied(inMode(withLocals(c, items), mode), z, target, q)?
@@ -116,6 +116,7 @@ fn coveredBy(c: Context, file: Text, condition: typed.Expr, xs: Seq[Got], x: typ
         if seqs.any(posts, y ↦ agrees(c, r, need, Formed(y.condition, inputs, []), 0)) then Proven(true, withWanted(apart(p, r), p.wanted))
         else if ¬isCompared(c, [rest[0]]) ∨ seqs.any(posts, y ↦ ¬isCompared(c, [y.condition])) then unsupported(c, "comparing this pre with the conclusion of a proof", e.at)
         else Proven(false, p)
+    else unsupported(c, "this proof", e.at)
 }
 
 fn clausesFor(c: Context, x: typed.Expr, target: names.Place, p: Path): Seq[typed.Clause]
@@ -153,7 +154,7 @@ fn peeled(c: Context, x: typed.Expr, types: Seq[names.Term], items: Seq[Got], p:
 
 fn rangeItem(r: typed.Expr, among: Text): names.Term
 {
-    if among = "⊆" then r.ty else elementOf(r.ty) or names.Word("")
+    if among = "⊆" then r.ty else elementOf(r.ty) or names.Untyped
 }
 
 // v は範囲 r の要素か、部分集合
@@ -258,18 +259,18 @@ fn agreesWith(c: Context, p: Path, x: typed.Expr, a: Seq[Meant], y: typed.Expr, 
 // let の並びと出口。束縛は後の部分から見える。
 fn agreesBody(c: Context, p: Path, xs: Seq[typed.Expr], a: Seq[Meant], ys: Seq[typed.Expr], b: Seq[Meant], n: ℕ): Bool
 {
-    let (_: Seq[Meant], _: Seq[Meant], _: ℕ, passed: ℕ) ≔ fold (a: Seq[Meant] ≔ a, b: Seq[Meant] ≔ b, n: ℕ ≔ n, passed: ℕ ≔ 0) (i ∈ indices(xs)) {
-        if i ∉ indices(ys) then ret false
+    fn agreesFrom(i: ℕ, a: Seq[Meant], b: Seq[Meant], n: ℕ): Bool
+    {
+        if i ∉ indices(xs) ∨ i ∉ indices(ys) then i ∉ indices(xs) ∧ i ∉ indices(ys)
         else match (xs[i].kind, ys[i].kind) {
             (typed.LetOf(pattern, passes), typed.LetOf(other, also)) ↦
                 let more: ℕ ≔ namesOf([pattern])
-                if pattern = other ∧ passes = also ∧ agreesAll(c, p, xs[i].parts, a, ys[i].parts, b, n) then
-                    (a ++ boundFrom(n, more), b ++ boundFrom(n, more), n + more, passed + 1)
-                else ret false
-            _ ↦ if agreesAll(c, p, [xs[i]], a, [ys[i]], b, n) then (a, b, n, passed + 1) else ret false
+                pattern = other ∧ passes = also ∧ agreesAll(c, p, xs[i].parts, a, ys[i].parts, b, n)
+                    ∧ agreesFrom(i + 1, a ++ boundFrom(n, more), b ++ boundFrom(n, more), n + more)
+            _ ↦ agreesAll(c, p, [xs[i]], a, [ys[i]], b, n) ∧ agreesFrom(i + 1, a, b, n)
         }
     }
-    passed ∉ indices(ys)
+    agreesFrom(0, a, b, n)
 }
 
 fn boundFrom(n: ℕ, more: ℕ): Seq[Meant]
@@ -320,8 +321,7 @@ fn isComparable(c: Context, x: typed.Kind): Bool
 {
     match x {
         typed.CallOf(target) ↦
-            let k: ℕ ≔ routineAt(c.whole.linked.routines, target)
-            if k ∈ indices(c.whole.linked.routines) then ¬isActing(c.whole.linked.routines[k].about) else false
+            if let r: pairing.Routine ≔ linkedAt(c.whole, target) then ¬isActing(r.about) else false
         typed.TypeRange(t) ↦ ¬depends(t)
         typed.Belongs(_, t) ↦ ¬depends(t)
         typed.Invokes(entities, limit) ↦ 0 ∉ indices(entities) ∧ 0 ∉ indices(limit)
@@ -447,6 +447,7 @@ fn keepClause(c: Context, k: typed.Clause, e: Exit, p: Path): Step
         Next(if isNoted(t.kept, note) then t else noted(t, note))
 }
 
+// 決まっていないキーが同じ場合と違う場合に分けて調べる。場合の数は倍々に増えるので、4 回までにする。
 fn holdsByCases(c: Context, k: typed.Clause, depth: ℕ, p: Path): Bool
 {
     let split: facts.Formula ≔ if k.kind ≠ "post" ∨ depth ≥ 4 then facts.Always(true) else undecidedKey(p)

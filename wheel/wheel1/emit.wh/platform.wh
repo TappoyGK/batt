@@ -29,22 +29,21 @@ fn slotsOf(xs: Seq[names.Term]): Seq[code.Slot]
 ≔ [code.Slot { id ≔ i + 1, ty ≔ xs[i] } | i ∈ indices(xs)]
 
 // 入口を実装する関数の番号
-fn entryAt(xs: Seq[code.Function], at: names.Place): ℕ
+fn entryAt(xs: Seq[code.Function], at: names.Place): ℕ or none
+    post result ∈ indices(xs)
 ≔ seqs.position(xs, x ↦ isPlaced(x.public, at))
 
 fn entered(p: meaning.Program): Seq[names.Place]
 ≔ seqs.map(seqs.keep(p.boundary, x ↦ ¬(x.operates)), x ↦ x.at)
 
 // 受け入れる引数を決められない入口
-fn unentered(p: meaning.Program): Seq[names.Place]
-{
-    fold (found: Seq[names.Place] ≔ []) (i ∈ indices(p.boundary)) {
-        if p.boundary[i].operates then found
-        else
-            let k: ℕ ≔ entryAt(p.functions, p.boundary[i].at)
-            if k ∈ indices(p.functions) ∧ 0 ∉ indices(p.functions[k].accepts) then ret [p.boundary[i].at] else found
-    }
-}
+fn unentered(p: meaning.Program): names.Place or none
+≔ seqs.firstOf(p.boundary, b ↦
+    if b.operates then none
+    else
+        let k: ℕ ≔ entryAt(p.functions, b.at)?
+        if 0 ∈ indices(p.functions[k].accepts) then none else b.at
+)
 
 // 境目を越える型のうち、変換の関数を作るもの。番号が関数の名前になる。
 fn crossing(p: meaning.Program, xs: Seq[meaning.Boundary], out: Seq[names.Term]): Seq[names.Term]
@@ -99,8 +98,7 @@ fn insideAll(p: meaning.Program, xs: Seq[names.Term]): Seq[names.Term]
 
 fn chosenFor(xs: Seq[meaning.Hidden], module: Text, name: Text, ty: names.Term): names.Term
 {
-    let i: ℕ ≔ seqs.position(xs, x ↦ x.module = module ∧ x.name = name)
-    if i ∈ indices(xs) then if 0 ∈ indices(xs[i].chosen) then xs[i].chosen[0] else ty else ty
+    if let i: ℕ ≔ seqs.position(xs, x ↦ x.module = module ∧ x.name = name) then (if 0 ∈ indices(xs[i].chosen) then xs[i].chosen[0] else ty) else ty
 }
 
 fn insideKind(c: Context, p: meaning.Program, ty: names.Term): layout.Kind
@@ -181,21 +179,21 @@ fn carrier(c: Context, p: meaning.Program, xs: Seq[names.Term], given: names.Ter
         border.Letter ↦ way ++ "char"
         border.Whole(natural) ↦ if natural ∧ way = "wh_in_" then "wh_in_natural" else way ++ "int"
         border.Rational ↦ way ++ "ratio"
-        border.Stepped(base) ↦ if way = "wh_in_" then way ++ "b" ++ spelling.decimal(numberOf(xs, ty)) else carrier(c, p, xs, names.Word(base), way)
-        _ ↦ way ++ "b" ++ spelling.decimal(numberOf(xs, ty))
+        border.Stepped(base) ↦ if way = "wh_in_" then way ++ "b" ++ numberOf(xs, ty) else carrier(c, p, xs, names.Word(base), way)
+        _ ↦ way ++ "b" ++ numberOf(xs, ty)
     }
 }
 
 // 型 owner の値の中にある、型 ty の値 x を運ぶ式。自分に戻る型は、ポインタを通す。
 fn carriedPart(c: Context, p: meaning.Program, xs: Seq[names.Term], owner: names.Term, ty: names.Term, way: Text, x: Text): Text
-≔ if border.isPointed(p, owner, ty) then way ++ "p" ++ spelling.decimal(numberOf(xs, border.bare(ty))) ++ "(" ++ x ++ ")" else carrier(c, p, xs, ty, way) ++ "(" ++ x ++ ")"
+≔ if border.isPointed(p, owner, ty) then way ++ "p" ++ numberOf(xs, border.bare(ty)) ++ "(" ++ x ++ ")" else carrier(c, p, xs, ty, way) ++ "(" ++ x ++ ")"
 
 // C の配列の要素 x を受け取る式
 fn itemIn(c: Context, p: meaning.Program, xs: Seq[names.Term], ty: names.Term, x: Text): Text
-≔ if border.isLooped(p, ty) then "wh_in_p" ++ spelling.decimal(numberOf(xs, border.bare(ty))) ++ "(&" ++ x ++ ")" else carrier(c, p, xs, ty, "wh_in_") ++ "(" ++ x ++ ")"
+≔ if border.isLooped(p, ty) then "wh_in_p" ++ numberOf(xs, border.bare(ty)) ++ "(&" ++ x ++ ")" else carrier(c, p, xs, ty, "wh_in_") ++ "(" ++ x ++ ")"
 
-fn numberOf(xs: Seq[names.Term], ty: names.Term): ℕ
-≔ seqs.position(xs, x ↦ names.same(x, ty))
+fn numberOf(xs: Seq[names.Term], ty: names.Term): Text
+≔ if let i: ℕ ≔ seqs.position(xs, x ↦ names.same(x, ty)) then spelling.decimal(i) else "missing"
 
 fn inHead(c: Context, p: meaning.Program, ty: names.Term, i: ℕ): Text
 {
@@ -437,8 +435,9 @@ fn outward(c: Context, p: meaning.Program, xs: Seq[names.Term], types: Seq[names
 fn entryOf(c: Context, p: meaning.Program, xs: Seq[names.Term], b: meaning.Boundary, out: Text): Text
 {
     let gives: names.Term ≔ border.givenBy(p, b)
+    let number: Text ≔ if let k: ℕ ≔ entryAt(p.functions, b.at) then spelling.decimal(k) else "missing"
     let start: Text ≔ line(line(out, 0, border.prototype(p, b) ++ " {"), 1, "wh_memory before = wh_enter();")
-    let test: Text ≔ line(line(start, 1, "wh_exit_" ++ insideKind(c, p, gives).key ++ " e;"), 1, "if (!h" ++ spelling.decimal(entryAt(p.functions, b.at)) ++ "("
+    let test: Text ≔ line(line(start, 1, "wh_exit_" ++ insideKind(c, p, gives).key ++ " e;"), 1, "if (!h" ++ number ++ "("
         ++ inward(c, p, xs, border.outerOf(p, b), outerFrom(b.entities, "false")) ++ ", &e)) wh_violation(\"pre\", "
         ++ spelling.quoted(b.at.file) ++ ", " ++ spelling.decimal(b.at.at.byte) ++ ");")
     let made: Text ≔ line(line(test, 1, border.exitName(gives) ++ " r = { .failed = e.failed, .defined = e.defined };"), 1, "wh_memory own = wh_give(allocator);")

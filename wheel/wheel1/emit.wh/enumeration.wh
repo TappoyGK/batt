@@ -16,9 +16,7 @@ fn isSought(c: Context, f: code.Function): Bool
 
 fn searched(c: Context, p: meaning.Program, functions: Seq[code.Function], at: names.Place, start: Text): Emitted
 {
-    let i: ℕ ≔ soughtFrom(c, functions)
-    if i ∉ indices(functions) then unwritten("a search of this function", at)
-    else
+    if let i: ℕ ≔ seqs.position(functions, x ↦ isSought(c, x)) then
         let f: code.Function ≔ functions[i]
         let other: Seq[names.Term] ≔ uncountedIn(c, f.params)
         if 0 ∈ indices(other) then Unwritten(names.Problem { reason ≔ names.Unproven, what ≔ "the function for any " ++ report.shown(other[0]) ++ ", whose values cannot be listed", at ≔ at, other ≔ [], given ≔ [] })
@@ -30,6 +28,7 @@ fn searched(c: Context, p: meaning.Program, functions: Seq[code.Function], at: n
             else
                 let ranks: Text ≔ ranksFrom(c, c.plan.kinds, line(rankHeads(c, c.plan.kinds, start ++ "\n"), 0, ""))
                 Written(trying(c, f, i, 0 ∈ indices(asked), fold (out: Text ≔ ranks) (k ∈ indices(asked)) { answering(c, asked[k], out) }))
+    else unwritten("a search of this function", at)
 }
 
 fn isAsked(p: meaning.Program, x: meaning.Boundary): Bool
@@ -38,9 +37,6 @@ fn isAsked(p: meaning.Program, x: meaning.Boundary): Bool
 // 探索で行う操作を、本体のない関数として後ろに加える。
 fn answered(p: meaning.Program): Seq[code.Function]
 ≔ operationsFrom(p with { boundary ≔ seqs.keep(p.boundary, x ↦ isAsked(p, x)) }, p.functions)
-
-fn soughtFrom(c: Context, xs: Seq[code.Function]): ℕ
-≔ seqs.position(xs, x ↦ isSought(c, x))
 
 // 値の個数。Uncounted は列挙できない型。
 type Extent ≔ Finite(ℕ) | Endless | Uncounted
@@ -122,13 +118,14 @@ fn sumOf(c: Context, xs: Seq[layout.Variant], within: Set[names.Term], out: Exte
 // 列挙できない型か。番号が減らずに自分自身へ戻る型も列挙できない。
 fn isUncounted(c: Context, ty: names.Term): Bool
 {
-    extentOf(c, ty, ∅) = Uncounted ∨ (heightOf(c, ty, ∅) or 1000000) = 1000000
+    if extentOf(c, ty, ∅) = Uncounted then true
+    else if let _: ℕ ≔ heightOf(c, ty, ∅) then false
+    else true
 }
 
 fn uncountedIn(c: Context, xs: Seq[code.Slot]): Seq[names.Term]
 {
-    let i: ℕ ≔ seqs.position(xs, x ↦ isUncounted(c, x.ty))
-    if i ∈ indices(xs) then [xs[i].ty] else []
+    if let i: ℕ ≔ seqs.position(xs, x ↦ isUncounted(c, x.ty)) then [xs[i].ty] else []
 }
 
 // 番号 0 の値を作るまでに通る、レコードと直和の段数。いつまでも自分自身へ戻る型なら none。

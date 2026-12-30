@@ -14,7 +14,7 @@ fn nested(c: Context, xs: Seq[tree.Tree], l: Locals): Step
     // 捕捉した値の型が読む束縛も渡す。
     fn heldBy(xs: Set[ℕ]): Set[ℕ]
     {
-        let more: Set[ℕ] ≔ xs ∪ ⋃(k ∈ xs) usedIn([bindingType(l.env.bindings, k)], k, ∅)
+        let more: Set[ℕ] ≔ xs ∪ ⋃(k ∈ xs) usedIn([bindingType(l.env.bindings, k) or names.Untyped], k, ∅)
         if more = xs then xs else heldBy(more)
     }
     let from: ℕ ≔ ∑(i ∈ indices(c.linked.routines)) 1
@@ -46,7 +46,7 @@ fn nested(c: Context, xs: Seq[tree.Tree], l: Locals): Step
                 }]
         }
         let more: Seq[scope.Binding] ≔ [known(env.bindings[i], held, from) | i ∈ indices(env.bindings) ∧ i ∉ indices(l.env.bindings)]
-        Within(d, expr(at, typed.Declares(out), word(""), []), l with { env ≔ l.env with { bindings ≔ l.env.bindings ++ more } })
+        Within(d, expr(at, typed.Declares(out), names.Untyped, []), l with { env ≔ l.env with { bindings ≔ l.env.bindings ++ more } })
 }
 
 // 宣言した名前から、番号と捕捉した値が分かるようにする。
@@ -103,9 +103,8 @@ fn lifted(c: Context, x: tree.Tree, l: Locals, all: Seq[Seq[ℕ]], given: Seq[�
             else
                 let outer: Seq[scope.Binding] ≔ outerFor(l.env.bindings ++ siblings(group, all, from), given, base)
                 let own: Seq[names.Term] ≔ seqs.map(given, k ↦
-                    let declared: names.Term ≔ bindingType(l.env.bindings, k)
-                    if declared ≠ word("") then moved(declared, given, base)
-                    else if k ∈ indices(l.shapes) then l.shapes[k] else word("")
+                    if let declared: names.Term ≔ bindingType(l.env.bindings, k) then moved(declared, given, base)
+                    else if k ∈ indices(l.shapes) then l.shapes[k] else names.Untyped
                 )
                 match scope.signWithin(s, source, cs, outer, ∑(i ∈ indices(given)) 1) {
                     scope.Signed(y, env) ↦
@@ -150,19 +149,26 @@ fn effectsIn(x: tree.Tree): ℕ
 // エフェクトの実体と取引は、名前を書いて渡さなければならない。
 fn isEntityHere(c: Context, l: Locals, k: ℕ): Bool
 {
-    let declared: names.Term ≔ bindingType(l.env.bindings, k)
+    let declared: names.Term ≔ bindingType(l.env.bindings, k) or names.Untyped
     isEffect(c, declared) ∨ (k ∈ indices(l.shapes) ∧ isEffect(c, l.shapes[k]))
 }
 
 // 捕捉した値の番号を、仮引数の番号に付け直す。捕捉しない束縛は、本体に現れない。
 fn outerFor(xs: Seq[scope.Binding], given: Seq[ℕ], base: ℕ): Seq[scope.Binding]
 ≔ [xs[i] with { value ≔ moved(xs[i].value, given, base), ty ≔ seqs.map(xs[i].ty, t ↦ moved(t, given, base)) }
-    | i ∈ indices(xs) ∧ usedIn([xs[i].value], 1000000000, ∅) ⊆ {given[j] | j ∈ indices(given)}]
+    | i ∈ indices(xs) ∧ isWithin(xs[i].value, given)]
+
+// 項の指す束縛が、どれも given の中にあるか
+fn isWithin(x: names.Term, given: Seq[ℕ]): Bool
+≔ match x {
+    names.Local(k) ↦ seqs.any(given, y ↦ y = k)
+    _ ↦ seqs.all(shape.partsOf(x) ++ unorderedIn(x), y ↦ isWithin(y, given))
+}
 
 fn moved(x: names.Term, given: Seq[ℕ], base: ℕ): names.Term
 {
     match x {
-        names.Local(k) ↦ if k ∈ {given[j] | j ∈ indices(given)} then names.Local(base + seqs.position(given, y ↦ y = k)) else x
+        names.Local(k) ↦ if let i: ℕ ≔ seqs.position(given, y ↦ y = k) then names.Local(base + i) else x
         names.Node(tag, xs) ↦ names.Node(tag, seqs.map(xs, y ↦ moved(y, given, base)))
         names.Unordered(tag, xs) ↦ names.Unordered(tag, seqs.map(xs, y ↦ moved(y, given, base)))
         _ ↦ x

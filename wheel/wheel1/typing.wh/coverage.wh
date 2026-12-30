@@ -94,17 +94,12 @@ fn blankRows(rows: Seq[Row], out: Seq[Row]): Seq[Row]
 }
 
 fn isMadeIn(rows: Seq[Row], make: typed.Pattern): Bool
-{
-    fold (found: Bool ≔ false) (i ∈ indices(rows)) {
-        let xs: Seq[typed.Pattern] ≔ rows[i].patterns
-        if 0 ∈ indices(xs) ∧ withParts(xs[0], []) = make then ret true else found
-    }
-}
+≔ seqs.any(rows, x ↦ 0 ∈ indices(x.patterns) ∧ withParts(x.patterns[0], []) = make)
 
-// 行に現れない最初の作り方。すべて現れるなら、作り方の数。
-fn unmade(rows: Seq[Row], ms: Seq[Making]): ℕ
+// 行に現れない最初の作り方
+fn unmade(rows: Seq[Row], ms: Seq[Making]): Making or none
 {
-    seqs.position(ms, x ↦ ¬isMadeIn(rows, x.make))
+    seqs.first(ms, x ↦ ¬isMadeIn(rows, x.make))
 }
 
 // q に合い、どの行にも合わない値の形。なければ none。
@@ -113,28 +108,28 @@ fn left(c: Context, rows: Seq[Row], q: Seq[typed.Pattern], types: Seq[names.Term
     if 0 ∉ indices(q) ∨ 0 ∉ indices(types) then if 0 ∈ indices(rows) then none else []
     else
         let ms: Seq[Making] ≔ makings(c, types[0])
-        let k: ℕ ≔ unmade(rows, ms)
         if ¬isBlank(q[0]) then leftMade(c, rows, q, types, ms, withParts(q[0], []))
-        else if 0 ∈ indices(ms) ∧ k ∉ indices(ms) then leftMade(c, rows, q, types, ms, typed.Anything)
+        else if let m: Making ≔ unmade(rows, ms) then
+            let xs: Seq[typed.Pattern] ≔ left(c, blankRows(rows, []), dropping(q, 1), rest(types, 1))?
+            [withParts(m.make, blanks(m.types))] ++ xs
+        else if 0 ∈ indices(ms) then leftMade(c, rows, q, types, ms, typed.Anything)
         else
             let xs: Seq[typed.Pattern] ≔ left(c, blankRows(rows, []), dropping(q, 1), rest(types, 1))?
-            [if k ∈ indices(ms) then withParts(ms[k].make, blanks(ms[k].types)) else typed.Anything] ++ xs
+            [typed.Anything] ++ xs
 }
 
 // 作り方ごとに調べる。make が Anything でなければ、その作り方だけを調べる。
 fn leftMade(c: Context, rows: Seq[Row], q: Seq[typed.Pattern], types: Seq[names.Term], ms: Seq[Making], make: typed.Pattern): Seq[typed.Pattern] or none
 {
-    let _: ℕ ≔ fold (passed: ℕ ≔ 0) (i ∈ indices(ms)) {
-        if 0 ∉ indices(q) then ret none
-        else if make ≠ typed.Anything ∧ make ≠ ms[i].make then passed + 1
+    if 0 ∉ indices(q) then none
+    else seqs.firstOf(ms, m ↦
+        if make ≠ typed.Anything ∧ make ≠ m.make then none
         else
-            let n: ℕ ≔ ∑(k ∈ indices(ms[i].types)) 1
-            let inner: Seq[typed.Pattern] ≔ if isBlank(q[0]) then blanks(ms[i].types) else partsIn(q[0])
-            if let xs: Seq[typed.Pattern] ≔ left(c, rowsAs(rows, ms[i], []), inner ++ dropping(q, 1), ms[i].types ++ rest(types, 1)) then
-                ret [withParts(ms[i].make, taking(xs, n))] ++ dropping(xs, n)
-            else passed + 1
-    }
-    none
+            let n: ℕ ≔ ∑(k ∈ indices(m.types)) 1
+            let inner: Seq[typed.Pattern] ≔ if isBlank(q[0]) then blanks(m.types) else partsIn(q[0])
+            let xs: Seq[typed.Pattern] ≔ left(c, rowsAs(rows, m, []), inner ++ dropping(q, 1), m.types ++ rest(types, 1))?
+            [withParts(m.make, taking(xs, n))] ++ dropping(xs, n)
+    )
 }
 
 fn rowsOf(ps: Seq[typed.Pattern]): Seq[Row]
@@ -182,13 +177,7 @@ fn patternTexts(xs: Seq[typed.Pattern], out: Text): Text
 }
 
 fn sameLength(xs: Seq[tree.Tree], ys: Seq[names.Term]): Bool
-{
-    let passed: ℕ ≔ fold (passed: ℕ ≔ 0) (i ∈ indices(xs)) {
-        if i ∉ indices(ys) then ret false
-        else passed + 1
-    }
-    passed ∉ indices(ys)
-}
+≔ indices(xs) = indices(ys)
 
 fn cases(c: Context, at: source.Pos, subject: tree.Tree, arms: Seq[tree.Tree], l: Locals, st: State, want: names.Term, omit: Bool): Step
 {

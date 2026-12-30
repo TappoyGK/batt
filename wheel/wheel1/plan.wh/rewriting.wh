@@ -61,7 +61,7 @@ fn functionsFrom(p: meaning.Program, out: Rewriting): Rewriting
                 base ≔ algebra.baseOf(p.definitions, p.functions, f.known), function ≔ i
                 next ≔ walk.topOfBlock(f.body) + slotCount(f.params) + 1, notes ≔ []
             }
-            let start: algebra.Env ≔ algebra.Env { all ≔ [], next ≔ 1000000 }
+            let start: algebra.Env ≔ algebra.Env { all ≔ [], next ≔ 0 }
             let x: Worked ≔ block(w, start, f.body)
             let b: code.Block ≔ hoistedBlock(p, f.params, x.block, x.work.next)
             Rewriting {
@@ -77,7 +77,7 @@ fn acceptNotes(p: meaning.Program, f: code.Function, i: ℕ): Seq[Note]
     else if ¬anyLoop(f.accepts[0].steps) then []
     else
         let b: algebra.Base ≔ algebra.baseOf(p.definitions, p.functions, [])
-        let env: algebra.Env ≔ envFrom(b, algebra.Env { all ≔ [], next ≔ 1000000 }, f.accepts[0].steps)
+        let env: algebra.Env ≔ envFrom(b, algebra.Env { all ≔ [], next ≔ 0 }, f.accepts[0].steps)
         [Note {
             layer ≔ Meaning, function ≔ i, own ≔ false, at ≔ f.at
             what ≔ "arguments from outside are tested once, before the call: " ++ algebra.shown(algebra.termOf(b, env, f.accepts[0].value))
@@ -229,14 +229,10 @@ fn part(xs: Seq[code.Step], from: ℕ, to: ℕ): Seq[code.Step]
 }
 
 fn placeOf(xs: Seq[code.Step], id: ℕ): names.Place
-{
-    fold (found: names.Place ≔ names.Place { file ≔ "", at ≔ source.Pos { byte ≔ 0, line ≔ 0, column ≔ 0 } }) (i ∈ indices(xs)) {
-        match xs[i] {
-            code.Here(n, at) ↦ if n = id then ret at else found
-            _ ↦ found
-        }
-    }
-}
+≔ seqs.firstOf(xs, x ↦ match x {
+    code.Here(n, at) ↦ if n = id then at else none
+    _ ↦ none
+}) or names.Place { file ≔ "", at ≔ source.start() }
 
 // 候補
 
@@ -299,11 +295,11 @@ type Attempt ≔ Works(Chosen) | Fails(Text)
 
 fn chosen(w: Work, start: algebra.Env, env: algebra.Env, b: code.Block, i: ℕ, e: Entries): Chosen
 {
-    // Replaced の中で使う命令の番号。終わり方なら命令の数。使わなければ、それより大きい。
-    fn updateAt(j: ℕ, id: ℕ): ℕ
+    // Replaced の中で使う命令の番号。終わり方で使うなら命令の数。
+    fn updateAt(j: ℕ, id: ℕ): ℕ or none
     {
         if j ∉ indices(b.steps) then
-            if let _: code.Value ≔ walk.replacing(b, j, id) then j else j + 1
+            if let _: code.Value ≔ walk.replacing(b, j, id) then j else none
         else if let _: code.Value ≔ walk.replacing(code.Block { steps ≔ [b.steps[j]], end ≔ code.Return(0) }, 0, id) then j
         else updateAt(j + 1, id)
     }
@@ -316,9 +312,8 @@ fn chosen(w: Work, start: algebra.Env, env: algebra.Env, b: code.Block, i: ℕ, 
             let w2: Work ≔ noted(w1, Algebra, at,
                 "the targets are the keys " ++ algebra.shown(x.key) ++ " of the rows, and the sum takes the rows with the same key; each row gives "
                     ++ algebra.shown(x.amount) ++ (if algebra.isNatural(w.base, x.amount) then ", at least 0" else ", of any sign"))
-            let j: ℕ ≔ updateAt(i + 1, e.slot.id)
-            let copies: ℕ ≔ if j > stepCount(b.steps) then 0 else 1
-            let direct: Attempt ≔ spreading(w2, env, b, i, j, e, x, at)
+            let copies: ℕ ≔ if let _: ℕ ≔ updateAt(i + 1, e.slot.id) then 1 else 0
+            let direct: Attempt ≔ if let j: ℕ ≔ updateAt(i + 1, e.slot.id) then spreading(w2, env, b, i, j, e, x, at) else Fails("the new values do not replace those of a map")
             let tally: Attempt ≔ tallying(w2, start, b, i, e, x, at)
             let all: Seq[Candidate] ≔ [
                 Candidate { name ≔ "search for each target", products ≔ 1, scans ≔ 1, tables ≔ 2, copies ≔ copies, refused ≔ "" },
@@ -381,9 +376,8 @@ fn spreading(w: Work, env: algebra.Env, b: code.Block, i: ℕ, j: ℕ, e: Entrie
 // 総和をキー別の表から読む。
 fn tallying(w: Work, start: algebra.Env, b: code.Block, i: ℕ, e: Entries, x: algebra.Grouping, at: names.Place): Attempt
 {
-    let inside: algebra.Env ≔ algebra.bound(algebra.Env { all ≔ start.all, next ≔ start.next + 1 }, e.item.id, algebra.Leaf(code.Variable(e.whole.item.id)))
-    let k: ℕ ≔ sumAt(w.base, inside, e.inner, x.sum)
-    if k ∉ indices(e.inner) then Fails("the sum is not computed where the target is known")
+    let inside: algebra.Env ≔ algebra.bound(algebra.Env { all ≔ start.all, next ≔ start.next + 1 }, e.item.id, algebra.Item(e.whole.item.id))
+    if ¬hasSum(w.base, inside, e.inner, x.sum) then Fails("the sum is not computed where the target is known")
     else
         let id: ℕ ≔ w.next
         let map: names.Term ≔ names.Node("→", [e.item.ty, names.Word("ℤ")])
@@ -395,13 +389,13 @@ fn tallying(w: Work, start: algebra.Env, b: code.Block, i: ℕ, e: Entries, x: a
         Works(Chosen { work ≔ numbered(w, y.next), block ≔ replacedAt(b, i, new), at ≔ i + stepCount(new) })
 }
 
-fn sumAt(b: algebra.Base, env: algebra.Env, xs: Seq[code.Step], sum: algebra.Term): ℕ
+fn hasSum(b: algebra.Base, env: algebra.Env, xs: Seq[code.Step], sum: algebra.Term): Bool
 {
-    let (_: algebra.Env, passed: ℕ) ≔ fold (env: algebra.Env ≔ env, passed: ℕ ≔ 0) (i ∈ indices(xs)) {
+    let (_: algebra.Env, found: Bool) ≔ fold (env: algebra.Env ≔ env, found: Bool ≔ false) (i ∈ indices(xs)) {
         let more: algebra.Env ≔ algebra.following(b, env, xs[i])
-        if isLoop(xs[i]) ∧ isKnownAs(more, walk.definedBy(xs[i]), sum) then ret i else (more, passed + 1)
+        (more, found ∨ (isLoop(xs[i]) ∧ isKnownAs(more, walk.definedBy(xs[i]), sum)))
     }
-    passed
+    found
 }
 
 // 同じ総和を求める命令を、どれも new に置き換える。

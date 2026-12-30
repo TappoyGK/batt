@@ -5,7 +5,8 @@ use scope
 // 命令列が計算する値を、式に戻して書き換える。値を決める順序や格納の仕方はここにはない。
 
 type Term ≔
-    Leaf(code.Value)                              // 引数、定数、式の外で決まる値、集めるときの要素
+    Leaf(code.Value)                              // 引数、定数、式の外で決まる値
+    | Item(ℕ)                                     // 集めるときの要素。Gathering の item の番号で、変数の番号とは別に振る
     | Made(code.Value, Seq[Term])                 // 部分を Truth(false) にした値と、その部分
     | Choose(names.Term, Term, Term, Term)
     | Each(Gathering)
@@ -15,6 +16,7 @@ record Gathering {
     kind: Text
     ty: names.Term
     out: names.Term
+    // id は Item の番号
     item: code.Slot
     range: Term
     test: Term
@@ -58,7 +60,7 @@ fn bound(env: Env, id: ℕ, t: Term): Env
 fn known(env: Env, id: ℕ): Term or none
 
 // 呼び出し先の番号。なければ列の長さ。
-fn functionAt(xs: Seq[code.Function], target: names.Place, types: Seq[names.Term], i: ℕ): ℕ
+fn functionAt(xs: Seq[code.Function], target: names.Place, types: Seq[names.Term]): code.Function or none
 
 // 呼び出しが必ず終わり、違反せず、値を一つ返すと、本体から分かる。
 fn isPlain(b: Base, target: names.Place, types: Seq[names.Term]): Bool

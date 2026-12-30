@@ -133,7 +133,7 @@ fn shapeOf(b: Bridge, t: names.Term): names.Term
 {
     match shape.of(b.definitions, [], t) {
         shape.One(x) ↦ x
-        _ ↦ names.Word("")
+        _ ↦ names.Untyped
     }
 }
 
@@ -244,7 +244,10 @@ fn value(b: Bridge, x: code.Value): code.Value
         code.CaseValue(ty, label, xs) ↦ if isGrown(b, ty) then code.CaseValue(ty, label, among(b, xs, casesOf(b, ty, label), casesOf(b, canonical(b.types, ty), label))) else y
         code.Fields(ty, xs) ↦ if isGrown(b, ty) then code.Fields(ty, among(b, xs, storedIn(b, ty), storedIn(b, canonical(b.types, ty)))) else y
         code.PayloadAt(ty, _, label, i) ↦ if isGrown(b, ty) then taken(b, y, casesOf(b, canonical(b.types, ty), label), casesOf(b, ty, label), i) else y
-        code.FieldAt(ty, _, label) ↦ if isGrown(b, ty) then taken(b, y, storedIn(b, canonical(b.types, ty)), storedIn(b, ty), labelAt(b, ty, label)) else y
+        code.FieldAt(ty, _, label) ↦
+            if ¬isGrown(b, ty) then y
+            else if let i: ℕ ≔ shape.labelAt(b.definitions, ty, label) then taken(b, y, storedIn(b, canonical(b.types, ty)), storedIn(b, ty), i)
+            else y
         code.Closure(ty, target, types, held) ↦
             let whole: Seq[names.Term] ≔ unified(b.functions, placeKey(target), types)
             if names.allSame(whole, types) then y
@@ -285,6 +288,3 @@ fn storedIn(b: Bridge, ty: names.Term): Seq[names.Term]
     shape.One(t) ↦ t
     _ ↦ d.body
 }, shape.argumentsOf(ty)))
-
-fn labelAt(b: Bridge, ty: names.Term, label: Text): ℕ
-≔ seqs.position(ownOf(b, ty, scope.Stored), d ↦ d.field = label)

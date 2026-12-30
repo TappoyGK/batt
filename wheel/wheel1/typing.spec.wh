@@ -5,16 +5,15 @@ use pairing
 use source
 use typed
 
+// 本体が必要とする作用。番号は、実体の仮引数の位置。
+type Want ≔
+    Runs(ℕ, Text)                   // 外部の操作
+    | Starts(ℕ, Seq[Text])          // 取引の開始。一つの取引で行う操作を並べる
+    | Bears(names.Term)             // 個体の生成。その種類
+    | Follows(names.Term, ℕ, Bool)  // 上限の変数。渡した実体の個数と、宣言と同じ並びで渡したか
 
-
-// 本体が必要とする作用。外部の操作なら receiver は実体の仮引数の位置。
-// 個体の生成なら operation は空で、bears はその種類。操作なら bears は Word("")。
-// 取引の開始なら operation は tx で、joint は一つの取引で行う操作。ほかは空。
 record Access {
-    receiver: ℕ
-    operation: Text
-    bears: names.Term
-    joint: Seq[Text]
+    want: Want
     at: source.Pos
 }
 

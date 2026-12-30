@@ -34,7 +34,7 @@ fn construct(c: Context, at: source.Pos, module: Text, name: Text, args: Seq[tre
         let ty: names.Term ≔ dataType(module, d.name, vars)
         let free: State ≔ unknowns(st, n, at)
         // 中身に関数を持つなら、受け取る型から先に型引数を決める。
-        let own: names.Term ≔ unaliased(c, c.awaits, 0)
+        let own: names.Term ≔ unaliased(c, c.awaits)
         let Next(start) ≔ (if 0 ∈ indices(want) ∧ hasFunction(want) ∧ moduleOf(want[0]) = module ∧ nameOf(want[0]) = d.name then meet(c, free, ty, want[0], at) else Next(free))?
         let declared: names.Term ≔ if moduleOf(own) = module ∧ nameOf(own) = d.name then solve.instantiate(d.body, argsOf(own)) else d.body
         let Many(xs, more) ≔ passed(c, at, name, args, shape.partsOf(solve.instantiate(payload, vars)), shape.partsOf(declared), l, start)?
@@ -44,13 +44,15 @@ fn construct(c: Context, at: source.Pos, module: Text, name: Text, args: Seq[tre
 
 fn passed(c: Context, at: source.Pos, name: Text, args: Seq[tree.Tree], types: Seq[names.Term], own: Seq[names.Term], l: Locals, st: State): Step
 {
-    let (out: Seq[typed.Expr], st: State, passed: ℕ) ≔ fold (out: Seq[typed.Expr] ≔ [], st: State ≔ st, passed: ℕ ≔ 0) (i ∈ indices(args)) {
-        if i ∉ indices(types) then ret wrong(c, names.Arguments, name, at)
-        else
-            let One(x, more) ≔ given(awaiting(c, typeAt(own, i)), args[i], l, st, types[i], false)?
-            (out ++ [x], more, passed + 1)
-    }
-    if passed ∈ indices(types) then wrong(c, names.Arguments, name, at) else Many(out, st)
+    if indices(args) ≠ indices(types) then wrong(c, names.Arguments, name, at)
+    else
+        let both: Seq[(tree.Tree, names.Term)] ≔ seqs.pairs(args, types)
+        let (out: Seq[typed.Expr], st: State) ≔ fold (out: Seq[typed.Expr] ≔ [], st: State ≔ st) (i ∈ indices(both)) {
+            let (x: tree.Tree, ty: names.Term) ≔ both[i]
+            let One(y, more) ≔ given(awaiting(c, typeAt(own, i)), x, l, st, ty, false)?
+            (out ++ [y], more)
+        }
+        Many(out, st)
 }
 
 fn recordOf(c: Context, at: source.Pos, head: tree.Tree, fields: Seq[tree.Tree], l: Locals, st: State, want: Seq[names.Term]): Step
@@ -60,7 +62,7 @@ fn recordOf(c: Context, at: source.Pos, head: tree.Tree, fields: Seq[tree.Tree],
     let name: Text ≔ nameOf(t)
     let n: ℕ ≔ parameters(c, module, name)
     let ty: names.Term ≔ dataType(module, name, solve.variables(st.solved, n))
-    let own: names.Term ≔ unaliased(c, c.awaits, 0)
+    let own: names.Term ≔ unaliased(c, c.awaits)
     if ¬isRecord(c.linked.definitions, module, name) then wrong(c, names.TypeMismatch, name, at)
     else
         // 項目に関数を持つなら、受け取る型から先に型引数を決める。
@@ -137,7 +139,7 @@ fn updated(c: Context, at: source.Pos, y: tree.Tree, fields: Seq[tree.Tree], l: 
     if isVar(ty) then wrong(c, names.NeedType, "", at)
     else if ¬isRecord(c.linked.definitions, moduleOf(ty), nameOf(ty)) then wrong(c, names.TypeMismatch, "with", at)
     else
-        let Many(changes, st2) ≔ changesFrom(awaiting(c, unaliased(c, writtenOf(c, l, x), 0)), fields, ty, [], l, st1, [])?
+        let Many(changes, st2) ≔ changesFrom(awaiting(c, unaliased(c, writtenOf(c, l, x))), fields, ty, [], l, st1, [])?
         simple(at, typed.Updated, ty, [x] ++ changes, st2)
 }
 
@@ -177,7 +179,7 @@ fn changeAt(c: Context, key: tree.Tree, y: tree.Tree, name: Text, ty: names.Term
     let all: Seq[names.Term] ≔ shape.partsOf(ty)
     // 列なら、添字から項目への写像と同じに書く。
     let parts: Seq[names.Term] ≔ if isList(ty, "Seq") ∧ 1 ∈ indices(all) then [word("ℤ"), all[1]] else all
-    let own: names.Term ≔ unaliased(c, c.awaits, 0)
+    let own: names.Term ≔ unaliased(c, c.awaits)
     let item: Context ≔ awaiting(c, typeAt(shape.partsOf(own), 1))
     if (¬isMap(ty) ∧ ¬isList(ty, "Seq")) ∨ 0 ∉ indices(parts) ∨ 1 ∉ indices(parts) then wrong(c, names.TypeMismatch, name, at)
     else if isMembership(key) then
@@ -212,7 +214,7 @@ fn range(c: Context, x: tree.Tree, l: Locals, st: State, types: Bool): Step
 fn elementOf(st: State, r: typed.Expr): names.Term
 {
     let xs: Seq[names.Term] ≔ shape.partsOf(known(st, r.ty))
-    if 1 ∈ indices(xs) then xs[1] else word("")
+    if 1 ∈ indices(xs) then xs[1] else names.Untyped
 }
 
 fn quantified(c: Context, op: lexer.Token, xs: Seq[tree.Tree], among: lexer.Token, d: tree.Tree, y: tree.Tree, l: Locals, st: State): Step
@@ -518,7 +520,7 @@ fn introduceTyped(l: Locals, xs: Seq[tree.Tree], types: Seq[names.Term], shapes:
 
 fn receiveCase(c: Context, at: source.Pos, pattern: tree.Tree, x: tree.Tree, l: Locals, st: State, omit: Bool, passes: Bool): Step
 {
-    let One(y, st1) ≔ infer(awaiting(c, word("")), x, l, st, omit)?
+    let One(y, st1) ≔ infer(awaiting(c, names.Untyped), x, l, st, omit)?
     let ty: names.Term ≔ known(st1, y.ty)
     if passes ∧ y.absent ∧ ¬c.optional then wrong(c, names.NoAbsence, "?", at)
     else if isVar(ty) then wrong(c, names.NeedType, "", y.at)
@@ -578,7 +580,7 @@ fn patternIn(c: Context, x: tree.Tree, ty: names.Term, own: names.Term, l: Local
         tree.Tuple(parts) ↦
             if ¬isNode(ty, "tuple") then wrong(c, names.TypeMismatch, "", place(c, x))
             else
-                let Inside(ps, local) ≔ patternsIn(c, x, parts, shape.partsOf(ty), shape.partsOf(unaliased(c, own, 0)), l)?
+                let Inside(ps, local) ≔ patternsIn(c, x, parts, shape.partsOf(ty), shape.partsOf(unaliased(c, own)), l)?
                 Taken(typed.OfTuple(ps), local)
         _ ↦ caseIn(c, x, [], ty, own, l)
     }

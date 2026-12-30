@@ -390,14 +390,12 @@ fn stopsHere(c: Context, x: typed.Expr, p: Path): Step
 // 同じモジュールの関数なら、本体を計算した出口。計算できなければ、契約から分かる出口 y のまま。
 fn computedExit(c: Context, x: typed.Expr, r: typing.Routine, xs: Seq[Got], y: Asked, p: Path): Step
 {
-    let k: ℕ ≔ implementationOf(c.whole, r.about.at)
     let open: Set[names.Place] ≔ match c.mode {
         Proving(xs) ↦ xs
         _ ↦ ∅
     }
-    if k ∉ indices(c.whole.routines) ∨ r.about.module ≠ c.routine.about.module ∨ r.about.at ∈ open then Called(y, p)
-    else
-        let whole: typing.Routine ≔ c.whole.routines[k]
+    if r.about.module ≠ c.routine.about.module ∨ r.about.at ∈ open then Called(y, p)
+    else if let whole: typing.Routine ≔ implementationOf(c.whole, r.about.at) then
         let body: Seq[typed.Expr] ≔ bodyIn(generic.routineWith(whole, argumentsFor(c, whole.about, x, p)))
         let base: Context ≔ inMode(inside(c with { nests ≔ [] }, whole.about.at.file, xs, []), Proving(open ∪ {r.about.at}))
         if 0 ∉ indices(body) then Called(y, p)
@@ -409,6 +407,7 @@ fn computedExit(c: Context, x: typed.Expr, r: typing.Routine, xs: Seq[Got], y: A
                 Called(y with { absent ≔ knowing(y.absent, start) }, knowing(quiet(p, q), here))
             _ ↦ Called(y, p)
         }
+    else Called(y, p)
 }
 
 // 途中で止まった計算の続き。着いた値を、let で受け取る、枝を選ぶ、or の左辺にする、失敗を詰め替える、出口にする。
@@ -645,25 +644,17 @@ fn sameExit(y: Asked, a: Asked): facts.Formula
 fn isEnding(c: Context, target: names.Place, open: Set[names.Place]): Bool
 {
     fn areEnding(xs: Seq[typed.Expr], open: Set[names.Place]): Bool
-    {
-        fold (agreed: Bool ≔ true) (i ∈ indices(xs)) {
-            if ¬isEndingHere(c, xs[i].kind, open) ∨ ¬areEnding(computing(c, xs[i]), open) then ret false
-            else if areEnding(xs[i].parts, open) then agreed
-            else ret false
-        }
-    }
-    let k: ℕ ≔ implementationOf(c.whole, target)
-    if k ∉ indices(c.whole.routines) then false
-    else
-        let r: typing.Routine ≔ c.whole.routines[k]
+    ≔ seqs.all(xs, x ↦ isEndingHere(c, x.kind, open) ∧ areEnding(computing(c, x), open) ∧ areEnding(x.parts, open))
+    if let r: typing.Routine ≔ implementationOf(c.whole, target) then
         r.about.module = c.routine.about.module ∧ r.about.at ∉ open ∧ areEnding(r.body, open ∪ {r.about.at})
+    else false
 }
 
 // 計算で決まる項目を読む式なら、その項目を決める式
 fn computing(c: Context, x: typed.Expr): Seq[typed.Expr]
 {
     match x.kind {
-        typed.FieldOf(name) ↦ [c.whole.derived[i].value | i ∈ indices(c.whole.derived) ∧ i = derivedAt(c.whole.derived, part(x, 0).ty, name)]
+        typed.FieldOf(name) ↦ if let d: typing.Derived ≔ derivedAt(c.whole.derived, part(x, 0).ty, name) then [d.value] else []
         _ ↦ []
     }
 }
@@ -680,13 +671,7 @@ fn isEndingHere(c: Context, x: typed.Kind, open: Set[names.Place]): Bool
 }
 
 fn hasCall(xs: Seq[typed.Expr]): Bool
-{
-    fold (found: Bool ≔ false) (i ∈ indices(xs)) {
-        if isCalling(xs[i].kind) then ret true
-        else if hasCall(xs[i].parts) then ret true
-        else found
-    }
-}
+≔ seqs.any(xs, x ↦ isCalling(x.kind) ∨ hasCall(x.parts))
 
 fn isCalling(x: typed.Kind): Bool
 {

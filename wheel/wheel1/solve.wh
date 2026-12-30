@@ -14,8 +14,7 @@ fn knownAll(s: Solved, xs: Seq[names.Term]): Seq[names.Term]
 
 fn valueOf(all: Seq[Solution], var: ℕ): names.Term or none
 {
-    let i: ℕ ≔ seqs.position(all, x ↦ x.var = var)
-    if i ∈ indices(all) then all[i].value else none
+    if let i: ℕ ≔ seqs.position(all, x ↦ x.var = var) then all[i].value else none
 }
 
 impl fn isOpen(t: names.Term): Bool {
@@ -46,13 +45,14 @@ fn unifyKnown(s: Solved, a: names.Term, b: names.Term): Solved or none
 
 fn unifyParts(s: Solved, xs: Seq[names.Term], ys: Seq[names.Term]): Solved or none
 {
-    let (s: Solved, passed: ℕ) ≔ fold (s: Solved ≔ s, passed: ℕ ≔ 0) (i ∈ indices(xs)) {
-        if i ∉ indices(ys) then ret none
-        else
-            let more: Solved ≔ unify(s, xs[i], ys[i])?
-            (more, passed + 1)
-    }
-    if passed ∈ indices(ys) then none else s
+    if indices(xs) ≠ indices(ys) then none
+    else
+        let both: Seq[(names.Term, names.Term)] ≔ seqs.pairs(xs, ys)
+        fold (s: Solved ≔ s) (i ∈ indices(both)) {
+            let (x: names.Term, y: names.Term) ≔ both[i]
+            let more: Solved ≔ unify(s, x, y)?
+            more
+        }
 }
 
 // 自身を含む型は代入しない。

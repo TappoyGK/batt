@@ -81,22 +81,18 @@ impl fn codeOf(c: Char): ℕ {
     n
 }
 
+impl fn restIs(s: Text, i: ℕ, end: Text): Bool {
+    [s[k] | k ∈ indices(s) ∧ k ≥ i] = end
+}
+
+impl fn ends(s: Text, end: Text): Bool {
+    ∃i ∈ indices(s). restIs(s, i, end)
+}
+
 impl fn bodyOf(module: Text, file: Text): Text {
     if isEntry(file) then moduleOf(file) ++ ".entry" else moduleOf(module)
 }
 
 fn isEntry(path: Text): Bool
-{
-    fn sameFrom(end: Text, i: ℕ, k: ℕ): Bool
-    {
-        if i ∉ indices(path) then k ∉ indices(end)
-        else if k ∉ indices(end) then false
-        else if path[i] ≠ end[k] then false
-        else sameFrom(end, i + 1, k + 1)
-    }
-    fold (found: Bool ≔ false) (i ∈ indices(path)) {
-        if path[i] = "."[0] then ret sameFrom(".entry.wh", i, 0)
-        else found
-    }
-}
+≔ ends(path, ".entry.wh")
 

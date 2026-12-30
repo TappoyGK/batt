@@ -1,6 +1,5 @@
 use code
 use facts
-use generic
 use names
 use pairing
 use scope
@@ -14,7 +13,7 @@ use typed
 
 fn plainGot(ty: names.Term, v: ℕ, x: code.Value): Got
 {
-    Got { ty ≔ ty, value ≔ v, term ≔ x, formula ≔ facts.Is(v, true), limits ≔ [] }
+    Got { ty ≔ ty, value ≔ v, term ≔ x, formula ≔ facts.Is(v, true), limits ≔ [], lent ≔ false }
 }
 
 fn made(p: Path, x: facts.Valued, ty: names.Term, y: code.Value): Step
@@ -30,7 +29,7 @@ fn number(p: Path, n: ℤ): facts.Valued
 fn truth(p: Path, b: Bool, x: code.Value): Step
 {
     let v: facts.Valued ≔ facts.constant(p.known, facts.Truth(b))
-    One(Got { ty ≔ names.Word("Bool"), value ≔ v.value, term ≔ x, formula ≔ facts.Always(b), limits ≔ [] }, knowing(p, v.facts))
+    One(Got { ty ≔ names.Word("Bool"), value ≔ v.value, term ≔ x, formula ≔ facts.Always(b), limits ≔ [], lent ≔ false }, knowing(p, v.facts))
 }
 
 // 条件を持つ真偽値。条件から明らかなら値は定数になる。
@@ -41,7 +40,7 @@ fn condition(p: Path, x: facts.Formula, y: code.Value): Step
         facts.Is(v, b) ↦
             let k: facts.Class ≔ facts.classOf(p.known, v)
             if k.constant ≠ facts.Unknown then truth(p, k.constant = facts.Truth(b), y)
-            else if b then One(Got { ty ≔ names.Word("Bool"), value ≔ v, term ≔ y, formula ≔ x, limits ≔ [] }, p)
+            else if b then One(Got { ty ≔ names.Word("Bool"), value ≔ v, term ≔ y, formula ≔ x, limits ≔ [], lent ≔ false }, p)
             else obscured(p, x, y)
         _ ↦ obscured(p, x, y)
     }
@@ -50,7 +49,7 @@ fn condition(p: Path, x: facts.Formula, y: code.Value): Step
 fn obscured(p: Path, x: facts.Formula, y: code.Value): Step
 {
     let v: facts.Valued ≔ facts.opaque(p.known)
-    One(Got { ty ≔ names.Word("Bool"), value ≔ v.value, term ≔ y, formula ≔ x, limits ≔ [] }, knowing(p, v.facts))
+    One(Got { ty ≔ names.Word("Bool"), value ≔ v.value, term ≔ y, formula ≔ x, limits ≔ [], lent ≔ false }, knowing(p, v.facts))
 }
 
 fn unknown(p: Path, y: code.Value): Step
@@ -128,7 +127,7 @@ fn shapeAmong(c: Context, xs: Seq[Got], t: names.Term): names.Term
 {
     match shape.of(c.definitions, seqs.map(xs, x ↦ x.ty), t) {
         shape.One(x) ↦ x
-        _ ↦ names.Word("")
+        _ ↦ names.Untyped
     }
 }
 
@@ -136,7 +135,7 @@ fn shapeOf(c: Context, t: names.Term): names.Term
 {
     match shape.of(c.definitions, [], t) {
         shape.One(x) ↦ x
-        _ ↦ names.Word("")
+        _ ↦ names.Untyped
     }
 }
 
@@ -215,17 +214,17 @@ fn refinedBy(c: Context, base: names.Term, written: names.Term, ahead: Seq[Got])
 {
     let n: ℕ ≔ levelOf(written)
     let outer: Bool ≔ usesOuter(written)
-    let x: typed.Promise ≔ (if outer then conditionOf(c.whole.promises, written, [if ahead[i].value = entityValue() then names.Word("") else ahead[i].ty | i ∈ indices(ahead)])
+    let x: typed.Promise ≔ (if outer then conditionOf(c.whole.promises, written, [if ahead[i].lent then names.Untyped else ahead[i].ty | i ∈ indices(ahead)])
         else promiseOf(c.whole.promises, written) or promiseWith(c.whole.promises, written))?
     if outer ∧ countGots(ahead) ≠ n then none
-    else Refined { base ≔ base, written ≔ written, ahead ≔ if outer then ahead else repeated(plainGot(names.Word(""), 0, code.Truth(false)), n, []), of ≔ x }
+    else Refined { base ≔ base, written ≔ written, ahead ≔ if outer then ahead else repeated(plainGot(names.Untyped, 0, code.Truth(false)), n, []), of ≔ x }
 }
 
 // 外側の値を使う部分型の条件。同じ書き方でも、外側の値の型が違えば別の条件になる。
 fn conditionOf(every: Seq[typed.Promise], t: names.Term, shapes: Seq[names.Term]): typed.Promise or none
 {
     // 実体の型は比べない。条件の中では使えない。
-    let hidden: names.Term ≔ names.Word("")
+    let hidden: names.Term ≔ names.Untyped
     let all: Seq[typed.Promise] ≔ seqs.map(every, x ↦ x with { shapes ≔ [if i ∈ indices(shapes) ∧ shapes[i] = hidden then hidden else x.shapes[i] | i ∈ indices(x.shapes)] })
     let whole: names.Term ≔ names.Node("", [t] ++ shapes)
     if let x: typed.Promise ≔ seqs.first(all, x ↦ names.same(names.Node("", [x.ty] ++ x.shapes), whole)) then x
@@ -234,12 +233,7 @@ fn conditionOf(every: Seq[typed.Promise], t: names.Term, shapes: Seq[names.Term]
 
 fn conditionWith(all: Seq[typed.Promise], whole: names.Term, t: names.Term): typed.Promise or none
 {
-    let _: ℕ ≔ fold (passed: ℕ ≔ 0) (i ∈ indices(all)) {
-        if let args: Seq[names.Term] ≔ generic.matched(names.Node("", [all[i].ty] ++ all[i].shapes), whole) then
-            ret all[i] with { ty ≔ t, clauses ≔ generic.promised(all[i].clauses, args), traces ≔ generic.promised(all[i].traces, args) }
-        else passed + 1
-    }
-    none
+    seqs.firstOf(all, x ↦ promiseAs(x, names.Node("", [x.ty] ++ x.shapes), whole, t))
 }
 
 // 部分型の値の束縛の番号。それより前は、型を書いた場所の束縛。

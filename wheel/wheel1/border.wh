@@ -27,31 +27,30 @@ impl fn bare(ty: names.Term): names.Term {
 
 // 条件を付けた型。条件の中身は、C での形には要らない。
 fn conditional(ty: names.Term): names.Term
-≔ if isSubset(ty) then ty else names.Node("subset", [ty, names.Word("")])
+≔ if isSubset(ty) then ty else names.Node("subset", [ty, names.Word("condition")])
 
 // 別名を開き、整数の範囲を C の型の幅で表す。以下の関数に渡す型は、どれもこの形にしてある。
 fn expanded(p: meaning.Program, ty: names.Term, given: Seq[names.Term]): names.Term
 {
-    fn wholeOf(ty: names.Term, given: Seq[names.Term], depth: ℕ): Whole or none
+    fn wholeOf(ty: names.Term, given: Seq[names.Term]): Whole or none
     {
-        if depth > 100 then none
-        else match shape.headOf(ty) {
+        match shape.headOf(ty) {
             names.Word(w) ↦ basic(w, true)
             names.Grid(base, _) ↦ basic(base, false)
             names.Named(_, module, name) ↦
                 let x: names.Term ≔ shape.definitionOf(p.definitions, module, name, "", scope.Alias, 0)?
-                wholeOf(solve.instantiate(x, allExpanded(p, shape.argumentsOf(ty), given)), [], depth + 1)
+                wholeOf(solve.instantiate(x, allExpanded(p, shape.argumentsOf(ty), given)), [])
             names.Node(tag, xs) ↦
                 if tag = "ranged" ∧ 4 ∈ indices(xs) then Whole { range ≔ span.conditionAt(xs[3], 0), exact ≔ true }
                 else if tag ≠ "subset" ∨ 1 ∉ indices(xs) then none
                 else
-                    let base: Whole ≔ wholeOf(xs[0], given, depth + 1)?
+                    let base: Whole ≔ wholeOf(xs[0], given)?
                     let level: ℕ ≔ levelIn(xs)
                     Whole { range ≔ span.both(base.range, span.conditionAt(xs[1], level)), exact ≔ base.exact ∧ span.isPlainAt(xs[1], level) }
             _ ↦ none
         }
     }
-    if let x: Whole ≔ wholeOf(ty, given, 0) then numberOf(ty, x)
+    if let x: Whole ≔ wholeOf(ty, given) then numberOf(ty, x)
     else match shape.headOf(ty) {
         names.Named(_, module, name) ↦
             let args: Seq[names.Term] ≔ allExpanded(p, shape.argumentsOf(ty), given)
@@ -80,7 +79,7 @@ fn outlined(p: meaning.Program, ty: names.Term, given: Seq[names.Term]): names.T
 {
     match shape.of(p.definitions, given, ty) {
         shape.One(x) ↦ x
-        _ ↦ names.Word("")
+        _ ↦ names.Untyped
     }
 }
 
@@ -253,7 +252,7 @@ impl fn outerOf(p: meaning.Program, b: meaning.Boundary): Seq[names.Term] {
 
 // 名前を付けた実体の分だけ、値の束縛の番号は後になる。操作の受け手に名前はない。
 fn heldFirst(b: meaning.Boundary): Seq[names.Term]
-≔ [names.Word("") | i ∈ indices(b.entities) ∧ (i > 0 ∨ ¬b.operates)]
+≔ [names.Untyped | i ∈ indices(b.entities) ∧ (i > 0 ∨ ¬b.operates)]
 
 fn size(xs: Seq[names.Term], i: ℕ): ℕ
 ≔ if i ∈ indices(xs) then size(xs, i + 1) else i
@@ -540,12 +539,7 @@ fn entryFrom(xs: Seq[meaning.Boundary]): Bool
     seqs.any(xs, x ↦ ¬x.operates)
 }
 
-impl fn obstacles(p: meaning.Program, file: Text): Seq[names.Problem] {
-    obstaclesFrom(p, file)
-}
-
-fn obstaclesFrom(p: meaning.Program, file: Text): Seq[names.Problem]
-{
+impl fn obstacle(p: meaning.Program, file: Text): names.Problem or none {
     // C に渡せない型と、そこまでの項目
     fn blocked(ty: names.Term, within: Seq[names.Term], path: Text): Text
     {
@@ -562,13 +556,12 @@ fn obstaclesFrom(p: meaning.Program, file: Text): Seq[names.Problem]
         if 0 ∈ indices(bad) ∧ 40 ∉ indices(within) then blocked(bad[0].ty, within ++ [x], if bad[0].label = "" then path else path ++ "." ++ bad[0].label)
         else report.shown(x) ++ (if path = "" then "" else " at " ++ path)
     }
-    fold (found: Seq[names.Problem] ≔ []) (i ∈ indices(p.boundary)) {
-        let b: meaning.Boundary ≔ p.boundary[i]
-        let foreign: Seq[names.Term] ≔ seqs.keep(outerOf(p, b) ++ [givenBy(p, b)], x ↦ ¬isCarried(p, x, []))
-        if file ≠ "" ∧ b.module ≠ file then found
-        else if 0 ∈ indices(foreign) then ret [unsupported(blocked(foreign[0], [], "") ++ " in a function shared with C", b.at)]
-        else found
-    }
+    seqs.firstOf(p.boundary, b ↦
+        if file ≠ "" ∧ b.module ≠ file then none
+        else
+            let foreign: names.Term ≔ seqs.first(outerOf(p, b) ++ [givenBy(p, b)], x ↦ ¬isCarried(p, x, []))?
+            unsupported(blocked(foreign, [], "") ++ " in a function shared with C", b.at)
+    )
 }
 
 fn unsupported(what: Text, at: names.Place): names.Problem
@@ -663,20 +656,7 @@ fn othersFrom(xs: Seq[Text], file: Text, out: Text): Text
 // 値として C に渡せる型を持つファイル。ヘッダーを作るものに限る。
 fn isInterface(file: Text): Bool
 {
-    endsAt(file, ".effect.wh") ∨ endsAt(file, ".tx.wh") ∨ endsAt(file, ".platform.wh") ∨ endsAt(file, ".spec.wh")
-}
-
-fn endsAt(s: Text, end: Text): Bool
-{
-    fn isSame(i: ℕ, k: ℕ): Bool
-    {
-        if i ∈ indices(s) ∧ k ∈ indices(end) then (if s[i] = end[k] then isSame(i + 1, k + 1) else false)
-        else i ∉ indices(s) ∧ k ∉ indices(end)
-    }
-    fold (found: Bool ≔ false) (i ∈ indices(s)) {
-        if isSame(i, 0) then ret true
-        else found
-    }
+    spelling.ends(file, ".effect.wh") ∨ spelling.ends(file, ".tx.wh") ∨ spelling.ends(file, ".platform.wh") ∨ spelling.ends(file, ".spec.wh")
 }
 
 // done は書いた型の名前、others は使う型を持つほかのファイル。numbers は整数か真偽値を使うこと
@@ -698,8 +678,7 @@ impl fn header(p: meaning.Program, file: Text): Header {
         let rest: Seq[names.Term] ≔ seqs.keep(w.later, x ↦ typeName(x) ∉ w.done)
         if 0 ∉ indices(rest) then w else finished(provided(p, rest[0], w with { later ≔ rest }))
     }
-    let problems: Seq[names.Problem] ≔ obstacles(p, file)
-    if 0 ∈ indices(problems) then Unmade(problems[0])
+    if let x: names.Problem ≔ obstacle(p, file) then Unmade(x)
     else
         let start: Text ≔ "// Made by wheel1 from " ++ file ++ ".\n#pragma once\n#include \"wheel.h\"\n"
         let own: Writing ≔ ownFrom(p, Writing { file ≔ file, done ≔ ∅, others ≔ holdersOf(p, file, []), numbers ≔ false, out ≔ "", open ≔ [], later ≔ [] })

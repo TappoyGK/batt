@@ -70,13 +70,13 @@ fn kindOf(l: Layout, ty: names.Term): Kind
 // 同じ C の型を使う種類のうち、その型を宣言するもの
 fn ownerOf(l: Layout, ty: names.Term): Kind
 
-fn literalAt(l: Layout, word: Text): ℕ
+fn literalAt(l: Layout, word: Text): ℕ or none
 
-fn testAt(l: Layout, ty: names.Term): ℕ
+fn testAt(l: Layout, ty: names.Term): ℕ or none
 
-fn subsetAt(l: Layout, ty: names.Term): ℕ
+fn subsetAt(l: Layout, ty: names.Term): ℕ or none
 
-fn derivedAt(l: Layout, ty: names.Term, field: Text): ℕ
+fn derivedAt(l: Layout, ty: names.Term, field: Text): ℕ or none
 
 fn setOf(item: names.Term): names.Term
 

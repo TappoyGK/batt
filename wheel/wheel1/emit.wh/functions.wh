@@ -48,7 +48,7 @@ fn headsFrom(c: Context, xs: Seq[code.Function], out: Text): Text
 // 作った関数の中だけで使う関数の値。渡しておく値も、その関数の変数に置く。
 fn nearby(c: Context, slot: code.Slot, x: code.Value, xs: Seq[code.Value], d: ℕ, out: Text): Text
 {
-    let n: Text ≔ spelling.decimal(closureAt(c.plan.closures, x))
+    let n: Text ≔ closureNumber(c.plan.closures, x)
     let own: Text ≔ "kept" ++ spelling.decimal(slot.id)
     let first: Text ≔ line(out, d, "const wh_kept_" ++ n ++ " " ++ own ++ " = { .env = {}, " ++ valuesFrom(c, xs, "") ++ " };")
     line(first, d, declared(c, slot) ++ " = { (void (*)(void))wh_apply_" ++ n ++ ", &" ++ own ++ " };")

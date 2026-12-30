@@ -13,9 +13,22 @@ fn all[A](xs: Seq[A], test: fn(x: A): Bool
 fn first[A](xs: Seq[A], test: fn(x: A): Bool
 ): A or none
 
-// 条件に合う最初の要素の位置。なければ列の長さ。
+// f が値を返す最初の要素について、その値
+fn firstOf[A, B](xs: Seq[A], f: fn(x: A): B or none
+): B or none
+
+// 条件に合う最初の要素の位置
 fn position[A](xs: Seq[A], test: fn(x: A): Bool
-): ℕ
+): ℕ or none
+    post result ∈ indices(xs)
+
+// 長さが同じで、同じ位置の要素の組がどれも条件に合うか
+fn agree[A, B](xs: Seq[A], ys: Seq[B], test: fn(x: A, y: B): Bool
+): Bool
+
+// 同じ位置の要素の組。長い方の残りは除く。
+fn pairs[A, B](xs: Seq[A], ys: Seq[B]
+): Seq[(A, B)]
 
 fn map[A, B](xs: Seq[A], f: fn(x: A): B
 ): Seq[B]

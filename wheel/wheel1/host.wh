@@ -185,11 +185,10 @@ fn quoted(files: Seq[package.File], places: Seq[names.Place]): Text
 
 fn lineAt(files: Seq[package.File], x: names.Place): Text
 {
-    let k: ℕ ≔ seqs.position(files, f ↦ f.path = x.file)
-    if k ∉ indices(files) then ""
-    else
+    if let k: ℕ ≔ seqs.position(files, f ↦ f.path = x.file) then
         let all: Seq[Text] ≔ lines(files[k].bytes) or []
         if x.at.line ≥ 1 ∧ x.at.line − 1 ∈ indices(all) then trimmed(all[x.at.line − 1], 0) else ""
+    else ""
 }
 
 fn trimmed(line: Text, i: ℕ): Text

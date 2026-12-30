@@ -15,12 +15,7 @@ impl fn allSame(a: Seq[Term], b: Seq[Term]): Bool {
 
 fn sameFrom(a: Seq[Term], b: Seq[Term]): Bool
 {
-    let passed: ℕ ≔ fold (passed: ℕ ≔ 0) (i ∈ indices(a)) {
-        if i ∉ indices(b) then ret false
-        else if same(a[i], b[i]) then passed + 1
-        else ret false
-    }
-    passed ∉ indices(b)
+    seqs.agree(a, b, same)
 }
 
 fn within(a: Seq[Term], b: Seq[Term]): Bool

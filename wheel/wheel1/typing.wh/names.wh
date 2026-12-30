@@ -18,8 +18,8 @@ record Context {
     clause: Text                    // 本体なら空。契約なら節、型の条件なら type
     judged: Seq[names.Term]         // post に書いた匿名関数の中で、result の型
     judging: Text                   // 匿名関数を書いた契約の節の種類。その関数の出口を読める
-    awaits: names.Term              // 調べる式を受け取る場所に宣言した型。分からなければ空の語
-    outcome: names.Term             // 契約の result を宣言した型。分からなければ空の語
+    awaits: names.Term              // 調べる式を受け取る場所に宣言した型。分からなければ Untyped
+    outcome: names.Term             // 契約の result を宣言した型。分からなければ Untyped
     state: Seq[names.Term]          // 操作の契約なら、エフェクトの状態の型。ほかは空
 }
 
@@ -205,6 +205,7 @@ fn applied(c: Context, t: names.Term, head: names.Term, xs: Seq[names.Term], at:
         names.Named(_, module, name) ↦
             if parameters(c, module, name) + 1 = length(xs) then Shape(t) else wrong(c, names.Arity, name, at)
         names.Word(_) ↦ Shape(t)
+        names.Untyped ↦ Shape(t)
         // 型引数は型を表す。型引数を取るものは表せない。
         _ ↦ wrong(c, names.Arity, "", at)
     }
@@ -215,15 +216,17 @@ fn length(xs: Seq[names.Term]): ℕ
     ∑(i ∈ indices(xs)) 1
 }
 
-fn regularFrom(c: Context, xs: Seq[names.Term], from: ℕ, at: source.Pos): Step
+// 型の形が決まらなかったときの、その理由
+fn irregular(x: Step): Step or none
 {
-    fold (found: Step ≔ Shape(word(""))) (i ∈ indices(xs)) {
-        if i < from then found
-        else
-            let Shape(_) ≔ regular(c, xs[i], at)?
-            found
+    match x {
+        Shape(_) ↦ none
+        _ ↦ x
     }
 }
+
+fn regularFrom(c: Context, xs: Seq[names.Term], from: ℕ, at: source.Pos): Step
+≔ seqs.firstOf([xs[i] | i ∈ indices(xs) ∧ i ≥ from], t ↦ irregular(regular(c, t, at))) or Shape(names.Untyped)
 
 fn parameters(c: Context, module: Text, name: Text): ℕ
 {
@@ -286,8 +289,8 @@ fn promise(c: Context, f: tree.Tree, clauses: Seq[tree.Tree], t: names.Term, l: 
         let xs: Seq[names.Term] ≔ shape.partsOf(whole)
         let local: Locals ≔ Locals { env ≔ env, shapes ≔ l.shapes ++ allOf(whole) }
         let inner: Context ≔ c with {
-            returned ≔ if 2 ∈ indices(xs) then [xs[2]] else [], optional ≔ 0 ∈ indices(s.returned) ∧ isOptional(s.returned[0]), clause ≔ "type", judged ≔ [], judging ≔ "", awaits ≔ word("")
-            outcome ≔ if 0 ∈ indices(s.returned) then present(s.returned[0]) else word("")
+            returned ≔ if 2 ∈ indices(xs) then [xs[2]] else [], optional ≔ 0 ∈ indices(s.returned) ∧ isOptional(s.returned[0]), clause ≔ "type", judged ≔ [], judging ≔ "", awaits ≔ names.Untyped
+            outcome ≔ if 0 ∈ indices(s.returned) then present(s.returned[0]) else names.Untyped
         }
         let Clauses(cs) ≔ clausesFrom(inner, scope.effective(clauses, place(c, f)), local, [])?
         Promises(local, [promised(c, t, l, traces(cs, false), traces(cs, true))])
@@ -327,15 +330,12 @@ fn finish(c: Context, x: typed.Expr, st: State): Step
 }
 
 fn waitsFrom(c: Context, st: State): Step
-{
-    fold (found: Step ≔ Next(st)) (i ∈ indices(st.waits)) {
-        let w: Wait ≔ st.waits[i]
-        let t: names.Term ≔ known(st, w.ty)
-        if solve.isOpen(t) then ret wrong(c, names.NeedType, "", w.at)
-        else if w.need = Comparable ∧ ¬comparable(c, t, []) then ret wrong(c, names.NeedEq, "", w.at)
-        else found
-    }
-}
+≔ seqs.firstOf(st.waits, w ↦
+    let t: names.Term ≔ known(st, w.ty)
+    if solve.isOpen(t) then wrong(c, names.NeedType, "", w.at)
+    else if w.need = Comparable ∧ ¬comparable(c, t, []) then wrong(c, names.NeedEq, "", w.at)
+    else none
+) or Next(st)
 
 fn settled(s: solve.Solved, x: typed.Expr): typed.Expr
 {
@@ -394,13 +394,13 @@ fn holds(xs: Seq[names.Term], x: names.Term): Bool
 ≔ seqs.any(xs, y ↦ names.same(y, x))
 
 fn comparableParts(c: Context, module: Text, name: Text, args: Seq[names.Term], seen: Seq[names.Term]): Bool
+≔ seqs.all(partsOf(c, module, name), d ↦ comparableFrom(c, instances(c, d, args), seen))
+
+// 型 name の項目とケースの宣言
+fn partsOf(c: Context, module: Text, name: Text): Seq[scope.Definition]
 {
-    fold (agreed: Bool ≔ true) (i ∈ indices(c.linked.definitions)) {
-        let d: scope.Definition ≔ c.linked.definitions[i]
-        let part: Bool ≔ d.name = name ∧ d.module = module ∧ d.meaning ∈ {scope.Stored, scope.CaseOf}
-        if part ∧ ¬comparableFrom(c, instances(c, d, args), seen) then ret false
-        else agreed
-    }
+    let all: Seq[scope.Definition] ≔ c.linked.definitions
+    [all[i] | i ∈ indices(all) ∧ all[i].name = name ∧ all[i].module = module ∧ all[i].meaning ∈ {scope.Stored, scope.CaseOf}]
 }
 
 // 項目またはケースの中身の型の形

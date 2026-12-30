@@ -257,12 +257,10 @@ fn allUsed(s: Scope, p: tree.Tree, e: Env, terms: Seq[names.Term], from: ℕ): F
 }
 
 fn usedAll(s: Scope, xs: Seq[lexer.Token], e: Env, terms: Seq[names.Term], from: ℕ): Found
-{
-    fold (found: Found ≔ Opened(e)) (i ∈ indices(xs)) {
-        if usesFrom(terms, from, e.next + i) then found
-        else ret wrong(s, names.Unused, xs[i])
-    }
-}
+≔ seqs.firstOf([i | i ∈ indices(xs)], i ↦
+    if i ∉ indices(xs) ∨ usesFrom(terms, from, e.next + i) then none
+    else wrong(s, names.Unused, xs[i])
+) or Opened(e)
 
 // パターンの変数。束縛する順に並べる。
 fn variables(p: tree.Tree, out: Seq[lexer.Token]): Seq[lexer.Token]
@@ -276,13 +274,7 @@ fn variables(p: tree.Tree, out: Seq[lexer.Token]): Seq[lexer.Token]
 }
 
 fn usesFrom(xs: Seq[names.Term], from: ℕ, n: ℕ): Bool
-{
-    fold (found: Bool ≔ false) (i ∈ indices(xs)) {
-        if i < from then found
-        else if uses(xs[i], n) then ret true
-        else found
-    }
-}
+≔ ∃i ∈ indices(xs). i ≥ from ∧ uses(xs[i], n)
 
 // 内側の束縛には後の番号が付くので、番号だけで区別できる。
 fn uses(x: names.Term, n: ℕ): Bool

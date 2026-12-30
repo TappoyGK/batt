@@ -106,9 +106,8 @@ fn folded(given: Context, x: typed.Expr, pattern: typed.Pattern, reach: Reach, p
 fn likened(c: Context, x: typed.Expr, v: ℕ, row: ℕ, p: Path): Path
 {
     let own: Seq[Meant] ≔ seqs.map(c.locals, y ↦ Settled(y.value))
-    let i: ℕ ≔ seqs.position(p.sets, d ↦ d.kind = "fold" ∧ isSame(p, d.range, row) ∧ 0 ∈ indices(d.exprs)
-        ∧ agrees(c, p, Formed(d.exprs[0], seqs.map(d.inner.locals, y ↦ Settled(y.value)), []), Formed(x, own, []), 0))
-    if i ∈ indices(p.sets) then knowing(p, facts.unite(p.known, p.sets[i].value, v))
+    if let d: Described ≔ seqs.first(p.sets, d ↦ d.kind = "fold" ∧ isSame(p, d.range, row) ∧ 0 ∈ indices(d.exprs)
+        ∧ agrees(c, p, Formed(d.exprs[0], seqs.map(d.inner.locals, y ↦ Settled(y.value)), []), Formed(x, own, []), 0)) then knowing(p, facts.unite(p.known, d.value, v))
     else withSet(p, Described { value ≔ v, kind ≔ "fold", range ≔ row, item ≔ x.ty, exprs ≔ [x], inner ≔ c, loose ≔ false })
 }
 
@@ -159,6 +158,7 @@ fn stepArrived(c: Context, ty: names.Term, f: Folding, r: Rounds, v: Got, k: ℕ
 
 // 証明や契約の中では、同じ部分からの反復は同じ値になる。
 // 空の列なら初期値、末尾に一つ加えた列なら、前の部分の結果から一段進めた値。本体が列を今の添字だけで読むときに限る。
+// 列の部分がその列自身と等しいことがあるので、4 段で止める。
 fn recounted(c: Context, f: Folding, r: Rounds, from: typed.Expr, y: ℕ, row: ℕ, depth: ℕ, p: Path): Path
 {
     let above: ℕ ≔ countGots(c.locals)
@@ -277,7 +277,7 @@ fn groupsOf(xs: Seq[Got]): Seq[Seq[ℕ]]
     [[i] | i ∈ indices(xs) ∧ (xs[i].ty = names.Word("ℤ") ∨ isRow(xs[i].ty))] ++ (if 1 ∈ indices(numbers) then [numbers] else [])
 }
 
-// 組とレコードを部分に分けて並べる。
+// 組とレコードを部分に分けて並べる。自分自身を項目に持つレコードも書けるので、3 段より内側は分けない。
 fn atomsOf(c: Context, xs: Seq[Got], depth: ℕ, p: Path, out: Seq[Got]): Step
 {
     let (p: Path, out: Seq[Got]) ≔ fold (p: Path ≔ p, out: Seq[Got] ≔ out) (i ∈ indices(xs)) {
@@ -621,7 +621,7 @@ fn traced(c: Context, f: Folding, turns: Seq[Turn], row: Got, xs: Seq[Got], p: P
         let q: Path ≔ knowing(p, withLength(n.facts, v.value, n.value))
         let first: Seq[Piece] ≔ turns[0].pieces
         let one: Seq[Piece] ≔ if 0 ∈ indices(first) ∧ seqs.all(turns, t ↦ t.pieces = first) then first else []
-        let some: Seq[ℕ] ≔ if 0 ∈ indices(one) then one[0].entities else []
+        let some: Seq[Lent] ≔ if 0 ∈ indices(one) then one[0].entities else []
         let e: Event ≔ Event { caller ≔ OfEach(one), args ≔ [], entities ≔ some, answer ≔ v.value }
         gathered(f, xs, { i ∈ indices(xs) | ∀k ∈ indices(turns). i ∈ turns[k].rows }, v.value, q with { calls ≔ q.calls ++ [e] }, [])
 }

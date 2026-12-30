@@ -6,6 +6,7 @@ use scope
 use seqs
 use source
 use typed
+use typing
 
 // trace
 
@@ -27,14 +28,13 @@ fn followsTrace(c: Context, v: ℕ, fails: Bool, at: source.Pos, p: Path): Step
 fn traceOf(xs: Seq[typed.Clause], at: source.Pos): typed.Expr
 {
     if 0 ∈ indices(xs) then xs[0].condition
-    else typed.Expr { at ≔ at, kind ≔ typed.SequenceOf, ty ≔ names.Word(""), absent ≔ false, parts ≔ [], evidence ≔ [] }
+    else typed.Expr { at ≔ at, kind ≔ typed.SequenceOf, ty ≔ names.Untyped, absent ≔ false, parts ≔ [], evidence ≔ [] }
 }
 
 // 宣言 target の trace
 fn tracesOf(c: Context, target: names.Place): Seq[typed.Clause]
 {
-    let k: ℕ ≔ routineAt(c.whole.linked.routines, target)
-    if k ∈ indices(c.whole.routines) then c.whole.routines[k].traces else []
+    if let r: typing.Routine ≔ routineAt(c.whole, target) then r.traces else []
 }
 
 // 呼び出しが、受け取った関数を使わず、必ず終わる純粋な計算だと分かること
@@ -87,7 +87,7 @@ fn namedIn(t: names.Term, out: Seq[names.Term]): Seq[names.Term]
 }
 
 // 式の trace を、引数の値についての項の並びにする。entities は、呼び出し側から渡した実体。空なら自分の実体。
-fn pieces(c: Context, file: Text, x: typed.Expr, inputs: Seq[Got], entities: Seq[ℕ], p: Path): Step
+fn pieces(c: Context, file: Text, x: typed.Expr, inputs: Seq[Got], entities: Seq[Lent], p: Path): Step
 {
     let plain: Context ≔ inside(c, file, inputs, [])
     match x.kind {
@@ -107,21 +107,19 @@ fn pieces(c: Context, file: Text, x: typed.Expr, inputs: Seq[Got], entities: Seq
 }
 
 // row は、要素ごとに呼ぶ項なら、その列
-fn piece(c: Context, x: typed.Expr, row: Seq[Got], entities: Seq[ℕ], p: Path): Step
+fn piece(c: Context, x: typed.Expr, row: Seq[Got], entities: Seq[Lent], p: Path): Step
 {
     match x.kind {
         typed.Invokes(given, _) ↦
             let Pieces(xs, q) ≔ (if 0 ∈ indices(row) then eachArguments(c, x.parts, row[0], p) else pieceArguments(c, x.parts, p))?
             let one: Piece ≔ if 0 ∈ indices(xs) then xs[0] else Piece { each ≔ false, over ≔ 0, args ≔ [], entities ≔ [] }
-            Pieces([one with { entities ≔ if 0 ∈ indices(entities) then [positionIn(entities, given[i]) | i ∈ indices(given)] else given }], q)
+            Pieces([one with { entities ≔ if 0 ∈ indices(entities) then [lentAt(entities, given[i]) | i ∈ indices(given)] else seqs.map(given, x ↦ Passed(x)) }], q)
         _ ↦ unsupported(c, "this trace", x.at)
     }
 }
 
-fn positionIn(xs: Seq[ℕ], i: ℕ): ℕ
-{
-    if i ∈ indices(xs) then xs[i] else 1000000
-}
+fn lentAt(xs: Seq[Lent], i: ℕ): Lent
+≔ if i ∈ indices(xs) then xs[i] else Captured
 
 fn pieceArguments(c: Context, xs: Seq[typed.Expr], p: Path): Step
 {
@@ -152,6 +150,7 @@ fn eachArguments(c: Context, xs: Seq[typed.Expr], row: Got, p: Path): Step
 }
 
 // 値 v を、since より前からある値、要素 item、添字 place からの作り方で表す。
+// 等しい値の組を通ると、作り方が自分自身に戻ることがあるので、8 段で止める。
 fn describedAs(f: facts.Facts, v: ℕ, item: ℕ, place: ℕ, since: ℕ, depth: ℕ): Argument or none
 {
     if facts.compare(f, v, item) = facts.Equal then ItemOf
@@ -186,18 +185,18 @@ fn describedForm(f: facts.Facts, v: ℕ, item: ℕ, place: ℕ, since: ℕ, dept
 // 同じ部分からいつも同じ値になる作り方のうち、最初に表せるもの
 fn describedMaking(f: facts.Facts, all: Seq[facts.Made], item: ℕ, place: ℕ, since: ℕ, depth: ℕ): Argument or none
 {
-    let _: Bool ≔ fold (_: Bool ≔ true) (i ∈ indices(all)) {
-        let steady: Bool ≔ match all[i].how {
+    seqs.firstOf(all, x ↦
+        let steady: Bool ≔ match x.how {
             facts.Echo(_) ↦ false
             facts.Gathered(_) ↦ false
             facts.BornIn(_, _) ↦ false
             _ ↦ true
         }
-        if ¬steady then true
-        else if let xs: Seq[Argument] ≔ describedAll(f, all[i].args, item, place, since, depth + 1) then ret Built(all[i].how, xs)
-        else true
-    }
-    none
+        if ¬steady then none
+        else
+            let xs: Seq[Argument] ≔ describedAll(f, x.args, item, place, since, depth + 1)?
+            Built(x.how, xs)
+    )
 }
 
 fn describedAll(f: facts.Facts, xs: Seq[ℕ], item: ℕ, place: ℕ, since: ℕ, depth: ℕ): Seq[Argument] or none
@@ -361,28 +360,27 @@ fn isWithin(p: Path, xs: ℕ, k: ℕ): Bool
 // ys が、xs の位置 k から後ろをそのまま並べた列だと分かること。[ xs[i] | i ∈ indices(xs) ∧ 条件 ] の条件が i ≥ k と同じ場合を調べる。
 fn isRest(c: Context, ys: ℕ, xs: ℕ, k: ℕ, p: Path): Step
 {
-    let d: ℕ ≔ describedAt(p, ys, "Seq")
-    if d ∉ indices(p.sets) then Proven(false, p)
-    else
-        let r: ℕ ≔ describedAt(p, p.sets[d].range, "filter")
-        if r ∉ indices(p.sets) then Proven(false, p)
-        else if ¬isPositions(p, p.sets[r].range, xs) then Proven(false, p)
-        else
-            let v: facts.Valued ≔ facts.any(p.known)
-            let Next(q) ≔ enters(c, v.value, p.sets[r].range, knowing(p, v.facts))?
-            let One(test, s) ≔ applied(c, p.sets[r], 0, v.value, q)?
-            let from: facts.Valued ≔ facts.constant(s.known, facts.integer(k))
-            let later: facts.Formula ≔ facts.atLeast(from.facts, v.value, from.value, 0)
-            let kept: Bool ≔ facts.proves(facts.assume(from.facts, test.formula), later)
-            let only: Bool ≔ facts.proves(facts.assume(from.facts, facts.negation(test.formula)), facts.negation(later))
-            let Next(t) ≔ enters(c, v.value, p.sets[d].range, q)?
-            let One(y, u) ≔ applied(c, p.sets[d], 0, v.value, t)?
-            let item: facts.Valued ≔ facts.build(u.known, facts.ItemAt, [xs, v.value])
-            Proven(kept ∧ only ∧ facts.compare(item.facts, y.value, item.value) = facts.Equal, p)
+    if let d: Described ≔ describedAt(p, ys, "Seq") then
+        if let r: Described ≔ describedAt(p, d.range, "filter") then
+            if ¬isPositions(p, r.range, xs) then Proven(false, p)
+            else
+                let v: facts.Valued ≔ facts.any(p.known)
+                let Next(q) ≔ enters(c, v.value, r.range, knowing(p, v.facts))?
+                let One(test, s) ≔ applied(c, r, 0, v.value, q)?
+                let from: facts.Valued ≔ facts.constant(s.known, facts.integer(k))
+                let later: facts.Formula ≔ facts.atLeast(from.facts, v.value, from.value, 0)
+                let kept: Bool ≔ facts.proves(facts.assume(from.facts, test.formula), later)
+                let only: Bool ≔ facts.proves(facts.assume(from.facts, facts.negation(test.formula)), facts.negation(later))
+                let Next(t) ≔ enters(c, v.value, d.range, q)?
+                let One(y, u) ≔ applied(c, d, 0, v.value, t)?
+                let item: facts.Valued ≔ facts.build(u.known, facts.ItemAt, [xs, v.value])
+                Proven(kept ∧ only ∧ facts.compare(item.facts, y.value, item.value) = facts.Equal, p)
+        else Proven(false, p)
+    else Proven(false, p)
 }
 
-fn describedAt(p: Path, v: ℕ, kind: Text): ℕ
-≔ seqs.position(p.sets, x ↦ x.kind = kind ∧ isSame(p, x.value, v))
+fn describedAt(p: Path, v: ℕ, kind: Text): Described or none
+≔ seqs.first(p.sets, x ↦ x.kind = kind ∧ isSame(p, x.value, v))
 
 fn isPositions(p: Path, s: ℕ, xs: ℕ): Bool
 {
@@ -413,14 +411,7 @@ fn isSameToken(f: facts.Facts, a: Token, b: Token): Bool
 }
 
 fn areSameTokens(f: facts.Facts, xs: Seq[Token], ys: Seq[Token]): Bool
-{
-    let passed: ℕ ≔ fold (passed: ℕ ≔ 0) (i ∈ indices(xs)) {
-        if i ∉ indices(ys) then ret false
-        else if isSameToken(f, xs[i], ys[i]) then passed + 1
-        else ret false
-    }
-    passed ∉ indices(ys)
-}
+≔ seqs.agree(xs, ys, (x, y) ↦ isSameToken(f, x, y))
 
 fn areAmong(f: facts.Facts, xs: Seq[Token], ys: Seq[Token]): Bool
 ≔ seqs.all(xs, x ↦ isAmongTokens(f, x, ys))
@@ -444,22 +435,17 @@ fn isPlainBlock(b: code.Block): Bool
 }
 
 fn arePlain(xs: Seq[code.Step], calls: Bool): Bool
-{
-    fold (agreed: Bool ≔ true) (i ∈ indices(xs)) {
-        let one: Bool ≔ match xs[i] {
-            code.Call(_, _, _, _, _) ↦ calls
-            code.Take(_, _, absent) ↦ calls ∧ 0 ∉ indices(absent)
-            code.Make(_, _, _) ↦ calls
-            code.Set(_, _) ↦ true
-            code.Here(_, _) ↦ true
-            code.Pick(_, _, yes, no) ↦ arePlain(yes.steps, false) ∧ arePlain(no.steps, false)
-            code.Loop(_, _, _, _, _, inner, _) ↦ arePlain(inner, false)
-            code.Fold(_, _, _, _, _, _, inner) ↦ calls ∧ isPlainBlock(inner)
-            _ ↦ false
-        }
-        if one then agreed else ret false
-    }
-}
+≔ seqs.all(xs, x ↦ match x {
+    code.Call(_, _, _, _, _) ↦ calls
+    code.Take(_, _, absent) ↦ calls ∧ 0 ∉ indices(absent)
+    code.Make(_, _, _) ↦ calls
+    code.Set(_, _) ↦ true
+    code.Here(_, _) ↦ true
+    code.Pick(_, _, yes, no) ↦ arePlain(yes.steps, false) ∧ arePlain(no.steps, false)
+    code.Loop(_, _, _, _, _, inner, _) ↦ arePlain(inner, false)
+    code.Fold(_, _, _, _, _, _, inner) ↦ calls ∧ isPlainBlock(inner)
+    _ ↦ false
+})
 
 // 評価しないかもしれない部分に入る。
 fn enter(p: Path, x: facts.Formula): Path

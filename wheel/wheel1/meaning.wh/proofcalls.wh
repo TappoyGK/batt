@@ -21,16 +21,16 @@ record Chosen {
 
 fn calledRoutine(c: Context, x: typed.Expr, target: names.Place, p: Path): Chosen or none
 {
-    let k: ℕ ≔ routineAt(c.whole.linked.routines, target)
-    if k ∉ indices(c.whole.linked.routines) ∨ k ∉ indices(c.whole.routines) then none
-    else if 0 ∉ indices(c.whole.linked.routines[k].about.signature.generics) then Chosen { routine ≔ c.whole.routines[k], args ≔ [], path ≔ p }
-    else if c.whole.linked.routines[k].way = pairing.Within then Chosen { routine ≔ routineHere(c, k), args ≔ argumentsHere(c, k), path ≔ p }
-    else
-        let args: Seq[names.Term] ≔ generic.argumentsOf(c.whole.linked.routines[k].about, typesOf(x.parts), x.ty)?
-        match conditioned(c, c.whole.linked.routines[k].about, x.parts, args, [], p) {
-            Kinds(known, q) ↦ Chosen { routine ≔ generic.routineWith(c.whole.routines[k], known), args ≔ known, path ≔ q }
-            _ ↦ none
-        }
+    if let r: typing.Routine ≔ routineAt(c.whole, target) then
+        if 0 ∉ indices(r.about.signature.generics) then Chosen { routine ≔ r, args ≔ [], path ≔ p }
+        else if isInner(c, target) then Chosen { routine ≔ routineHere(c, target), args ≔ argumentsHere(c, target), path ≔ p }
+        else
+            let args: Seq[names.Term] ≔ generic.argumentsOf(r.about, typesOf(x.parts), x.ty)?
+            match conditioned(c, r.about, x.parts, args, [], p) {
+                Kinds(known, q) ↦ Chosen { routine ≔ generic.routineWith(r, known), args ≔ known, path ≔ q }
+                _ ↦ none
+            }
+    else none
 }
 
 // 値として使う呼び出し
@@ -89,18 +89,16 @@ fn totalOr(c: Context, x: typed.Expr, r: typing.Routine, xs: Seq[Got], other: St
 // 本体を計算して、止まることだけを示す。
 fn reaching(c: Context, x: typed.Expr, r: typing.Routine, xs: Seq[Got], p: Path): Step
 {
-    let k: ℕ ≔ implementationOf(c.whole, r.about.at)
     let open: Set[names.Place] ≔ match c.mode {
         Stopping(xs) ↦ xs
         _ ↦ ∅
     }
-    if k ∉ indices(c.whole.routines) then unsupported(c, "a call in a proof of a function whose body is not given", x.at)
-    else if r.about.at ∈ open then unsupported(c, "a proof that this recursive call ends", x.at)
-    else
-        let whole: typing.Routine ≔ c.whole.routines[k]
+    if r.about.at ∈ open then unsupported(c, "a proof that this recursive call ends", x.at)
+    else if let whole: typing.Routine ≔ implementationOf(c.whole, r.about.at) then
         let body: Seq[typed.Expr] ≔ bodyIn(generic.routineWith(whole, argumentsFor(c, whole.about, x, p)))
         if 0 ∉ indices(body) then unsupported(c, "this call", x.at)
         else bodyValue(inMode(inside(c with { nests ≔ [] }, whole.about.at.file, xs, []), Stopping(open ∪ {r.about.at})), body[0].parts, 0, x.at, p)
+    else unsupported(c, "a call in a proof of a function whose body is not given", x.at)
 }
 
 // 任意の値について計算はできたが、成り立つと示せなかったか
@@ -153,7 +151,7 @@ fn recall(c: Context, args: Seq[ℕ], p: Path): Step
 {
     let all: Seq[Pledge] ≔ p.pledges
     let p: Path ≔ fold (p: Path ≔ p) (i ∈ indices(all)) {
-        if hasEnded(p, walk.applied(), args) ∨ c.depth > 5 then ret Next(p)
+        if hasEnded(p, walk.applied(), args) ∨ isTooDeep(c) then ret Next(p)
         else match recalled(atDepth(all[i].within with { mode ≔ Assuming }, c.depth + 1), all[i].of, args, enter(p, facts.Always(true))) {
             Proven(yes, q) ↦ if yes then quiet(p, q) else p
             _ ↦ p
@@ -166,9 +164,8 @@ fn recall(c: Context, args: Seq[ℕ], p: Path): Step
 fn chosenFor(asked: Seq[Seq[typed.Expr]], v: ℕ, args: Seq[ℕ]): ℕ or none
 {
     if 0 ∉ indices(asked) then none
-    else
-        let m: ℕ ≔ seqs.position(asked[0], y ↦ y.kind = typed.LocalValue(v))
-        if m ∈ indices(args) then args[m] else none
+    else if let m: ℕ ≔ seqs.position(asked[0], y ↦ y.kind = typed.LocalValue(v)) then if m ∈ indices(args) then args[m] else none
+    else none
 }
 
 // 条件の中で停止を問う、関数の値の呼び出しの部分
@@ -194,7 +191,7 @@ fn recalled(c: Context, x: typed.Expr, args: Seq[ℕ], p: Path): Step
                     let d: Context ≔ inMode(c, Proving(∅))
                     let One(s, q) ≔ eval(d, part(x, 0), p)?
                     let t: names.Term ≔ rangeItem(part(x, 0), among)
-                    let item: names.Term ≔ elementOf(t) or names.Word("")
+                    let item: names.Term ≔ elementOf(t) or names.Untyped
                     let Proven(yes, r) ≔ proveMember(d, v, setOf(names.Node("in", [names.Count(s.value), item])), q)?
                     if ¬yes then Proven(false, p)
                     else
@@ -389,15 +386,12 @@ fn assumed(c: Context, x: typed.Expr, r: typing.Routine, xs: Seq[Got], p: Path):
 // 同じモジュールの関数は、実装の本体を計算する。戻り型と契約を守ることもここで示す。
 fn expanded(c: Context, x: typed.Expr, r: typing.Routine, xs: Seq[Got], p: Path): Step
 {
-    let k: ℕ ≔ implementationOf(c.whole, r.about.at)
     let open: Set[names.Place] ≔ match c.mode {
         Proving(xs) ↦ xs
         _ ↦ ∅
     }
-    if k ∉ indices(c.whole.routines) then unsupported(c, "a call in a proof of a function whose body is not given", x.at)
-    else if r.about.at ∈ open then unsupported(c, "a call in a proof of a recursive function", x.at)
-    else
-        let whole: typing.Routine ≔ c.whole.routines[k]
+    if r.about.at ∈ open then unsupported(c, "a call in a proof of a recursive function", x.at)
+    else if let whole: typing.Routine ≔ implementationOf(c.whole, r.about.at) then
         let args: Seq[names.Term] ≔ argumentsFor(c, whole.about, x, p)
         let body: Seq[typed.Expr] ≔ bodyIn(generic.routineWith(whole, args))
         let base: Context ≔ inMode(inside(c with { nests ≔ [] }, whole.about.at.file, xs, []), Proving(open ∪ {r.about.at}))
@@ -416,13 +410,13 @@ fn expanded(c: Context, x: typed.Expr, r: typing.Routine, xs: Seq[Got], p: Path)
             let args: Seq[ℕ] ≔ valuesOf(xs)
             let v: facts.Valued ≔ facts.build(known, facts.Echo(r.about.at), args)
             One(plainGot(x.ty, y.value, code.Truth(false)), knowing(w, facts.remember(v.facts, facts.Called(r.about.at), args, y.value)))
+    else unsupported(c, "a call in a proof of a function whose body is not given", x.at)
 }
 
 fn argumentsFor(c: Context, d: pairing.Declared, x: typed.Expr, p: Path): Seq[names.Term]
 {
     let args: Seq[names.Term] ≔ generic.argumentsOf(d, typesOf(x.parts), x.ty) or []
-    let k: ℕ ≔ routineAt(c.whole.linked.routines, d.at)
-    if isInner(c, d.at) then argumentsHere(c, k)
+    if isInner(c, d.at) then argumentsHere(c, d.at)
     else match conditioned(c, d, x.parts, args, [], p) {
         Kinds(known, _) ↦ known
         _ ↦ args
@@ -441,7 +435,7 @@ fn bodyValue(c: Context, xs: Seq[typed.Expr], i: ℕ, at: source.Pos, p: Path): 
 {
     // 本体の出口の型
     fn lastOf(i: ℕ): names.Term
-    ≔ if i ∉ indices(xs) then names.Word("") else if i + 1 ∈ indices(xs) then lastOf(i + 1) else xs[i].ty
+    ≔ if i ∉ indices(xs) then names.Untyped else if i + 1 ∈ indices(xs) then lastOf(i + 1) else xs[i].ty
     if i = 0 ∧ leavesFrom(c, xs) then
         let Called(y, q) ≔ bodyExit(c, lastOf(0), xs, 0, [], p)?
         if isStopping(c) then truth(q, true, code.Truth(true))
@@ -487,7 +481,7 @@ fn direct(c: Context, x: typed.Expr, r: typing.Routine, xs: Seq[Got], p: Path): 
             let d: pairing.Routine ≔ c.whole.linked.routines[i]
             if ¬d.proves ∨ d.way ≠ pairing.Declaration ∨ d.about.module ≠ r.about.module then p
             else if ¬endsWith(c.whole.routines[i], r.about.at) then p
-            else if let args: Seq[names.Term] ≔ generic.argumentsOf(d.about, typesOf(x.parts), names.Word("")) then
+            else if let args: Seq[names.Term] ≔ generic.argumentsOf(d.about, typesOf(x.parts), names.Untyped) then
                 let s: typing.Routine ≔ generic.routineWith(c.whole.routines[i], args)
                 match suits(c, s, xs, p) {
                     Proven(yes, q) ↦
@@ -505,13 +499,8 @@ fn direct(c: Context, x: typed.Expr, r: typing.Routine, xs: Seq[Got], p: Path): 
 }
 
 fn endsWith(r: typing.Routine, target: names.Place): Bool
-{
-    fold (found: Bool ≔ false) (i ∈ indices(r.clauses)) {
-        let y: typed.Expr ≔ r.clauses[i].condition
-        if r.clauses[i].kind = "post" ∧ y.kind = typed.Returns ∧ isWholeCall(part(y, 0), target, r.about.signature.values) then ret true
-        else found
-    }
-}
+≔ seqs.any(r.clauses, x ↦ x.kind = "post" ∧ x.condition.kind = typed.Returns
+    ∧ isWholeCall(part(x.condition, 0), target, r.about.signature.values))
 
 fn isWholeCall(x: typed.Expr, target: names.Place, types: Seq[names.Term]): Bool
 {
@@ -519,14 +508,7 @@ fn isWholeCall(x: typed.Expr, target: names.Place, types: Seq[names.Term]): Bool
 }
 
 fn inOrder(xs: Seq[typed.Expr], types: Seq[names.Term]): Bool
-{
-    let passed: ℕ ≔ fold (passed: ℕ ≔ 0) (i ∈ indices(xs)) {
-        if i ∉ indices(types) then ret false
-        else if unwritten(xs[i]) = typed.LocalValue(i) then passed + 1
-        else ret false
-    }
-    passed ∉ indices(types)
-}
+≔ indices(xs) = indices(types) ∧ (∀i ∈ indices(xs). unwritten(xs[i]) = typed.LocalValue(i))
 
 fn unwritten(x: typed.Expr): typed.Kind
 {

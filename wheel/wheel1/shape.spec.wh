@@ -20,6 +20,9 @@ fn ofField(all: Seq[scope.Definition], module: Text, name: Text, field: Text): S
 
 fn definitionOf(all: Seq[scope.Definition], module: Text, name: Text, field: Text, meaning: scope.Meaning, i: ℕ): names.Term or none
 
+// レコードか組の、名前が label の項目の位置。組の項目の名前は、番号の綴り。
+fn labelAt(all: Seq[scope.Definition], ty: names.Term, label: Text): ℕ or none
+
 // 型引数を付けた型なら、付ける前の型。ほかの型はそのまま。
 fn headOf(t: names.Term): names.Term
 

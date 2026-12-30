@@ -1,24 +1,43 @@
 impl fn any[A](xs: Seq[A], test: fn(x: A): Bool
 ): Bool {
-    position(xs, test) ∈ indices(xs)
+    if let _: ℕ ≔ position(xs, test) then true else false
 }
 
 impl fn all[A](xs: Seq[A], test: fn(x: A): Bool
 ): Bool {
-    position(xs, x ↦ ¬test(x)) ∉ indices(xs)
+    if let _: ℕ ≔ position(xs, x ↦ ¬test(x)) then false else true
 }
 
 impl fn first[A](xs: Seq[A], test: fn(x: A): Bool
 ): A or none {
-    let i: ℕ ≔ position(xs, test)
-    if i ∈ indices(xs) then xs[i] else none
+    if let i: ℕ ≔ position(xs, test) then xs[i] else none
+}
+
+impl fn firstOf[A, B](xs: Seq[A], f: fn(x: A): B or none
+): B or none {
+    // 状態を使わずに途中で抜ける反復の書き方はないので、使わない状態を一つ置く。position も同じ。
+    let _: Bool ≔ fold (found: Bool ≔ false) (i ∈ indices(xs)) {
+        if let y: B ≔ f(xs[i]) then ret y else found
+    }
+    none
 }
 
 impl fn position[A](xs: Seq[A], test: fn(x: A): Bool
-): ℕ {
-    fold (passed: ℕ ≔ 0) (i ∈ indices(xs)) {
-        if test(xs[i]) then ret i else passed + 1
+): ℕ or none {
+    let _: Bool ≔ fold (found: Bool ≔ false) (i ∈ indices(xs)) {
+        if test(xs[i]) then ret i else found
     }
+    none
+}
+
+impl fn agree[A, B](xs: Seq[A], ys: Seq[B], test: fn(x: A, y: B): Bool
+): Bool {
+    indices(xs) = indices(ys) ∧ (∀i ∈ indices(xs). i ∈ indices(ys) ∧ test(xs[i], ys[i]))
+}
+
+impl fn pairs[A, B](xs: Seq[A], ys: Seq[B]
+): Seq[(A, B)] {
+    [(xs[i], ys[i]) | i ∈ indices(xs) ∧ i ∈ indices(ys)]
 }
 
 impl fn map[A, B](xs: Seq[A], f: fn(x: A): B
@@ -28,7 +47,7 @@ impl fn map[A, B](xs: Seq[A], f: fn(x: A): B
 
 impl fn keep[A](xs: Seq[A], test: fn(x: A): Bool
 ): Seq[A] {
-    reduce(xs, [], (out, x) ↦ if test(x) then out ++ [x] else out)
+    [xs[i] | i ∈ indices(xs) ∧ test(xs[i])]
 }
 
 impl fn reduce[A, B](xs: Seq[A], start: B, f: fn(out: B, x: A): B
@@ -48,10 +67,11 @@ fn reduceFrom[A, B](xs: Seq[A], out: B, f: fn(out: B, x: A): B): B
 fn findsRight[A: Eq](xs: Seq[A], x: A): Bool
     post result
 {
-    let i: ℕ ≔ position(xs, y ↦ y = x)
-    let found: Bool ≔ i ∈ indices(xs)
-    let earlier: Seq[A] ≔ [xs[k] | k ∈ indices(xs) ∧ k < i]
-    found = any(xs, y ↦ y = x) ∧ found = (∃k ∈ indices(xs). xs[k] = x) ∧ x ∉ {earlier[k] | k ∈ indices(earlier)}
+    let there: Bool ≔ ∃k ∈ indices(xs). xs[k] = x
+    if let i: ℕ ≔ position(xs, y ↦ y = x) then
+        let earlier: Seq[A] ≔ [xs[k] | k ∈ indices(xs) ∧ k < i]
+        there ∧ any(xs, y ↦ y = x) ∧ xs[i] = x ∧ x ∉ {earlier[k] | k ∈ indices(earlier)}
+    else ¬there ∧ ¬any(xs, y ↦ y = x)
 }
 
 fn dividesRight[A: Eq](xs: Seq[A], x: A): Bool

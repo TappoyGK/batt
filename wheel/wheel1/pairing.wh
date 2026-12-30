@@ -52,6 +52,7 @@ fn linked(p: package.Package, all: Bool): Stage
     let Choices(choices) ≔ choicesFrom(p, [])?
     let Scopes(scopes) ≔ scopesFrom(p, choices, [])?
     let Definitions(definitions) ≔ definitionsFrom(scopes, [])?
+    let Done ≔ grounded(scopes, definitions)?
     let Routines(routines) ≔ routinesFrom(scopes, definitions, [])?
     let Pairs(pairs) ≔ paired(p, all, routines)?
     let Routines(opened) ≔ openedFrom(p, definitions, [])?
@@ -149,15 +150,15 @@ fn sharedIn(p: package.Package, choices: Seq[Choice], f: package.Loaded): Stage
 
 fn sharedFrom(f: package.Loaded, xs: Seq[tree.Tree], used: Bool, given: Seq[names.Term], out: Seq[scope.Binding]): Stage
 {
-    let (out: Seq[scope.Binding], passed: ℕ) ≔ fold (out: Seq[scope.Binding] ≔ out, passed: ℕ ≔ 0) (i ∈ indices(xs)) {
-        if used ∧ i ∉ indices(given) then ret failure(names.EntryArguments, f.platform, first(f.path), [])
-        else
+    if used ∧ indices(given) ≠ indices(xs) then failure(names.EntryArguments, f.platform, first(f.path), [])
+    else
+        let out: Seq[scope.Binding] ≔ fold (out: Seq[scope.Binding] ≔ out) (i ∈ indices(xs)) {
             let name: Text ≔ nameOf(xs[i])
             let x: names.Term ≔ if used ∧ i ∈ indices(given) then given[i] else names.Shared(i)
             if isShared(out, name) then ret failure(names.Duplicate, name, first(f.path), [])
-            else (out ++ [scope.Binding { name ≔ name, value ≔ x, ty ≔ [] }], passed + 1)
-    }
-    if used ∧ passed ∈ indices(given) then failure(names.EntryArguments, f.platform, first(f.path), []) else Bindings(out)
+            else out ++ [scope.Binding { name ≔ name, value ≔ x, ty ≔ [] }]
+        }
+        Bindings(out)
 }
 
 fn isShared(all: Seq[scope.Binding], name: Text): Bool
@@ -183,6 +184,39 @@ fn posOf(x: tree.Tree): source.Pos
 }
 
 // データ宣言
+
+// 部分型の基底をたどるだけで同じ定義に戻る宣言を拒否する。この後は、別名をたどれば必ず終わる。
+fn grounded(scopes: Seq[scope.Scope], definitions: Seq[scope.Definition]): Stage
+{
+    let aliases: Seq[scope.Definition] ≔ seqs.keep(definitions, d ↦ d.meaning = scope.Alias)
+    fn basesOf(xs: Set[names.Term]): Set[names.Term]
+    ≔ ⋃(i ∈ indices(aliases)) (if names.Named(names.TypeName, aliases[i].module, aliases[i].name) ∈ xs then namesIn(aliases[i].body) else ∅)
+    fn reached(new: Set[names.Term], seen: Set[names.Term]): Set[names.Term]
+    {
+        let more: Set[names.Term] ≔ basesOf(new) ∖ seen
+        if more = ∅ then seen else reached(more, seen ∪ more)
+    }
+    fn circular(s: scope.Scope, x: tree.Tree): Stage or none
+    {
+        match x {
+            tree.DataType(name, _, _) ↦
+                let own: names.Term ≔ names.Named(names.TypeName, s.file.module, name.spelling)
+                if own ∈ reached({own}, ∅) then failure(names.Domain, name.spelling, names.Place { file ≔ s.file.path, at ≔ name.start }, []) else none
+            _ ↦ none
+        }
+    }
+    seqs.firstOf(scopes, s ↦ seqs.firstOf(s.file.unit.declarations, x ↦ circular(s, x))) or Done
+}
+
+// 型の展開で使う宣言。部分型の条件は含めない。
+fn namesIn(t: names.Term): Set[names.Term]
+{
+    match t {
+        names.Named(_, _, _) ↦ {t}
+        names.Node(tag, xs) ↦ ⋃(i ∈ indices(xs)) (if tag = "subset" ∧ i > 0 then ∅ else namesIn(xs[i]))
+        _ ↦ ∅
+    }
+}
 
 fn definitionsFrom(scopes: Seq[scope.Scope], out: Seq[scope.Definition]): Stage
 {
@@ -277,7 +311,7 @@ fn signed(s: scope.Scope, definitions: Seq[scope.Definition], head: tree.Head, n
             way ≔ wayOf(head, body), proves ≔ head ∈ {tree.Proof, tree.ImplProof}, within ≔ s, env ≔ env, clauses ≔ clauses, body ≔ body, source ≔ x
             about ≔ Declared {
                 module ≔ s.file.module, name ≔ name, at ≔ names.Place { file ≔ s.file.path, at ≔ s.about }
-                signature ≔ signature, inputs ≔ names.Word("")
+                signature ≔ signature, inputs ≔ names.Untyped
             }
         }, out)
         scope.Wrong(problem) ↦ Failed(problem)
@@ -406,21 +440,17 @@ fn sameSignature(a: scope.Signature, b: scope.Signature): Bool
 }
 
 fn suppliesFrom(routines: Seq[Routine]): Stage
-{
-    fold (found: Stage ≔ Done) (i ∈ indices(routines)) {
-        if routines[i].way ≠ Supply then found
-        else if let _: Routine ≔ partner(routines, routines[i], Declaration) then found
-        else ret failure(names.UndeclaredImpl, routines[i].about.name, routines[i].about.at, [])
-    }
-}
+≔ seqs.firstOf(routines, x ↦
+    if x.way ≠ Supply then none
+    else if let _: Routine ≔ partner(routines, x, Declaration) then none
+    else failure(names.UndeclaredImpl, x.about.name, x.about.at, [])
+) or Done
 
 fn bodiesFrom(routines: Seq[Routine]): Stage
-{
-    fold (found: Stage ≔ Done) (i ∈ indices(routines)) {
-        if 0 ∉ indices(routines[i].body) then found
-        else match scope.inside(routines[i].within, routines[i].body[0], routines[i].env) {
-            scope.Wrong(x) ↦ ret Failed(x)
-            _ ↦ found
-        }
+≔ seqs.firstOf(routines, x ↦
+    if 0 ∉ indices(x.body) then none
+    else match scope.inside(x.within, x.body[0], x.env) {
+        scope.Wrong(y) ↦ Failed(y)
+        _ ↦ none
     }
-}
+) or Done

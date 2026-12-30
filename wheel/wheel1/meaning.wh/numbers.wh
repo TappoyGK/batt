@@ -71,12 +71,15 @@ fn payload(c: Context, whole: names.Term, module: Text, ty: Text, name: Text): S
     else []
 }
 
-fn fieldType(c: Context, ty: names.Term, name: Text): names.Term
+// 値を持つ項目に書いた型。計算で決まる項目なら none。
+fn storedType(c: Context, ty: names.Term, name: Text): names.Term or none
 {
-    if let x: names.Term ≔ shape.definitionOf(c.definitions, moduleOf(ty), nameOf(ty), name, scope.Stored, 0) then
-        solve.instantiate(x, shape.argumentsOf(ty))
-    else names.Word("")
+    let x: names.Term ≔ shape.definitionOf(c.definitions, moduleOf(ty), nameOf(ty), name, scope.Stored, 0)?
+    solve.instantiate(x, shape.argumentsOf(ty))
 }
+
+fn fieldType(c: Context, ty: names.Term, name: Text): names.Term
+≔ storedType(c, ty, name) or names.Untyped
 
 // 宣言した順の項目名
 fn fieldNames(all: Seq[scope.Definition], ty: names.Term, out: Seq[Text]): Seq[Text]
@@ -89,15 +92,16 @@ fn fieldNames(all: Seq[scope.Definition], ty: names.Term, out: Seq[Text]): Seq[T
     }
 }
 
-fn place(xs: Seq[Text], x: Text): ℕ
+fn place(xs: Seq[Text], x: Text): ℕ or none
+    post result ∈ indices(xs)
 ≔ seqs.position(xs, y ↦ y = x)
 
 fn ordered(fields: Seq[Text], written: Seq[Text], xs: Seq[Got], out: Seq[Got]): Seq[Got]
 {
     fold (out: Seq[Got] ≔ out) (i ∈ indices(fields)) {
         let x: Text ≔ fields[i]
-        let k: ℕ ≔ place(written, x)
-        if k ∈ indices(xs) then out ++ [xs[k]] else out
+        if let k: ℕ ≔ place(written, x) then if k ∈ indices(xs) then out ++ [xs[k]] else out
+        else out
     }
 }
 
@@ -149,15 +153,14 @@ fn fieldsReceived(c: Context, x: typed.Expr, written: Seq[Text], xs: Seq[Got], p
 // ty は項目の型の形
 fn field(c: Context, ty: names.Term, y: Got, name: Text, p: Path): Step
 {
-    let t: names.Term ≔ fieldType(c, y.ty, name)
-    if t = names.Word("") then computedField(c, ty, y, name, p)
-    else
+    if let t: names.Term ≔ storedType(c, y.ty, name) then
         let v: facts.Valued ≔ fieldValue(c, y, name, p)
         let Typed(s, q) ≔ settle(c, t, [], [y], knowing(p, v.facts))?
         let Next(r) ≔ learn(c, v.value, s, q)?
         let k: facts.Class ≔ facts.classOf(r.known, y.value)
         let Next(u) ≔ learnField(c, v.value, name, k.types, r)?
         One(plainGot(ty, v.value, code.FieldAt(y.ty, y.term, name)), u)
+    else computedField(c, ty, y, name, p)
 }
 
 // 値の型の形からは消えている、型引数の条件
@@ -172,8 +175,8 @@ fn learnField(c: Context, v: ℕ, name: Text, types: Seq[names.Term], p: Path): 
     Next(p)
 }
 
-fn derivedAt(all: Seq[typing.Derived], ty: names.Term, name: Text): ℕ
-≔ seqs.position(all, x ↦ x.field = name ∧ x.name = nameOf(ty) ∧ x.module = moduleOf(ty))
+fn derivedAt(all: Seq[typing.Derived], ty: names.Term, name: Text): typing.Derived or none
+≔ seqs.first(all, x ↦ x.field = name ∧ x.name = nameOf(ty) ∧ x.module = moduleOf(ty))
 
 // 式の中の呼び出しは、レコードを宣言したモジュールの規則で調べる。
 fn derivedValue(c: Context, d: typing.Derived, y: Got, p: Path): Step
@@ -186,20 +189,18 @@ fn derivedValue(c: Context, d: typing.Derived, y: Got, p: Path): Step
 // 計算で決まる項目の値は、定義の式の値として扱う。
 fn computedField(c: Context, ty: names.Term, y: Got, name: Text, p: Path): Step
 {
-    let i: ℕ ≔ derivedAt(c.whole.derived, y.ty, name)
-    if i ∉ indices(c.whole.derived) then unsupported(c, "this field", c.routine.about.at.at)
-    else
-        let d: typing.Derived ≔ c.whole.derived[i]
+    if let d: typing.Derived ≔ derivedAt(c.whole.derived, y.ty, name) then
         let counted: Bool ≔ c.counted ∨ (¬c.plain ∧ c.routine.stopping ≠ ∅ ∧ d.module = c.routine.about.module)
         let One(z, q) ≔ derivedValue(c with { counted ≔ counted }, d, y, marked(p, false, p.asked))?
         One(z with { ty ≔ ty, term ≔ code.FieldAt(y.ty, y.term, name) }, quiet(p, q) with { sites ≔ if counted then q.sites else p.sites })
+    else unsupported(c, "this field", c.routine.about.at.at)
 }
 
 fn fieldValue(c: Context, y: Got, name: Text, p: Path): facts.Valued
 {
-    let i: ℕ ≔ place(fieldNames(c.definitions, y.ty, []), name)
     let xs: Seq[ℕ] ≔ facts.partsOf(p.known, y.value, facts.RecordOf(moduleOf(y.ty), nameOf(y.ty))) or []
-    if i ∈ indices(xs) then facts.Valued { value ≔ xs[i], facts ≔ p.known } else facts.build(p.known, facts.FieldOf(name), [y.value])
+    let own: Seq[ℕ] ≔ if let i: ℕ ≔ place(fieldNames(c.definitions, y.ty, []), name) then [xs[k] | k ∈ indices(xs) ∧ k = i] else []
+    if 0 ∈ indices(own) then facts.Valued { value ≔ own[0], facts ≔ p.known } else facts.build(p.known, facts.FieldOf(name), [y.value])
 }
 
 fn index(c: Context, x: typed.Expr, p: Path): Step
@@ -435,7 +436,7 @@ fn operated(c: Context, x: typed.Expr, w: Text, a: Got, b: Got, r: Path): Step
         let s: facts.Valued ≔ facts.sum(n.facts, m.value, n.value, 1)
         One(plainGot(x.ty, v.value, y), knowing(r, withLength(s.facts, v.value, s.value)))
     else if w ∈ {"=", "⇔"} then
-        let s: Path ≔ matched(c, a, b, 0, r)
+        let s: Path ≔ matched(c, a, b, r)
         condition(s, equal(s.known, a, b), y)
     else if w = "≠" then condition(r, facts.negation(equal(f, a, b)), y)
     else if w = "<" then condition(r, facts.above(f, b.value, a.value), y)
@@ -465,6 +466,7 @@ fn zeroLength(f: facts.Facts, v: ℕ): Bool
     facts.compare(z.facts, n.value, z.value) = facts.Equal
 }
 
+// つないだ列の部分は、空の列とつないだときにその列自身と等しくなる。輪をたどり続けないように、6 段で止める。
 fn concatenated(f: facts.Facts, a: ℕ, b: ℕ, depth: ℕ): facts.Valued
 {
     let v: facts.Valued ≔ facts.build(f, facts.JoinOf, [a, b])
@@ -601,8 +603,7 @@ fn occupied(c: Context, x: Got, at: source.Pos, p: Path): Step
             let zero: facts.Valued ≔ number(p, 0)
             proveIn(c, zero.value, s, knowing(p, zero.facts))
         else
-            let i: ℕ ≔ seqs.position(p.sets, x ↦ x.kind = "Set" ∧ isSame(p, x.value, s))
-            if i ∈ indices(p.sets) then hasItem(p.sets[i].range, p) else Proven(false, p)
+            if let i: ℕ ≔ seqs.position(p.sets, x ↦ x.kind = "Set" ∧ isSame(p, x.value, s)) then hasItem(p.sets[i].range, p) else Proven(false, p)
     }
     let empty: facts.Valued ≔ facts.build(p.known, facts.SetOf, [])
     let q: Path ≔ knowing(p, empty.facts)
@@ -731,7 +732,7 @@ fn isNumber(t: names.Term): Bool
 ≔ t = names.Word("ℤ") ∨ t = names.Word("ℚ")
 
 // 取引の状態の比較。どのキーでも値が同じ写像は等しいので、項目の写像ごとに調べておく。
-fn matched(c: Context, a: Got, b: Got, depth: ℕ, p: Path): Path
+fn matched(c: Context, a: Got, b: Got, p: Path): Path
 {
     // キー v での二つの写像の値が同じか。v が置き換えたキーのどれと同じかで場合を分ける。
     fn agreesAt(c: Context, v: ℕ, keys: Seq[ℕ], i: ℕ, p: Path): Bool
@@ -751,7 +752,7 @@ fn matched(c: Context, a: Got, b: Got, depth: ℕ, p: Path): Path
                 _ ↦ false
             }
     }
-    if ¬p.known.thorough ∨ ¬c.plain ∨ depth ≥ 3 ∨ ¬names.same(a.ty, b.ty) ∨ isSame(p, a.value, b.value) then p
+    if ¬p.known.thorough ∨ ¬c.plain ∨ ¬names.same(a.ty, b.ty) ∨ isSame(p, a.value, b.value) then p
     else if isMap(a.ty) then
         let x: facts.Valued ≔ facts.build(p.known, facts.DomainOf, [a.value])
         let y: facts.Valued ≔ facts.build(x.facts, facts.DomainOf, [b.value])
@@ -772,7 +773,7 @@ fn matched(c: Context, a: Got, b: Got, depth: ℕ, p: Path): Path
             if ¬isMap(ty) then p
             else match field(c, ty, a, name, p) {
                 One(x, q) ↦ match field(c, ty, b, name, q) {
-                    One(y, r) ↦ matched(c, x, y, depth + 1, r)
+                    One(y, r) ↦ matched(c, x, y, r)
                     _ ↦ p
                 }
                 _ ↦ p
@@ -786,14 +787,13 @@ fn isChanged(p: Path, m: ℕ): Bool
 // PairsOf の中でキーがある位置
 type Even ≔ 2 × ℤ
 
-// 写像 m を作るまでに置き換えたキー
+// 写像 m を作るまでに置き換えたキー。同じ値に置き換えた写像は元の写像と等しく、輪になり得るので、8 個までにする。
 fn keysUnder(p: Path, m: ℕ, depth: ℕ): Seq[ℕ]
 {
     if depth ≥ 8 then []
     else if let xs: Seq[ℕ] ≔ facts.partsOf(p.known, m, facts.Replaced) then
-        let i: ℕ ≔ tableAt(p, xs[1])
         let own: Seq[ℕ] ≔ if let ks: Seq[ℕ] ≔ facts.partsOf(p.known, xs[1], facts.PairsOf) then [ks[j] | j ∈ indices(ks) ∧ j ∈ Even]
-            else if i ∈ indices(p.sets) then facts.partsOf(p.known, p.sets[i].range, facts.SetOf) or []
+            else if let d: Described ≔ tableAt(p, xs[1]) then facts.partsOf(p.known, d.range, facts.SetOf) or []
             else []
         own ++ keysUnder(p, xs[0], depth + 1)
     else []
@@ -802,7 +802,7 @@ fn keysUnder(p: Path, m: ℕ, depth: ℕ): Seq[ℕ]
 fn itemOfMap(t: names.Term): names.Term
 {
     let xs: Seq[names.Term] ≔ shape.partsOf(t)
-    if 1 ∈ indices(xs) then xs[1] else names.Word("")
+    if 1 ∈ indices(xs) then xs[1] else names.Untyped
 }
 
 // 前に求めた写像の値を、今分かっていることで求め直す。
@@ -812,7 +812,7 @@ fn refreshed(c: Context, made: Seq[facts.Made], p: Path): Path
         let x: facts.Made ≔ made[i]
         if x.how ≠ facts.ValueAt ∨ 1 ∉ indices(x.args) then p
         else if ¬isChanged(p, x.args[0]) then p
-        else match lookup(c, names.Word(""), x.args[0], x.args[1], p) {
+        else match lookup(c, names.Untyped, x.args[0], x.args[1], p) {
             One(y, q) ↦ if isSame(q, y.value, x.value) then q else knowing(q, facts.unite(q.known, y.value, x.value))
             _ ↦ p
         }

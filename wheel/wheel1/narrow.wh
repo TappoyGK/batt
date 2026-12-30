@@ -63,17 +63,15 @@ fn declaredFrom(xs: Seq[code.Claim], out: Seq[Declared]): Seq[Declared]
 
 fn typeIn(xs: Seq[Declared], x: code.Value): names.Term or none
 {
-    let i: ℕ ≔ seqs.position(xs, y ↦ y.value = x)
-    if i ∈ indices(xs) then xs[i].ty else none
+    if let i: ℕ ≔ seqs.position(xs, y ↦ y.value = x) then xs[i].ty else none
 }
 
-fn itemOf(env: Env, ty: names.Term, depth: ℕ): names.Term or none
+fn itemOf(env: Env, ty: names.Term): names.Term or none
 {
-    if depth > 100 then none
-    else match ty {
+    match ty {
         names.Named(_, module, name) ↦
             let x: names.Term ≔ shape.definitionOf(env.definitions, module, name, "", scope.Alias, 0)?
-            itemOf(env, x, depth + 1)
+            itemOf(env, x)
         _ ↦ layout.itemOf(ty)
     }
 }
@@ -91,8 +89,7 @@ fn knowing(env: Env, id: ℕ, x: span.Span): Env
 
 fn lookup(xs: Seq[Known], id: ℕ): span.Span
 {
-    let i: ℕ ≔ seqs.position(xs, x ↦ x.id = id)
-    if i ∈ indices(xs) then xs[i].reach else span.all()
+    if let i: ℕ ≔ seqs.position(xs, x ↦ x.id = id) then xs[i].reach else span.all()
 }
 
 fn spanOf(env: Env, x: code.Value): span.Span
@@ -104,7 +101,7 @@ fn spanOf(env: Env, x: code.Value): span.Span
             code.FieldAt(ty, _, label) ↦ fieldType(env, ty, label)
             code.IndexAt(_, a, _) ↦
                 let ty: names.Term ≔ typeOf(a)?
-                itemOf(env, ty, 0)
+                itemOf(env, ty)
             code.Given(a) ↦ typeOf(a)
             _ ↦ none
         }

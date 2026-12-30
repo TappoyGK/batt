@@ -12,12 +12,21 @@ use walk
 
 // 呼び出し
 
-fn routineAt(all: Seq[pairing.Routine], at: names.Place): ℕ
-≔ seqs.position(all, x ↦ x.about.at = at)
+// 位置 at の宣言
+fn linkedAt(whole: typing.Program, at: names.Place): pairing.Routine or none
+≔ seqs.first(whole.linked.routines, x ↦ x.about.at = at)
+
+// 位置 at の宣言の、型を調べた中身。typing.Program の routines は、linked の routines と同じ順に並ぶ。
+fn routineAt(whole: typing.Program, at: names.Place): typing.Routine or none
+{
+    if let k: ℕ ≔ seqs.position(whole.linked.routines, x ↦ x.about.at = at) then
+        if k ∈ indices(whole.routines) then whole.routines[k] else none
+    else none
+}
 
 fn returnsOf(d: pairing.Declared): names.Term
 {
-    if 0 ∈ indices(d.signature.returned) then valueType(d.signature.returned[0]) else names.Word("")
+    if 0 ∈ indices(d.signature.returned) then valueType(d.signature.returned[0]) else names.Untyped
 }
 
 fn valueType(t: names.Term): names.Term
@@ -33,15 +42,14 @@ fn isOptional(d: pairing.Declared): Bool
 
 fn call(c: Context, x: typed.Expr, target: names.Place, p: Path): Step
 {
-    let k: ℕ ≔ routineAt(c.whole.linked.routines, target)
-    if k ∉ indices(c.whole.linked.routines) ∨ k ∉ indices(c.whole.routines) then unsupported(c, "this call", x.at)
-    else if 0 ∉ indices(c.whole.linked.routines[k].about.signature.generics) then callOf(c, x, c.whole.routines[k], [], p)
-    else if c.whole.linked.routines[k].way = pairing.Within then callOf(c, x, routineHere(c, k), argumentsHere(c, k), p)
-    else if let args: Seq[names.Term] ≔ generic.argumentsOf(c.whole.linked.routines[k].about, typesOf(x.parts), x.ty)
-        then
-            let Kinds(known, q) ≔ conditioned(c, c.whole.linked.routines[k].about, x.parts, args, [], p)?
-            callOf(c, x, generic.routineWith(c.whole.routines[k], known), args, q)
-    else unsupported(c, "a call that does not determine a type parameter", x.at)
+    if let r: typing.Routine ≔ routineAt(c.whole, target) then
+        if 0 ∉ indices(r.about.signature.generics) then callOf(c, x, r, [], p)
+        else if isInner(c, target) then callOf(c, x, routineHere(c, target), argumentsHere(c, target), p)
+        else if let args: Seq[names.Term] ≔ generic.argumentsOf(r.about, typesOf(x.parts), x.ty) then
+            let Kinds(known, q) ≔ conditioned(c, r.about, x.parts, args, [], p)?
+            callOf(c, x, generic.routineWith(r, known), args, q)
+        else unsupported(c, "a call that does not determine a type parameter", x.at)
+    else unsupported(c, "this call", x.at)
 }
 
 fn typesOf(xs: Seq[typed.Expr]): Seq[names.Term]
@@ -111,7 +119,7 @@ fn receivers(types: Seq[names.Term]): Seq[Got]
 
 // 実体は値ではないので、値の番号の代わりに、使わない番号を置く。
 fn entityGot(ty: names.Term): Got
-≔ plainGot(ty, entityValue(), code.Truth(false))
+≔ plainGot(ty, entityValue(), code.Truth(false)) with { lent ≔ true }
 
 fn entityValue(): ℕ
 ≔ 1000000000
@@ -232,6 +240,7 @@ fn calling(c: Context, ty: names.Term, at: source.Pos, f: Callee, xs: Seq[Got], 
     else calledWith(c, ty, at, f, xs, p)
 }
 
+// 深い推論の中で調べた約束は、浅いところでは使わない。そこでは、もっと多くのことが分かり得る。
 fn isPromised(c: Context, f: Callee, args: Seq[ℕ], p: Path): Bool
 ≔ if let _: ℕ ≔ facts.knownAs(p.known, facts.Promised(f.at, f.types, true), args) then true
     else if c.depth < 2 then false
@@ -257,7 +266,7 @@ fn calledWith(c: Context, ty: names.Term, at: source.Pos, f: Callee, xs: Seq[Got
     let e: Exit ≔ Exit { id ≔ q.numbers, period ≔ Period { id ≔ q.numbers, since ≔ mark.value }, has ≔ has.value, fails ≔ fails.value, given ≔ plainGot(ty, v.value, code.ExitValue(q.numbers)), states ≔ f.contract.states, terms ≔ [] }
     let caller: Caller ≔ if 0 ∈ indices(f.self) then OfValue else if f.at = c.routine.own then OfSelf else OfOther(f, xs)
     let noted: Path ≔ if c.plain ∨ f.silent ∨ 0 ∉ indices(c.routine.traces) then q else q with {
-        calls ≔ q.calls ++ [Event { caller ≔ caller, args ≔ args, entities ≔ f.entities, answer ≔ v.value }]
+        calls ≔ q.calls ++ [Event { caller ≔ caller, args ≔ args, entities ≔ seqs.map(f.entities, x ↦ Passed(x)), answer ≔ v.value }]
     }
     let r: Path ≔ does(knowing(noted, fails.facts), code.Call(code.Slot { id ≔ q.numbers, ty ≔ ty }, f.at, f.types, f.entities, given))
     // 同じ引数の呼び出しが前にもあれば、契約から分かることはもう加えてある。

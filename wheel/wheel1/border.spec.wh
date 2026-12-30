@@ -62,7 +62,7 @@ fn hasEntry(p: meaning.Program): Bool
 fn isConditional(p: meaning.Program, ty: names.Term): Bool
 
 // 境目の宣言のうち、C での形を決められないもの。file が空なら全部を調べる。
-fn obstacles(p: meaning.Program, file: Text): Seq[names.Problem]
+fn obstacle(p: meaning.Program, file: Text): names.Problem or none
 
 // 境目の宣言を持つファイルの、C ヘッダーの #include の行
 fn includes(p: meaning.Program): Text

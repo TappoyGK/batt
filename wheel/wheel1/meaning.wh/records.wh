@@ -16,6 +16,8 @@ record Got {
     formula: facts.Formula
     // 範囲から取った変数なら、その範囲の型
     limits: Seq[names.Term]
+    // 実体なら真。実体は値ではないので、value を使わない。
+    lent: Bool
 }
 
 // 個体の生まれた時期。facts.BornIn と同じ番号。
@@ -175,10 +177,13 @@ record Callee {
 // OfEach は、列の要素ごとに一回ずつの呼び出し。空なら trace の一項では表せない。
 type Caller ≔ OfValue | OfSelf | OfOther(Callee, Seq[Got]) | OfEach(Seq[Piece])
 
+// 呼び出しに使う実体。Passed は、調べている関数の実体の番号。Captured は、関数の値が持っていて、呼び出し側からは見えないもの。
+type Lent ≔ Passed(ℕ) | Captured
+
 record Event {
     caller: Caller
     args: Seq[ℕ]
-    entities: Seq[ℕ]
+    entities: Seq[Lent]
     answer: ℕ
 }
 
@@ -190,7 +195,7 @@ record Piece {
     each: Bool
     over: ℕ
     args: Seq[Argument]
-    entities: Seq[ℕ]
+    entities: Seq[Lent]
 }
 
 // 結果の列の部分。Single は一件の応答、Row は残りの応答の列。

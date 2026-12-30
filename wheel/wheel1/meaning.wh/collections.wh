@@ -29,7 +29,7 @@ fn elementOf(t: names.Term): names.Term or none
 
 fn itemType(t: names.Term): names.Term
 {
-    elementOf(t) or names.Word("")
+    elementOf(t) or names.Untyped
 }
 
 fn isMap(t: names.Term): Bool
@@ -40,7 +40,7 @@ fn isMap(t: names.Term): Bool
 fn keyType(t: names.Term): names.Term
 {
     let xs: Seq[names.Term] ≔ shape.partsOf(t)
-    if 0 ∈ indices(xs) then xs[0] else names.Word("")
+    if 0 ∈ indices(xs) then xs[0] else names.Untyped
 }
 
 fn isTypeRange(kind: typed.Kind): Bool
@@ -137,7 +137,7 @@ fn refining(c: Context, t: names.Term, inputs: Seq[Got], self: Seq[Got], p: Path
 }
 
 fn valuesIn(xs: Seq[Got]): names.Term
-≔ names.Node("", [names.Count(xs[i].value) | i ∈ indices(xs)])
+≔ names.Node("", [if xs[i].lent then names.Word("entity") else names.Count(xs[i].value) | i ∈ indices(xs)])
 
 fn settleFrom(c: Context, tag: Text, xs: Seq[names.Term], inputs: Seq[Got], self: Seq[Got], p: Path, out: Seq[names.Term]): Step
 {
@@ -238,14 +238,7 @@ fn hasLocal(t: names.Term, i: ℕ): Bool
 }
 
 fn areSameTypes(f: facts.Facts, xs: Seq[names.Term], ys: Seq[names.Term]): Bool
-{
-    let passed: ℕ ≔ fold (passed: ℕ ≔ 0) (i ∈ indices(xs)) {
-        if i ∉ indices(ys) then ret false
-        else if isSameType(f, xs[i], ys[i]) then passed + 1
-        else ret false
-    }
-    passed ∉ indices(ys)
-}
+≔ seqs.agree(xs, ys, (x, y) ↦ isSameType(f, x, y))
 
 fn isKnownAs(f: facts.Facts, types: Seq[names.Term], t: names.Term): Bool
 ≔ seqs.any(types, x ↦ isSameType(f, x, t))
@@ -262,7 +255,7 @@ fn isIndependent(c: Context, ty: names.Term): Bool
 
 fn itemIn(t: names.Term): names.Term
 {
-    itemOf(t) or names.Word("")
+    itemOf(t) or names.Untyped
 }
 
 // dom と indices
@@ -294,6 +287,10 @@ fn applied(c: Context, d: Described, i: ℕ, x: ℕ, p: Path): Step
         let One(y, q) ≔ eval(atDepth(withLocals(d.inner, [item]), c.depth + 1), d.exprs[i], marked(withSteps(p, []), false, p.asked))?
         One(y, quiet(p, q))
 }
+
+// 集合の条件や約束から、さらに別の条件を計算する深さの限り。集合どうしは互いの条件に現れ得るので、限らないと終わらない。
+fn isTooDeep(c: Context): Bool
+≔ c.depth > 5
 
 // 証明のための計算を、これ以上広げないか。枝分かれが重なると、深さの限りだけでは止まらない。
 fn isTired(c: Context, p: Path, deepest: ℕ): Bool
@@ -428,7 +425,7 @@ fn follow(c: Context, x: facts.Formula, p: Path): Step
             let Next(q) ≔ follow(c, a, p)?
             follow(c, b, q)
         facts.Is(v, b) ↦
-            if ¬b ∨ c.depth > 5 then Next(p)
+            if ¬b ∨ isTooDeep(c) then Next(p)
             else if let x: facts.Asking ≔ facts.askingOf(p.known, v) then learn(c, x.value, x.ty, p)
             else if let xs: Seq[ℕ] ≔ facts.ownPartsOf(p.known, v, facts.MemberOf) then
                 let Next(q) ≔ entersFrom(atDepth(c, c.depth + 1), xs[0], xs[1], p.sets, p)?
@@ -474,7 +471,7 @@ fn provedIn(c: Context, x: ℕ, s: ℕ, p: Path): Step
         }
         Proven(false, p)
     }
-    // 要素の条件を計算せずに、x が s に属すると分かるか。s に含まれる集合を順に見る。
+    // 要素の条件を計算せずに、x が s に属すると分かるか。s に含まれる集合を順に見る。包含は輪になり得るので、4 段で止める。
     fn isNear(p: Path, s: ℕ, depth: ℕ): Bool
     ≔ isListed(p, x, s) ∨ isMarked(p, x, s) ∨ (depth < 4 ∧ (seqs.any(facts.relatedTo(p.known, facts.SetJoin("⊆"), 1, s), y ↦ isNear(p, y, depth + 1))
         ∨ seqs.any(p.sets, d ↦ d.kind = "filter" ∧ ¬isSame(p, d.value, s) ∧ isSame(p, d.range, s) ∧ isNear(p, d.value, depth + 1))))
@@ -563,25 +560,24 @@ fn proveMade(c: Context, x: ℕ, s: ℕ, p: Path): Step
 // 写像 m のキー k の値。k は定義域に属すると分かっている。
 fn lookup(c: Context, ty: names.Term, m: ℕ, k: ℕ, p: Path): Step
 {
-    fn pairAt(xs: Seq[ℕ], i: ℕ): ℕ
+    // キーと値を交互に並べた列 xs の、i 番から後ろにあるキー k の値
+    fn valueIn(xs: Seq[ℕ], i: ℕ): ℕ or none
     {
-        if i ∉ indices(xs) then i
-        else if isSame(p, xs[i], k) then i + 1
-        else pairAt(xs, i + 2)
+        if i ∉ indices(xs) ∨ i + 1 ∉ indices(xs) then none
+        else if isSame(p, xs[i], k) then xs[i + 1]
+        else valueIn(xs, i + 2)
     }
-    let i: ℕ ≔ tableAt(p, m)
-    if i ∈ indices(p.sets) then
-        let One(y, q) ≔ applied(c, p.sets[i], 0, k, p)?
+    if let d: Described ≔ tableAt(p, m) then
+        let One(y, q) ≔ applied(c, d, 0, k, p)?
         let v: facts.Valued ≔ facts.build(q.known, facts.ValueAt, [m, k])
         valueLearned(c, ty, m, y.value, knowing(q, facts.unite(v.facts, v.value, y.value)))
     else if let xs: Seq[ℕ] ≔ facts.partsOf(p.known, m, facts.PairsOf) then
-        let j: ℕ ≔ pairAt(xs, 0)
-        if j ∈ indices(xs) then valueLearned(c, ty, m, xs[j], p) else unknownAt(c, ty, m, k, p)
+        if let v: ℕ ≔ valueIn(xs, 0) then valueLearned(c, ty, m, v, p) else unknownAt(c, ty, m, k, p)
     else if let xs: Seq[ℕ] ≔ facts.partsOf(p.known, m, facts.Replaced) then
-        if c.depth > 5 then unknownAt(c, ty, m, k, p)
+        if isTooDeep(c) then unknownAt(c, ty, m, k, p)
         else replacedAt(atDepth(c, c.depth + 1), ty, m, xs[0], xs[1], k, p)
     else if let xs: Seq[ℕ] ≔ facts.partsOf(p.known, m, facts.SetJoin("∪")) then
-        if c.depth > 5 then unknownAt(c, ty, m, k, p)
+        if isTooDeep(c) then unknownAt(c, ty, m, k, p)
         else unitedAt(atDepth(c, c.depth + 1), ty, m, xs[0], xs[1], k, p)
     else unknownAt(c, ty, m, k, p)
 }
@@ -630,12 +626,12 @@ fn isOutside(p: Path, x: ℕ, s: ℕ): Bool
     else false
 }
 
-fn tableAt(p: Path, m: ℕ): ℕ
-≔ seqs.position(p.sets, x ↦ x.kind = "→" ∧ isSame(p, x.value, m))
+fn tableAt(p: Path, m: ℕ): Described or none
+≔ seqs.first(p.sets, x ↦ x.kind = "→" ∧ isSame(p, x.value, m))
 
 // キーを計算して作った写像
-fn keyedAt(p: Path, m: ℕ): ℕ
-≔ seqs.position(p.sets, x ↦ x.kind = "↦" ∧ isSame(p, x.value, m))
+fn keyedAt(p: Path, m: ℕ): Described or none
+≔ seqs.first(p.sets, x ↦ x.kind = "↦" ∧ isSame(p, x.value, m))
 
 fn valueLearned(c: Context, ty: names.Term, m: ℕ, v: ℕ, p: Path): Step
 {

@@ -12,21 +12,24 @@ use walk
 
 fn isInner(c: Context, target: names.Place): Bool
 {
-    let k: ℕ ≔ routineAt(c.whole.linked.routines, target)
-    k ∈ indices(c.whole.linked.routines) ∧ c.whole.linked.routines[k].way = pairing.Within
+    if let r: pairing.Routine ≔ linkedAt(c.whole, target) then r.way = pairing.Within else false
 }
 
 // 外側の関数の型引数は、本体の中で宣言した関数でも同じ型を指す。
-fn argumentsHere(c: Context, k: ℕ): Seq[names.Term]
-≔ if k ∉ indices(c.whole.linked.routines) then []
-    else [if i ∈ indices(c.routine.args) then c.routine.args[i] else names.Generic(i) | i ∈ indices(c.whole.linked.routines[k].about.signature.generics)]
-
-fn routineHere(c: Context, k: ℕ): typing.Routine
+fn argumentsHere(c: Context, target: names.Place): Seq[names.Term]
 {
-    let r: typing.Routine ≔ if k ∈ indices(c.whole.routines) then c.whole.routines[k] else typing.Routine {
+    if let r: pairing.Routine ≔ linkedAt(c.whole, target) then
+        [if i ∈ indices(c.routine.args) then c.routine.args[i] else names.Generic(i) | i ∈ indices(r.about.signature.generics)]
+    else []
+}
+
+fn routineHere(c: Context, target: names.Place): typing.Routine
+{
+    let args: Seq[names.Term] ≔ argumentsHere(c, target)
+    let r: typing.Routine ≔ routineAt(c.whole, target) or typing.Routine {
         about ≔ c.routine.about, proves ≔ false, clauses ≔ [], body ≔ [], needs ≔ [], gaps ≔ [], promises ≔ [], traces ≔ []
     }
-    if 0 ∈ indices(argumentsHere(c, k)) then generic.routineWith(r, argumentsHere(c, k)) else r
+    if 0 ∈ indices(args) then generic.routineWith(r, args) else r
 }
 
 // 続けて宣言した関数。どれも同じ位置の状態から調べ、一つの本体で分かったことを、ほかの本体にも後の式にも使わない。
@@ -79,8 +82,7 @@ fn ownTypes(x: typed.Nested): Seq[names.Term]
 // x を作る。checks、kept、wanted、sites は、p までのものに加えて返す。
 fn innerFunction(c: Context, x: typed.Nested, samples: Seq[Sample], p: Path): Step
 {
-    let k: ℕ ≔ routineAt(c.whole.linked.routines, x.routine.about.at)
-    let r: typing.Routine ≔ routineHere(c, k)
+    let r: typing.Routine ≔ routineHere(c, x.routine.about.at)
     if 0 ∉ indices(r.body) ∨ seqs.any(x.captured, i ↦ i ∉ indices(c.locals)) then unsupported(c, "a function declared here", x.routine.about.at.at)
     else
         let effects: Seq[names.Term] ≔ r.about.signature.effects
@@ -99,7 +101,7 @@ fn examinedCall(c: Context, target: names.Place, xs: Seq[Got], p: Path): Step
 {
     if ¬c.sampled ∨ c.static ∨ c.plain ∨ ¬p.reached ∨ c.routine.stopping ≠ ∅ then Next(p)
     else if let n: Nest ≔ seqs.first(c.nests, n ↦ n.of.routine.about.at = target ∧ n.left > 0) then
-        let r: typing.Routine ≔ routineHere(c, routineAt(c.whole.linked.routines, target))
+        let r: typing.Routine ≔ routineHere(c, target)
         let effects: ℕ ≔ countTerms(r.about.signature.effects)
         let inputs: Seq[Got] ≔ [if i < effects then xs[i] else xs[i] with { term ≔ code.Variable(p.numbers + 1 + i) } | i ∈ indices(xs)]
         let d: Context ≔ c with { nests ≔ seqs.map(c.nests, m ↦ if m.of.routine.about.at = target then m with { left ≔ less(m.left, 1) } else m) }
@@ -114,7 +116,7 @@ fn innerRun(c: Context, x: typed.Nested, r: typing.Routine, inputs: Seq[Got], p1
     if 0 ∉ indices(r.body) then unsupported(c, "a function declared here", x.routine.about.at.at)
     else
         let effects: Seq[names.Term] ≔ r.about.signature.effects
-        let args: Seq[names.Term] ≔ argumentsHere(c, routineAt(c.whole.linked.routines, x.routine.about.at))
+        let args: Seq[names.Term] ≔ argumentsHere(c, x.routine.about.at)
         let borrowed: Seq[names.Term] ≔ seqs.keep(effects, t ↦ isNode(t, "active") ∧ 0 ∈ indices(shape.partsOf(t)))
         let Next(p2) ≔ (if 0 ∈ indices(borrowed) ∧ 0 ∈ indices(shape.partsOf(borrowed[0])) then anyState(c, shape.partsOf(borrowed[0])[0], p1) else Next(p1))?
         let Typed(returns, p3) ≔ settle(c, returnsOf(r.about), inputs, [], p2)?

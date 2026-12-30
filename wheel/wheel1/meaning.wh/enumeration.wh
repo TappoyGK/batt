@@ -31,7 +31,7 @@ record Listed {
 
 impl fn seek(files: Seq[package.File], target: Seq[source.Byte]): Sought {
     // 最初の [ か ( の前が名前
-    let end: ℕ ≔ seqs.position(target, x ↦ x = 91 ∨ x = 40)
+    let end: ℕ ≔ seqs.position(target, x ↦ x = 91 ∨ x = 40) or (∑(i ∈ indices(target)) 1)
     let written: phrase.Input ≔ writtenAfter([target[i] | i ∈ indices(target) ∧ i ≥ end])
     if let aim: Aim ≔ aimIn(written) then
         match source.decode([target[i] | i ∈ indices(target) ∧ i < end]) {
@@ -122,7 +122,9 @@ fn conditioned(whole: typing.Program, target: names.Place): Seq[names.Place]
     }
     let named: Seq[names.Place] ≔ fold (out: Seq[names.Place] ≔ first) (j ∈ indices(whole.derived)) { mentioned(whole.derived[j].value, true, out) }
     let start: Seq[names.Place] ≔ []
-    fold (out: Seq[names.Place] ≔ start) (i ∈ indices(named)) { out ++ seqs.keep(bodyAt(whole, named[i]), y ↦ y ≠ target ∧ ¬isOpenIn(out, y)) }
+    fold (out: Seq[names.Place] ≔ start) (i ∈ indices(named)) {
+        if let y: names.Place ≔ bodyAt(whole, named[i]) then (if y = target ∨ isOpenIn(out, y) then out else out ++ [y]) else out
+    }
 }
 
 fn typesIn(s: scope.Scope, xs: Seq[tree.Tree]): Seq[names.Term] or none
@@ -199,41 +201,44 @@ fn reachable(c: Context, xs: Seq[names.Place], i: ℕ): Step
                 _ ↦ []
             }
             if 0 ∉ indices(target) then inner
-            else
-                let at: Seq[names.Place] ≔ if isOperation(c.whole, target[0]) then [target[0]] else bodyAt(c.whole, target[0])
-                if 0 ∉ indices(at) then ret unsupported(c, "a search of a function that calls one whose body is not given", xs[i].at)
-                else if isOpenIn(inner, at[0]) then inner else inner ++ [at[0]]
+            else if let at: names.Place ≔ searchedAt(c.whole, target[0]) then (if isOpenIn(inner, at) then inner else inner ++ [at])
+            else ret unsupported(c, "a search of a function that calls one whose body is not given", xs[i].at)
         }
         Places(out)
     }
     if i ∉ indices(xs) then Places(xs)
     else
-        let k: ℕ ≔ routineAt(c.whole.linked.routines, xs[i])
-        if k ∉ indices(c.whole.routines) then reachable(c, xs, i + 1)
-        else
-            let r: typing.Routine ≔ c.whole.routines[k]
+        if let r: typing.Routine ≔ routineAt(c.whole, xs[i]) then
+            // 公開の宣言が別にあれば、契約はそちらに書いてある。
             let public: Seq[names.Place] ≔ publicOf(c.whole.linked.pairs, xs[i])
-            let d: ℕ ≔ if 0 ∈ indices(public) then routineAt(c.whole.linked.routines, public[0]) else k
-            let gaps: Seq[names.Problem] ≔ r.gaps ++ (if d ∈ indices(c.whole.routines) then c.whole.routines[d].gaps else [])
+            let declared: Seq[typing.Routine] ≔ if 0 ∉ indices(public) then []
+                else if let d: typing.Routine ≔ routineAt(c.whole, public[0]) then [d]
+                else []
+            let gaps: Seq[names.Problem] ≔ r.gaps ++ (if 0 ∈ indices(declared) then declared[0].gaps else [])
             if 0 ∈ indices(gaps) then Wrong(gaps[0])
             else
                 // 契約を実行時に調べるときも、契約から呼ぶ関数を動かす。
-                let clauses: Seq[typed.Clause] ≔ if d ∈ indices(c.whole.routines) ∧ d ≠ k then r.clauses ++ c.whole.routines[d].clauses else r.clauses
+                let clauses: Seq[typed.Clause] ≔ r.clauses ++ (if 0 ∈ indices(declared) then declared[0].clauses else [])
                 let Places(more) ≔ calledIn(r.body ++ seqs.map(clauses, x ↦ x.condition), xs)?
                 reachable(c, more, i + 1)
+        else reachable(c, xs, i + 1)
 }
 
 // 本体のある宣言の位置。本体を調べられなかったものも見つける。
-fn bodyAt(whole: typing.Program, target: names.Place): Seq[names.Place]
+fn bodyAt(whole: typing.Program, target: names.Place): names.Place or none
 {
-    let all: Seq[pairing.Routine] ≔ whole.linked.routines
-    fold (found: Seq[names.Place] ≔ []) (i ∈ indices(all)) {
-        let at: names.Place ≔ all[i].about.at
+    fn isAbout(at: names.Place): Bool
+    {
         let public: Seq[names.Place] ≔ publicOf(whole.linked.pairs, at)
-        if 0 ∈ indices(all[i].body) ∧ (at = target ∨ (0 ∈ indices(public) ∧ public[0] = target)) then ret [at]
-        else found
+        at = target ∨ (0 ∈ indices(public) ∧ public[0] = target)
     }
+    let x: pairing.Routine ≔ seqs.first(whole.linked.routines, x ↦ 0 ∈ indices(x.body) ∧ isAbout(x.about.at))?
+    x.about.at
 }
+
+// 探索で調べる位置。操作は宣言、ほかは本体の位置。
+fn searchedAt(whole: typing.Program, target: names.Place): names.Place or none
+≔ if isOperation(whole, target) then target else bodyAt(whole, target)
 
 // ほかの関数と証明の本体を除く。
 fn onlyOf(whole: typing.Program, target: names.Place, args: Seq[names.Term], all: Seq[names.Place]): typing.Program
@@ -253,11 +258,10 @@ impl fn answering(): Seq[names.Term] {
 fn answersFrom(whole: typing.Program, out: Seq[code.Function], wanted: Seq[Instance]): Step
 {
     let (out: Seq[code.Function], wanted: Seq[Instance]) ≔ fold (out: Seq[code.Function] ≔ out, wanted: Seq[Instance] ≔ wanted) (i ∈ indices(whole.asked)) {
-        let k: ℕ ≔ routineAt(whole.linked.routines, whole.asked[i])
-        if k ∉ indices(whole.routines) then (out, wanted)
-        else
-            let Functions(one, _, _, more, _, _) ≔ answerOf(whole, whole.routines[k])?
+        if let r: typing.Routine ≔ routineAt(whole, whole.asked[i]) then
+            let Functions(one, _, _, more, _, _) ≔ answerOf(whole, r)?
             (out ++ one, wanted ++ more)
+        else (out, wanted)
     }
     Functions(out, [], [], wanted, [], [])
 }
@@ -281,7 +285,7 @@ fn answerOf(whole: typing.Program, r: typing.Routine): Step
 {
     let c: Context ≔ nowhere(whole, r.about)
     let s: scope.Signature ≔ r.about.signature
-    let held: Seq[names.Term] ≔ [names.Word("") | k ∈ indices(s.effects)]
+    let held: Seq[names.Term] ≔ [names.Untyped | k ∈ indices(s.effects)]
     let ty: names.Term ≔ shapeOf(c, dependableOne(c.definitions, writtenIn(c.routine.returns), held ++ dependable(c.definitions, s.values, held)))
     let truth: names.Term ≔ names.Word("Bool")
     let n: ℕ ≔ countTerms(s.values)
@@ -306,7 +310,7 @@ fn answerOf(whole: typing.Program, r: typing.Routine): Step
             id ≔ p2.numbers, period ≔ ownPeriod(inner), has ≔ has.value, fails ≔ fails.value, given ≔ plainGot(ty, v.value, code.ExitValue(p2.numbers)), states ≔ [], terms ≔ []
         }
         let Typed(returns, p3) ≔ settle(inner, c.routine.returns, inputs, [], does(p2, exit))?
-        let One(y, p4) ≔ testOf(inner, e.given, returns, [names.Word("")], withSteps(p3, []))?
+        let One(y, p4) ≔ testOf(inner, e.given, returns, [names.Untyped], withSteps(p3, []))?
         let One(fits, p5) ≔ whenever(code.ExitDefined(e.id), code.Truth(true), y.term, p3, p4)?
         let One(all, p6) ≔ answeredFrom(inner, e, returns, fits.term, p5)?
         let last: Path ≔ does(numbered(p6), code.Make(code.Slot { id ≔ p6.numbers + 1, ty ≔ truth }, code.Truth(false), [all.term]))

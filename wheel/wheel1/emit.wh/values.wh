@@ -29,7 +29,8 @@ fn value(c: Context, x: code.Value): Text
         code.Truth(b) ↦ if b then "true" else "false"
         code.Quoted(word) ↦
             if word = "\"\"" then "(" ++ typeOf(c, textType()) ++ "){ .len = 0 }"
-            else "wh_text_" ++ spelling.decimal(layout.literalAt(c.plan, word))
+            else if let i: ℕ ≔ layout.literalAt(c.plan, word) then "wh_text_" ++ spelling.decimal(i)
+            else "missing"
         code.Minus(a) ↦ "wh_sub(wh_small(0), " ++ value(c, a) ++ ")"
         code.Not(a) ↦ "(!" ++ value(c, a) ++ ")"
         code.Operation(w, ty, a, b) ↦ covering(c, w, a, b) or pushed(c, w, ty, a, b) or (
@@ -43,13 +44,12 @@ fn value(c: Context, x: code.Value): Text
             if 0 ∉ indices(xs) then "(" ++ typeOf(c, ty) ++ "){ .which = " ++ whichOf(c, ty, label) ++ " }"
             else "wh_case_" ++ keyOf(c, ty) ++ "_" ++ whichOf(c, ty, label) ++ "(" ++ valuesFrom(c, xs, "") ++ ")"
         code.FieldAt(ty, a, label) ↦
-            let k: ℕ ≔ layout.derivedAt(c.plan, ty, label)
-            if k ∈ indices(c.plan.derived) then "d" ++ spelling.decimal(k) ++ "(" ++ value(c, a) ++ ")"
+            if let k: ℕ ≔ layout.derivedAt(c.plan, ty, label) then "d" ++ spelling.decimal(k) ++ "(" ++ value(c, a) ++ ")"
             else value(c, a) ++ "." ++ memberAt(membersOf(c, ty), label)
         code.Group(ty, xs) ↦ group(c, ty, xs)
         code.HasItem(ty, a, b) ↦ has(c, ty, a, b)
         code.ValueAt(ty, a, b) ↦
-            if c.quick ∧ isPath(c, a) ∧ foundAt(c.places, a, b) ∈ indices(c.places) then value(c, a) ++ ".items[" ++ position(c, ty, a, b) ++ "].value"
+            if c.quick ∧ isPath(c, a) ∧ isFound(c.places, a, b) then value(c, a) ++ ".items[" ++ position(c, ty, a, b) ++ "].value"
             else if isPath(c, a) then "wh_value_" ++ keyOf(c, ty) ++ "(" ++ value(c, a) ++ ", " ++ position(c, ty, a, b) ++ ")"
             else applied(c, "wh_at_", ty, a, b)
         code.Replaced(ty, a, b) ↦ applied(c, "wh_over_", ty, a, b)
@@ -71,7 +71,7 @@ fn value(c: Context, x: code.Value): Text
         code.Recast(from, to, a) ↦ recast(c, from, to, value(c, a))
         code.IsNew(a) ↦ "(" ++ value(c, a) ++ ".id > born)"
         code.Closure(ty, target, types, xs) ↦
-            "wh_bind_" ++ spelling.decimal(closureAt(c.plan.closures, code.Closure(ty, target, types, []))) ++ "(" ++ valuesFrom(c, xs, "") ++ ")"
+            "wh_bind_" ++ closureNumber(c.plan.closures, code.Closure(ty, target, types, [])) ++ "(" ++ valuesFrom(c, xs, "") ++ ")"
         code.ExitValue(n) ↦ exit(n) ++ ".value"
         code.ExitDefined(n) ↦ exit(n) ++ ".defined"
         code.ExitFailed(n) ↦ exit(n) ++ ".failed"
@@ -79,8 +79,8 @@ fn value(c: Context, x: code.Value): Text
     }
 }
 
-fn closureAt(xs: Seq[code.Value], x: code.Value): ℕ
-≔ seqs.position(xs, y ↦ y = x)
+fn closureNumber(xs: Seq[code.Value], x: code.Value): Text
+≔ if let i: ℕ ≔ seqs.position(xs, y ↦ y = x) then spelling.decimal(i) else "missing"
 
 // 関数の値が指す C の関数の型
 fn runType(c: Context, ty: names.Term): Text
@@ -102,20 +102,19 @@ fn closuresFrom(c: Context, all: Seq[code.Function], out: Text): Text
         match c.plan.closures[i] {
             code.Closure(ty, target, types, _) ↦
                 let label: Text ≔ targetOf(c.targets, target, types)
-                let k: ℕ ≔ numberedAt(all, target, types)
-                let params: Seq[code.Slot] ≔ if k ∈ indices(all) then all[k].params else []
+                let params: Seq[code.Slot] ≔ if let f: code.Function ≔ functionOf(all, target, types) then f.params else []
                 // 取引の中で違う出口になり得る関数には、取引用の版がある。
                 let inside: Seq[names.Term] ≔ types ++ [walk.joined()]
-                let other: Text ≔ if numberedAt(all, target, inside) ∈ indices(all) then "(joined ? " ++ targetOf(c.targets, target, inside) ++ " : " ++ label ++ ")" else label
+                let other: Text ≔ if let _: code.Function ≔ functionOf(all, target, inside) then "(joined ? " ++ targetOf(c.targets, target, inside) ++ " : " ++ label ++ ")" else label
                 closure(c, spelling.decimal(i), other, ty, params, out)
             _ ↦ out
         }
     }
 }
 
-// 宣言の位置と型引数から、関数の番号を探す。
-fn numberedAt(all: Seq[code.Function], target: names.Place, args: Seq[names.Term]): ℕ
-≔ seqs.position(all, f ↦ (f.at = target ∨ seqs.any(f.public, x ↦ x = target)) ∧ names.allSame(f.args, args))
+// 宣言の位置と型引数から、関数を探す。
+fn functionOf(all: Seq[code.Function], target: names.Place, args: Seq[names.Term]): code.Function or none
+≔ seqs.first(all, f ↦ (f.at = target ∨ seqs.any(f.public, x ↦ x = target)) ∧ names.allSame(f.args, args))
 
 fn closure(c: Context, n: Text, label: Text, ty: names.Term, params: Seq[code.Slot], out: Text): Text
 {
@@ -174,7 +173,7 @@ fn has(c: Context, ty: names.Term, a: code.Value, b: code.Value): Text
 
 fn isThere(c: Context, ty: names.Term, a: code.Value, b: code.Value): Text
 {
-    if c.quick ∧ foundAt(c.places, a, b) ∈ indices(c.places) then "((void)" ++ position(c, ty, a, b) ++ ", true)"
+    if c.quick ∧ isFound(c.places, a, b) then "((void)" ++ position(c, ty, a, b) ++ ", true)"
     else "(" ++ position(c, ty, a, b) ++ " < " ++ value(c, a) ++ ".len)"
 }
 
@@ -183,7 +182,7 @@ fn isPath(c: Context, x: code.Value): Bool
 {
     match x {
         code.Variable(_) ↦ true
-        code.FieldAt(ty, a, label) ↦ layout.derivedAt(c.plan, ty, label) ∉ indices(c.plan.derived) ∧ isPath(c, a)
+        code.FieldAt(ty, a, label) ↦ if let _: ℕ ≔ layout.derivedAt(c.plan, ty, label) then false else isPath(c, a)
         _ ↦ false
     }
 }
@@ -191,15 +190,18 @@ fn isPath(c: Context, x: code.Value): Bool
 // 集合か写像 a の中の、キー b の位置。なければ要素の数。
 fn position(c: Context, ty: names.Term, a: code.Value, b: code.Value): Text
 {
-    let k: ℕ ≔ foundAt(c.places, a, b)
-    if k ∉ indices(c.places) then applied(c, "wh_row_", ty, a, b)
-    else if c.places[k].run ∧ c.quick then "WH_QUICK_RUN(" ++ c.places[k].name ++ ", u" ++ restFrom(c.places[k].name, 1) ++ ", " ++ value(c, b) ++ ")"
-    else if c.places[k].run then "wh_within_run_" ++ keyOf(c, ty) ++ "(" ++ c.places[k].name ++ ", " ++ value(c, a) ++ ", " ++ value(c, b) ++ ")"
-    else c.places[k].name
+    if let k: Found ≔ foundAt(c.places, a, b) then
+        if k.run ∧ c.quick then "WH_QUICK_RUN(" ++ k.name ++ ", u" ++ restFrom(k.name, 1) ++ ", " ++ value(c, b) ++ ")"
+        else if k.run then "wh_within_run_" ++ keyOf(c, ty) ++ "(" ++ k.name ++ ", " ++ value(c, a) ++ ", " ++ value(c, b) ++ ")"
+        else k.name
+    else applied(c, "wh_row_", ty, a, b)
 }
 
-fn foundAt(xs: Seq[Found], a: code.Value, b: code.Value): ℕ
-≔ seqs.position(xs, x ↦ x.all = a ∧ (x.run ∨ x.key = b))
+fn foundAt(xs: Seq[Found], a: code.Value, b: code.Value): Found or none
+≔ seqs.first(xs, x ↦ x.all = a ∧ (x.run ∨ x.key = b))
+
+fn isFound(xs: Seq[Found], a: code.Value, b: code.Value): Bool
+≔ if let _: Found ≔ foundAt(xs, a, b) then true else false
 
 // 写像の定義域と集合を比べる。キーの集合は作らない。
 fn covering(c: Context, w: Text, a: code.Value, b: code.Value): Text or none
@@ -253,8 +255,7 @@ fn sequenceOf(item: names.Term): names.Term
 // C は 0 で始まる数字を八進数として読む。
 fn significant(digits: Text): Text
 {
-    let i: ℕ ≔ seqs.position(digits, x ↦ x ≠ "0"[0])
-    if i ∈ indices(digits) then restFrom(digits, i) else "0"
+    if let i: ℕ ≔ seqs.position(digits, x ↦ x ≠ "0"[0]) then restFrom(digits, i) else "0"
 }
 
 fn restFrom(s: Text, from: ℕ): Text
@@ -376,9 +377,8 @@ fn member(c: Context, ty: names.Term, x: Text): Text
     let l: layout.Layout ≔ c.plan
     if ty = names.Word("ℕ") then "wh_is_natural(" ++ x ++ ")"
     else if let y: Text ≔ stepped(l, ty, x) then y
-    else if layout.subsetAt(l, ty) ∈ indices(l.subsets) then
-        "wh_belongs_" ++ spelling.decimal(layout.subsetAt(l, ty)) ++ "(" ++ x ++ ")"
-    else if layout.testAt(l, ty) ∈ indices(l.tests) then "wh_each_" ++ spelling.decimal(layout.testAt(l, ty)) ++ "(" ++ x ++ ")"
+    else if let i: ℕ ≔ layout.subsetAt(l, ty) then "wh_belongs_" ++ spelling.decimal(i) ++ "(" ++ x ++ ")"
+    else if let i: ℕ ≔ layout.testAt(l, ty) then "wh_each_" ++ spelling.decimal(i) ++ "(" ++ x ++ ")"
     else "true"
 }
 

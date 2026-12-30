@@ -478,7 +478,7 @@ fn chooseCase(c: Context, x: typed.Expr, z: Got, patterns: Seq[typed.Pattern], i
         let rest: Other ≔ Cases(z, patterns, i + 1)
         if c.plain ∧ start.known.impossible ∧ ¬p.known.impossible then restOf(c, x, rest, whole, reach, p)
         else
-            let d: Got ≔ Got { ty ≔ names.Word("Bool"), value ≔ 0, term ≔ fits(c, z.ty, z.term, patterns[i]), formula ≔ facts.Always(true), limits ≔ [] }
+            let d: Got ≔ Got { ty ≔ names.Word("Bool"), value ≔ 0, term ≔ fits(c, z.ty, z.term, patterns[i]), formula ≔ facts.Always(true), limits ≔ [], lent ≔ false }
             partedCase(c, x, d, restOf(withLocals(c, more), x, Body(part(x, i + 1)), whole, reach, start), rest, whole, reach, p)
 }
 
@@ -519,14 +519,7 @@ fn isKnownCase(f: facts.Facts, v: ℕ, pattern: typed.Pattern): Bool
 }
 
 fn areKnownCases(f: facts.Facts, xs: Seq[ℕ], ps: Seq[typed.Pattern]): Bool
-{
-    fold (agreed: Bool ≔ true) (i ∈ indices(ps)) {
-        if ps[i] = typed.Anything ∨ ps[i] = typed.Named then agreed
-        else if i ∉ indices(xs) then ret false
-        else if isKnownCase(f, xs[i], ps[i]) then agreed
-        else ret false
-    }
-}
+≔ ∀i ∈ indices(ps). ps[i] = typed.Anything ∨ ps[i] = typed.Named ∨ (i ∈ indices(xs) ∧ isKnownCase(f, xs[i], ps[i]))
 
 fn isNatural(p: Path, v: ℕ): Bool
 {

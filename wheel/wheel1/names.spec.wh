@@ -19,6 +19,7 @@ type Term ≔
     | Grid(Text, Size)             // 刻みの基底型と大きさ
     | Node(Text, Seq[Term])        // 意味層では、値の集合である型を in(値の番号, 要素の型, 書いた型) で表す
     | Unordered(Text, Seq[Term])   // 作用の上限と tx(…)。並びを問わない
+    | Untyped                      // 型を付けないもの、または型が分からないもの
 
 fn same(a: Term, b: Term): Bool
 

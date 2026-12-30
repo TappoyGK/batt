@@ -51,8 +51,7 @@ fn isBound(e: Env, name: Text): Bool
 
 fn typeOf(all: Seq[Binding], x: names.Term): names.Term or none
 {
-    let i: ℕ ≔ seqs.position(all, y ↦ y.value = x ∧ 0 ∈ indices(y.ty))
-    if i ∈ indices(all) then all[i].ty[0] else none
+    if let i: ℕ ≔ seqs.position(all, y ↦ y.value = x ∧ 0 ∈ indices(y.ty)) then all[i].ty[0] else none
 }
 
 fn has(xs: Seq[Text], x: Text): Bool
@@ -155,7 +154,7 @@ fn started(t: names.Term): names.Term
 fn transaction(s: Scope, x: tree.Tree, name: tree.Tree, y: tree.Tree, e: Env): Found
 {
     let One(owner) ≔ value(s, x, e)?
-    let ty: names.Term ≔ names.Node("active", [typeOf(e.bindings, owner) or names.Word("")])
+    let ty: names.Term ≔ names.Node("active", [typeOf(e.bindings, owner) or names.Untyped])
     let One(b) ≔ value(s, y, bind(e, spelling(name), names.Local(e.next), [ty]))?
     One(names.Node("tx", [owner, b]))
 }
@@ -164,7 +163,7 @@ fn transaction(s: Scope, x: tree.Tree, name: tree.Tree, y: tree.Tree, e: Env): F
 fn operation(s: Scope, x: tree.Tree, t: lexer.Token, e: Env): Found
 {
     let One(y) ≔ value(s, x, e)?
-    let offered: Bool ≔ match started(typeOf(e.bindings, y) or names.Word("")) {
+    let offered: Bool ≔ match started(typeOf(e.bindings, y) or names.Untyped) {
         names.Named(_, module, receiver) ↦ package.hasOperation(s.whole, module, receiver, t.spelling)
         _ ↦ false
     }

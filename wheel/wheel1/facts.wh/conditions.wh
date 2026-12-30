@@ -151,6 +151,7 @@ fn isAlikePair(f: Facts, x: Formula): Bool
     }
 }
 
+// xs = xs ++ [] のように、値の部分がその値自身に戻ることがあるので、5 段で止める。
 fn isAlike(f: Facts, a: ℕ, b: ℕ, depth: ℕ): Bool
 {
     if find(f, a) = find(f, b) then true
@@ -161,12 +162,7 @@ fn isAlike(f: Facts, a: ℕ, b: ℕ, depth: ℕ): Bool
 }
 
 fn areAlike(f: Facts, xs: Seq[ℕ], ys: Seq[ℕ], depth: ℕ): Bool
-{
-    let passed: ℕ ≔ fold (passed: ℕ ≔ 0) (i ∈ indices(xs)) {
-        if i ∉ indices(ys) then ret false else if isAlike(f, xs[i], ys[i], depth) then passed + 1 else ret false
-    }
-    passed ∉ indices(ys)
-}
+≔ seqs.agree(xs, ys, (x, y) ↦ isAlike(f, x, y, depth))
 
 fn together(xs: Choices, out: Choices): Choices
 {
@@ -217,6 +213,7 @@ fn unitedAll(f: Facts, xs: Seq[ℕ], ys: Seq[ℕ]): Facts
 }
 
 // どの選び方も不可能なこと。選ぶたびに、決まるものを決める。
+// 選び方は一段ごとに倍になるので、8 段で止める。止めたときは、不可能とは言わない。
 fn isRefuted(f: Facts, depth: ℕ): Bool
 {
     if isImpossible(f) ∨ seqs.any(f.apart, x ↦ isAlikePair(f, x)) then true
@@ -295,6 +292,7 @@ fn naturalRows(f: Facts, values: Seq[ℕ], out: Seq[Linear]): Seq[Linear]
 }
 
 // どの選び方も不可能なこと。新しい選択から調べる。
+// 選び方は一段ごとに倍になるので、10 段で止める。止めたときは、不可能とは言わない。
 fn isAbsurd(f: Facts, depth: ℕ): Bool
 {
     if isImpossible(f) then true

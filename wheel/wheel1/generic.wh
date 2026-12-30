@@ -15,7 +15,7 @@ impl fn argumentsOf(d: pairing.Declared, given: Seq[names.Term], returned: names
     let inputs: names.Term ≔ if 1 ∈ indices(groups) then groups[1] else names.Node("", [])
     let some: solve.Solved ≔ solve.unify(solve.advance(start, n), names.Node("", given), solve.instantiate(inputs, vars))?
     if let all: Seq[names.Term] ≔ solved(some, d.signature, vars, []) then all
-    else if 0 ∉ indices(d.signature.returned) ∨ returned = names.Word("") then none
+    else if 0 ∉ indices(d.signature.returned) ∨ returned = names.Untyped then none
     else
         // 実引数から決まらない型引数は、受け取る型から決める。
         let t: names.Term ≔ d.signature.returned[0]

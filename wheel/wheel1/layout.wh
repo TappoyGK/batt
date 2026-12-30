@@ -23,7 +23,7 @@ fn derivedFrom(xs: Seq[code.Derived], l: Layout): Layout
 {
     fold (l: Layout ≔ l) (i ∈ indices(xs)) {
         let x: code.Derived ≔ xs[i]
-        if positionOf(l.kinds, x.ty) ∉ indices(l.kinds) then l
+        if ¬hasKind(l.kinds, x.ty) then l
         else side(add(l, x.returns), x.value)
     }
 }
@@ -51,37 +51,31 @@ fn functionsFrom(xs: Seq[code.Function], l: Layout): Layout
 // 表し方のない型があれば、それを使う最初の関数を示す。
 fn missingIn(xs: Seq[code.Function], l: Layout): Arranged
 {
-    let k: ℕ ≔ missingFrom(l.kinds)
-    fold (found: Arranged ≔ Ready(l)) (i ∈ indices(xs)) {
-        if k ∉ indices(l.kinds) then ret Ready(l)
-        else
-            let empty: Layout ≔ Layout {
-                definitions ≔ l.definitions, subsets ≔ l.subsets, derived ≔ l.derived, kinds ≔ [], count ≔ 0, literals ≔ [], tests ≔ [], closures ≔ []
-                grown ≔ l.grown, recasts ≔ [], boxes ≔ []
-            }
-            let one: Layout ≔ functionsFrom([xs[i]], empty)
-            if positionOf(one.kinds, l.kinds[k].ty) ∈ indices(one.kinds) ∨ i + 1 ∉ indices(xs) then ret Impossible(xs[i], l.kinds[k].ty)
-            else found
-    }
+    if let k: Kind ≔ seqs.first(l.kinds, x ↦ x.form = Missing) then
+        let empty: Layout ≔ Layout {
+            definitions ≔ l.definitions, subsets ≔ l.subsets, derived ≔ l.derived, kinds ≔ [], count ≔ 0, literals ≔ [], tests ≔ [], closures ≔ []
+            grown ≔ l.grown, recasts ≔ [], boxes ≔ []
+        }
+        let user: Seq[code.Function] ≔ seqs.keep(xs, x ↦ hasKind(functionsFrom([x], empty).kinds, k.ty))
+        if 0 ∈ indices(user) then Impossible(user[0], k.ty)
+        else if 0 ∈ indices(xs) then Impossible(xs[0], k.ty)
+        else Ready(l)
+    else Ready(l)
 }
 
 fn sidesFrom(l: Layout, xs: Seq[code.Side]): Layout
 ≔ fold (l: Layout ≔ l) (j ∈ indices(xs)) { side(l, xs[j]) }
-
-fn missingFrom(xs: Seq[Kind]): ℕ
-≔ seqs.position(xs, x ↦ x.form = Missing)
 
 fn slotsFrom(xs: Seq[code.Slot], l: Layout): Layout
 ≔ fold (l: Layout ≔ l) (k ∈ indices(xs)) { add(l, xs[k].ty) }
 
 // 型
 
-fn positionOf(xs: Seq[Kind], ty: names.Term): ℕ
-≔ seqs.position(xs, x ↦ names.same(x.ty, ty))
+fn hasKind(xs: Seq[Kind], ty: names.Term): Bool
+≔ seqs.any(xs, x ↦ names.same(x.ty, ty))
 
 impl fn kindOf(l: Layout, ty: names.Term): Kind {
-    let i: ℕ ≔ positionOf(l.kinds, ty)
-    if i ∈ indices(l.kinds) then l.kinds[i] else Kind { ty ≔ ty, key ≔ "missing", form ≔ Missing, own ≔ false }
+    seqs.first(l.kinds, x ↦ names.same(x.ty, ty)) or Kind { ty ≔ ty, key ≔ "missing", form ≔ Missing, own ≔ false }
 }
 
 impl fn ownerOf(l: Layout, ty: names.Term): Kind {
@@ -91,8 +85,7 @@ impl fn ownerOf(l: Layout, ty: names.Term): Kind {
 
 fn ownerFrom(xs: Seq[Kind], x: Kind): Kind
 {
-    let i: ℕ ≔ seqs.position(xs, y ↦ y.own ∧ y.key = x.key)
-    if i ∈ indices(xs) then xs[i] else x
+    if let i: ℕ ≔ seqs.position(xs, y ↦ y.own ∧ y.key = x.key) then xs[i] else x
 }
 
 fn withKind(l: Layout, x: Kind): Layout
@@ -104,14 +97,14 @@ fn shapeOf(l: Layout, ty: names.Term): names.Term
 {
     match shape.of(l.definitions, [], ty) {
         shape.One(x) ↦ x
-        _ ↦ names.Word("")
+        _ ↦ names.Untyped
     }
 }
 
 fn add(l: Layout, ty: names.Term): Layout
 {
     if let inner: names.Term ≔ exitOf(ty) then add(l, inner)
-    else if positionOf(l.kinds, ty) ∈ indices(l.kinds) then l
+    else if hasKind(l.kinds, ty) then l
     else if ty = uniform.anything() then withKind(l, builtin("any", "any"))
     else if ¬names.same(uniform.canonical(l.grown, ty), ty) then
         let whole: names.Term ≔ uniform.canonical(l.grown, ty)
@@ -227,18 +220,12 @@ fn declared(all: Seq[scope.Definition], args: Seq[names.Term], module: Text, nam
 
 // 所属の検査
 
-fn subsetFrom(xs: Seq[code.Subset], ty: names.Term): ℕ
-≔ seqs.position(xs, x ↦ names.same(x.ty, ty))
-
-impl fn subsetAt(l: Layout, ty: names.Term): ℕ {
-    subsetFrom(l.subsets, ty)
+impl fn subsetAt(l: Layout, ty: names.Term): ℕ or none {
+    seqs.position(l.subsets, x ↦ names.same(x.ty, ty))
 }
 
-fn derivedFor(xs: Seq[code.Derived], ty: names.Term, field: Text): ℕ
-≔ seqs.position(xs, x ↦ x.field = field ∧ names.same(x.ty, ty))
-
-impl fn derivedAt(l: Layout, ty: names.Term, field: Text): ℕ {
-    derivedFor(l.derived, ty, field)
+impl fn derivedAt(l: Layout, ty: names.Term, field: Text): ℕ or none {
+    seqs.position(l.derived, x ↦ x.field = field ∧ names.same(x.ty, ty))
 }
 
 fn isGrid(l: Layout, ty: names.Term): Bool
@@ -246,11 +233,8 @@ fn isGrid(l: Layout, ty: names.Term): Bool
     if let _: shape.Grid ≔ shape.gridOf(l.definitions, ty) then true else false
 }
 
-fn testFrom(xs: Seq[names.Term], ty: names.Term): ℕ
-≔ seqs.position(xs, x ↦ names.same(x, ty))
-
-impl fn testAt(l: Layout, ty: names.Term): ℕ {
-    testFrom(l.tests, ty)
+impl fn testAt(l: Layout, ty: names.Term): ℕ or none {
+    seqs.position(l.tests, x ↦ names.same(x, ty))
 }
 
 fn tested(l: Layout, ty: names.Term): Layout
@@ -258,12 +242,14 @@ fn tested(l: Layout, ty: names.Term): Layout
     // 形のほかに、実行時に調べる条件がある。
     fn isTested(ty: names.Term): Bool
     {
-        if ty = names.Word("ℕ") ∨ isGrid(l, ty) ∨ subsetAt(l, ty) ∈ indices(l.subsets) then true
+        if ty = names.Word("ℕ") ∨ isGrid(l, ty) then true
+        else if let _: ℕ ≔ subsetAt(l, ty) then true
         else if let item: names.Term ≔ itemOf(ty) then isTested(item)
         else false
     }
     if let item: names.Term ≔ itemOf(ty) then
-        if ¬isTested(item) ∨ testAt(l, ty) ∈ indices(l.tests) then l
+        if ¬isTested(item) then l
+        else if let _: ℕ ≔ testAt(l, ty) then l
         else
             let more: Layout ≔ tested(l, item)
             more with { tests ≔ more.tests ++ [ty] }
@@ -272,16 +258,14 @@ fn tested(l: Layout, ty: names.Term): Layout
 
 // 文字列
 
-fn literalFrom(xs: Seq[Text], word: Text): ℕ
-≔ seqs.position(xs, x ↦ x = word)
-
-impl fn literalAt(l: Layout, word: Text): ℕ {
-    literalFrom(l.literals, word)
+impl fn literalAt(l: Layout, word: Text): ℕ or none {
+    seqs.position(l.literals, x ↦ x = word)
 }
 
 fn withLiteral(l: Layout, word: Text): Layout
 {
-    if word = "\"\"" ∨ literalAt(l, word) ∈ indices(l.literals) then l
+    if word = "\"\"" then l
+    else if let _: ℕ ≔ literalAt(l, word) then l
     else l with { literals ≔ l.literals ++ [word] }
 }
 
@@ -366,7 +350,7 @@ impl fn functionOf(ty: names.Term): Shape {
     let xs: Seq[names.Term] ≔ shape.partsOf(ty)
     Shape {
         effects ≔ if 0 ∈ indices(xs) then shape.partsOf(xs[0]) else [], values ≔ if 1 ∈ indices(xs) then shape.partsOf(xs[1]) else []
-        returned ≔ if 2 ∈ indices(xs) then xs[2] else names.Word("")
+        returned ≔ if 2 ∈ indices(xs) then xs[2] else names.Untyped
     }
 }
 

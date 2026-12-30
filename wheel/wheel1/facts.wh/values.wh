@@ -233,7 +233,7 @@ fn closed(f: Facts, a: ℕ): Facts
                 else
                     let v: ℕ ≔ f.made[i].value
                     let g: Facts ≔ closed(join(f, v, f.made[j].value), v)
-                    closedFrom(g, seqs.position(linksOf(g, find(g, a)).used, x ↦ x ≥ i))
+                    if let next: ℕ ≔ seqs.position(linksOf(g, find(g, a)).used, x ↦ x ≥ i) then closedFrom(g, next) else g
             else closedFrom(f, k + 1)
     }
     closedFrom(f, 0)
@@ -252,14 +252,7 @@ fn isMade(f: Facts, x: Made, how: How, args: Seq[ℕ]): Bool
 }
 
 fn sameArgs(f: Facts, a: Seq[ℕ], b: Seq[ℕ]): Bool
-{
-    let passed: ℕ ≔ fold (passed: ℕ ≔ 0) (i ∈ indices(a)) {
-        if i ∉ indices(b) then ret false
-        else if find(f, a[i]) = find(f, b[i]) then passed + 1
-        else ret false
-    }
-    passed ∉ indices(b)
-}
+≔ seqs.agree(a, b, (x, y) ↦ find(f, x) = find(f, y))
 
 impl fn askingOf(f: Facts, v: ℕ): Asking or none {
     let i: ℕ ≔ madeOf(f, find(f, v), x ↦ x.value = v ∧ 0 ∈ indices(x.args) ∧ (match x.how {

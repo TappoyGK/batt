@@ -109,14 +109,10 @@ fn movesOf(c: Context, kept: Seq[Held]): Text
 }
 
 fn isHanded(xs: Seq[code.Value]): Bool
-{
-    fold (found: Bool ≔ false) (i ∈ indices(xs)) {
-        match xs[i] {
-            code.Given(_) ↦ ret true
-            _ ↦ found
-        }
-    }
-}
+≔ seqs.any(xs, x ↦ match x {
+    code.Given(_) ↦ true
+    _ ↦ false
+})
 
 fn planned(c: Context, id: ℕ, d: ℕ, out: Text): Text
 {
@@ -317,16 +313,12 @@ fn narrowedFrom(c: Context, xs: Seq[Look], item: ℕ, id: ℕ, key: code.Value, 
 
 // 途中で抜けてやり直せる命令だけか
 fn areDirect(xs: Seq[code.Step]): Bool
-{
-    fold (agreed: Bool ≔ true) (i ∈ indices(xs)) {
-        match xs[i] {
-            code.Set(_, _) ↦ agreed
-            code.Refuse(_) ↦ agreed
-            code.Here(_, _) ↦ agreed
-            _ ↦ ret false
-        }
-    }
-}
+≔ seqs.all(xs, x ↦ match x {
+    code.Set(_, _) ↦ true
+    code.Refuse(_) ↦ true
+    code.Here(_, _) ↦ true
+    _ ↦ false
+})
 
 // 探すキーがどれも、番号か個体か
 fn areCounted(c: Context, xs: Seq[Look], item: ℕ): Bool
@@ -340,14 +332,13 @@ fn canCount(c: Context, x: code.Value, key: Text): Bool
 
 fn countsFrom(c: Context, xs: Seq[layout.Kind], key: Text): Bool
 {
-    fold (found: Bool ≔ false) (i ∈ indices(xs)) {
-        if ¬xs[i].own ∨ xs[i].key ≠ key then found
-        else match xs[i].form {
-            layout.Elements(item) ↦ ret keyOf(c, item) ∈ {"int", "entity"}
-            layout.Pairs(item, _) ↦ ret keyOf(c, item) ∈ {"int", "entity"}
-            _ ↦ ret false
+    if let x: layout.Kind ≔ seqs.first(xs, x ↦ x.own ∧ x.key = key) then
+        match x.form {
+            layout.Elements(item) ↦ keyOf(c, item) ∈ {"int", "entity"}
+            layout.Pairs(item, _) ↦ keyOf(c, item) ∈ {"int", "entity"}
+            _ ↦ false
         }
-    }
+    else false
 }
 
 // ループの前に決めること
@@ -565,7 +556,7 @@ fn kept(c: Context, slot: code.Slot, item: code.Slot, inner: Seq[code.Step], key
 }
 
 fn besides(xs: Seq[Look], own: Seq[Found]): Seq[Look]
-≔ seqs.keep(xs, x ↦ ¬(foundAt(own, x.all, x.key) ∈ indices(own)))
+≔ seqs.keep(xs, x ↦ ¬isFound(own, x.all, x.key))
 
 fn gathered(key: Text, kind: Text, to: Text, item: Text, index: Text, x: Text): Text
 {

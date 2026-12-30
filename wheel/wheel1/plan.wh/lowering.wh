@@ -27,7 +27,7 @@ record Built {
 
 fn rowsOf(x: algebra.Grouping, next: ℕ): Built
 {
-    let old: algebra.Term ≔ algebra.Leaf(code.Variable(x.item.id))
+    let old: algebra.Term ≔ algebra.Item(x.item.id)
     let new: algebra.Term ≔ algebra.Leaf(code.Variable(next))
     let range: Lowered ≔ lowered(x.range, next + 1)
     let test: Lowered ≔ lowered(algebra.swapped(x.test, old, new), range.next)
@@ -47,6 +47,8 @@ fn lowered(t: algebra.Term, next: ℕ): Lowered
 {
     match t {
         algebra.Leaf(x) ↦ Lowered { steps ≔ [], value ≔ x, next ≔ next }
+        // 要素は、それを集める命令を作るときに変数へ置き換えてある。
+        algebra.Item(n) ↦ Lowered { steps ≔ [], value ≔ code.Variable(n), next ≔ next }
         algebra.Made(x, xs) ↦
             let joins: Bool ≔ match x {
                 code.Operation(w, _, _, _) ↦ w = "∧"
@@ -67,7 +69,7 @@ fn lowered(t: algebra.Term, next: ℕ): Lowered
             picked(ty, a, y, lowered(no, y.next))
         algebra.Each(g) ↦
             if g.kind ≠ "filter" ∧ g.test ≠ algebra.Leaf(code.Truth(true)) then
-                let some: algebra.Gathering ≔ g with { kind ≔ "filter", out ≔ g.ty, values ≔ [algebra.Leaf(code.Variable(g.item.id))] }
+                let some: algebra.Gathering ≔ g with { kind ≔ "filter", out ≔ g.ty, values ≔ [algebra.Item(g.item.id)] }
                 loop(g, lowered(algebra.Each(some), next), g.values)
             else loop(g, lowered(g.range, next), if g.kind = "filter" then [g.test] else g.values)
     }
@@ -84,7 +86,7 @@ fn loop(g: algebra.Gathering, range: Lowered, values: Seq[algebra.Term]): Lowere
 {
     let item: code.Slot ≔ code.Slot { id ≔ range.next, ty ≔ g.item.ty }
     let slot: code.Slot ≔ code.Slot { id ≔ range.next + 1, ty ≔ g.out }
-    let all: Seq[algebra.Term] ≔ swappedAll(values, algebra.Leaf(code.Variable(g.item.id)), algebra.Leaf(code.Variable(item.id)))
+    let all: Seq[algebra.Term] ≔ swappedAll(values, algebra.Item(g.item.id), algebra.Leaf(code.Variable(item.id)))
     let inner: Many ≔ loweredFrom(all, Many { steps ≔ [], values ≔ [], next ≔ range.next + 2 })
     Lowered {
         steps ≔ range.steps ++ [code.Loop(slot, g.kind, g.ty, range.value, item, inner.steps, inner.values)]
@@ -246,9 +248,4 @@ fn isSearch(x: code.Step): Bool
 }
 
 fn areSearches(xs: Seq[code.Step]): Bool
-{
-    fold (agreed: Bool ≔ true) (i ∈ indices(xs)) {
-        let one: Bool ≔ isSearch(xs[i])
-        if one then agreed else ret false
-    }
-}
+≔ seqs.all(xs, x ↦ isSearch(x))

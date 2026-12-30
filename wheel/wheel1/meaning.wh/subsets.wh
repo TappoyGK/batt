@@ -8,6 +8,7 @@ use walk
 // 部分集合についての推論。集合の包含、単調な関数、部分集合の全称の前提を扱う。
 
 // 範囲を広げて同じ式の和集合を取ると、元の要素はすべて残る。
+// 和集合の部分は、その和集合自身と等しいことがある。輪をたどり続けないように、4 段で止める。
 fn expands(c: Context, p: Path, x: ℕ, y: ℕ, depth: ℕ): Bool
 {
     if isSame(p, x, y) ∨ seqs.any(facts.relatedTo(p.known, facts.SetJoin("⊆"), 0, x), v ↦ isSame(p, v, y)) then true

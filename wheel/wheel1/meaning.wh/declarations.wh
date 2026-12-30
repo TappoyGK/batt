@@ -10,6 +10,7 @@ use ratio
 use scope
 use seqs
 use shape
+use source
 use span
 use typed
 use typing
@@ -39,8 +40,7 @@ fn nowhere(whole: typing.Program, about: pairing.Declared): Context
 
 fn publicOf(pairs: Seq[pairing.Pair], at: names.Place): Seq[names.Place]
 {
-    let i: ℕ ≔ seqs.position(pairs, x ↦ x.supplied = at)
-    if i ∈ indices(pairs) then [pairs[i].public] else []
+    if let i: ℕ ≔ seqs.position(pairs, x ↦ x.supplied = at) then [pairs[i].public] else []
 }
 
 // 型引数のない関数を作り、型引数のある関数を一度ずつ調べる。edges は、型引数を渡す関係
@@ -60,22 +60,12 @@ fn functionsFrom(whole: typing.Program, out: Seq[code.Function], checks: Seq[Che
 }
 
 fn isWanted(xs: Seq[Instance], x: Instance, end: ℕ): Bool
-{
-    fold (found: Bool ≔ false) (i ∈ indices(xs)) {
-        if i ≥ end then ret false
-        else if xs[i].target = x.target ∧ names.allSame(xs[i].args, x.args) then ret true
-        else found
-    }
-}
+≔ ∃i ∈ indices(xs). i < end ∧ xs[i].target = x.target ∧ names.allSame(xs[i].args, x.args)
 
-fn implementationOf(whole: typing.Program, target: names.Place): ℕ
+// target の宣言か、それを実装する宣言のうち、本体のあるもの
+fn implementationOf(whole: typing.Program, target: names.Place): typing.Routine or none
 {
-    fold (passed: ℕ ≔ 0) (i ∈ indices(whole.routines)) {
-        let r: typing.Routine ≔ whole.routines[i]
-        let public: Seq[names.Place] ≔ publicOf(whole.linked.pairs, r.about.at)
-        if 0 ∈ indices(r.body) ∧ (r.about.at = target ∨ (0 ∈ indices(public) ∧ public[0] = target)) then ret i
-        else passed + 1
-    }
+    seqs.first(whole.routines, r ↦ 0 ∈ indices(r.body) ∧ (r.about.at = target ∨ seqs.any(publicOf(whole.linked.pairs, r.about.at), x ↦ x = target)))
 }
 
 // 型引数が、呼び出すたびに大きくなり続けているか。どの型でも成り立つことは、作る前に一度調べてある。
@@ -103,15 +93,15 @@ fn instancesFrom(whole: typing.Program, grown: Seq[uniform.Spot], i: ℕ, out: S
     if i ∉ indices(wanted) then Functions(out, checks, kept, wanted, [], [])
     else if isWanted(wanted, wanted[i], i) then instancesFrom(whole, grown, i + 1, out, checks, kept, wanted)
     else
-        let k: ℕ ≔ implementationOf(whole, wanted[i].target)
-        if k ∉ indices(whole.routines) then instancesFrom(whole, grown, i + 1, out, checks, kept, wanted)
-        else if isUnending(wanted[i]) then instancesFrom(whole, grown, i + 1, out, checks, kept, wanted)
-        else
-            let r: typing.Routine ≔ generic.routineWith(whole.routines[k], wanted[i].args)
-            if 0 ∉ indices(r.body) then instancesFrom(whole, grown, i + 1, out, checks, kept, wanted)
+        if let d: typing.Routine ≔ implementationOf(whole, wanted[i].target) then
+            if isUnending(wanted[i]) then instancesFrom(whole, grown, i + 1, out, checks, kept, wanted)
             else
-                let Functions(one, _, _, more, _, _) ≔ function(whole, r, r.body[0], wanted[i].args, [], ∅)?
-                instancesFrom(whole, grown, i + 1, out ++ one, checks, kept, wanted ++ unified(grown, more))
+                let r: typing.Routine ≔ generic.routineWith(d, wanted[i].args)
+                if 0 ∉ indices(r.body) then instancesFrom(whole, grown, i + 1, out, checks, kept, wanted)
+                else
+                    let Functions(one, _, _, more, _, _) ≔ function(whole, r, r.body[0], wanted[i].args, [], ∅)?
+                    instancesFrom(whole, grown, i + 1, out ++ one, checks, kept, wanted ++ unified(grown, more))
+        else instancesFrom(whole, grown, i + 1, out, checks, kept, wanted)
 }
 
 // args は、型引数を置き換えた関数ならその型。samples は、反例を探すときの入力。
@@ -119,11 +109,12 @@ fn function(whole: typing.Program, r: typing.Routine, body: typed.Expr, args: Se
 {
     let public: Seq[names.Place] ≔ publicOf(whole.linked.pairs, r.about.at)
     let own: names.Place ≔ if 0 ∈ indices(public) then public[0] else r.about.at
-    let k: ℕ ≔ routineAt(whole.linked.routines, own)
-    let clauses: Seq[typed.Clause] ≔ if k ∉ indices(whole.routines) then []
-        else if 0 ∈ indices(args) then clausesOf(generic.routineWith(whole.routines[k], args)) else whole.routines[k].clauses
+    let clauses: Seq[typed.Clause] ≔ if let d: typing.Routine ≔ routineAt(whole, own) then (if 0 ∈ indices(args) then clausesOf(generic.routineWith(d, args)) else d.clauses)
+        else []
     // 型引数のある関数の trace は、型引数を決める前に一度調べる。
-    let traces: Seq[typed.Clause] ≔ if k ∈ indices(whole.routines) ∧ 0 ∉ indices(args) then whole.routines[k].traces else []
+    let traces: Seq[typed.Clause] ≔ if 0 ∈ indices(args) then []
+        else if let d: typing.Routine ≔ routineAt(whole, own) then d.traces
+        else []
     let c: Context ≔ nowhere(whole, r.about)
     let effects: Seq[names.Term] ≔ r.about.signature.effects
     let Opened(inputs, p00) ≔ inputsFrom(c, r.about.signature.values, samples, 0, reserved(begin(), r.about.signature.values), receivers(effects))?
@@ -204,15 +195,13 @@ fn isAnswer(x: Step): Bool
 
 // 条件を破るように解いた入力を、順に確かめる。
 fn solved(whole: typing.Program, r: typing.Routine, body: typed.Expr, first: Step, all: Seq[Seq[Sample]]): Step
-{
+≔ seqs.firstOf([i | i ∈ indices(all)], i ↦
     // 何も決めない候補と、前と同じ候補は、調べ直しても答えが変わらない。
-    fold (found: Step ≔ first) (i ∈ indices(all)) {
-        if seqs.all(all[i], x ↦ x = Any) ∨ seqs.position(all, x ↦ x = all[i]) < i then found
-        else
-            let x: Step ≔ withSamples(whole, r, body, all[i])
-            if isAnswer(x) then ret x else found
-    }
-}
+    if i ∉ indices(all) ∨ seqs.all(all[i], x ↦ x = Any) ∨ seqs.any([all[k] | k ∈ indices(all) ∧ k < i], x ↦ x = all[i]) then none
+    else
+        let x: Step ≔ withSamples(whole, r, body, all[i])
+        if isAnswer(x) then x else none
+) or first
 
 fn withSamples(whole: typing.Program, r: typing.Routine, body: typed.Expr, samples: Seq[Sample]): Step
 {
@@ -285,6 +274,7 @@ fn pointOf(f: facts.Facts, v: ℕ): ℤ
 }
 
 // 大きさが far 以下の値があるまで倍にし、low より大きい範囲を半分ずつ狭める。
+// 限りのない値では終わらないので、10 の 18 乗を超えたら、例に使う値を 0 にする。例は後で確かめ直す。
 fn nearest(f: facts.Facts, v: ℕ, up: Bool, far: ℕ, low: ℕ): ℤ
 {
     if far > 1000000000000000000 then 0
@@ -305,6 +295,7 @@ fn shortened(xs: Seq[Sample], n: ℕ): Seq[Sample]
 ≔ [xs[i] | i ∈ indices(xs) ∧ i < n]
 
 // 型の値のうち小さいもの。作り方を知らない型は空になる。
+// 直和型は自分自身を含み得るので、depth が 3 を超えたら作らない。
 fn choicesOf(c: Context, t: names.Term, depth: ℕ): Seq[Sample]
 {
     let ty: names.Term ≔ shapeOf(c, t)
@@ -474,7 +465,7 @@ fn acceptsFrom(c: Context, types: Seq[names.Term], xs: Seq[Got], out: code.Value
         else
             // 束縛の番号は、実体から数える。
             let Typed(t, q) ≔ settle(c, types[i], c.routine.inputs, [], p)?
-            let One(y, r) ≔ testOf(c, xs[i], t, [names.Word("")], withSteps(q, []))?
+            let One(y, r) ≔ testOf(c, xs[i], t, [names.Untyped], withSteps(q, []))?
             let One(both, s) ≔ alsoTested(out, q, y.term, r, isRelated(t))?
             (both.term, s)
     }
@@ -786,19 +777,14 @@ fn namedAll(all: Seq[pairing.Shared], module: Text, xs: Seq[names.Term]): Seq[na
 
 fn sharedName(all: Seq[pairing.Shared], module: Text, n: ℕ, t: names.Term): names.Term
 {
-    let _: ℕ ≔ fold (n: ℕ ≔ n) (i ∈ indices(all)) {
-        if all[i].module ≠ module then n
-        else if n = 0 then ret names.Named(names.TypeName, module, all[i].name)
-        else n − 1
-    }
-    t
+    let own: Seq[pairing.Shared] ≔ seqs.keep(all, x ↦ x.module = module)
+    if n ∈ indices(own) then names.Named(names.TypeName, module, own[n].name) else t
 }
 
 // 選ぶ前の宣言
 fn openedAt(xs: Seq[pairing.Routine], d: pairing.Declared): pairing.Declared
 {
-    let i: ℕ ≔ seqs.position(xs, x ↦ x.about.at = d.at)
-    if i ∈ indices(xs) then xs[i].about else d
+    if let i: ℕ ≔ seqs.position(xs, x ↦ x.about.at = d.at) then xs[i].about else d
 }
 
 fn boundaryFrom(all: pairing.Linked, xs: Seq[pairing.Routine], out: Seq[Boundary]): Seq[Boundary]
@@ -808,11 +794,11 @@ fn boundaryFrom(all: pairing.Linked, xs: Seq[pairing.Routine], out: Seq[Boundary
         let operates: Bool ≔ xs[i].way = pairing.OperationWay
         if ¬operates ∧ (xs[i].proves ∨ xs[i].way ≠ pairing.Declaration ∨ xs[i].within.file.role ≠ parser.Platform) then out
         else
-          let values: Seq[names.Term] ≔ dependable(all.definitions, d.signature.values, [names.Word("") | k ∈ indices(d.signature.effects)])
+          let values: Seq[names.Term] ≔ dependable(all.definitions, d.signature.values, [names.Untyped | k ∈ indices(d.signature.effects)])
           out ++ [Boundary {
             operates ≔ operates, module ≔ d.module, name ≔ d.name, at ≔ d.at
             entities ≔ (if operates then [receiverType(all, d)] else []) ++ d.signature.effects, values ≔ values
-            returns ≔ dependableOne(all.definitions, returnsOf(d), [names.Word("") | k ∈ indices(d.signature.effects)] ++ values), optional ≔ isOptional(d), outer ≔ namedAll(all.shared, d.module, openedAt(all.opened, d).signature.values)
+            returns ≔ dependableOne(all.definitions, returnsOf(d), [names.Untyped | k ∈ indices(d.signature.effects)] ++ values), optional ≔ isOptional(d), outer ≔ namedAll(all.shared, d.module, openedAt(all.opened, d).signature.values)
             gives ≔ namedIn(all.shared, d.module, returnsOf(openedAt(all.opened, d)))
         }]
     }
@@ -872,10 +858,10 @@ fn birthsOf(r: typing.Routine, out: Seq[Birth]): Seq[Birth]
 {
     fold (out: Seq[Birth] ≔ out) (k ∈ indices(r.needs)) {
         let x: typing.Access ≔ r.needs[k]
-        if x.operation ≠ "" then out
-        else out ++ [Birth {
-            module ≔ r.about.module, name ≔ r.about.name, ty ≔ x.bears, at ≔ names.Place { file ≔ r.about.at.file, at ≔ x.at }
-        }]
+        match x.want {
+            typing.Bears(ty) ↦ out ++ [Birth { module ≔ r.about.module, name ≔ r.about.name, ty ≔ ty, at ≔ names.Place { file ≔ r.about.at.file, at ≔ x.at } }]
+            _ ↦ out
+        }
     }
 }
 
@@ -884,16 +870,16 @@ fn outsideFrom(xs: Seq[typing.Routine], out: Seq[Outside]): Seq[Outside]
 
 fn outsideOf(r: typing.Routine, out: Seq[Outside]): Seq[Outside]
 {
+    fn withOutside(out: Seq[Outside], k: ℕ, name: Text, at: source.Pos): Seq[Outside]
+    ≔ out ++ [Outside { module ≔ r.about.module, name ≔ r.about.name, receiver ≔ k, operation ≔ name, at ≔ names.Place { file ≔ r.about.at.file, at ≔ at } }]
     fold (out: Seq[Outside] ≔ out) (k ∈ indices(r.needs)) {
         let x: typing.Access ≔ r.needs[k]
-        if x.operation = "" then out
-        else out ++ [Outside {
-            module ≔ r.about.module, name ≔ r.about.name, receiver ≔ x.receiver
-            operation ≔ if 0 ∈ indices(x.joint) then x.operation ++ "(" ++ fold (out: Text ≔ "") (i ∈ indices(x.joint)) {
-                let y: Text ≔ x.joint[i]
-                if out = "" then y else out ++ "," ++ y
-            } ++ ")" else x.operation
-            at ≔ names.Place { file ≔ r.about.at.file, at ≔ x.at }
-        }]
+        match x.want {
+            typing.Runs(i, name) ↦ withOutside(out, i, name, x.at)
+            typing.Starts(i, all) ↦
+                let list: Text ≔ fold (some: Text ≔ "") (j ∈ indices(all)) { if j = 0 then all[j] else some ++ "," ++ all[j] }
+                withOutside(out, i, "tx(" ++ list ++ ")", x.at)
+            _ ↦ out
+        }
     }
 }

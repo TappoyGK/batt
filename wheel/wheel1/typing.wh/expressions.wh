@@ -30,18 +30,18 @@ fn given(c: Context, x: tree.Tree, l: Locals, st: State, want: names.Term, omit:
 // 関数の型へ渡す名前は、その型の入力で候補を選ぶ。
 fn chosen(outer: Context, x: tree.Tree, l: Locals, st: State, want: names.Term, omit: Bool): Step
 {
-    let own: names.Term ≔ unaliased(outer, outer.awaits, 0)
-    let c: Context ≔ awaiting(outer, word(""))
+    let own: names.Term ≔ unaliased(outer, outer.awaits)
+    let c: Context ≔ awaiting(outer, names.Untyped)
     match x {
         tree.Call(f, args) ↦ call(outer, place(c, x), f, args, l, st, [want], omit)
         tree.EffectCall(f, effects, args) ↦ performed(c, place(c, x), f, effects, args, l, st, [want], omit)
         tree.Record(head, fields) ↦ recordOf(outer, place(c, x), head, fields, l, st, [want])
         // 関数の要素は、受け取る型から入力の型が分かる。
         tree.List(_, xs) ↦
-            let item: names.Term ≔ itemOf(want, "Seq") or word("")
+            let item: names.Term ≔ itemOf(want, "Seq") or names.Untyped
             if ¬isNode(known(st, item), "fn") then infer(c, x, l, st, omit)
             else
-                let Many(ys, more) ≔ alike(awaiting(c, itemOf(own, "Seq") or word("")), xs, l, st, item, [])?
+                let Many(ys, more) ≔ alike(awaiting(c, itemOf(own, "Seq") or names.Untyped), xs, l, st, item, [])?
                 simple(place(c, x), typed.SequenceOf, want, ys, more)
         tree.Binary(op, a, b) ↦
             if op.spelling ≠ "++" ∨ ¬hasFunction([known(st, want)]) then passedOn(c, x, l, st, want, omit)
@@ -51,7 +51,7 @@ fn chosen(outer: Context, x: tree.Tree, l: Locals, st: State, want: names.Term, 
                 operate(c, place(c, x), op, y, z, st2)
         tree.Chosen(whole, condition) ↦
             if ¬hasFunction([known(st, want)]) then infer(c, x, l, st, omit)
-            else comprehension(awaiting(c, itemOf(own, "Seq") or (if isMap(own) then typeAt(shape.partsOf(own), 1) else word(""))), place(c, x), whole, condition, l, st, [want])
+            else comprehension(awaiting(c, itemOf(own, "Seq") or (if isMap(own) then typeAt(shape.partsOf(own), 1) else names.Untyped)), place(c, x), whole, condition, l, st, [want])
         // 書いた列か写像から選ぶ関数も、受け取る型から入力の型が分かる。
         tree.Index(a, b) ↦
             if ¬isNode(known(st, want), "fn") ∨ ¬isNode(own, "fn") then passedOn(c, x, l, st, want, omit)
@@ -78,7 +78,7 @@ fn chosen(outer: Context, x: tree.Tree, l: Locals, st: State, want: names.Term, 
             if 0 ∉ indices(parts) ∨ 1 ∉ indices(parts) then infer(c, x, l, st, omit)
             else if ¬isNode(known(st, parts[1]), "fn") then infer(c, x, l, st, omit)
             else
-                let Many(ys, more) ≔ pairs(awaiting(c, if isMap(own) then typeAt(shape.partsOf(own), 1) else word("")), xs, l, st, parts[0], parts[1], [])?
+                let Many(ys, more) ≔ pairs(awaiting(c, if isMap(own) then typeAt(shape.partsOf(own), 1) else names.Untyped), xs, l, st, parts[0], parts[1], [])?
                 simple(place(c, x), typed.MapOf, names.Node("⇀", [parts[0], parts[1]]), ys, waiting(more, parts[0], Comparable, place(c, x)))
         _ ↦ passedOn(c, x, l, st, want, omit)
     }
@@ -89,7 +89,7 @@ fn awaiting(c: Context, t: names.Term): Context
 ≔ c with { awaits ≔ t }
 
 fn typeAt(xs: Seq[names.Term], i: ℕ): names.Term
-≔ if i ∈ indices(xs) then xs[i] else word("")
+≔ if i ∈ indices(xs) then xs[i] else names.Untyped
 
 fn sameCount(xs: Seq[tree.Tree], ys: Seq[names.Term]): Bool
 ≔ indices(xs) = indices(ys)
@@ -166,10 +166,10 @@ fn functionNamed(c: Context, at: source.Pos, module: Text, name: Text, want: Seq
 {
     if 0 ∉ indices(want) ∨ 1 ∉ indices(want) then wrong(c, names.TypeMismatch, name, at)
     else
-        let Chosen(d, st1) ≔ selectFrom(c, at, module, name, false, names.Node("inputs", [want[0], want[1]]), st, [])?
+        let Chosen(d, st1) ≔ selectFrom(c, at, module, name, false, names.Node("inputs", [want[0], want[1]]), st)?
         let n: ℕ ≔ count(d.signature.generics)
         let vars: Seq[names.Term] ≔ solve.variables(st1.solved, n)
-        let returned: names.Term ≔ if 0 ∈ indices(d.signature.returned) then d.signature.returned[0] else word("")
+        let returned: names.Term ≔ if 0 ∈ indices(d.signature.returned) then d.signature.returned[0] else names.Untyped
         let Shape(r) ≔ shapeOf(c, Locals { env ≔ scope.empty(), shapes ≔ allOf(d.inputs) }, present(returned), at)?
         let ty: names.Term ≔ names.Node("fn", shape.partsOf(solve.instantiate(d.inputs, vars)) ++ [solve.instantiate(r, vars)])
         let Next(st2) ≔ limitsFree(c, unknowns(st1, n, at), d.signature, vars, at)?
@@ -199,9 +199,9 @@ fn lambda(c: Context, at: source.Pos, xs: Seq[tree.Tree], y: tree.Tree, l: Local
         if 0 ∈ indices(shape.partsOf(parts[0])) ∨ ¬sameLength(xs, types) then wrong(c, names.TypeMismatch, "", at)
         else if solve.isOpen(parts[1]) then wrong(c, names.NeedType, "", at)
         else
-            let own: Seq[names.Term] ≔ shape.partsOf(unaliased(c, c.awaits, 0))
+            let own: Seq[names.Term] ≔ shape.partsOf(unaliased(c, c.awaits))
             let gives: Seq[names.Term] ≔ if 2 ∈ indices(own) then shape.partsOf(own[2]) else []
-            let outer: Locals ≔ Locals { env ≔ l.env, shapes ≔ [if isEffect(c, l.shapes[i]) then word("") else l.shapes[i] | i ∈ indices(l.shapes)] }
+            let outer: Locals ≔ Locals { env ≔ l.env, shapes ≔ [if isEffect(c, l.shapes[i]) then names.Untyped else l.shapes[i] | i ∈ indices(l.shapes)] }
             let inner: Context ≔ c with { returned ≔ [parts[2]], optional ≔ true, clause ≔ "", judged ≔ if c.clause = "post" then c.returned else c.judged, judging ≔ if c.clause ≠ "" ∧ 0 ∈ indices(c.returned) then c.clause else c.judging, awaits ≔ present(typeAt(gives, 0)) }
             let One(z, more) ≔ body(inner, y, introduceNames(outer, xs, types, shape.partsOf(typeAt(own, 1))), st, parts[2], true)?
             let Needed(needs) ≔ needsIn(inner, [settled(more.solved, z)], [])?
@@ -210,7 +210,7 @@ fn lambda(c: Context, at: source.Pos, xs: Seq[tree.Tree], y: tree.Tree, l: Local
 
 // 関数を持つ値の変数には、宣言した型も残す。形だけでは、不在や作用の上限が分からない。
 fn declaredFunction(ty: names.Term, own: names.Term): Seq[names.Term]
-≔ if own ≠ word("") ∧ hasFunction([ty]) then [own] else []
+≔ if own ≠ names.Untyped ∧ hasFunction([ty]) then [own] else []
 
 fn hasFunction(xs: Seq[names.Term]): Bool
 ≔ seqs.any(xs, x ↦ isNode(x, "fn") ∨ hasFunction(shape.partsOf(x)))
@@ -315,14 +315,16 @@ fn endsAbsent(xs: Seq[typed.Expr]): Bool
 fn grouped(c: Context, xs: Seq[Access], owner: ℕ, session: ℕ, at: source.Pos, joint: Seq[Text], out: Seq[Access]): Step
 {
     let (joint: Seq[Text], out: Seq[Access]) ≔ fold (joint: Seq[Text] ≔ joint, out: Seq[Access] ≔ out) (i ∈ indices(xs)) {
-        if isNode(xs[i].bears, "variable") then ret wrong(c, names.Effects, "tx", xs[i].at)
-        else if xs[i].operation = "" then (joint, withNeed(out, xs[i]))
-        else if xs[i].receiver ≠ session ∨ 0 ∈ indices(xs[i].joint) then ret wrong(c, names.Effects, xs[i].operation, xs[i].at)
-        else (joint ++ [xs[i].operation], out)
+        match xs[i].want {
+            // 決まっていない上限は、この取引の操作だけに収まるとは言えない。
+            Follows(_, _, _) ↦ ret wrong(c, names.Effects, "tx", xs[i].at)
+            Starts(_, _) ↦ ret wrong(c, names.Effects, "tx", xs[i].at)
+            Bears(_) ↦ (joint, withNeed(out, xs[i]))
+            Runs(k, name) ↦ if k = session then (joint ++ [name], out) else ret wrong(c, names.Effects, name, xs[i].at)
+        }
     }
     if 0 ∉ indices(joint) then wrong(c, names.Effects, "tx", at)
-        else Needed(withNeed(out, Access { receiver ≔ owner, operation ≔ "tx", bears ≔ word(""), joint ≔ joint, at ≔ at }))
-    // 決まっていない上限は、この取引の操作だけに収まるとは言えない。
+    else Needed(withNeed(out, Access { want ≔ Starts(owner, joint), at ≔ at }))
 }
 
 // fresh T。呼び出しと同じく、契約と証明の中には書けない。
@@ -687,7 +689,7 @@ fn conversions(c: Context, x: typed.Expr, ty: names.Term, arms: Seq[tree.Tree], 
 // 詰め替えの右辺。返すものを fail で渡す出口にする。
 fn conversion(c: Context, y: tree.Tree, l: Locals, st: State): Step
 {
-    leaving(c, tree.Exit(place(c, y), tree.Fail, y), l, st, word(""), false)
+    leaving(c, tree.Exit(place(c, y), tree.Fail, y), l, st, names.Untyped, false)
 }
 
 fn withAbsence(c: Context, x: typed.Expr, out: Conversions): Conversions

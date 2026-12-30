@@ -76,7 +76,7 @@ impl fn rebuilt(x: code.Value, parts: Seq[code.Value]): code.Value {
     }
 }
 
-impl fn joined(): names.Term ≔ names.Count(999999999)
+impl fn joined(): names.Term ≔ names.Word("joined")
 
 impl fn applied(): names.Place {
     names.Place { file ≔ "", at ≔ source.start() }
@@ -134,13 +134,7 @@ fn sideUses(x: code.Side, id: ℕ): Bool
 }
 
 fn anyStep(xs: Seq[code.Step], from: ℕ, id: ℕ): Bool
-{
-    fold (found: Bool ≔ false) (i ∈ indices(xs)) {
-        if i < from then found
-        else if stepUses(xs[i], id) then ret true
-        else found
-    }
-}
+≔ ∃i ∈ indices(xs). i ≥ from ∧ stepUses(xs[i], id)
 
 fn anyBlock(xs: Seq[code.Block], id: ℕ): Bool
 ≔ seqs.any(xs, x ↦ laterUses(x, 0, id))
@@ -315,10 +309,7 @@ fn valuesOf(x: code.Step): Seq[code.Value]
 
 fn replacingIn(xs: Seq[code.Value], id: ℕ): code.Value or none
 {
-    let _: ℕ ≔ fold (passed: ℕ ≔ 0) (i ∈ indices(xs)) {
-        if let x: code.Value ≔ replacingAt(xs[i], id) then ret x else passed + 1
-    }
-    none
+    seqs.firstOf(xs, x ↦ replacingAt(x, id))
 }
 
 fn replacingAt(x: code.Value, id: ℕ): code.Value or none

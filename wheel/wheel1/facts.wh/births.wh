@@ -10,25 +10,21 @@ record Birth {
 
 fn areBornApart(f: Facts, a: ℕ, b: ℕ): Bool
 {
-    let x: Birth ≔ birthOf(f, a, linksOf(f, a).used)
-    let y: Birth ≔ birthOf(f, b, linksOf(f, b).used)
-    if x.id > 0 ∧ y.id > 0 then x.id ≠ y.id
-    else if x.id > 0 then isOlder(f, b, x.since, 4)
-    else if y.id > 0 then isOlder(f, a, y.since, 4)
+    if let x: Birth ≔ birthOf(f, linksOf(f, a).used) then
+        if let y: Birth ≔ birthOf(f, linksOf(f, b).used) then x.id ≠ y.id else isOlder(f, b, x.since, 4)
+    else if let y: Birth ≔ birthOf(f, linksOf(f, b).used) then isOlder(f, a, y.since, 4)
     else false
 }
 
-// 関数の中の、どの時期に生まれたか。分からなければ番号は 0。
-fn birthOf(f: Facts, root: ℕ, used: Seq[ℕ]): Birth
-{
-    fold (found: Birth ≔ Birth { id ≔ 0, since ≔ 0 }) (k ∈ indices(used)) {
-        if used[k] ∉ indices(f.made) then ret Birth { id ≔ 0, since ≔ 0 }
-        else match f.made[used[k]].how {
-            BornIn(id, since) ↦ if id > 0 ∧ isKnownTrue(f, f.made[used[k]].value) then ret Birth { id ≔ id, since ≔ since } else found
-            _ ↦ found
-        }
+// 関数の中の、どの時期に生まれたか。BornIn の番号 0 は、時期が分からないことを表す。
+fn birthOf(f: Facts, used: Seq[ℕ]): Birth or none
+≔ seqs.firstOf(used, k ↦
+    if k ∉ indices(f.made) then none
+    else match f.made[k].how {
+        BornIn(id, since) ↦ if id > 0 ∧ isKnownTrue(f, f.made[k].value) then Birth { id ≔ id, since ≔ since } else none
+        _ ↦ none
     }
-}
+)
 
 fn isKnownTrue(f: Facts, v: ℕ): Bool
 {
@@ -37,6 +33,7 @@ fn isKnownTrue(f: Facts, v: ℕ): Bool
 }
 
 // 番号が since より前の値か、そのような値だけから取り出した値。その時期より前からある。
+// 値を取り出す関係は輪になり得るので、たどるのは depth 段まで。足りなければ、分からないとする。
 fn isOlder(f: Facts, v: ℕ, since: ℕ, depth: ℕ): Bool
 {
     if hasEarlier(f, find(f, v), since) then true
@@ -45,13 +42,7 @@ fn isOlder(f: Facts, v: ℕ, since: ℕ, depth: ℕ): Bool
 }
 
 fn hasEarlier(f: Facts, root: ℕ, since: ℕ): Bool
-{
-    fold (found: Bool ≔ false) (i ∈ indices(f.roots)) {
-        if i ≥ since then ret false
-        else if f.roots[i] = root then ret true
-        else found
-    }
-}
+≔ ∃i ∈ indices(f.roots). i < since ∧ f.roots[i] = root
 
 fn isTakenFrom(f: Facts, root: ℕ, since: ℕ, depth: ℕ): Bool
 {
@@ -109,7 +100,7 @@ fn isBirth(f: Facts, x: Made, id: ℕ): Bool
     }
 }
 
-// 同じ作り方の値で、違うと分かっている部品があるか
+// 同じ作り方の値で、違うと分かっている部品があるか。等しい値の組を通ると輪になり得るので、depth 段まで比べる。
 fn haveOtherParts(f: Facts, a: ℕ, b: ℕ, depth: ℕ): Bool
 ≔ depth > 0 ∧ anyMade(f, a, x ↦ isBuilt(x.how) ∧ anyMade(f, b, y ↦ y.how = x.how ∧ haveOther(f, x.args, y.args, depth − 1)))
 
@@ -122,18 +113,16 @@ fn isBuilt(how: How): Bool
     }
 }
 
-fn haveOther(f: Facts, xs: Seq[ℕ], ys: Seq[ℕ], depth: ℕ): Bool
+// 代表の値 a と b が、違うと分かっているか
+fn areOther(f: Facts, a: ℕ, b: ℕ, depth: ℕ): Bool
 {
-    fold (found: Bool ≔ false) (i ∈ indices(xs)) {
-        if i ∉ indices(ys) then ret false
-        else
-            let a: ℕ ≔ find(f, xs[i])
-            let b: ℕ ≔ find(f, ys[i])
-            let x: Class ≔ classOf(f, a)
-            let y: Class ≔ classOf(f, b)
-            if (a ≠ b ∧ x.constant ≠ Unknown ∧ y.constant ≠ Unknown) ∨ areOtherCases(f, a, b) ∨ haveOtherParts(f, a, b, depth) then ret true else found
-    }
+    let x: Class ≔ classOf(f, a)
+    let y: Class ≔ classOf(f, b)
+    (a ≠ b ∧ x.constant ≠ Unknown ∧ y.constant ≠ Unknown) ∨ areOtherCases(f, a, b) ∨ haveOtherParts(f, a, b, depth)
 }
+
+fn haveOther(f: Facts, xs: Seq[ℕ], ys: Seq[ℕ], depth: ℕ): Bool
+≔ ∃i ∈ indices(xs). i ∈ indices(ys) ∧ areOther(f, find(f, xs[i]), find(f, ys[i]), depth)
 
 // 直和の別のケースとして作った二つの値
 fn areOtherCases(f: Facts, a: ℕ, b: ℕ): Bool

@@ -8,8 +8,7 @@ use table
 
 fn timesOf(xs: Seq[Part], v: ℕ): ℚ
 {
-    let i: ℕ ≔ seqs.position(xs, x ↦ x.value = v)
-    if i ∈ indices(xs) then xs[i].times else 0.0
+    if let i: ℕ ≔ seqs.position(xs, x ↦ x.value = v) then xs[i].times else 0.0
 }
 
 fn hasPart(xs: Seq[Part], v: ℕ): Bool

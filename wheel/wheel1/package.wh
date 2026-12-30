@@ -3,6 +3,7 @@ use names
 use parser
 use seqs
 use source
+use spelling
 use tree
 
 fn wrong(reason: names.Reason, what: Text, at: names.Place): Opened
@@ -39,29 +40,13 @@ impl fn open(files: Seq[File], roots: Seq[Text]): Opened {
 
 // パス
 
-// path の i 以降が word とちょうど一致するか。
-fn restIs(path: Text, i: ℕ, word: Text): Bool
-{
-    let passed: ℕ ≔ fold (passed: ℕ ≔ 0) (k ∈ indices(word)) {
-        if i + k ∉ indices(path) then ret false
-        else if path[i + k] ≠ word[k] then ret false
-        else passed + 1
-    }
-    i + passed ∉ indices(path)
-}
-
-fn ends(path: Text, word: Text): Bool
-{
-    ∃i ∈ indices(path). restIs(path, i, word)
-}
-
 fn roleOf(path: Text): parser.Role
 {
-    if ends(path, ".spec.wh") then parser.Header
-    else if ends(path, ".entry.wh") then parser.Entry
-    else if ends(path, ".platform.wh") then parser.Platform
-    else if ends(path, ".effect.wh") then parser.EffectFile
-    else if ends(path, ".tx.wh") then parser.TxFile
+    if spelling.ends(path, ".spec.wh") then parser.Header
+    else if spelling.ends(path, ".entry.wh") then parser.Entry
+    else if spelling.ends(path, ".platform.wh") then parser.Platform
+    else if spelling.ends(path, ".effect.wh") then parser.EffectFile
+    else if spelling.ends(path, ".tx.wh") then parser.TxFile
     else parser.Implementation
 }
 
@@ -70,7 +55,7 @@ fn stem(path: Text, out: Text): Text
 {
     fold (out: Text ≔ out) (i ∈ indices(path)) {
         if path[i] = "/"[0] then ret out
-        else if restIs(path, i, ".wh") then ret out
+        else if spelling.restIs(path, i, ".wh") then ret out
         else if i + 3 ∈ indices(path) ∧ path[i] = "."[0] ∧ path[i + 1] = "w"[0] ∧ path[i + 2] = "h"[0] ∧ path[i + 3] = "/"[0]
             then ret out
         else out ++ [path[i]]
@@ -154,8 +139,7 @@ fn imports(files: Seq[File], path: Text, role: parser.Role, uses: Seq[parser.Imp
 
 fn targetIn(aliases: Seq[Alias], name: Text): Text or none
 {
-    let i: ℕ ≔ seqs.position(aliases, x ↦ x.name = name)
-    if i ∈ indices(aliases) then aliases[i].target else none
+    if let i: ℕ ≔ seqs.position(aliases, x ↦ x.name = name) then aliases[i].target else none
 }
 
 impl fn aliasOf(f: Loaded, name: Text): Text or none {
@@ -196,7 +180,7 @@ fn reaches(files: Seq[Loaded], f: Loaded): Bool
 fn effects(path: Text, given: Seq[Alias], out: Seq[Alias]): Opened
 {
     let out: Seq[Alias] ≔ fold (out: Seq[Alias] ≔ out) (i ∈ indices(given)) {
-        if ¬(ends(given[i].target, ".effect.wh") ∨ ends(given[i].target, ".tx.wh")) then out
+        if ¬(spelling.ends(given[i].target, ".effect.wh") ∨ spelling.ends(given[i].target, ".tx.wh")) then out
         else if let _: Text ≔ targetIn(out, given[i].name) then
             ret wrong(names.Duplicate, given[i].name, place(path, source.start()))
         else out ++ [given[i]]
@@ -326,18 +310,15 @@ impl fn hasOperation(p: Package, module: Text, receiver: Text, name: Text): Bool
 // 名前を探す
 
 impl fn search(p: Package, f: Loaded, space: names.Space, module: Text, name: Text, own: Bool): Hit {
-    searchFrom(p.symbols, f, space, module, name, own ∧ f.role = parser.Implementation, Absent)
+    searchFrom(p.symbols, f, space, module, name, own ∧ f.role = parser.Implementation)
 }
 
-fn searchFrom(all: Seq[Symbol], f: Loaded, space: names.Space, module: Text, name: Text, hidden: Bool, last: Hit): Hit
+fn searchFrom(all: Seq[Symbol], f: Loaded, space: names.Space, module: Text, name: Text, hidden: Bool): Hit
 {
-    fold (last: Hit ≔ last) (i ∈ indices(all)) {
-        let x: Symbol ≔ all[i]
-        let found: Bool ≔ x.name = name ∧ x.space = space ∧ x.module = module ∧ (x.public ∨ hidden)
-        if ¬found then last
-        else if x.platform ∈ {"", f.platform} ∨ f.role = parser.Platform then ret Visible
-        else Elsewhere
-    }
+    let same: Seq[Symbol] ≔ seqs.keep(all, x ↦ x.name = name ∧ x.space = space ∧ x.module = module ∧ (x.public ∨ hidden))
+    if seqs.any(same, x ↦ x.platform ∈ {"", f.platform} ∨ f.role = parser.Platform) then Visible
+    else if 0 ∈ indices(same) then Elsewhere
+    else Absent
 }
 
 impl fn declares(p: Package, space: names.Space, module: Text, name: Text): Bool {
