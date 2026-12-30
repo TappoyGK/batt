@@ -36,10 +36,10 @@ fn chosen(outer: Context, x: tree.Tree, l: Locals, st: State, want: names.Term, 
         tree.Call(f, args) ↦ call(outer, place(c, x), f, args, l, st, [want], omit)
         tree.EffectCall(f, effects, args) ↦ performed(c, place(c, x), f, effects, args, l, st, [want], omit)
         tree.Record(head, fields) ↦ recordOf(outer, place(c, x), head, fields, l, st, [want])
-        // 関数の要素は、受け取る型から入力の型が分かる。
+        // 要素にある関数は、受け取る型から入力の型が分かる。
         tree.List(_, xs) ↦
             let item: names.Term ≔ itemOf(want, "Seq") or names.Untyped
-            if ¬isNode(known(st, item), "fn") then infer(c, x, l, st, omit)
+            if ¬hasFunction([known(st, item)]) then infer(c, x, l, st, omit)
             else
                 let Many(ys, more) ≔ alike(awaiting(c, itemOf(own, "Seq") or names.Untyped), xs, l, st, item, [])?
                 simple(place(c, x), typed.SequenceOf, want, ys, more)
@@ -69,14 +69,14 @@ fn chosen(outer: Context, x: tree.Tree, l: Locals, st: State, want: names.Term, 
             }
         tree.Tuple(xs) ↦
             let types: Seq[names.Term] ≔ if isNode(want, "tuple") then shape.partsOf(want) else []
-            if ¬sameCount(xs, types) ∨ ¬seqs.any(types, t ↦ isNode(known(st, t), "fn")) then infer(c, x, l, st, omit)
+            if ¬sameCount(xs, types) ∨ ¬hasFunction([known(st, want)]) then infer(c, x, l, st, omit)
             else
                 let Many(ys, more) ≔ eachOf(c, xs, types, if isNode(own, "tuple") then shape.partsOf(own) else [], l, st, [])?
                 simple(place(c, x), typed.TupleOf, want, ys, more)
         tree.Map(xs) ↦
             let parts: Seq[names.Term] ≔ if isMap(want) then shape.partsOf(want) else []
             if 0 ∉ indices(parts) ∨ 1 ∉ indices(parts) then infer(c, x, l, st, omit)
-            else if ¬isNode(known(st, parts[1]), "fn") then infer(c, x, l, st, omit)
+            else if ¬hasFunction([known(st, parts[1])]) then infer(c, x, l, st, omit)
             else
                 let Many(ys, more) ≔ pairs(awaiting(c, if isMap(own) then typeAt(shape.partsOf(own), 1) else names.Untyped), xs, l, st, parts[0], parts[1], [])?
                 simple(place(c, x), typed.MapOf, names.Node("⇀", [parts[0], parts[1]]), ys, waiting(more, parts[0], Comparable, place(c, x)))
@@ -123,7 +123,7 @@ fn isWhole(t: names.Term): Bool
 ≔ t ≠ names.Untyped ∧ seqs.all(shape.partsOf(t), x ↦ isWhole(x))
 
 // ケースでない関数の名前なら、その宣言元の名前
-// 関数の名前か、枝の末尾に匿名関数か関数の名前がある if と match
+// 関数の名前、匿名関数と、それを枝の末尾、要素、書いた値に持つ式
 fn choosesFunction(c: Context, x: tree.Tree, l: Locals): Bool
 {
     match x {
@@ -137,6 +137,9 @@ fn choosesFunction(c: Context, x: tree.Tree, l: Locals): Bool
         tree.Tuple(xs) ↦ seqs.any(xs, y ↦ choosesFunction(c, y, l))
         tree.Map(xs) ↦ seqs.any(xs, y ↦ choosesFunction(c, y, l))
         tree.Pair(_, y) ↦ choosesFunction(c, y, l)
+        tree.Chosen(tree.Set(_), _) ↦ false
+        tree.Chosen(whole, _) ↦ choosesFunction(c, whole, l)
+        tree.Binary(op, a, b) ↦ op.spelling = "++" ∧ (choosesFunction(c, a, l) ∨ choosesFunction(c, b, l))
         tree.Call(f, args) ↦ isCaseName(c, f, l) ∧ seqs.any(args, y ↦ choosesFunction(c, y, l))
         _ ↦ if let _: names.Term ≔ functionIn(c, x, l) then true else false
     }
@@ -533,10 +536,11 @@ fn itemOf(t: names.Term, kind: Text): names.Term or none
     }
 }
 
+// 型の形では → も ⇀ にそろえるが、宣言した型には残っている。
 fn isMap(t: names.Term): Bool
 {
     match t {
-        names.Node(tag, xs) ↦ tag = "⇀" ∧ 1 ∈ indices(xs)
+        names.Node(tag, xs) ↦ tag ∈ {"⇀", "→"} ∧ 1 ∈ indices(xs)
         _ ↦ false
     }
 }

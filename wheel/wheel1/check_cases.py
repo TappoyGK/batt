@@ -828,6 +828,11 @@ PAIRS = {
     pre i ∈ indices(xs)
 ≔ p with { at[xs[i]] ≔ 3 }
 """),
+    "一次式の鍵": ("at[2 × i + 1]", "at[2 × i]", KEYS + """fn f(p: P, xs: Seq[ℕ], i: ℕ): P
+    pre p.keys = { 2 × k + 1 | k ∈ indices(xs) }
+    pre i ∈ indices(xs)
+≔ p with { at[2 × i + 1] ≔ 3 }
+"""),
     "呼び出しで作った鍵": ("at[g(xs[i])]", "at[xs[i]]", KEYS + """fn f(xs: Seq[ℕ], g: fn(x: ℕ): ℕ): P
 {
     let keys: Set[ℕ] ≔ { g(xs[i]) | i ∈ indices(xs) }

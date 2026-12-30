@@ -13,7 +13,7 @@ python3 -B wheel/wheel1/check_features.py tmp/wheel/wheel --write    # 表を書
 - 表の後には、処理系が未対応と答える理由のうち、例が触れていないものを並べる。推論で示せないだけのものと、通常は出ないものを含む。
 
 <!-- ここから check_features.py が書く -->
-規則 139 件のうち、通らない例がある未完成の規則は 0 件。残る 139 件は置いた例が通るだけで、完成とは限らない。例は 493 個のうち 493 個が通る。
+規則 140 件のうち、通らない例がある未完成の規則は 0 件。残る 140 件は置いた例が通るだけで、完成とは限らない。例は 497 個のうち 497 個が通る。
 
 | 仕様 | 規則 | 状態 | 通る例 | 足りないもの |
 | --- | --- | --- | --- | --- |
@@ -146,6 +146,7 @@ python3 -B wheel/wheel1/check_features.py tmp/wheel/wheel --write    # 表を書
 | [03§2](../design/spec/03-declarations.md) | 契約に書いた匿名関数の中の failed と defined | 例は通る | 3/3 |  |
 | [02§3](../design/spec/02-expressions.md) | 選んだ関数の呼び出し | 例は通る | 2/2 |  |
 | [05§3](../design/spec/05-types.md) | 値の中に入れた関数 | 例は通る | 13/13 |  |
+| [05§3](../design/spec/05-types.md) | その場で作った関数の集まりを、返す、渡す、項目に入れる | 例は通る | 4/4 |  |
 | [03§2](../design/spec/03-declarations.md) | 別の契約の型で受け取る関数の値 | 例は通る | 5/5 |  |
 | [08§4](../design/spec/08-contracts.md) | 関数の値の呼び出しに付ける by | 例は通る | 5/5 |  |
 | [08§1](../design/spec/08-contracts.md) | 異常終了の既定と may fail | 例は通る | 11/11 |  |

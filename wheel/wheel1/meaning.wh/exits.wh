@@ -24,14 +24,15 @@ fn resultOf(c: Context, x: typed.Expr, whole: Bool, reach: Reach, p: Path): Step
     if whole then exitOf(c, x, reach, p)
     else if 0 ∉ indices(c.awaited) ∨ isChoosing(x) then reached(c, x, reach, p)
     else
-        let d: Context ≔ calm(c)
+        let d: Context ≔ hoping(calm(c), c.awaited[0])
         let One(y, q) ≔ reached(d, x, reach, p)?
         let Next(r) ≔ receive(d, y, c.awaited[0], "let", x.at, [], q)?
         One(y, r)
 }
 
+// 値を受け取る場所の型を忘れた文脈。選ぶ条件や、調べる値を計算するとき。
 fn calm(c: Context): Context
-≔ c with { awaited ≔ [], mended ≔ false }
+≔ c with { awaited ≔ [], hoped ≔ names.Untyped, mended ≔ false }
 
 fn isChoosing(x: typed.Expr): Bool
 {
@@ -46,12 +47,16 @@ fn isChoosing(x: typed.Expr): Bool
     }
 }
 
-// 列か写像の型なら、要素か値の型
+// 関数か、関数を持つ集まりを、選ぶか作る式か。関数を作る所で、受け取る型の契約を調べる。
+fn isAwaiting(c: Context, x: typed.Expr): Bool
+≔ ¬c.plain ∧ isChoosing(x) ∧ hasArrow(x.ty)
+
+// 列、集合、写像の型なら、要素か値の型
 fn heldIn(c: Context, t: names.Term): names.Term
 {
     if let u: names.Term ≔ aliasOf(c, t) then heldIn(c, u)
     else if let u: names.Term ≔ baseOf(c, t) then heldIn(c, u)
-    else if let u: names.Term ≔ itemOf(t) then u
+    else if let u: names.Term ≔ itemOf(t) or elementOf(t) then u
     else
         let parts: Seq[names.Term] ≔ shape.partsOf(t)
         if isMap(t) ∧ 1 ∈ indices(parts) then parts[1] else t
@@ -64,7 +69,7 @@ fn hoping(c: Context, t: names.Term): Context
 // 型 t の値として受け取る。env は、t の中で使う外側の値。選んだ関数は、選ぶ条件が分かっている枝の中で調べる。
 fn receivedAs(c: Context, x: typed.Expr, t: names.Term, env: Seq[Got], kind: Text, reach: Reach, p: Path): Step
 {
-    if ¬c.plain ∧ isChoosing(x) ∧ hasArrow(x.ty) then
+    if isAwaiting(c, x) then
         let Typed(u, q) ≔ settle(c, t, env, [], p)?
         let f: names.Term ≔ functionType(c, u) or u
         let One(y, r) ≔ reached(c with { awaited ≔ [f] }, x, reach, q)?
@@ -76,6 +81,15 @@ fn receivedAs(c: Context, x: typed.Expr, t: names.Term, env: Seq[Got], kind: Tex
         let Typed(u, q) ≔ settle(c, t, env, [], q0)?
         let Next(r) ≔ receive(c, y, u, kind, x.at, [], q)?
         One(y, r)
+}
+
+// 項目の値を、項目の型 t で受け取る。ほかの項目で決まる条件は、すべての項目がそろってから調べる。
+// 関数の値は、作る所で受け取る。鍵の集合がほかの項目で決まる写像でも、写像の値の型は先に分かる。
+fn receivedHere(c: Context, x: typed.Expr, t: names.Term, p: Path): Step
+{
+    let item: names.Term ≔ heldIn(c, t)
+    if ¬isAwaiting(c, x) ∨ depends(if isMap(t) then item else t) ∨ ¬isPromised(c, item, p) then eval(hoping(c, t), x, p)
+    else receivedAs(c, x, if isMap(t) then names.Node("⇀", [keyType(shapeOf(c, t)), item]) else t, [], "field", Pure, p)
 }
 
 // 正常に終わる出口を作る。given がなければ値もない。
@@ -269,7 +283,7 @@ fn isGone(y: Asked, p: Path): Bool
 fn orElse(c: Context, x: typed.Expr, whole: Bool, reach: Reach, p: Path): Step
     pre 1 ∈ indices(x.parts)
 {
-    let Called(y, q) ≔ exitOf(calm(c), part(x, 0), reach, p)?
+    let Called(y, q) ≔ exitOf(hoping(calm(c), c.hoped), part(x, 0), reach, p)?
     let start: Path ≔ enter(q, facts.Always(true))
     // 条件の中では、値があるかどうかが分かっていれば、使う方だけを計算する。
     if c.plain ∧ isThereIn(y, q) then (if whole then Called(present(y), q) else takenAs(c, present(y), x.at, q))

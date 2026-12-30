@@ -495,7 +495,7 @@ fn tail(given: Context, x: typed.Expr, at: source.Pos, p: Path): Step
             let Next(r) ≔ handed(c, y, at, q)?
             done(r, code.Return(y.exit.id))
         typed.Choose ↦
-            let Took(asked, _, q) ≔ valueOf(c, part(x, 0), p)?
+            let Took(asked, _, q) ≔ valueOf(unhoped(c), part(x, 0), p)?
             let d: Got ≔ foreseen(q, asked)
             let not: facts.Formula ≔ facts.negation(d.formula)
             let Next(start) ≔ followAll(c, d.formula, q, chosen(assume(withSteps(q, []), d.formula), d.formula))?
@@ -515,13 +515,17 @@ fn tail(given: Context, x: typed.Expr, at: source.Pos, p: Path): Step
             let Next(r) ≔ handed(c, y, at, q)?
             done(r, code.Return(y.exit.id))
         typed.MatchOf(patterns) ↦
-            let Took(y, _, q) ≔ valueOf(c, part(x, 0), p)?
+            let Took(y, _, q) ≔ valueOf(unhoped(c), part(x, 0), p)?
             let One(z, r) ≔ stored(c, y, q)?
             let Blocks(blocks, s) ≔ arms(c, z, patterns, x, r, [])?
             matched(c, z, patterns, blocks, x.at, resumed(r, s))
         _ ↦ give(c, x, tree.Tail, at, p)
     }
 }
+
+// 選ぶ条件や調べる値は、末尾の式を受け取る型では受け取らない。
+fn unhoped(c: Context): Context
+≔ c with { hoped ≔ names.Untyped }
 
 fn wordOf(way: tree.Way): Text
 {
@@ -530,8 +534,12 @@ fn wordOf(way: tree.Way): Text
 
 fn give(c: Context, x: typed.Expr, way: tree.Way, at: source.Pos, p: Path): Step
 {
-    let Took(y, _, q) ≔ valueOf(c, x, p)?
-    gave(c, y, way, at, q)
+    if isAwaiting(c, x) then
+        let One(y, q) ≔ receivedAs(c, x, c.routine.returns, [], wordOf(way), Receiving, p)?
+        gave(c, y, way, at, q)
+    else
+        let Took(y, _, q) ≔ valueOf(c, x, p)?
+        gave(c, y, way, at, q)
 }
 
 // 受け取った値を渡して、関数を終える。
@@ -589,12 +597,12 @@ fn chooseValue(c: Context, x: typed.Expr, pattern: typed.Pattern, p: Path): Step
 {
     let subject: typed.Expr ≔ part(x, 0)
     if ¬subject.absent then
-        let Took(y, _, q) ≔ valueOf(c, subject, p)?
+        let Took(y, _, q) ≔ valueOf(unhoped(c), subject, p)?
         let One(z, r) ≔ stored(c, y, q)?
         let Opened(more, s) ≔ opened(c, z, pattern, x.at, r)?
         block(withLocals(c, more), part(x, 1), s)
     else
-        let Called(y, q) ≔ exitOf(c, subject, Receiving, p)?
+        let Called(y, q) ≔ exitOf(unhoped(c), subject, Receiving, p)?
         let Opened(more, r) ≔ openedThere(c, x, y, pattern, withSteps(q, []))?
         let Done(yes, s) ≔ block(withLocals(c, more), part(x, 1), r)?
         let Done(other, t) ≔ block(c, part(x, 2), absentAfter(y, resumed(q, s)))?

@@ -98,6 +98,19 @@ fn ofForm(f: Facts, x: Linear): Valued
     else derived(f, x)
 }
 
+impl fn solved(f: Facts, y: ℕ, part: ℕ, g: Facts, x: ℕ): Valued or none {
+    let form: Linear ≔ formIn(f, y)?
+    let own: Part ≔ seqs.first(form.parts, z ↦ z.value = part)?
+    let rest: Linear ≔ form with { parts ≔ seqs.keep(form.parts, z ↦ z.value ≠ part) }
+    let answer: Linear ≔ if own.times = 0.0 then ret none else scaled(less(formOf(g, x), rest), 1.0 ÷ own.times)
+    if seqs.any(rest.parts, z ↦ z.value ≥ g.count) ∨ (own.whole ∧ ¬isWhole(answer)) then none
+    else ofForm(g, answer)
+}
+
+// 部分がどれも整数で、係数と定数も整数の式か。値は必ず整数になる。
+fn isWhole(x: Linear): Bool
+≔ areWhole(x.parts) ∧ x.plus ∈ ratio.Exact ∧ seqs.all(x.parts, z ↦ z.times ∈ ratio.Exact)
+
 impl fn integer(n: ℤ): Constant {
     Number(n ÷ 1)
 }

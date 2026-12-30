@@ -717,22 +717,35 @@ fn proveSome(c: Context, x: ℕ, d: Described, p: Path): Step
     if yes ∨ d.kind ≠ "Set" then Proven(yes, r) else proveMatched(c, x, d, r)
 }
 
-// 範囲の任意の要素 k から作った値と x を見比べ、k の所にある値が範囲に属し、そこから x を作れるか。
+// 範囲の任意の要素 k から作った値 y と x を見比べ、k の所にある値が範囲に属し、そこから x を作れるか。
 // 大小だけで範囲に入ると分かる添字は、範囲に属する値として並んでいない。
 fn proveMatched(c: Context, x: ℕ, d: Described, p: Path): Step
 {
-    fn go(ks: Seq[ℕ], p: Path): Step
+    fn proveFrom(ks: Seq[ℕ], p: Path): Step
     {
         if 0 ∉ indices(ks) then Proven(false, p)
         else
             let Proven(yes, q) ≔ proveIn(atDepth(c, c.depth + 1), ks[0], d.range, p)?
             let Proven(also, r) ≔ (if yes then proveWith(c, x, d, [ks[0]], q) else Proven(false, q))?
-            if also then Proven(true, r) else go(seqs.tail(ks), r)
+            if also then Proven(true, r) else proveFrom(seqs.tail(ks), r)
     }
     let k: facts.Valued ≔ facts.any(p.known)
     let Next(some) ≔ enters(atDepth(c, c.depth + 1), k.value, d.range, knowing(p, k.facts))?
     let One(y, q) ≔ applied(c, d, 0, k.value, some)?
-    go(placesOf(q.known, y.value, k.value, p.known, x, 0), p)
+    // y が k + 1 や xs[k] × 2 のような式なら、x から部分を求めてから見比べる。
+    fn proveBySolving(parts: Seq[ℕ], p: Path): Step
+    {
+        if 0 ∉ indices(parts) then Proven(false, p)
+        else if let z: facts.Valued ≔ facts.solved(q.known, y.value, parts[0], p.known, x) then
+            let Proven(yes, r) ≔ proveFrom(placesOf(q.known, parts[0], k.value, z.facts, z.value, 0), knowing(p, z.facts))?
+            if yes then Proven(true, r) else proveBySolving(seqs.tail(parts), r)
+        else proveBySolving(seqs.tail(parts), p)
+    }
+    let Proven(yes, r) ≔ proveFrom(placesOf(q.known, y.value, k.value, p.known, x, 0), p)?
+    if yes then Proven(true, r)
+    else if let form: facts.Linear ≔ facts.formIn(q.known, y.value) then
+        proveBySolving([form.parts[i].value | i ∈ indices(form.parts) ∧ form.parts[i].value ≥ p.known.count], r)
+    else Proven(false, r)
 }
 
 // f で値 y を作る式の k の所に、g の値 x では何があるか。作り方は輪になり得るので、4 段で止める。

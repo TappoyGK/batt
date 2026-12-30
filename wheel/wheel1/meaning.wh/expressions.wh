@@ -164,7 +164,7 @@ fn builtInValue(c: Context, x: typed.Expr, name: Text, p: Path): Step
 
 fn constructed(c: Context, x: typed.Expr, module: Text, ty: Text, name: Text, p: Path): Step
 {
-    let types: Seq[names.Term] ≔ payload(c, x.ty, module, ty, name)
+    let types: Seq[names.Term] ≔ payload(c, wantedAs(c, x.ty), module, ty, name)
     // 型引数に渡した関数型の契約は、受け取る場所の型にしかない。そこで受け取るまで残しておく。
     let Many(xs, q) ≔ (if seqs.any(shape.argumentsOf(x.ty), t ↦ hasArrow(t)) then keptFrom(c, x.parts, types, p, []) else received(c, x.parts, types, "argument", p, []))?
     let r: Path ≔ tied(xs, q)
@@ -197,7 +197,7 @@ fn belongsTo(c: Context, x: typed.Expr, w: Text, t: names.Term, p: Path): Step
 
 fn sequenceWritten(c: Context, x: typed.Expr, p: Path): Step
 {
-    let Many(xs, q) ≔ evals(c, x.parts, p, [])?
+    let Many(xs, q) ≔ evals(hoping(c, heldIn(c, c.hoped)), x.parts, p, [])?
     let v: facts.Valued ≔ facts.build(q.known, facts.ListOf, valuesOf(xs))
     let n: facts.Valued ≔ facts.constant(v.facts, facts.integer(count(x.parts)))
     One(plainGot(x.ty, v.value, code.Items(x.ty, codesOf(xs))), knowing(q, withLength(n.facts, v.value, n.value)))
@@ -308,20 +308,29 @@ fn caseOpened(c: Context, x: Got, how: facts.How, types: Seq[names.Term], p: Pat
 
 fn tupleWritten(c: Context, x: typed.Expr, p: Path): Step
 {
-    let Many(xs, q) ≔ evals(c, x.parts, p, [])?
+    let types: Seq[names.Term] ≔ if isNode(c.hoped, "tuple") then shape.partsOf(c.hoped) else []
+    fn go(i: ℕ, p: Path, out: Seq[Got]): Step
+    {
+        if i ∉ indices(x.parts) then Many(out, p)
+        else
+            let One(y, q) ≔ eval(hoping(c, if i ∈ indices(types) then types[i] else names.Untyped), x.parts[i], p)?
+            go(i + 1, q, out ++ [y])
+    }
+    let Many(xs, q) ≔ go(0, p, [])?
     let r: Path ≔ tied(xs, q)
     made(r, facts.build(r.known, facts.RecordOf("", "tuple"), valuesOf(xs)), x.ty, code.Fields(x.ty, codesOf(xs)))
 }
 
 fn setWritten(c: Context, x: typed.Expr, p: Path): Step
 {
-    let Many(xs, q) ≔ evals(c, x.parts, p, [])?
+    let Many(xs, q) ≔ evals(hoping(c, heldIn(c, c.hoped)), x.parts, p, [])?
     made(q, facts.build(q.known, facts.SetOf, valuesOf(xs)), x.ty, code.Group(x.ty, codesOf(xs)))
 }
 
 fn mapWritten(c: Context, x: typed.Expr, p: Path): Step
 {
-    let Many(xs, q) ≔ evals(c, x.parts, p, [])?
+    // 鍵に関数は置けないので、値の型だけを届ける。形の違う型は使われない。
+    let Many(xs, q) ≔ evals(hoping(c, heldIn(c, c.hoped)), x.parts, p, [])?
     pairsOf(c, x, xs, q)
 }
 

@@ -121,13 +121,17 @@ fn recordOf(c: Context, x: typed.Expr, written: Seq[Text], p: Path): Step
     else recordMade(c, x, written, xs, ordered(fields, written, xs, []), q)
 }
 
+// 値を作る式の型 ty。型引数に渡した関数型の契約は、受け取る場所の型にしかないので、形が同じならそちらを使う。
+fn wantedAs(c: Context, ty: names.Term): names.Term
+≔ if c.hoped ≠ names.Untyped ∧ names.same(shapeOf(c, c.hoped), ty) then c.hoped else ty
+
 // 書いた順の項目の値
 fn fieldsMade(c: Context, x: typed.Expr, written: Seq[Text], i: ℕ, p: Path, out: Seq[Got]): Step
     pre indices(written) = indices(x.parts)
 {
     if i ∉ indices(written) then Many(out, p)
     else
-        let One(y, q) ≔ eval(hoping(c, fieldType(c, x.ty, written[i])), x.parts[i], p)?
+        let One(y, q) ≔ receivedHere(c, x.parts[i], fieldType(c, wantedAs(c, x.ty), written[i]), p)?
         fieldsMade(c, x, written, i + 1, q, out ++ [y])
 }
 

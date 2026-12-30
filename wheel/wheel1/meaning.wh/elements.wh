@@ -31,21 +31,32 @@ fn filtered(c: Context, x: typed.Expr, kind: Text, p: Path): Step
         gather(c, kind, s, [item], x.ty, q)
 }
 
+// 集まりの要素を作る式。写像なら、鍵の後の値だけを型 t として受け取る。
+fn itemsReceived(c: Context, exprs: Seq[typed.Expr], t: names.Term, p: Path, out: Seq[Got]): Step
+{
+    if 0 ∉ indices(exprs) then Many(out, p)
+    else if 1 ∈ indices(exprs) then
+        let One(y, q) ≔ eval(c, exprs[0], p)?
+        itemsReceived(c, seqs.tail(exprs), t, q, out ++ [y])
+    else
+        let One(y, q) ≔ receivedAs(c, exprs[0], t, [], "argument", Pure, p)?
+        Many(out ++ [y], q)
+}
+
 // 範囲の要素を一つ取って式を調べ、全要素について計算する命令を作る。
 fn gather(given: Context, kind: Text, s: Got, exprs: Seq[typed.Expr], ty: names.Term, p: Path): Step
 {
-    let c: Context ≔ calm(given)
+    // ⋃ や ∑ の項は、結果と同じ型の値
+    let c: Context ≔ hoping(calm(given), if kind ∈ {"Seq", "Set", "→"} then heldIn(given, given.hoped) else given.hoped)
     let item: names.Term ≔ itemType(s.ty)
     let a: Path ≔ numbered(enter(p, facts.Always(true)))
     let v: facts.Valued ≔ facts.any(a.known)
     let one: code.Slot ≔ code.Slot { id ≔ a.numbers, ty ≔ item }
     let Next(b) ≔ enters(c, v.value, s.value, knowing(a, v.facts) with { slots ≔ a.slots ++ [one] })?
     let x: Got ≔ plainGot(item, v.value, code.Variable(a.numbers)) with { limits ≔ drawnFrom(s.value, item) }
-    let Many(ys, inner1) ≔ evals(withLocals(c, [x]), exprs, b, [])?
     // 要素に関数を持つなら、要素を作るところで受け取る。
-    let last: ℕ ≔ if 1 ∈ indices(ys) then 1 else 0
-    let Next(inner) ≔ (if 0 ∉ indices(given.awaited) ∨ last ∉ indices(ys) ∨ last ∉ indices(exprs) then Next(inner1)
-        else receive(withLocals(c, [x]), ys[last], heldIn(c, given.awaited[0]), "argument", exprs[last].at, [], inner1))?
+    let Many(ys, inner) ≔ (if 0 ∈ indices(given.awaited) then itemsReceived(withLocals(c, [x]), exprs, heldIn(c, given.awaited[0]), b, [])
+        else evals(withLocals(c, [x]), exprs, b, []))?
     let natural: Bool ≔ kind ∈ {"∑", "∏"} ∧ 0 ∈ indices(ys) ∧ (isNatural(inner, ys[0].value) ∨ (kind = "∑" ∧ isNeverNegative(inner.known, ys[0].value)))
     let q: Path ≔ numbered(left(p, inner))
     let made: Described ≔ Described { value ≔ 0, kind ≔ kind, range ≔ s.value, item ≔ item, exprs ≔ exprs, inner ≔ c, loose ≔ false, shifts ≔ [] }

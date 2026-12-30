@@ -239,6 +239,10 @@ fn makingsOf(f: Facts, v: ℕ): Seq[Made]
 // ほかの値の一次式として持つ値なら、その式
 fn formIn(f: Facts, v: ℕ): Linear or none
 
+// f の値 y の一次式が g の値 x と等しいとして、y の部分 part を求めた値を g に作る。
+// y のほかの部分が g にないときと、整数の part が整数にならないときは、値がない。
+fn solved(f: Facts, y: ℕ, part: ℕ, g: Facts, x: ℕ): Valued or none
+
 // この値そのものの作り方。同じと分かったほかの値のものは含めない。
 fn ownPartsOf(f: Facts, v: ℕ, how: How): Seq[ℕ] or none
     post isFilled(how, result)
