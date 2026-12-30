@@ -568,6 +568,124 @@ LOOSE = {
     '負になり得る枝を集める': "fn f(xs: Seq[ℤ]): Set[ℕ] ≔ ⋃(i ∈ indices(xs)) (if xs[i] < 3 then {xs[i]} else ∅)\n",
 }
 
+# 型引数を決める関数と、レコード。
+CALLS = """record R {
+    n: ℕ
+    m: ℤ
+}
+record W {
+    r: R
+    xs: Seq[ℕ]
+}
+fn fl[A, B](xs: Seq[A], f: fn(x: A): Seq[B]): Seq[B]
+{
+    fn go(i: ℕ, o: Seq[B]): Seq[B]
+    ≔ if i ∉ indices(xs) then o else go(i + 1, o ++ f(xs[i]))
+    go(0, [])
+}
+fn mp[A, B](xs: Seq[A], f: fn(x: A): B): Seq[B]
+≔ [f(xs[i]) | i ∈ indices(xs)]
+fn rd[A, B](xs: Seq[A], s: B, f: fn(o: B, x: A): B): B
+{
+    fn go(i: ℕ, o: B): B
+    ≔ if i ∉ indices(xs) then o else go(i + 1, f(o, xs[i]))
+    go(0, s)
+}
+fn at(n: ℕ): ℕ ≔ n + 1
+"""
+
+# 式の木を写す関数。部分の数は種類で決まる。
+COPIES = """type Kind ≔ Leaf(ℕ) | One | Two | Mat(Seq[ℕ]) | Rec(Seq[Text])
+fn formed(k: Kind, xs: Seq[Expr]): Bool
+    post result = (match k {
+        One ↦ 0 ∈ indices(xs)
+        Two ↦ 0 ∈ indices(xs) ∧ 1 ∈ indices(xs)
+        Mat(ps) ↦ 0 ∈ indices(xs) ∧ (∀i ∈ indices(ps). i + 1 ∈ indices(xs))
+        Rec(ns) ↦ indices(ns) = indices(xs)
+        _ ↦ true
+    })
+≔ match k {
+    One ↦ 0 ∈ indices(xs)
+    Two ↦ 0 ∈ indices(xs) ∧ 1 ∈ indices(xs)
+    Mat(ps) ↦ 0 ∈ indices(xs) ∧ (∀i ∈ indices(ps). i + 1 ∈ indices(xs))
+    Rec(ns) ↦ indices(ns) = indices(xs)
+    _ ↦ true
+}
+proof ends(k: Kind, xs: Seq[Expr])
+    post formed(k, xs)↓
+{ auto }
+record Expr {
+    kind: Kind
+    parts: {xs ∈ Seq[Expr] | formed(kind, xs)}
+    more: Seq[Expr]
+}
+fn mp[A, B](xs: Seq[A], f: fn(x: A): B): Seq[B]
+    post indices(result) = indices(xs)
+≔ [f(xs[i]) | i ∈ indices(xs)]
+"""
+
+HELD["つないだ列の列"] = CALLS + """fn f(ws: Seq[W]): Seq[ℕ]
+{
+    let a: Seq[ℕ] ≔ fl(ws, w ↦ [w.r.n]) ++ fl(ws, w ↦ [w.r.n])
+    a
+}
+"""
+HELD["枝の中で読んだ項目"] = CALLS + """fn f(ws: Seq[W]): Seq[ℕ]
+{
+    let a: Seq[ℕ] ≔ if 0 ∈ indices(ws) then [ws[0].r.n] else []
+    a
+}
+"""
+HELD["枝で選んだ内包を集める"] = CALLS + """fn f(ws: Seq[W], n: ℕ): Set[ℕ] ≔ ⋃(k ∈ indices(ws)) (if ws[k].r.m = n then { ws[k].xs[j] | j ∈ indices(ws[k].xs) } else ∅)
+"""
+HELD["if let で選んだ列"] = CALLS + """fn g(n: ℕ): ℕ or none ≔ if n > 3 then n else none
+fn f(xs: Seq[ℕ], z: ℕ): Seq[ℕ]
+{
+    let a: Seq[ℕ] ≔ if let i: ℕ ≔ g(z) then [xs[k] | k ∈ indices(xs) ∧ k = i] else []
+    a
+}
+"""
+HELD["添字の列を渡す"] = CALLS + """fn f(xs: Seq[ℕ]): ℕ ≔ rd([i | i ∈ indices(xs)], 0, (o, i) ↦ o + at(i))
+"""
+HELD["つないだ列を渡す"] = CALLS + """fn f(xs: Seq[ℕ], ys: Seq[ℕ]): ℕ ≔ rd(xs ++ ys, 0, (o, i) ↦ o + at(i))
+"""
+HELD["組にした列と数"] = CALLS + """fn f(xs: Seq[ℕ]): ℕ
+{
+    let (a: Seq[ℕ], b: ℕ) ≔ rd(xs, ([], 0), (r, t) ↦
+        let (o: Seq[ℕ], d: ℕ) ≔ r
+        (o ++ [d], d + 1))
+    b
+}
+"""
+HELD["集合の列"] = CALLS + """fn u(n: ℕ): Set[ℕ] ≔ {n}
+fn f(xs: Seq[ℕ]): Seq[Set[ℕ]]
+{
+    let a: Seq[Set[ℕ]] ≔ mp(xs, x ↦ u(x))
+    a
+}
+"""
+HELD["枝で選んだ数の列"] = CALLS + """fn f(xs: Seq[ℕ], n: ℕ): Seq[ℕ] ≔ mp(xs, i ↦ if i ≥ n then i + 1 else i)
+"""
+HELD["項目の最大"] = CALLS + """fn f(ws: Seq[W]): ℕ ≔ rd(ws, 0, (o, w) ↦ if w.r.n > o then w.r.n else o)
+"""
+HELD["部分を写す"] = COPIES + """fn f(x: Expr): Expr ≔ x with { parts ≔ mp(x.parts, y ↦ f(y)) }
+"""
+HELD["種類を変えて写す"] = COPIES + """fn k(x: Expr): Kind
+    post formed(result, x.parts)
+≔ match x.kind {
+    Leaf(n) ↦ Leaf(n + 1)
+    Mat(ps) ↦ Mat(ps)
+    _ ↦ x.kind
+}
+fn f(x: Expr): Expr ≔ x with { kind ≔ k(x), parts ≔ mp(x.parts, y ↦ y) }
+"""
+LOOSE["負になり得る写し"] = CALLS + "fn f(xs: Seq[ℕ]): Seq[ℕ] ≔ mp(xs, x ↦ x − 1)\n"
+LOOSE["一部だけ負の写し"] = CALLS + "fn f(ws: Seq[W]): Seq[ℕ] ≔ fl(ws, w ↦ [w.r.n, w.r.m])\n"
+LOOSE["部分を減らす写し"] = COPIES + "fn f(x: Expr): Expr ≔ x with { parts ≔ [x.parts[i] | i ∈ indices(x.parts) ∧ i > 0] }\n"
+
+# 検査を残さず受理するもの。型引数を広げると、正しいプログラムを断ることになる。
+HELD["引数のない関数の値"] = "fn f(g: fn(): ℕ): ℕ ≔ g() + 1\n"
+
 
 def left(spec, body, kind="contract "):
     """残った検査の数。拒否されたら、その理由"""

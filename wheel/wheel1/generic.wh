@@ -99,16 +99,20 @@ fn clausesWith(xs: Seq[typed.Clause], args: Seq[names.Term]): Seq[typed.Clause]
 ≔ seqs.map(xs, x ↦ x with { condition ≔ exprWith(x.condition, args) })
 
 fn exprsWith(xs: Seq[typed.Expr], args: Seq[names.Term]): Seq[typed.Expr]
+    post indices(result) = indices(xs)
 ≔ seqs.map(xs, x ↦ exprWith(x, args))
 
 fn exprWith(x: typed.Expr, args: Seq[names.Term]): typed.Expr
+    post indices(result.parts) = indices(x.parts)
 {
-    x with { kind ≔ kindWith(x.kind, args), ty ≔ solve.instantiate(x.ty, args), parts ≔ exprsWith(x.parts, args), evidence ≔ exprsWith(x.evidence, args) }
+    x with { kind ≔ kindWith(x, args), ty ≔ solve.instantiate(x.ty, args), parts ≔ exprsWith(x.parts, args), evidence ≔ seqs.map(x.evidence, y ↦ exprWith(y, args)) }
 }
 
-fn kindWith(x: typed.Kind, args: Seq[names.Term]): typed.Kind
+// 型引数を決めた後の式の種類。部分の数は変わらない。
+fn kindWith(x: typed.Expr, args: Seq[names.Term]): typed.Kind
+    post typed.isFormed(result, x.parts)
 {
-    match x {
+    match x.kind {
         typed.Belongs(w, t) ↦ typed.Belongs(w, solve.instantiate(t, args))
         typed.Lambda(needs) ↦ typed.Lambda(typesWith(needs, args))
         typed.Backs(types) ↦ typed.Backs(typesWith(types, args))
@@ -122,7 +126,7 @@ fn kindWith(x: typed.Kind, args: Seq[names.Term]): typed.Kind
         typed.Repeats(w) ↦ typed.Repeats(w with { types ≔ typesWith(w.types, args) })
         typed.Proceeds(w) ↦ typed.Proceeds(w with { types ≔ typesWith(w.types, args) })
         typed.MatchOf(ps) ↦ typed.MatchOf(patternsWith(ps, args))
-        _ ↦ x
+        _ ↦ x.kind
     }
 }
 
@@ -135,4 +139,5 @@ fn patternWith(x: typed.Pattern, args: Seq[names.Term]): typed.Pattern
 }
 
 fn patternsWith(xs: Seq[typed.Pattern], args: Seq[names.Term]): Seq[typed.Pattern]
+    post indices(result) = indices(xs)
 ≔ seqs.map(xs, x ↦ patternWith(x, args))

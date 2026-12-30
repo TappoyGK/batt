@@ -12,7 +12,7 @@ use typing
 // inside は、条件が真のときに範囲の中へ進むこと。
 record Guard {
     index: ℕ
-    row: {x ∈ typed.Expr | x.kind = typed.BuiltIn("indices")}
+    row: typed.Expr                // 位置をたどる列
     rest: Seq[typed.Expr]
     yes: typed.Expr
     no: typed.Expr
@@ -46,6 +46,7 @@ record Looped {
 }
 
 fn bodiesOf(xs: Seq[Looped]): Seq[typed.Expr]
+    post indices(result) = indices(xs)
 ≔ seqs.map(xs, x ↦ x.body)
 
 fn judgementsOf(xs: Seq[Looped]): Seq[Judgement]
@@ -72,11 +73,15 @@ fn within(pairs: Seq[pairing.Pair], x: typed.Expr): Looped
     }
     let bodies: Seq[Looped] ≔ seqs.map(declared, y ↦ looped(pairs, y.routine.about, true, y.clauses ++ y.traces, y.body))
     let parts: Seq[Looped] ≔ seqs.map(x.parts, y ↦ within(pairs, y))
-    let kind: typed.Kind ≔ match x.kind {
-        typed.Declares(ys) ↦ typed.Declares([if i ∈ indices(bodies) then ys[i] with { body ≔ bodies[i].body } else ys[i] | i ∈ indices(ys)])
-        _ ↦ x.kind
-    }
-    Looped { body ≔ x with { kind ≔ kind, parts ≔ bodiesOf(parts) }, judgements ≔ judgementsOf(bodies) ++ judgementsOf(parts) }
+    Looped { body ≔ x with { kind ≔ kindWithin(x, bodies), parts ≔ bodiesOf(parts) }, judgements ≔ judgementsOf(bodies) ++ judgementsOf(parts) }
+}
+
+// 宣言した関数の本体を bodies に置き換えた種類
+fn kindWithin(x: typed.Expr, bodies: Seq[Looped]): typed.Kind
+    post typed.isFormed(result, x.parts)
+≔ match x.kind {
+    typed.Declares(ys) ↦ typed.Declares([if i ∈ indices(bodies) then ys[i] with { body ≔ bodies[i].body } else ys[i] | i ∈ indices(ys)])
+    _ ↦ x.kind
 }
 
 // Unmet は、満たさない条件
@@ -111,7 +116,7 @@ fn repeated(me: Own, clauses: Seq[typed.Clause], body: typed.Expr): Attempt
         let whole: names.Term ≔ wholeOf([shapes[k] | k ∈ indices(shapes) ∧ seqs.any(states, n ↦ n = me.entities + k)])
         let step: typed.Expr ≔ if let x: typed.Expr ≔ turned(me, w, whole, g.yes) then x else ret Unmet("something is left to do after it calls itself")
         let checked: typed.Expr ≔ seqs.reduce(g.rest, step, (out, x) ↦ chosen(body, x, out, g.no, whole))
-        Repeated(body with { parts ≔ [first with { kind ≔ typed.Repeats(w), ty ≔ whole, absent ≔ false, parts ≔ [g.row, checked], evidence ≔ [] }] ++ g.no.parts })
+        Repeated(body with { kind ≔ typed.BodyOf, parts ≔ [first with { kind ≔ typed.Repeats(w), ty ≔ whole, absent ≔ false, parts ≔ [g.row, checked], evidence ≔ [] }] ++ g.no.parts })
 }
 
 // k 番の束縛が値の仮引数なら、その順番
@@ -153,9 +158,9 @@ fn guardOf(condition: typed.Expr, yes: typed.Expr, no: typed.Expr): Guard or non
     let b: typed.Expr ≔ partAt(condition, 1)?
     if op ∈ {"∈", "∉"} then
         let i: ℕ ≔ localOf(a)?
-        if b.kind ≠ typed.BuiltIn("indices") then none
-        else if op = "∈" then Guard { index ≔ i, row ≔ b, rest ≔ [], yes ≔ yes, no ≔ no, inside ≔ true }
-        else Guard { index ≔ i, row ≔ b, rest ≔ [], yes ≔ no, no ≔ yes, inside ≔ false }
+        let row: typed.Expr ≔ (if b.kind = typed.BuiltIn("indices") then partAt(b, 0) else none)?
+        if op = "∈" then Guard { index ≔ i, row ≔ row, rest ≔ [], yes ≔ yes, no ≔ no, inside ≔ true }
+        else Guard { index ≔ i, row ≔ row, rest ≔ [], yes ≔ no, no ≔ yes, inside ≔ false }
     else if op ∉ {"∧", "∨"} then none
     else
         let g: Guard ≔ guardOf(a, yes, no)?
@@ -272,7 +277,8 @@ fn turned(me: Own, w: typed.Walk, whole: names.Term, x: typed.Expr): typed.Expr 
     else if exit.kind ≠ typed.ExitOf(tree.Tail) then (if callsItself(me, [exit]) then none else x)
     else if let y: typed.Expr ≔ onlyPart(exit) then
         let z: typed.Expr ≔ ended(me, w, whole, y)?
-        x with { absent ≔ z.absent, ty ≔ z.ty, parts ≔ lines ++ [exit with { absent ≔ z.absent, ty ≔ z.ty, parts ≔ [z] }] }
+        let last: typed.Expr ≔ exit with { absent ≔ z.absent, ty ≔ z.ty, parts ≔ [z] }
+        x with { absent ≔ z.absent, ty ≔ z.ty, parts ≔ [if i + 1 ∈ indices(x.parts) then x.parts[i] else last | i ∈ indices(x.parts)] }
     else x
 }
 

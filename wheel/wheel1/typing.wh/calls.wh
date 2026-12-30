@@ -237,7 +237,7 @@ fn completed(c: Context, d: pairing.Declared, args: Seq[tree.Tree], l: Locals, w
 {
     let One(y, st) ≔ x?
     let Many(xs, more) ≔ refilled(c, d, args, y.parts, l, expecting(c, st, y, want), [])?
-    One(y with { parts ≔ xs }, more)
+    One(y with { parts ≔ [if i ∈ indices(xs) then xs[i] else y.parts[i] | i ∈ indices(y.parts)] }, more)
 }
 
 // 結果を受け取る型から分かることを加える。合わないことは、受け取る側が報告する。
@@ -477,7 +477,7 @@ fn invoked(c: Context, at: source.Pos, f: typed.Expr, entities: Seq[ℕ], types:
         else if ¬isNode(t, "fn") then
             let targets: Seq[names.Place] ≔ chosenAmong(f)
             // 宣言した関数の中から選ぶ式なら、その宣言の型で一度受け取ってから呼ぶ。
-            if 0 ∉ indices(targets) ∨ 1 ∉ indices(f.parts) then wrong(c, names.NeedType, "", at)
+            if 0 ∉ indices(targets) ∨ f.kind ≠ typed.IndexOf then wrong(c, names.NeedType, "", at)
             else
                 let Written(own, promises) ≔ declaredAs(c, targets, f)?
                 // 列か写像を、関数の宣言した型で受け取る。
@@ -687,6 +687,7 @@ fn allOf(inputs: names.Term): Seq[names.Term]
 }
 
 fn called(c: Context, at: source.Pos, d: pairing.Declared, kind: typed.Kind, xs: Seq[typed.Expr], st: State, omit: Bool): Step
+    pre typed.isFormed(kind, xs)
 {
     let n: ℕ ≔ count(d.signature.generics)
     let vars: Seq[names.Term] ≔ solve.variables(st.solved, n)

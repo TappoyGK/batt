@@ -72,7 +72,7 @@ fn starting(given: Context, lines: Seq[typed.Expr], i: ℕ, x: typed.Expr, w: ty
     else
         let begin: Got ≔ c.locals[w.index]
         let Kinds(kinds, q1) ≔ settledTypes(c, w.types, p)?
-        let One(s0, q2) ≔ eval(c, part(part(x, 0), 0), q1)?
+        let One(s0, q2) ≔ eval(c, part(x, 0), q1)?
         let One(s, q3) ≔ stored(c, s0, q2)?
         let Many(atoms, q4) ≔ atomsOf(c, firsts, 0, q3, [])?
         let n: facts.Valued ≔ length(q4.known, s.value)
@@ -187,7 +187,7 @@ fn folded(given: Context, lines: Seq[typed.Expr], i: ℕ, w: typed.Walk, reach: 
         let last: Path ≔ if r.changes ∨ leavesFrom(c, [x]) ∨ isTied([r.body]) then t
             else
                 let u: Path ≔ likened(c, x, y.value, r.row.value, t)
-                if c.plain ∧ f.full then quiet(t, recounted(c, f, r, part(part(x, 0), 0), y.value, r.row.value, 0, u)) else u
+                if c.plain ∧ f.full then quiet(t, recounted(c, f, r, part(x, 0), y.value, r.row.value, 0, u)) else u
         let Many(ys, s) ≔ statesOf(c, f, y, last)?
         Entered(rebound(given, w.states, ys), s)
 }
@@ -835,6 +835,7 @@ fn shortened(x: typed.Expr, rows: Set[ℕ], n: ℕ, depth: ℕ): typed.Expr
 
 // 二番目からの部分には、束縛が more 個増える。
 fn shortenedParts(x: typed.Expr, rows: Set[ℕ], n: ℕ, depth: ℕ, more: ℕ): typed.Expr
+    post result.kind = x.kind ∧ indices(result.parts) = indices(x.parts)
 ≔ x with { parts ≔ [shortened(x.parts[i], rows, n, if i = 0 then depth else depth + more) | i ∈ indices(x.parts)] }
 
 fn boundsFrom(at: source.Pos, from: ℕ, count: ℕ, index: typed.Expr): Seq[typed.Expr]

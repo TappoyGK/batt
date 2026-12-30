@@ -61,11 +61,9 @@ fn aimIn(p: phrase.Input): Aim or none
     let args: Listed ≔ (if phrase.is(p, 0, "[") then listed(p, 1, "]") else Listed { types ≔ [], next ≔ 0 })?
     if ¬phrase.is(p, args.next, "(") then ended(p, args.next, Aim { args ≔ args.types, effects ≔ [], values ≔ [], signed ≔ false })
     else
-        let first: Listed ≔ (listed(p, args.next + 1, ")") or listed(p, args.next + 1, ";"))?
-        if ¬phrase.is(p, first.next − 1, ";") then ended(p, first.next, Aim { args ≔ args.types, effects ≔ [], values ≔ first.types, signed ≔ true })
-        else
-            let second: Listed ≔ listed(p, first.next, ")")?
-            ended(p, second.next, Aim { args ≔ args.types, effects ≔ first.types, values ≔ second.types, signed ≔ true })
+        let effects: Listed ≔ listed(p, args.next + 1, ";") or Listed { types ≔ [], next ≔ args.next + 1 }
+        let values: Listed ≔ listed(p, effects.next, ")")?
+        ended(p, values.next, Aim { args ≔ args.types, effects ≔ effects.types, values ≔ values.types, signed ≔ true })
 }
 
 fn ended(p: phrase.Input, i: ℕ, x: Aim): Aim or none

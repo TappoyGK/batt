@@ -169,7 +169,7 @@ fn callValue(c: Context, x: typed.Expr, entities: Seq[ℕ], p: Path): Step
     if let s: Promised ≔ promisedFrom(c, k.types, q) then
         let Many(xs, r) ≔ received(c, [x.parts[i] | i ∈ indices(x.parts) ∧ i > 0], s.values, "argument", q, s.ahead ++ receivers(s.effects))?
         // by の証明が示すのは、この位置の関数型の pre
-        let given: typed.Expr ≔ x with { parts ≔ [x.parts[i] | i ∈ indices(x.parts) ∧ i > 0], evidence ≔ [] }
+        let given: typed.Expr ≔ x with { kind ≔ typed.CallOf(walk.applied()), parts ≔ [x.parts[i] | i ∈ indices(x.parts) ∧ i > 0], evidence ≔ [] }
         let contract: Contract ≔ s.contract with { backing ≔ seqs.map(x.evidence, e ↦ Backing { call ≔ given, proves ≔ e }) }
         let callee: Callee ≔ calleeOf(f, s with { contract ≔ contract }, ownersOf(c, entities))
         // 取引の中では、同じ引数でも取引の外とは違う出口になり得る。

@@ -31,7 +31,7 @@ impl fn isFormed(kind: Kind, xs: Seq[Expr]): Bool
     Combine(_, more) ↦ 0 ∈ indices(xs) ∧ 1 ∈ indices(xs) ∧ (more ⇒ 2 ∈ indices(xs))
     Filter(_, more) ↦ 0 ∈ indices(xs) ∧ 1 ∈ indices(xs) ∧ (more ⇒ 2 ∈ indices(xs))
     Build(kind, more) ↦ 0 ∈ indices(xs) ∧ 1 ∈ indices(xs) ∧ (more ∨ kind = "→" ⇒ 2 ∈ indices(xs)) ∧ (more ∧ kind = "→" ⇒ 3 ∈ indices(xs))
-    Repeats(_) ↦ 0 ∈ indices(xs) ∧ 1 ∈ indices(xs) ∧ xs[0].kind = BuiltIn("indices")
+    Repeats(_) ↦ 0 ∈ indices(xs) ∧ 1 ∈ indices(xs)
     Transacts(_, _) ↦ 0 ∈ indices(xs)
     Choose ↦ 0 ∈ indices(xs) ∧ 1 ∈ indices(xs) ∧ 2 ∈ indices(xs)
     ChooseValue(_) ↦ 0 ∈ indices(xs) ∧ 1 ∈ indices(xs) ∧ 2 ∈ indices(xs)

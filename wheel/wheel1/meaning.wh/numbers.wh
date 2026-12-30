@@ -46,7 +46,7 @@ fn keptFrom(c: Context, xs: Seq[typed.Expr], types: Seq[names.Term], p: Path, ou
     {
         if i ∉ indices(xs) ∨ i ∉ indices(types) then Many(out, p)
         else
-            let One(x, q) ≔ (if isPromised(c, types[i], p) then receivedAs(c, xs[i], types[i], out, "argument", Pure, p) else eval(c, xs[i], p))?
+            let One(x, q) ≔ (if isPromised(c, types[i], p) then receivedAs(c, xs[i], types[i], out, "argument", Pure, p) else eval(hoping(c, types[i]), xs[i], p))?
             go(i + 1, q, out ++ [x])
     }
     go(0, p, out)
@@ -108,7 +108,7 @@ fn ordered(fields: Seq[Text], written: Seq[Text], xs: Seq[Got], out: Seq[Got]): 
 fn recordOf(c: Context, x: typed.Expr, written: Seq[Text], p: Path): Step
     pre indices(written) = indices(x.parts)
 {
-    let Many(xs, q) ≔ evals(c, x.parts, p, [])?
+    let Many(xs, q) ≔ fieldsMade(c, x, written, 0, p, [])?
     let fields: Seq[Text] ≔ fieldNames(c.definitions, x.ty, [])
     if anyDepends(c, x.ty, fields) then
         // 項目の値を先に決め、型の中で使う。関数の値は型を受け取ってから作るので、レコードはすべての項目を調べた後に置く。
@@ -119,6 +119,16 @@ fn recordOf(c: Context, x: typed.Expr, written: Seq[Text], p: Path): Step
         let Next(r) ≔ partsReceived(c, x.parts, written, zs, y, knowing(q, v.facts))?
         stored(c, y, r)
     else recordMade(c, x, written, xs, ordered(fields, written, xs, []), q)
+}
+
+// 書いた順の項目の値
+fn fieldsMade(c: Context, x: typed.Expr, written: Seq[Text], i: ℕ, p: Path, out: Seq[Got]): Step
+    pre indices(written) = indices(x.parts)
+{
+    if i ∉ indices(written) then Many(out, p)
+    else
+        let One(y, q) ≔ eval(hoping(c, fieldType(c, x.ty, written[i])), x.parts[i], p)?
+        fieldsMade(c, x, written, i + 1, q, out ++ [y])
 }
 
 fn storedAll(c: Context, xs: Seq[Got], p: Path, out: Seq[Got]): Step
@@ -795,19 +805,21 @@ fn withinName(c: Context, x: typed.Expr, op: Text, among: Text, n: ℕ): typed.E
 
 // from 番以降の束縛を、一つ後の番号で指す式
 fn pushed(x: typed.Expr, from: ℕ): typed.Expr
-{
-    let kind: typed.Kind ≔ match x.kind {
-        typed.LocalValue(i) ↦ typed.LocalValue(next(i, from))
-        typed.Performs(target, xs) ↦ typed.Performs(target, seqs.map(xs, i ↦ next(i, from)))
-        typed.Transacts(i, j) ↦ typed.Transacts(next(i, from), next(j, from))
-        typed.Invokes(xs, limits) ↦ typed.Invokes(seqs.map(xs, i ↦ next(i, from)), seqs.map(limits, t ↦ pushedTerm(t, from)))
-        typed.Written(t) ↦ typed.Written(pushedTerm(t, from))
-        typed.Taken(t, promises) ↦ typed.Taken(pushedTerm(t, from), promises)
-        typed.Belongs(w, t) ↦ typed.Belongs(w, pushedTerm(t, from))
-        typed.TypeRange(t) ↦ typed.TypeRange(pushedTerm(t, from))
-        _ ↦ x.kind
-    }
-    x with { kind ≔ kind, parts ≔ seqs.map(x.parts, y ↦ pushed(y, from)), evidence ≔ seqs.map(x.evidence, y ↦ pushed(y, from)) }
+    post indices(result.parts) = indices(x.parts)
+≔ x with { kind ≔ pushedKind(x, from), parts ≔ seqs.map(x.parts, y ↦ pushed(y, from)), evidence ≔ seqs.map(x.evidence, y ↦ pushed(y, from)) }
+
+fn pushedKind(x: typed.Expr, from: ℕ): typed.Kind
+    post typed.isFormed(result, x.parts)
+≔ match x.kind {
+    typed.LocalValue(i) ↦ typed.LocalValue(next(i, from))
+    typed.Performs(target, xs) ↦ typed.Performs(target, seqs.map(xs, i ↦ next(i, from)))
+    typed.Transacts(i, j) ↦ typed.Transacts(next(i, from), next(j, from))
+    typed.Invokes(xs, limits) ↦ typed.Invokes(seqs.map(xs, i ↦ next(i, from)), seqs.map(limits, t ↦ pushedTerm(t, from)))
+    typed.Written(t) ↦ typed.Written(pushedTerm(t, from))
+    typed.Taken(t, promises) ↦ typed.Taken(pushedTerm(t, from), promises)
+    typed.Belongs(w, t) ↦ typed.Belongs(w, pushedTerm(t, from))
+    typed.TypeRange(t) ↦ typed.TypeRange(pushedTerm(t, from))
+    _ ↦ x.kind
 }
 
 fn next(i: ℕ, from: ℕ): ℕ
@@ -1158,8 +1170,9 @@ fn passFailure(c: Context, x: typed.Expr, y: Asked, p: Path): Step
         let whole: typed.Expr ≔ failing with { absent ≔ false, parts ≔ [failing with { kind ≔ typed.LocalValue(countGots(c.locals)), absent ≔ false }] }
         let same: Bool ≔ names.same(shapeOf(c, writtenIn(c.routine.returns)), shapeOf(c, x.ty))
         let gone: Seq[typed.Pattern] ≔ if ¬x.absent then [] else [if c.routine.optional then typed.NoValue else typed.Excluded(typed.NoValue)]
-        let all: typed.Expr ≔ x with { parts ≔ [x, if same then whole else failing] ++ (if x.absent then [failing] else []), evidence ≔ [] }
-        convertedFrom(c, all, y, [if same then typed.Named else typed.Excluded(typed.Anything)], gone, p)
+        let ways: Seq[typed.Pattern] ≔ [if same then typed.Named else typed.Excluded(typed.Anything)]
+        let all: typed.Expr ≔ x with { kind ≔ typed.Converts(ways, gone), parts ≔ [x, if same then whole else failing] ++ (if x.absent then [failing] else []), evidence ≔ [] }
+        convertedFrom(c, all, y, ways, gone, p)
 }
 
 // 式の出口を受け取る。Called の経路では、値があると分かっている。途中で関数から出るなら Done。

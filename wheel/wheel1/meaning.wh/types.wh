@@ -354,6 +354,16 @@ fn learn(c: Context, v: ℕ, t: names.Term, p: Path): Step
         else Next(q)
 }
 
+// 値を受け取る場所での条件。関数の途中で推論の限りに届いていて示せなければ、限りを数え直してもう一度調べる。
+fn membershipHere(c: Context, x: Got, t: names.Term, p: Path): Step
+{
+    let Holds(y, q) ≔ membership(c, x, t, p)?
+    if y = facts.Always(true) ∨ c.plain ∨ (p.numbers ≤ p.budget ∧ p.known.count ≤ p.room) then Holds(y, q)
+    else
+        let Holds(z, r) ≔ membership(c, x, t, renewed(c, p))?
+        if z = facts.Always(true) then Holds(z, r with { budget ≔ p.budget, room ≔ p.room }) else Holds(y, q)
+}
+
 // 形のほかに、型に属するための条件
 fn membership(c: Context, x: Got, t: names.Term, p: Path): Step
 {
@@ -561,7 +571,7 @@ fn caseOf(c: Context, v: ℕ, t: names.Term, p: Path): scope.Definition or none
 fn receiveData(c: Context, x: Got, t: names.Term, kind: Text, at: source.Pos, exit: Seq[ℕ], p0: Path): Step
 {
     let Next(p) ≔ (if hasArrow(x.ty) then functionsTaken(c, x.value, t, at, p0) else Next(p0))?
-    let Holds(y, q) ≔ membership(c, x, t, p)?
+    let Holds(y, q) ≔ membershipHere(c, x, t, p)?
     // 届かない場所には、破る値も検査もない。
     if y = facts.Always(true) ∨ q.known.impossible then
         // 中に関数があれば、どの契約で受け取ったかを覚えておく。
@@ -571,7 +581,7 @@ fn receiveData(c: Context, x: Got, t: names.Term, kind: Text, at: source.Pos, ex
         let free: Bool ≔ if let _: shape.Grid ≔ gridOf(c, t) then facts.isLoose(q.known, x.value) else t = names.Word("ℕ") ∧ ¬k.derived ∧ ¬k.negative ∧ q.known.free
         let never: Bool ≔ facts.proves(q.known, facts.negation(y))
         if q.reached ∧ (free ∨ never) then wrong(c, names.Membership, kind, at)
-        else if shows(q, y) then learn(c, x.value, t, q)
+        else if shows(q, y) ∨ showsPressed(q, y) then learn(c, x.value, t, q)
         else if c.plain then lackingOf(c, if isTrial(c.whole) then [names.Said("the value ∈ " ++ report.shown(t))] else [], unsupported(c, "deciding whether this value belongs to the type", at))
         else
             let place: names.Place ≔ names.Place { file ≔ c.file, at ≔ at }

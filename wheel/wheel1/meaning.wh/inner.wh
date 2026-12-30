@@ -127,7 +127,7 @@ fn innerRun(c: Context, x: typed.Nested, r: typing.Routine, inputs: Seq[Got], p1
         let own: names.Place ≔ r.about.at
         let inner: Context ≔ c with {
             file ≔ own.file, plain ≔ false, locals ≔ inputs, ended ≔ [], session ≔ [], owners ≔ [], within ≔ 0 ∈ indices(borrowed), mended ≔ false, folding ≔ [], turning ≔ false, goal ≔ []
-            awaited ≔ [], counted ≔ false, mode ≔ Running
+            awaited ≔ [], hoped ≔ names.Untyped, counted ≔ false, mode ≔ Running
             routine ≔ Routine {
                 about ≔ r.about, own ≔ own, contract ≔ Contract { file ≔ own.file, clauses ≔ r.clauses, backing ≔ [], states ≔ valuesOf(p2.standing) }, inputs ≔ inputs
                 returns ≔ returns, optional ≔ isOptional(r.about), args ≔ args, since ≔ p3.known.count, traces ≔ x.traces

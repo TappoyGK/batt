@@ -31,7 +31,7 @@ fn proveMember(c: Context, v: ℕ, t: names.Term, p: Path): Step
 // 集合 s のすべての要素が型 t に属すると示せるか
 fn allIn(c: Context, s: ℕ, t: names.Term, p: Path): Step
 {
-    if isBare(c, t) then Proven(true, p)
+    if isBare(c, t) ∨ isKnownAs(p.known, facts.classOf(p.known, s).types, setOf(t)) then Proven(true, p)
     else if let xs: Seq[ℕ] ≔ facts.partsOf(p.known, s, facts.SetOf) then allListed(c, xs, 0, 1, t, p)
     else if let xs: Seq[ℕ] ≔ facts.partsOf(p.known, s, facts.SetJoin("∪")) then bothIn(c, xs, t, p)
     else if let xs: Seq[ℕ] ≔ facts.partsOf(p.known, s, facts.SetJoin("△")) then bothIn(c, xs, t, p)
@@ -77,7 +77,7 @@ fn allApplied(c: Context, d: Described, i: ℕ, t: names.Term, p: Path): Step
 {
     let v: facts.Valued ≔ facts.any(p.known)
     let Next(q) ≔ enters(c, v.value, d.range, knowing(p, v.facts))?
-    let One(y, r) ≔ applied(c, d, i, v.value, q)?
+    let One(y, r) ≔ applied(c, d with { inner ≔ hoping(d.inner, t) }, i, v.value, q)?
     let Proven(yes, s) ≔ proveMember(c, y.value, t, r)?
     Proven(yes, apart(p, s))
 }

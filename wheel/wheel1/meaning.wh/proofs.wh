@@ -287,7 +287,7 @@ fn proving(whole: typing.Program, r: typing.Routine, own: names.Place, samples: 
     let c: Context ≔ inMode(nowhere(whole, r.about), Proving(∅))
     let Opened(inputs, p) ≔ inputsFrom(c, r.about.signature.values, samples, 0, begin(), [])?
     let inner: Context ≔ Context {
-        whole ≔ whole, file ≔ c.file, plain ≔ true, locals ≔ inputs, ended ≔ [], session ≔ [], owners ≔ [], within ≔ false, mended ≔ false, folding ≔ [], turning ≔ false, goal ≔ [], sampled ≔ false, waits ≔ false, depth ≔ 0, open ≔ [], awaited ≔ [], counted ≔ false, folded ≔ false, leaning ≔ ∅, nests ≔ [], mode ≔ Proving(∅)
+        whole ≔ whole, file ≔ c.file, plain ≔ true, locals ≔ inputs, ended ≔ [], session ≔ [], owners ≔ [], within ≔ false, mended ≔ false, folding ≔ [], turning ≔ false, goal ≔ [], sampled ≔ false, waits ≔ false, depth ≔ 0, open ≔ [], awaited ≔ [], hoped ≔ names.Untyped, counted ≔ false, folded ≔ false, leaning ≔ ∅, nests ≔ [], mode ≔ Proving(∅)
         routine ≔ Routine {
             about ≔ r.about, own ≔ own, contract ≔ Contract { file ≔ own.file, clauses ≔ clauses, backing ≔ [], states ≔ [] }, inputs ≔ inputs
             returns ≔ names.Untyped, optional ≔ false, args ≔ [], since ≔ 0, traces ≔ [], stopping ≔ ∅

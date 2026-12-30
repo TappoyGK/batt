@@ -80,6 +80,7 @@ fn listOf(kind: Text, item: names.Term): names.Term
 
 fn expr(at: source.Pos, kind: typed.Kind, ty: names.Term, parts: Seq[typed.Expr]): typed.Expr
     pre typed.isFormed(kind, parts)
+    post result.parts = parts
 {
     typed.Expr { at ≔ at, kind ≔ kind, ty ≔ ty, absent ≔ false, parts ≔ parts, evidence ≔ [] }
 }
@@ -342,15 +343,18 @@ fn waitsFrom(c: Context, st: State): Step
 ) or Next(st)
 
 fn settled(s: solve.Solved, x: typed.Expr): typed.Expr
-{
-    let kind: typed.Kind ≔ match x.kind {
-        typed.Backs(types) ↦ typed.Backs(seqs.map(types, t ↦ solve.known(s, t)))
-        _ ↦ x.kind
-    }
-    x with { kind ≔ kind, ty ≔ solve.known(s, x.ty), parts ≔ settledAll(s, x.parts), evidence ≔ settledAll(s, x.evidence) }
+    post indices(result.parts) = indices(x.parts)
+≔ x with { kind ≔ settledKind(s, x), ty ≔ solve.known(s, x.ty), parts ≔ settledAll(s, x.parts), evidence ≔ seqs.map(x.evidence, y ↦ settled(s, y)) }
+
+fn settledKind(s: solve.Solved, x: typed.Expr): typed.Kind
+    post typed.isFormed(result, x.parts)
+≔ match x.kind {
+    typed.Backs(types) ↦ typed.Backs(seqs.map(types, t ↦ solve.known(s, t)))
+    _ ↦ x.kind
 }
 
 fn settledAll(s: solve.Solved, xs: Seq[typed.Expr]): Seq[typed.Expr]
+    post indices(result) = indices(xs)
 ≔ seqs.map(xs, x ↦ settled(s, x))
 
 impl fn isComparable(p: Program, ty: names.Term): Bool {

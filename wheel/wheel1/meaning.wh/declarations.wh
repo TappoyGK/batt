@@ -32,7 +32,7 @@ fn begin(): Path
 fn nowhere(whole: typing.Program, about: pairing.Declared): Context
 {
     Context {
-        whole ≔ whole, file ≔ about.at.file, plain ≔ false, locals ≔ [], ended ≔ [], session ≔ [], owners ≔ [], within ≔ false, mended ≔ false, folding ≔ [], turning ≔ false, goal ≔ [], sampled ≔ false, waits ≔ false, depth ≔ 0, open ≔ [], awaited ≔ [], counted ≔ false, folded ≔ false, leaning ≔ ∅, nests ≔ [], mode ≔ Running
+        whole ≔ whole, file ≔ about.at.file, plain ≔ false, locals ≔ [], ended ≔ [], session ≔ [], owners ≔ [], within ≔ false, mended ≔ false, folding ≔ [], turning ≔ false, goal ≔ [], sampled ≔ false, waits ≔ false, depth ≔ 0, open ≔ [], awaited ≔ [], hoped ≔ names.Untyped, counted ≔ false, folded ≔ false, leaning ≔ ∅, nests ≔ [], mode ≔ Running
         routine ≔ Routine {
             about ≔ about, own ≔ about.at, contract ≔ Contract { file ≔ about.at.file, clauses ≔ [], backing ≔ [], states ≔ [] }, inputs ≔ []
             returns ≔ returnsOf(about), optional ≔ isOptional(about), args ≔ [], since ≔ 0, traces ≔ [], stopping ≔ ∅
@@ -141,7 +141,7 @@ fn function(whole: typing.Program, r: typing.Routine, body: typed.Expr, args: Se
     let effects: Seq[names.Term] ≔ r.about.signature.effects
     let Received(inputs, returns, p0, p) ≔ received(c, r, samples)?
     let inner: Context ≔ Context {
-        whole ≔ whole, file ≔ c.file, plain ≔ false, locals ≔ inputs, ended ≔ [], session ≔ [], owners ≔ [], within ≔ 0 ∈ indices(borrowedIn(effects)) ∨ seqs.any(args, t ↦ t = walk.joined()), mended ≔ false, folding ≔ [], turning ≔ false, goal ≔ [], sampled ≔ 0 ∈ indices(samples), waits ≔ false, depth ≔ 0, open ≔ [], awaited ≔ [], counted ≔ false, folded ≔ false, leaning ≔ ∅, nests ≔ [], mode ≔ Running
+        whole ≔ whole, file ≔ c.file, plain ≔ false, locals ≔ inputs, ended ≔ [], session ≔ [], owners ≔ [], within ≔ 0 ∈ indices(borrowedIn(effects)) ∨ seqs.any(args, t ↦ t = walk.joined()), mended ≔ false, folding ≔ [], turning ≔ false, goal ≔ [], sampled ≔ 0 ∈ indices(samples), waits ≔ false, depth ≔ 0, open ≔ [], awaited ≔ [], hoped ≔ names.Untyped, counted ≔ false, folded ≔ false, leaning ≔ ∅, nests ≔ [], mode ≔ Running
         routine ≔ Routine {
             about ≔ r.about, own ≔ own, contract ≔ Contract { file ≔ own.file, clauses ≔ clauses, backing ≔ [], states ≔ valuesOf(p0.standing) }, inputs ≔ inputs
             returns ≔ returns, optional ≔ c.routine.optional, args ≔ args, since ≔ p.known.count, traces ≔ traces, stopping ≔ stopping

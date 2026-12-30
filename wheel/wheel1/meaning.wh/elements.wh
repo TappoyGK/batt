@@ -687,9 +687,10 @@ fn changedFrom(c: Context, xs: Seq[typed.Expr], base: Got, targets: Seq[Got], fr
             let value: typed.Expr ≔ if let v: typed.Expr ≔ valueWritten(xs[i]) then v else ret unsupported(c, "this update", xs[i].at)
             // 項目に関数を持つなら、更新する値をその場で受け取る。
             let holds: Bool ≔ hasArrow(xs[i].ty) ∧ ¬depends(t)
+            let one: names.Term ≔ if isWay(xs[i], typed.Whole) then t else heldIn(c, t)
             let One(y, q) ≔ (if isWay(xs[i], typed.EachKey) then gather(if holds then c with { awaited ≔ [t] } else c, "→", target, [value], changesType(xs[i].ty), p)
-                else if holds then receivedAs(c, value, if isWay(xs[i], typed.Whole) then t else heldIn(c, t), [], "field", Pure, p)
-                else eval(c, value, p))?
+                else if holds then receivedAs(c, value, one, [], "field", Pure, p)
+                else eval(hoping(c, one), value, p))?
             if isWay(xs[i], typed.OneKey) ∧ isRow(xs[i].ty) then
                 let One(z, r) ≔ stored(c, y, q)?
                 go(i + 1, r, out ++ [z])

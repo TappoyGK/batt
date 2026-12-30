@@ -135,7 +135,7 @@ fn declaredType(pattern: typed.Pattern): names.Term or none
 fn bindingValue(c: Context, x: typed.Expr, pattern: typed.Pattern, passes: Bool, reach: Reach, p: Path): Step
     pre 0 ∈ indices(x.parts)
 {
-    let Took(y, asked, q) ≔ valueIn(c, part(x, 0), passes, reach, p)?
+    let Took(y, asked, q) ≔ valueIn(hoping(c, declaredType(pattern) or names.Untyped), part(x, 0), passes, reach, p)?
     openedAs(c, x, y, asked, pattern, q)
 }
 
@@ -481,7 +481,7 @@ else handOn(c, x, target, at, p)
 // 枝を選ぶ式と Proceeds のほかは、反復の途中でも関数を終える。
 fn tail(given: Context, x: typed.Expr, at: source.Pos, p: Path): Step
 {
-    let c: Context ≔ if repetition.endsOf(x).proceeds then given else given with { folding ≔ [] }
+    let c: Context ≔ hoping(if repetition.endsOf(x).proceeds then given else given with { folding ≔ [] }, given.routine.returns)
     match x.kind {
         typed.Proceeds(_) ↦ turning(c, x, p)
         typed.CallOf(target) ↦ endCall(c, given, x, target, at, p)

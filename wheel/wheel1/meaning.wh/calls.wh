@@ -52,9 +52,45 @@ fn call(c: Context, x: typed.Expr, target: names.Place, p: Path): Step
         else if isInner(c, target) then callOf(c, x, routineHere(c, target), argumentsHere(c, target), p)
         else if let args: Seq[names.Term] ≔ generic.argumentsOf(r.about, typesOf(x.parts), x.ty) then
             let Kinds(known, q) ≔ conditioned(c, r.about, x.parts, args, [], p)?
-            callOf(c, x, generic.routineWith(r, known), args, q)
+            let inner: Context ≔ c with { hoped ≔ names.Untyped }
+            let tries: Seq[Seq[names.Term]] ≔ if c.plain ∨ c.static then [] else narrowed(c, r.about, args, known)
+            if let y: Step ≔ closest(inner, x, r, args, tries, q) then y
+            else callOf(inner, x, generic.routineWith(r, known), args, q)
         else unsupported(c, "a call that does not determine a type parameter", x.at)
     else unsupported(c, "this call", x.at)
+}
+
+// 候補の型引数のうち、新しい検査を残さない最初のもので調べた呼び出し。検査が残るなら、入力にない条件を加えたことになる。
+fn closest(c: Context, x: typed.Expr, r: typing.Routine, args: Seq[names.Term], tries: Seq[Seq[names.Term]], p: Path): Step or none
+≔ seqs.firstOf(tries, types ↦
+    let y: Step ≔ callOf(c, x, generic.routineWith(r, types), args, p)
+    match y {
+        Called(_, q) ↦ if indices(q.checks) = indices(p.checks) ∧ indices(q.kept) = indices(p.kept) then y else none
+        _ ↦ none
+    }
+)
+
+// 型引数の候補。実引数に書いた型の条件が残っているものは変えず、ほかは受け取る場所の型か、整数を ℕ に替えた型にする。
+fn narrowed(c: Context, d: pairing.Declared, args: Seq[names.Term], known: Seq[names.Term]): Seq[Seq[names.Term]]
+{
+    let found: Seq[Evidence] ≔ if c.hoped = names.Untyped then [] else evidence(c, returnsOf(d), c.hoped)
+    fn hopedFor(k: ℕ, wide: names.Term, other: names.Term): names.Term
+    {
+        let x: Evidence ≔ seqs.first(found, x ↦ x.generic = k) or Evidence { generic ≔ k, ty ≔ other }
+        if names.same(shapeOf(c, x.ty), wide) then x.ty else other
+    }
+    fn chosen(k: ℕ, wide: names.Term, natural: Bool): names.Term
+    ≔ if k ∈ indices(known) ∧ known[k] ≠ wide then known[k] else hopedFor(k, wide, if natural then naturals(wide) else wide)
+    let near: Seq[names.Term] ≔ [chosen(k, args[k], true) | k ∈ indices(args)]
+    let far: Seq[names.Term] ≔ [chosen(k, args[k], false) | k ∈ indices(args)]
+    seqs.keep(if near = far then [near] else [near, far], xs ↦ xs ≠ known)
+}
+
+// 整数を ℕ に替えた型
+fn naturals(t: names.Term): names.Term
+≔ match t {
+    names.Node(tag, xs) ↦ if tag ∈ {"Seq", "Set", "tuple"} then names.Node(tag, seqs.map(xs, x ↦ naturals(x))) else t
+    _ ↦ if t = names.Word("ℤ") then names.Word("ℕ") else t
 }
 
 fn typesOf(xs: Seq[typed.Expr]): Seq[names.Term]

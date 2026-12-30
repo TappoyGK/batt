@@ -32,7 +32,7 @@ fn isFormed(kind: Kind, xs: Seq[Expr]): Bool
         Combine(_, more) ↦ 0 ∈ indices(xs) ∧ 1 ∈ indices(xs) ∧ (more ⇒ 2 ∈ indices(xs))
         Filter(_, more) ↦ 0 ∈ indices(xs) ∧ 1 ∈ indices(xs) ∧ (more ⇒ 2 ∈ indices(xs))
         Build(kind, more) ↦ 0 ∈ indices(xs) ∧ 1 ∈ indices(xs) ∧ (more ∨ kind = "→" ⇒ 2 ∈ indices(xs)) ∧ (more ∧ kind = "→" ⇒ 3 ∈ indices(xs))
-        Repeats(_) ↦ 0 ∈ indices(xs) ∧ 1 ∈ indices(xs) ∧ xs[0].kind = BuiltIn("indices")
+        Repeats(_) ↦ 0 ∈ indices(xs) ∧ 1 ∈ indices(xs)
         Transacts(_, _) ↦ 0 ∈ indices(xs)
         Choose ↦ 0 ∈ indices(xs) ∧ 1 ∈ indices(xs) ∧ 2 ∈ indices(xs)
         ChooseValue(_) ↦ 0 ∈ indices(xs) ∧ 1 ∈ indices(xs) ∧ 2 ∈ indices(xs)
@@ -51,8 +51,11 @@ record Expr {
     ty: names.Term
     absent: Bool
     parts: {xs ∈ Seq[Expr] | isFormed(kind, xs)}
-    evidence: Seq[Expr]                   // 呼び出しに by で付けた証明。なければ空
+    evidence: Seq[Proof]                  // 呼び出しに by で付けた証明。なければ空
 }
+
+// by で付けた証明の式。先頭の部分が、証明の呼び出し
+type Proof ≔ {e ∈ Expr | 0 ∈ indices(e.parts)}
 
 type Kind ≔
     Literal(Text)
@@ -93,7 +96,7 @@ type Kind ≔
     | ChooseValue(Pattern)                // if let の右辺、二つの本体
     | MatchOf(Seq[Pattern])               // 対象、各枝の本体
     | Converts(Seq[Pattern], Seq[Pattern])    // 呼び出し、値のある失敗の各枝、値のない失敗の枝。枝の本体は fail の出口
-    | Repeats(Walk)                       // 本体の行。状態の束縛を、その番号のまま、反復した後の値に置き換える。parts は indices(…) と一段の本体
+    | Repeats(Walk)                       // 本体の行。状態の束縛を、その番号のまま、反復した後の値に置き換える。parts は、位置をたどる列と一段の本体
     | Proceeds(Walk)                      // 一段の末尾で、次の段へ進む。parts は状態の次の値
     | BodyOf                              // LetOf の並びと ExitOf
     | LetOf(Pattern, Bool)                // Bool は ? の有無
