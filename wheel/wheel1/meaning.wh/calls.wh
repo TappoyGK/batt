@@ -14,14 +14,19 @@ use walk
 
 // 位置 at の宣言
 fn linkedAt(whole: typing.Program, at: names.Place): pairing.Routine or none
-≔ seqs.first(whole.linked.routines, x ↦ x.about.at = at)
+{
+    let k: ℕ ≔ numberAt(whole, at)?
+    if k ∈ indices(whole.linked.routines) then whole.linked.routines[k] else none
+}
 
-// 位置 at の宣言の、型を調べた中身。typing.Program の routines は、linked の routines と同じ順に並ぶ。
+fn numberAt(whole: typing.Program, at: names.Place): ℕ or none
+≔ if at ∈ dom(whole.places.order) then whole.places.order[at] else none
+
+// 位置 at の宣言の、型を調べた中身
 fn routineAt(whole: typing.Program, at: names.Place): typing.Routine or none
 {
-    if let k: ℕ ≔ seqs.position(whole.linked.routines, x ↦ x.about.at = at) then
-        if k ∈ indices(whole.routines) then whole.routines[k] else none
-    else none
+    let k: ℕ ≔ numberAt(whole, at)?
+    if k ∈ indices(whole.routines) then whole.routines[k] else none
 }
 
 fn returnsOf(d: pairing.Declared): names.Term
@@ -175,7 +180,7 @@ fn withFailing(whole: typing.Program): typing.Program
     let bodied: Seq[typing.Routine] ≔ seqs.keep(whole.routines, r ↦ ¬r.proves ∧ 0 ∈ indices(r.body))
     let borrows: Bool ≔ seqs.any(bodied, r ↦ borrowsIn(r))
     let rows: Seq[Meeting] ≔ seqs.map(bodied, r ↦ Meeting {
-        own ≔ {r.about.at} ∪ setOfPlaces(publicOf(whole.linked.pairs, r.about.at))
+        own ≔ {r.about.at} ∪ setOfPlaces(publicOf(whole, r.about.at))
         calls ≔ callees(r.body, []), fails ≔ anyFailure(nowhere(first, r.about), r.body)
     })
     first with { failing ≔ failingFrom(rows, ∅), borrows ≔ borrows, joining ≔ if borrows then joiningFrom(rows, ⋃(i ∈ indices(bodied)) joinedBy(bodied[i])) else ∅ }

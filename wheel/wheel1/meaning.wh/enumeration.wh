@@ -206,7 +206,7 @@ fn reachable(c: Context, xs: Seq[names.Place], i: ℕ): Step
     else
         if let r: typing.Routine ≔ routineAt(c.whole, xs[i]) then
             // 公開の宣言が別にあれば、契約はそちらに書いてある。
-            let public: Seq[names.Place] ≔ publicOf(c.whole.linked.pairs, xs[i])
+            let public: Seq[names.Place] ≔ publicOf(c.whole, xs[i])
             let declared: Seq[typing.Routine] ≔ if 0 ∉ indices(public) then []
                 else if let d: typing.Routine ≔ routineAt(c.whole, public[0]) then [d]
                 else []
@@ -225,7 +225,7 @@ fn bodyAt(whole: typing.Program, target: names.Place): names.Place or none
 {
     fn isAbout(at: names.Place): Bool
     {
-        let public: Seq[names.Place] ≔ publicOf(whole.linked.pairs, at)
+        let public: Seq[names.Place] ≔ publicOf(whole, at)
         at = target ∨ (0 ∈ indices(public) ∧ public[0] = target)
     }
     let x: pairing.Routine ≔ seqs.first(whole.linked.routines, x ↦ 0 ∈ indices(x.body) ∧ isAbout(x.about.at))?

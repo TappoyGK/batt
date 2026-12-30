@@ -204,7 +204,7 @@ fn proofsFrom(whole: typing.Program, out: Seq[Proof], uses: Seq[Use]): Step
         else if ¬whole.routines[i].proves ∨ 0 ∉ indices(whole.routines[i].body) ∨ ¬isTried(whole, whole.routines[i]) then go(i + 1, out, uses)
         else
             let r: typing.Routine ≔ whole.routines[i]
-            let public: Seq[names.Place] ≔ publicOf(whole.linked.pairs, r.about.at)
+            let public: Seq[names.Place] ≔ publicOf(whole, r.about.at)
             let own: names.Place ≔ if 0 ∈ indices(public) then public[0] else r.about.at
             let Next(p) ≔ proved(r, own, proving(whole, r, own, []), 0)?
             go(i + 1, out ++ [Proof { module ≔ r.about.module, name ≔ r.about.name, at ≔ own }], usesFrom(own, r.about, p.wanted, uses))

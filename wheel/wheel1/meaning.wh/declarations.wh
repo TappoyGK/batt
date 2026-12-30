@@ -39,10 +39,8 @@ fn nowhere(whole: typing.Program, about: pairing.Declared): Context
     }
 }
 
-fn publicOf(pairs: Seq[pairing.Pair], at: names.Place): Seq[names.Place]
-{
-    if let i: ℕ ≔ seqs.position(pairs, x ↦ x.supplied = at) then [pairs[i].public] else []
-}
+fn publicOf(whole: typing.Program, at: names.Place): Seq[names.Place]
+≔ if at ∈ dom(whole.places.publics) then [whole.places.publics[at]] else []
 
 // 型引数のない関数を作り、型引数のある関数を一度ずつ調べる。edges は、型引数を渡す関係
 fn functionsFrom(whole: typing.Program, out: Seq[code.Function], checks: Seq[Check], kept: Seq[Kept], wanted: Seq[Instance], edges: Seq[uniform.Edge]): Step
@@ -69,7 +67,15 @@ fn isWanted(xs: Seq[Instance], x: Instance, end: ℕ): Bool
 // target の宣言か、それを実装する宣言のうち、本体のあるもの
 fn implementationOf(whole: typing.Program, target: names.Place): typing.Routine or none
 {
-    seqs.first(whole.routines, r ↦ 0 ∈ indices(r.body) ∧ (r.about.at = target ∨ seqs.any(publicOf(whole.linked.pairs, r.about.at), x ↦ x = target)))
+    if let r: typing.Routine ≔ writtenAt(whole, target) then r
+    else if target ∈ dom(whole.places.supplies) then writtenAt(whole, whole.places.supplies[target])
+    else none
+}
+
+fn writtenAt(whole: typing.Program, at: names.Place): typing.Routine or none
+{
+    let r: typing.Routine ≔ routineAt(whole, at)?
+    if 0 ∈ indices(r.body) then r else none
 }
 
 // 型引数が、呼び出すたびに大きくなり続けているか。どの型でも成り立つことは、作る前に一度調べてある。
@@ -79,7 +85,7 @@ fn isUnending(x: Instance): Bool
 // 関数 at が、自分の型引数を使って呼ぶ関数
 fn edgesOf(whole: typing.Program, at: names.Place, wanted: Seq[Instance]): Seq[uniform.Edge]
 {
-    let public: Seq[names.Place] ≔ publicOf(whole.linked.pairs, at)
+    let public: Seq[names.Place] ≔ publicOf(whole, at)
     let own: names.Place ≔ if 0 ∈ indices(public) then public[0] else at
     seqs.flat(wanted, x ↦ uniform.edgesFrom(uniform.placeKey(own), uniform.placeKey(x.target), x.args))
 }
@@ -107,7 +113,7 @@ fn instancesFrom(whole: typing.Program, grown: Seq[uniform.Spot], i: ℕ, out: S
 // args は、型引数を置き換えた関数ならその型。samples は、反例を探すときの入力。
 fn function(whole: typing.Program, r: typing.Routine, body: typed.Expr, args: Seq[names.Term], samples: Seq[Sample], stopping: Set[names.Place]): Step
 {
-    let public: Seq[names.Place] ≔ publicOf(whole.linked.pairs, r.about.at)
+    let public: Seq[names.Place] ≔ publicOf(whole, r.about.at)
     let own: names.Place ≔ if 0 ∈ indices(public) then public[0] else r.about.at
     let clauses: Seq[typed.Clause] ≔ if let d: typing.Routine ≔ routineAt(whole, own) then (if 0 ∈ indices(args) then clausesOf(generic.routineWith(d, args)) else d.clauses)
         else []

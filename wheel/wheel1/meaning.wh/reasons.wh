@@ -54,7 +54,7 @@ fn isEased(whole: typing.Program): Bool
 // 公開宣言の契約も、実装の一部とみなす。
 fn clausesFor(whole: typing.Program, r: typing.Routine): Seq[typed.Clause]
 {
-    let public: Seq[names.Place] ≔ publicOf(whole.linked.pairs, r.about.at)
+    let public: Seq[names.Place] ≔ publicOf(whole, r.about.at)
     if 0 ∉ indices(public) then r.clauses
     else if let d: typing.Routine ≔ routineAt(whole, public[0]) then d.clauses
     else []
@@ -62,7 +62,7 @@ fn clausesFor(whole: typing.Program, r: typing.Routine): Seq[typed.Clause]
 
 fn clauseFile(whole: typing.Program, r: typing.Routine): Text
 {
-    let public: Seq[names.Place] ≔ publicOf(whole.linked.pairs, r.about.at)
+    let public: Seq[names.Place] ≔ publicOf(whole, r.about.at)
     if 0 ∈ indices(public) then public[0].file else r.about.at.file
 }
 

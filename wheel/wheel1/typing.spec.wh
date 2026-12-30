@@ -41,10 +41,18 @@ record Derived {
     circles: Bool
 }
 
+// 宣言の位置からの索引。order は routines の番号、publics は実装から公開宣言、supplies は公開宣言から実装を引く。
+record Directory {
+    order: names.Place ⇀ ℕ
+    publics: names.Place ⇀ names.Place
+    supplies: names.Place ⇀ names.Place
+}
+
 // sought は、入力を列挙する関数の本体の位置。given はその型引数、asked は探索で応答を作る操作の宣言。全数検査のときだけ持つ。
 record Program {
     linked: pairing.Linked
-    routines: Seq[Routine]
+    routines: Seq[Routine]          // linked の routines と同じ順に並ぶ
+    places: Directory
     derived: Seq[Derived]
 
     promises: Seq[typed.Promise]    // 書いた関数型の契約と、部分型の条件

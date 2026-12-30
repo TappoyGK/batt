@@ -51,9 +51,17 @@ impl fn partial(files: Seq[package.File]): Typed {
     }
 }
 
+// 位置は宣言ごとに違い、公開宣言と実装は一つずつ対応する。
+fn directoryOf(x: pairing.Linked): Directory
+≔ Directory {
+    order ≔ { x.routines[i].about.at ↦ i | i ∈ indices(x.routines) }
+    publics ≔ { x.pairs[i].supplied ↦ x.pairs[i].public | i ∈ indices(x.pairs) }
+    supplies ≔ { x.pairs[i].public ↦ x.pairs[i].supplied | i ∈ indices(x.pairs) }
+}
+
 fn declared(open: pairing.Linked, part: Bool): Typed
 {
-    let start: Program ≔ Program { linked ≔ open, routines ≔ [], derived ≔ [], promises ≔ [], sought ≔ [], given ≔ [], asked ≔ [], ended ≔ [], failing ≔ ∅, risky ≔ false, joining ≔ ∅, borrows ≔ false, trial ≔ [] }
+    let start: Program ≔ Program { linked ≔ open, routines ≔ [], places ≔ directoryOf(open), derived ≔ [], promises ≔ [], sought ≔ [], given ≔ [], asked ≔ [], ended ≔ [], failing ≔ ∅, risky ≔ false, joining ≔ ∅, borrows ≔ false, trial ≔ [] }
     let (linked: pairing.Linked, derived: Seq[Derived]) ≔ match derivedFrom(open, computedIn(open), []) {
         Computed(linked, xs) ↦ (linked, xs)
         Wrong(problem) ↦
@@ -76,9 +84,9 @@ fn declared(open: pairing.Linked, part: Bool): Typed
             let whole: Seq[Routine] ≔ xs ++ seqs.map(inner, x ↦ Routine {
                 about ≔ x.routine.about, proves ≔ false, clauses ≔ x.clauses, body ≔ [x.body], needs ≔ needsWithin(all, x), gaps ≔ [], promises ≔ x.promises, traces ≔ x.traces
             })
-            Whole(start with { linked ≔ all, derived ≔ derived, routines ≔ whole, promises ≔ promisedIn(whole, conditions) })
+            Whole(start with { linked ≔ all, places ≔ directoryOf(all), derived ≔ derived, routines ≔ whole, promises ≔ promisedIn(whole, conditions) })
         Wrong(problem) ↦ Unfit(problem)
-        _ ↦ Whole(start with { linked ≔ linked, promises ≔ conditions, derived ≔ derived })
+        _ ↦ Whole(start with { linked ≔ linked, places ≔ directoryOf(linked), promises ≔ conditions, derived ≔ derived })
     }
 }
 

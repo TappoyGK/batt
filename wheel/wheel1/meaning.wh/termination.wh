@@ -490,7 +490,7 @@ fn apartFrom(whole: typing.Program): Step
     fn usesOwn(r: typing.Routine): Bool
     {
         let xs: Seq[typed.Expr] ≔ r.body ++ seqs.map(r.clauses, y ↦ y.condition)
-        let public: Seq[names.Place] ≔ publicOf(whole.linked.pairs, r.about.at)
+        let public: Seq[names.Place] ≔ publicOf(whole, r.about.at)
         let own: names.Place ≔ if 0 ∈ indices(public) then public[0] else r.about.at
         let start: Seq[names.Place] ≔ []
         let given: Seq[names.Place] ≔ seqs.reduce(xs, start, (out, x) ↦ mentioned(x, false, out))
@@ -507,7 +507,7 @@ fn relied(whole: typing.Program, xs: Seq[names.Place], i: ℕ): Seq[names.Place]
     if i ∉ indices(xs) then xs
     else
         let more: Seq[names.Place] ≔ seqs.reduce(whole.routines, xs, (out, r) ↦
-            let public: Seq[names.Place] ≔ publicOf(whole.linked.pairs, r.about.at)
+            let public: Seq[names.Place] ≔ publicOf(whole, r.about.at)
             if r.about.at = xs[i] ∨ (0 ∈ indices(public) ∧ public[0] = xs[i]) then
                 seqs.reduce(r.body ++ seqs.map(r.clauses, y ↦ y.condition), out, (out, x) ↦ mentioned(x, true, out))
             else if r.proves ∧ endsWith(r, xs[i]) ∧ ¬isOpenIn(out, r.about.at) then out ++ [r.about.at]
