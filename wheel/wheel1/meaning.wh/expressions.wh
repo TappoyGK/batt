@@ -260,6 +260,7 @@ fn showsEach(waiting: Seq[Described], d: Described, i: ℕ, p: Path, x: facts.Fo
 
 // 直和型の値を、ケース how の部分に分ける。
 fn caseOpened(c: Context, x: Got, how: facts.How, types: Seq[names.Term], p: Path): Step
+    pre facts.takesAny(how)
 {
     let Many(xs, q) ≔ partsOf(c, x, how, types, p)?
     if let _: Seq[ℕ] ≔ facts.partsOf(p.known, x.value, how) then Many(xs, q) else Many(xs, matchesLearnt(x.value, q))

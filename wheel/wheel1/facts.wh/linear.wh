@@ -114,6 +114,7 @@ impl fn sum(f: Facts, a: ℕ, b: ℕ, times: ℤ): Valued {
 }
 
 fn product(f: Facts, args: Seq[ℕ]): Valued
+    pre 1 ∈ indices(args)
 {
     if let v: ℕ ≔ knownAs(f, ProductOf, args) then Valued { value ≔ v, facts ≔ f }
     else
@@ -122,6 +123,7 @@ fn product(f: Facts, args: Seq[ℕ]): Valued
 }
 
 fn inOrder(a: ℕ, b: ℕ): Seq[ℕ]
+    post 1 ∈ indices(result)
 {
     if a ≤ b then [a, b] else [b, a]
 }

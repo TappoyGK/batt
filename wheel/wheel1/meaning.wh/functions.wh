@@ -566,7 +566,7 @@ fn sameTrace(c: Context, f: Callee, want: Promised, inputs: Seq[Got], xs: Seq[Go
         let Pieces(all, q) ≔ pieces(c, want.contract.file, traceOf(want.traces, at), inputs, [], p)?
         let Pieces(some, r) ≔ pieces(c, f.contract.file, traceOf(f.traces, at), xs, given, q)?
         let Rests(rest, k, s) ≔ consumed(c, all, 0, some, 0, at, r)?
-        if seqs.all([i | i ∈ indices(rest)], i ↦ rest[i].each ∧ isPast(s, rest[i].over, if i = 0 then k else 0)) then Next(s) else wrong(c, names.Contract, "trace", at)
+        if (∀i ∈ indices(rest). rest[i].each ∧ isPast(s, rest[i].over, if i = 0 then k else 0)) then Next(s) else wrong(c, names.Contract, "trace", at)
 }
 
 fn handedOver(c: Context, xs: Seq[Got], types: Seq[names.Term], at: source.Pos, p: Path, out: Seq[Got]): Step

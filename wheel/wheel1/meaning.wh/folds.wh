@@ -714,7 +714,7 @@ fn countedIn(t: names.Term): ℕ
 // 全部の段の呼び出しを、一つの記録にする。応答を集めた状態は、応答の列と同じになる。
 fn traced(c: Context, f: Folding, turns: Seq[Turn], row: Got, xs: Seq[Got], p: Path): Step
 {
-    if 0 ∉ indices(c.routine.traces) ∨ ¬seqs.any(turns, t ↦ 0 ∈ indices(t.events)) then Many(xs, p)
+    if 0 ∉ indices(c.routine.traces) ∨ ¬(∃i ∈ indices(turns). 0 ∈ indices(turns[i].events)) then Many(xs, p)
     else
         let v: facts.Valued ≔ facts.any(p.known)
         let n: facts.Valued ≔ length(v.facts, row.value)

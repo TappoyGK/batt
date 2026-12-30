@@ -18,7 +18,7 @@ impl fn isDescending(all: Seq[Call]): Bool {
         let near: Set[names.Place] ≔ reached(round, {x})
         let own: Seq[Call] ≔ seqs.keep(round, y ↦ y.from ∈ near)
         let nodes: Seq[names.Place] ≔ nodesOf(own)
-        nodes[0] ≠ x ∨ isChosen(own, nodes)
+        0 ∉ indices(nodes) ∨ nodes[0] ≠ x ∨ isChosen(own, nodes)
     )
 }
 

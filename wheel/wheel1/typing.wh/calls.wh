@@ -461,7 +461,7 @@ fn unaliased(c: Context, t: names.Term): names.Term
 
 fn bindingType(xs: Seq[scope.Binding], k: ℕ): names.Term or none
 {
-    if let i: ℕ ≔ seqs.position(xs, x ↦ x.value = names.Local(k) ∧ 0 ∈ indices(x.ty)) then xs[i].ty[0] else none
+    seqs.firstOf(xs, x ↦ if x.value = names.Local(k) ∧ 0 ∈ indices(x.ty) then x.ty[0] else none)
 }
 
 // 関数の値の呼び出し。marked は ! の有無。

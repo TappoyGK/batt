@@ -96,16 +96,16 @@ fn extentOf(c: Context, t: names.Term, within: Seq[names.Term], p: Path): Step
     else if let base: names.Term ≔ baseOf(c, t) then extentRefined(c, t, base, within, p)
     else if isNode(t, "in") then extentIn(c, t, p)
     else if let item: names.Term ≔ itemOf(t) then
-        let Extents(all, q) ≔ extentsOf(c, [item], within, [], p)?
+        let Spanned(own, q) ≔ extentOf(c, item, within, p)?
         let one: facts.Valued ≔ facts.build(q.known, facts.ListOf, [])
-        if isNone(all[0]) then extent(EachOf([plainGot(t, one.value, code.Items(t, []))]), knowing(q, one.facts))
-        else extent(if isUnclear(all[0]) then Uncounted else Endless, q)
+        if isNone(own) then extent(EachOf([plainGot(t, one.value, code.Items(t, []))]), knowing(q, one.facts))
+        else extent(if isUnclear(own) then Uncounted else Endless, q)
     else if let item: names.Term ≔ elementOf(t) then
-        let Extents(all, q) ≔ extentsOf(c, [item], within, [], p)?
-        match all[0] {
+        let Spanned(own, q) ≔ extentOf(c, item, within, p)?
+        match own {
             EachOf(xs) ↦ if countGots(xs) > 8 then extent(Exactly(power(2, countGots(xs))), q) else everySubset(t, xs, [[]], q)
             Exactly(n) ↦ extent(if n > 4096 then Uncounted else Exactly(power(2, n)), q)
-            _ ↦ extent(if isUnclear(all[0]) then Uncounted else Endless, q)
+            _ ↦ extent(if isUnclear(own) then Uncounted else Endless, q)
         }
     else if isMap(t) then
         let Extents(all, q) ≔ extentsOf(c, shape.partsOf(t), within, [], p)?
@@ -122,7 +122,7 @@ fn extentOf(c: Context, t: names.Term, within: Seq[names.Term], p: Path): Step
 }
 
 fn extent(x: Extent, p: Path): Step
-≔ Extents([x], p)
+≔ Spanned(x, p)
 
 fn extentsOf(c: Context, types: Seq[names.Term], within: Seq[names.Term], out: Seq[Extent], p: Path): Step
 {
@@ -130,8 +130,8 @@ fn extentsOf(c: Context, types: Seq[names.Term], within: Seq[names.Term], out: S
     {
         if i ∉ indices(types) then Extents(out, p)
         else
-            let Extents(xs, q) ≔ extentOf(c, types[i], within, p)?
-            go(i + 1, out ++ xs, q)
+            let Spanned(x, q) ≔ extentOf(c, types[i], within, p)?
+            go(i + 1, out ++ [x], q)
     }
     go(0, out, p)
 }
@@ -221,6 +221,7 @@ fn extentOfMaps(keys: Extent, values: Extent, total: Bool): Extent
 
 // 部品の型ごとの値の、すべての組み合わせ
 fn everyRow(c: Context, types: Seq[names.Term], within: Seq[names.Term], form: facts.How, make: fn(Seq[code.Value]): code.Value, t: names.Term, p: Path): Step
+    pre facts.takesAny(form)
 {
     let Extents(all, q) ≔ extentsOf(c, types, within, [], p)?
     let whole: Extent ≔ seqs.reduce(all, Exactly(1), (n, x) ↦ timesExtent(n, x))
@@ -243,6 +244,7 @@ fn rowsFrom(all: Seq[Extent], out: Seq[Seq[Got]]): Seq[Seq[Got]]
 }
 
 fn builtRows(rows: Seq[Seq[Got]], form: facts.How, make: fn(Seq[code.Value]): code.Value, t: names.Term, out: Seq[Got], p: Path): Step
+    pre facts.takesAny(form)
 {
     fn go(i: ℕ, out: Seq[Got], p: Path): (Seq[Got], Path)
     {
@@ -268,8 +270,8 @@ fn extentOfCases(c: Context, t: names.Term, all: Seq[scope.Definition], within: 
         if i ∉ indices(all) then extent(out, p)
         else
             let name: Text ≔ all[i].field
-            let Extents(some, q) ≔ everyRow(c, payload(c, t, moduleOf(t), nameOf(t), name), within, facts.CaseOf(moduleOf(t), nameOf(t), name), xs ↦ code.CaseValue(t, name, xs), t, p)?
-            go(i + 1, c, t, within, seqs.reduce(some, out, (a, x) ↦ plusExtent(a, x)), q)
+            let Spanned(own, q) ≔ everyRow(c, payload(c, t, moduleOf(t), nameOf(t), name), within, facts.CaseOf(moduleOf(t), nameOf(t), name), xs ↦ code.CaseValue(t, name, xs), t, p)?
+            go(i + 1, c, t, within, plusExtent(out, own), q)
     }
     go(0, c, t, within, out, p)
 }
@@ -343,10 +345,10 @@ fn extentRefined(c: Context, t: names.Term, base: names.Term, within: Seq[names.
         _ ↦
             if exact then extent(Endless, p)
             else
-                let Extents(some, q) ≔ extentOf(c, base, within, p)?
-                match some[0] {
+                let Spanned(own, q) ≔ extentOf(c, base, within, p)?
+                match own {
                     EachOf(xs) ↦ sifted(c, t, xs, [], q)
-                    _ ↦ extent(if isNone(some[0]) then some[0] else Uncounted, q)
+                    _ ↦ extent(if isNone(own) then own else Uncounted, q)
                 }
     }
 }
@@ -442,12 +444,12 @@ fn mapMembership(c: Context, x: Got, parts: Seq[names.Term], total: Bool, p: Pat
     if 0 ∉ indices(parts) ∨ 1 ∉ indices(parts) then unsupported(c, "a condition of this type", c.routine.about.at.at)
     else if total ∧ ¬isNode(parts[0], "in") then
         let d: facts.Valued ≔ facts.build(p.known, facts.DomainOf, [x.value])
-        let Extents(some, q) ≔ extentOf(c, parts[0], [], knowing(p, d.facts))?
-        match some[0] {
+        let Spanned(own, q) ≔ extentOf(c, parts[0], [], knowing(p, d.facts))?
+        match own {
             Endless ↦ Holds(facts.Always(false), p)
             EachOf(all) ↦
                 let Proven(keys, r) ≔ areAllIn(c, all, d.value, withSteps(q, p.steps))?
-                let few: Bool ≔ if let ks: Seq[ℕ] ≔ facts.partsOf(r.known, x.value, facts.PairsOf) then seqs.any([i | i ∈ indices(all)], i ↦ 2 × i ∉ indices(ks)) else false
+                let few: Bool ≔ if let ks: Seq[ℕ] ≔ facts.partsOf(r.known, x.value, facts.PairsOf) then (∃i ∈ indices(all). 2 × i ∉ indices(ks)) else false
                 if few ∨ seqs.any(all, k ↦ isAbsent(r, k.value, d.value)) then Holds(facts.Always(false), r)
                 else
                     let Holds(within, s) ≔ membership(c, plainGot(setOf(shapeOf(c, parts[0])), d.value, code.Variable(0)), setOf(parts[0]), r)?
@@ -829,8 +831,8 @@ fn testCount(c: Context, ty: names.Term, keys: code.Value, t: names.Term, count:
 fn testDomain(c: Context, ty: names.Term, keys: code.Value, t: names.Term, p: Path): Step
 {
     if ¬isNode(t, "in") then
-        let Extents(some, q) ≔ extentOf(c, t, [], p)?
-        match some[0] {
+        let Spanned(own, q) ≔ extentOf(c, t, [], p)?
+        match own {
             EachOf(all) ↦ One(truthOf(code.Operation("=", ty, keys, code.Group(ty, codesOf(all)))), q)
             Exactly(n) ↦ testCount(c, ty, keys, t, countCode(n), q)
             CountedAs(n) ↦ testCount(c, ty, keys, t, n, q)

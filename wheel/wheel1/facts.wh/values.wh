@@ -298,12 +298,66 @@ impl fn build(f: Facts, how: How, args: Seq[ℕ]): Valued {
 }
 
 impl fn partsOf(f: Facts, v: ℕ, how: How): Seq[ℕ] or none {
-    let i: ℕ ≔ madeOf(f, find(f, v), x ↦ x.how = how)?
-    argsAt(f, i)
+    let xs: Seq[ℕ] ≔ linksOf(f, find(f, v)).made
+    fn go(i: ℕ): Seq[ℕ] or none
+        post isFilled(how, result)
+    {
+        if i ∉ indices(xs) then none
+        else
+            let at: ℕ ≔ xs[i]
+            if at ∈ indices(f.made) ∧ f.made[at].how = how then f.made[at].args else go(i + 1)
+    }
+    go(0)
 }
 
-fn argsAt(f: Facts, i: ℕ): Seq[ℕ] or none
-≔ if i ∈ indices(f.made) then f.made[i].args else none
+impl fn isFilled(how: How, xs: Seq[ℕ]): Bool
+≔ match how {
+    LengthOf ↦ 0 ∈ indices(xs)
+    BeforeLast ↦ 0 ∈ indices(xs)
+    NumberOf ↦ 0 ∈ indices(xs)
+    CharOf ↦ 0 ∈ indices(xs)
+    FieldOf(_) ↦ 0 ∈ indices(xs)
+    OutsideCase(_) ↦ 0 ∈ indices(xs)
+    BornIn(_, _) ↦ 0 ∈ indices(xs)
+    MultipleOf(_) ↦ 0 ∈ indices(xs)
+    SizeOf ↦ 0 ∈ indices(xs)
+    Belonging(_) ↦ 0 ∈ indices(xs)
+    DomainOf ↦ 0 ∈ indices(xs)
+    IndicesOf ↦ 0 ∈ indices(xs)
+    SubsetsOf ↦ 0 ∈ indices(xs)
+    TotalOf ↦ 0 ∈ indices(xs)
+    Occurrences ↦ 0 ∈ indices(xs) ∧ 1 ∈ indices(xs)
+    Excludes ↦ 0 ∈ indices(xs) ∧ 1 ∈ indices(xs)
+    EachExcludes ↦ 0 ∈ indices(xs) ∧ 1 ∈ indices(xs)
+    JoinOf ↦ 0 ∈ indices(xs) ∧ 1 ∈ indices(xs)
+    ItemAt ↦ 0 ∈ indices(xs) ∧ 1 ∈ indices(xs)
+    ProductOf ↦ 0 ∈ indices(xs) ∧ 1 ∈ indices(xs)
+    QuotientOf ↦ 0 ∈ indices(xs) ∧ 1 ∈ indices(xs)
+    MemberOf ↦ 0 ∈ indices(xs) ∧ 1 ∈ indices(xs)
+    ValueAt ↦ 0 ∈ indices(xs) ∧ 1 ∈ indices(xs)
+    SetJoin(_) ↦ 0 ∈ indices(xs) ∧ 1 ∈ indices(xs)
+    Replaced ↦ 0 ∈ indices(xs) ∧ 1 ∈ indices(xs)
+    Selected ↦ 0 ∈ indices(xs) ∧ 1 ∈ indices(xs)
+    _ ↦ true
+}
+
+impl fn takesAny(how: How): Bool
+≔ match how {
+    RecordOf(_, _) ↦ true
+    CaseOf(_, _, _) ↦ true
+    Called(_) ↦ true
+    Applied ↦ true
+    SetOf ↦ true
+    _ ↦ false
+}
+
+impl proof takesAnyEnds(how: How) {
+    auto
+}
+
+impl proof filled(how: How, xs: Seq[ℕ]) {
+    auto
+}
 
 impl fn groupOf(f: Facts, v: ℕ): ℕ ≔ find(f, v)
 
@@ -337,8 +391,16 @@ impl fn formIn(f: Facts, v: ℕ): Linear or none {
 }
 
 impl fn ownPartsOf(f: Facts, v: ℕ, how: How): Seq[ℕ] or none {
-    let i: ℕ ≔ madeOf(f, find(f, v), x ↦ x.value = v ∧ x.how = how)?
-    argsAt(f, i)
+    let xs: Seq[ℕ] ≔ linksOf(f, find(f, v)).made
+    fn go(i: ℕ): Seq[ℕ] or none
+        post isFilled(how, result)
+    {
+        if i ∉ indices(xs) then none
+        else
+            let at: ℕ ≔ xs[i]
+            if at ∈ indices(f.made) ∧ f.made[at].value = v ∧ f.made[at].how = how then f.made[at].args else go(i + 1)
+    }
+    go(0)
 }
 
 impl fn compare(f: Facts, a: ℕ, b: ℕ): Relation {

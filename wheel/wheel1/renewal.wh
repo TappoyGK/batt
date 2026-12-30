@@ -216,6 +216,7 @@ fn isAt(ts: Seq[lexer.Token], i: ℤ, s: Text): Bool
 
 // 名前まで書いてある宣言か。書いていなければ構文の誤りで、どの範囲を調べても止まる。
 fn isNamed(ts: Seq[lexer.Token]): Bool
+    post result = (nameAt(ts) ∈ indices(ts))
 ≔ nameAt(ts) ∈ indices(ts)
 
 // 宣言の種類を書いた字句の番号
@@ -224,6 +225,7 @@ fn kindAt(ts: Seq[lexer.Token]): ℕ
 
 // 名前の字句の番号。演算子では、括弧の中の記号
 fn nameAt(ts: Seq[lexer.Token]): ℕ
+    post result > kindAt(ts)
 ≔ kindAt(ts) + (if isOperator(ts, kindAt(ts) + 1) then 2 else 1)
 
 fn partOf(file: Text, ts: Seq[lexer.Token]): Part
@@ -575,7 +577,7 @@ fn linesFrom(out: Text, from: Seq[Part], at: Placing, settled: Bool): Seq[Line] 
             let q: Seq[Part] ≔ if settled then sameAs(at.parts, p) else [p]
             // 前の出力なら、消えた関数の行と、調べ直した関数の行を除く。
             if ¬settled ∧ 0 ∉ indices(some) then none
-            else if ¬seqs.any(some, y ↦ (placeOf(y) ∈ at.settled) = settled) then go(i + 1, out)
+            else if ¬(∃j ∈ indices(some). (placeOf(some[j]) ∈ at.settled) = settled) then go(i + 1, out)
             else
                 let owner: names.Place ≔ (if 1 ∉ indices(some) then placeOf(some[0]) else if 0 ∈ indices(q) then ownerAmong(some, q[0], at) else none)?
                 let k: ℕ ≔ seqs.position(p.tokens, t ↦ t.start.byte = x.byte)?

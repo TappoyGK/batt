@@ -361,7 +361,7 @@ fn totalOf(c: Context, m: ℕ, depth: ℕ, p: Path): Path
     if depth ≥ 8 then q
     else if let xs: Seq[ℕ] ≔ facts.partsOf(q.known, m, facts.Replaced) then
         if let ks: Seq[ℕ] ≔ facts.partsOf(q.known, xs[1], facts.PairsOf) then
-            if 2 ∈ indices(ks) then q
+            if 1 ∉ indices(ks) ∨ 2 ∈ indices(ks) then q
             else
                 let r: Path ≔ totalOf(c, xs[0], depth + 1, q)
                 let d: facts.Valued ≔ facts.build(r.known, facts.DomainOf, [xs[0]])

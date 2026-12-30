@@ -69,9 +69,59 @@ type How ≔
     | Selected                     // 絞り込んだ添字の範囲と番号。小さい順に数えて、その番号に残った元の位置
     | WitnessOf(ℕ)                 // 真と分かった存在の条件を満たす要素。番号は、その条件の値
 
+// 作り方 how に要る部分が、並び xs にあるか。部分を番号で読む所は、これを根拠にする。
+fn isFilled(how: How, xs: Seq[ℕ]): Bool
+    post result = (match how {
+        LengthOf ↦ 0 ∈ indices(xs)
+        BeforeLast ↦ 0 ∈ indices(xs)
+        NumberOf ↦ 0 ∈ indices(xs)
+        CharOf ↦ 0 ∈ indices(xs)
+        FieldOf(_) ↦ 0 ∈ indices(xs)
+        OutsideCase(_) ↦ 0 ∈ indices(xs)
+        BornIn(_, _) ↦ 0 ∈ indices(xs)
+        MultipleOf(_) ↦ 0 ∈ indices(xs)
+        SizeOf ↦ 0 ∈ indices(xs)
+        Belonging(_) ↦ 0 ∈ indices(xs)
+        DomainOf ↦ 0 ∈ indices(xs)
+        IndicesOf ↦ 0 ∈ indices(xs)
+        SubsetsOf ↦ 0 ∈ indices(xs)
+        TotalOf ↦ 0 ∈ indices(xs)
+        Occurrences ↦ 0 ∈ indices(xs) ∧ 1 ∈ indices(xs)
+        Excludes ↦ 0 ∈ indices(xs) ∧ 1 ∈ indices(xs)
+        EachExcludes ↦ 0 ∈ indices(xs) ∧ 1 ∈ indices(xs)
+        JoinOf ↦ 0 ∈ indices(xs) ∧ 1 ∈ indices(xs)
+        ItemAt ↦ 0 ∈ indices(xs) ∧ 1 ∈ indices(xs)
+        ProductOf ↦ 0 ∈ indices(xs) ∧ 1 ∈ indices(xs)
+        QuotientOf ↦ 0 ∈ indices(xs) ∧ 1 ∈ indices(xs)
+        MemberOf ↦ 0 ∈ indices(xs) ∧ 1 ∈ indices(xs)
+        ValueAt ↦ 0 ∈ indices(xs) ∧ 1 ∈ indices(xs)
+        SetJoin(_) ↦ 0 ∈ indices(xs) ∧ 1 ∈ indices(xs)
+        Replaced ↦ 0 ∈ indices(xs) ∧ 1 ∈ indices(xs)
+        Selected ↦ 0 ∈ indices(xs) ∧ 1 ∈ indices(xs)
+        _ ↦ true
+    })
+
+// 外のモジュールの契約からも使えるように、停止することを公開する。
+proof filled(how: How, xs: Seq[ℕ])
+    post isFilled(how, xs)↓
+
+// 部分がいくつでもよい作り方か
+fn takesAny(how: How): Bool
+    post result = (match how {
+        RecordOf(_, _) ↦ true
+        CaseOf(_, _, _) ↦ true
+        Called(_) ↦ true
+        Applied ↦ true
+        SetOf ↦ true
+        _ ↦ false
+    })
+
+proof takesAnyEnds(how: How)
+    post takesAny(how)↓
+
 record Made {
     how: How
-    args: Seq[ℕ]
+    args: {xs ∈ Seq[ℕ] | isFilled(how, xs)}
     value: ℕ
 }
 
@@ -166,9 +216,11 @@ fn isFormed(f: Facts, v: ℕ): Bool
 fn isLoose(f: Facts, v: ℕ): Bool
 
 fn build(f: Facts, how: How, args: Seq[ℕ]): Valued
+    pre isFilled(how, args)
 
 // この作り方をしたと分かっている値の部分
 fn partsOf(f: Facts, v: ℕ, how: How): Seq[ℕ] or none
+    post isFilled(how, result)
 
 // i 番の部分が v で、成り立つと分かっている二項の条件の、もう一方の部分
 fn relatedTo(f: Facts, how: How, i: ℕ, v: ℕ): Seq[ℕ]
@@ -184,6 +236,7 @@ fn formIn(f: Facts, v: ℕ): Linear or none
 
 // この値そのものの作り方。同じと分かったほかの値のものは含めない。
 fn ownPartsOf(f: Facts, v: ℕ, how: How): Seq[ℕ] or none
+    post isFilled(how, result)
 
 // 型への所属を問うた値と型
 record Asking {
@@ -197,6 +250,7 @@ fn askingOf(f: Facts, v: ℕ): Asking or none
 fn knownAs(f: Facts, how: How, args: Seq[ℕ]): ℕ or none
 
 fn remember(f: Facts, how: How, args: Seq[ℕ], v: ℕ): Facts
+    pre isFilled(how, args)
 
 fn classOf(f: Facts, v: ℕ): Class
 

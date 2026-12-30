@@ -208,13 +208,16 @@ fn describedMaking(f: facts.Facts, all: Seq[facts.Made], item: ℕ, place: ℕ, 
         if ¬steady then none
         else
             let xs: Seq[Argument] ≔ describedAll(f, x.args, item, place, since, depth + 1)?
-            Built(x.how, xs)
+            Built(Making { from ≔ x, parts ≔ xs })
     )
 }
 
 fn describedAll(f: facts.Facts, xs: Seq[ℕ], item: ℕ, place: ℕ, since: ℕ, depth: ℕ): Seq[Argument] or none
+    post indices(result) = indices(xs)
 {
     fn go(i: ℕ, out: Seq[Argument]): Seq[Argument] or none
+        pre i = (∑(k ∈ indices(out)) 1) ∧ i ≤ (∑(k ∈ indices(xs)) 1)
+        post indices(result) = indices(xs)
     {
         if i ∉ indices(xs) then out
         else
@@ -232,9 +235,9 @@ fn argumentAt(f: facts.Facts, x: Argument, item: ℕ, place: ℕ): facts.Valued
         ItemOf ↦ facts.Valued { value ≔ item, facts ≔ f }
         PlaceOf ↦ facts.Valued { value ≔ place, facts ≔ f }
         Fixed(a) ↦ facts.constant(f, a)
-        Built(how, xs) ↦
-            let all: Assigned ≔ argumentsAt(f, xs, item, place)
-            facts.build(all.known, how, all.values)
+        Built(x) ↦
+            let all: Assigned ≔ argumentsAt(f, x.parts, item, place)
+            facts.build(all.known, x.from.how, all.values)
         Total(xs, times, plus) ↦
             let all: Assigned ≔ argumentsAt(f, xs, item, place)
             let start: facts.Valued ≔ facts.constant(all.known, facts.integer(plus))
@@ -248,18 +251,25 @@ record Assigned {
 }
 
 fn argumentsAt(f: facts.Facts, xs: Seq[Argument], item: ℕ, place: ℕ): Assigned
+    post indices(result.values) = indices(xs)
 {
-    seqs.reduce(xs, Assigned { values ≔ [], known ≔ f }, (out, x) ↦
-        let v: facts.Valued ≔ argumentAt(out.known, x, item, place)
-        Assigned { values ≔ out.values ++ [v.value], known ≔ v.facts }
-    )
+    fn go(i: ℕ, out: Assigned): Assigned
+        pre i = (∑(k ∈ indices(out.values)) 1) ∧ i ≤ (∑(k ∈ indices(xs)) 1)
+        post indices(result.values) = indices(xs)
+    {
+        if i ∉ indices(xs) then out
+        else
+            let v: facts.Valued ≔ argumentAt(out.known, xs[i], item, place)
+            go(i + 1, Assigned { values ≔ out.values ++ [v.value], known ≔ v.facts })
+    }
+    go(0, Assigned { values ≔ [], known ≔ f })
 }
 
 // 要素の位置で値が変わる引数か。列の残りだけの呼び出しとは、同じ項にならない。
 fn asksPlace(xs: Seq[Argument]): Bool
 ≔ seqs.any(xs, x ↦ match x {
     PlaceOf ↦ true
-    Built(_, ys) ↦ asksPlace(ys)
+    Built(y) ↦ asksPlace(y.parts)
     Total(ys, _, _) ↦ asksPlace(ys)
     _ ↦ false
 })

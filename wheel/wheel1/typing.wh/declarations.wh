@@ -614,7 +614,7 @@ fn needsFrom(limit: Seq[names.Term], given: Seq[ℕ], from: ℕ, at: source.Pos,
     seqs.reduce(limit, out, (out, x) ↦
         if isNode(x, "variable") then
             // 上限の変数では、どの実体で何を許すかが分からない。宣言と同じ並びで渡す。
-            withNeed(out, Access { want ≔ Follows(x, countOf(given), seqs.all([k | k ∈ indices(given)], k ↦ given[k] = k)), at ≔ at })
+            withNeed(out, Access { want ≔ Follows(x, countOf(given), (∀k ∈ indices(given). given[k] = k)), at ≔ at })
         else if isJoint(x) then
             let joint: Seq[names.Term] ≔ jointIn(x)
             let k: ℕ ≔ (if 0 ∈ indices(joint) then entityIn(joint[0]) else 0) + from

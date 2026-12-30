@@ -418,6 +418,7 @@ fn named(xs: Seq[Got], flags: Seq[Bool], out: Seq[Got]): Seq[Got]
 
 // how で作った値の部分
 fn partsOf(c: Context, x: Got, how: facts.How, types: Seq[names.Term], p: Path): Step
+    pre facts.takesAny(how)
 {
     if let known: Seq[ℕ] ≔ facts.partsOf(p.known, x.value, how) then Many(partGots(c, x, how, types, known, []), p)
     else

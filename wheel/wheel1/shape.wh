@@ -35,7 +35,7 @@ impl fn labelAt(all: scope.Definitions, ty: names.Term, label: Text): ℕ or non
         names.Named(_, module, name) ↦ seqs.map(seqs.keep(scope.ownOf(all, module, name), x ↦ x.meaning = scope.Stored), x ↦ x.field)
         _ ↦ [spelling.decimal(i) | i ∈ indices(partsOf(ty))]
     }
-    seqs.first([i | i ∈ indices(labels)], i ↦ labels[i] = label)
+    seqs.position(labels, x ↦ x = label)
 }
 
 impl fn headOf(t: names.Term): names.Term {

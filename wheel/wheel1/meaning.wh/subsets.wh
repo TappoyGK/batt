@@ -20,13 +20,20 @@ fn isPlacedNowhere(p: Path, xs: Seq[ℕ], ys: Seq[ℕ]): Bool
     if let _: inclusion.Sides ≔ inclusion.placed(inclusionsNear(p, xs ++ ys), inclusion.Sides { inside ≔ inside, outside ≔ outside }) then false else true
 }
 
+// 値の所属の問い。値はその真偽
+record Told {
+    value: ℕ
+    set: ℕ
+}
+
 // 値 x が集合 s に属するか。x の分かっている所属と、集合どうしの関係だけで決まらなければ none
 fn placeKnown(p: Path, x: ℕ, s: ℕ): Bool or none
 {
     let own: ℕ ≔ facts.groupOf(p.known, x)
-    let told: Seq[facts.Made] ≔ seqs.keep(p.known.made, m ↦ m.how = facts.MemberOf ∧ 1 ∈ indices(m.args) ∧ facts.groupOf(p.known, m.args[0]) = own)
+    let made: Seq[facts.Made] ≔ p.known.made
+    let told: Seq[Told] ≔ [Told { value ≔ made[i].value, set ≔ made[i].args[1] } | i ∈ indices(made) ∧ made[i].how = facts.MemberOf ∧ facts.groupOf(p.known, made[i].args[0]) = own]
     fn toldAs(b: Bool): Seq[ℕ]
-    ≔ seqs.flat(told, m ↦ if facts.classOf(p.known, m.value).constant = facts.Truth(b) then [m.args[1]] else [])
+    ≔ [told[i].set | i ∈ indices(told) ∧ facts.classOf(p.known, told[i].value).constant = facts.Truth(b)]
     if isPlacedNowhere(p, toldAs(true), toldAs(false) ++ [s]) then true
     else if isPlacedNowhere(p, toldAs(true) ++ [s], toldAs(false)) then false
     else none
@@ -248,7 +255,7 @@ fn byMonotonicity(c: Context, p: Path, x: ℕ, y: ℕ): Bool
     if 0 ∉ indices(p.pledges) then false
     else if let a: Seq[ℕ] ≔ facts.partsOf(p.known, x, facts.Applied) then
         if let b: Seq[ℕ] ≔ facts.partsOf(p.known, y, facts.Applied) then
-            seqs.any(p.pledges, k ↦ givesAt(c, p, k, a) ∧ givesAt(c, p, k, b)) ∧ expands(c, p, a[1], b[1], 0)
+            (∃k ∈ indices(p.pledges). givesAt(c, p, p.pledges[k], a) ∧ givesAt(c, p, p.pledges[k], b)) ∧ expands(c, p, a[1], b[1], 0)
         else false
     else false
 }
@@ -303,6 +310,7 @@ fn byMinimality(c: Context, p: Path, goal: facts.Valued, y: ℕ): Bool
 
 // s と t に同じ集合を入れる。s ⊆ s は真なので、右辺の両側で f(s) は値を渡す。
 fn givesAt(c: Context, p: Path, k: Pledge, args: Seq[ℕ]): Bool
+    post result ⇒ 1 ∈ indices(args)
 {
     if 1 ∉ indices(args) ∨ 2 ∈ indices(args) ∨ ¬monotone(k.within, k.of) then false
     else
@@ -385,11 +393,10 @@ fn withConsequences(c: Context, guard: typed.Expr, p: Path): Step
 {
     let all: Seq[Described] ≔ p.sets
     let locals: Seq[Got] ≔ c.locals
-    let n: ℕ ≔ countGots(locals)
     // 当てはめる途中で、また当てはめ始めない。
-    if n = 0 ∨ c.depth > 0 then Next(p)
-    else
-        let t: ℕ ≔ locals[n − 1].value
+    if c.depth > 0 then Next(p)
+    else if let last: Got ≔ seqs.last(locals) then
+        let t: ℕ ≔ last.value
         let here: Seq[Meant] ≔ [Settled(locals[j].value) | j ∈ indices(locals)]
         fn go(i: ℕ, p: Path): Step
         {
@@ -406,12 +413,13 @@ fn withConsequences(c: Context, guard: typed.Expr, p: Path): Step
                     else if ¬agrees(c, p, Formed(guard, here, []), Formed(part(d.exprs[0], 0), there, []), 0) then go(i + 1, p)
                     else if ¬boundsLast(part(d.exprs[0], 1), countGots(d.inner.locals)) then go(i + 1, p)
                     else
-                        let One(a, q) ≔ eval(withLocals(d.inner, [locals[n − 1]]), part(part(d.exprs[0], 1), 0), p)?
+                        let One(a, q) ≔ eval(withLocals(d.inner, [last]), part(part(d.exprs[0], 1), 0), p)?
                         let v: facts.Valued ≔ facts.build(q.known, facts.SetJoin("⊆"), [a.value, t])
                         go(i + 1, holding(knowing(q, v.facts), v.value))
                 else go(i + 1, p)
         }
         go(0, p)
+    else Next(p)
 }
 
 // 名前か result が、n 番の束縛に含まれるという条件か
