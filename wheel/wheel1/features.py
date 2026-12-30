@@ -163,6 +163,17 @@ def fold(step, want="accept", *calls):
     return f("n: ℕ", "ℕ", "{\n    let empty: Set[ℕ] ≔ ∅\n    let some: Set[ℕ] ≔ {1, 2}\n    remaining(n, some, { k ↦ k + 2 | k ∈ some }) + remaining(n, empty, { k ↦ k | k ∈ empty })\n}", *calls, contract="", more=FOLD.replace("STEP", step), want=want)
 
 
+TURN = "fn(j: port.Io; k: ℤ): ℤ !{j!get}"
+PICKED = "impl fn one(io: port.Io; n: ℤ): ℤ !{io!get} ≔ io!get(n)\nimpl fn two(io: port.Io; n: ℤ): ℤ !{io!get} ≔ io!get(n + 1)\n"
+
+
+def performing(given, body, value, limit=" !{io!get}", want="accept", types=""):
+    """作用のある関数を given で受け、body の式で呼ぶ関数 g。入口が value を渡して呼ぶ。"""
+    head = f"fn g(io: port.Io; {given}, n: ℤ): ℤ{limit}"
+    return files(want, **OUTSIDE, main_entry="on sys\nuse m\n\nimpl fn main(io: port.Io; n: ℤ): ℤ !{io!get, io!put} {\n    m.g!(io; " + value + ", n)\n}\n",
+                 m_spec=f"on sys\n\n{types}fn one(io: port.Io; n: ℤ): ℤ !{{io!get}}\nfn two(io: port.Io; n: ℤ): ℤ !{{io!get}}\n{head}\n", m=f"on sys\n\n{PICKED}impl {head} ≔ {body}\n")
+
+
 FEATURES = [
     # 01 ソースと字句
     ("01§3", "名前、予約語、コメント", [f("aB2: ℤ", "ℤ", "aB2 // 説明", ("3", "ret 3"))]),
@@ -786,6 +797,18 @@ FEATURES = [
         files(**OUTSIDE, main_entry="on sys\nuse m\n\nimpl fn main(io: port.Io; n: ℤ): ℤ !{io!get, io!put} {\n    m.twice!(io; n, m.f)\n}\n",
               m_spec="on sys\n\nfn f(io: port.Io; n: ℤ): ℤ !{io!get}\nfn twice(io: port.Io; n: ℤ, h: fn(j: port.Io; k: ℤ): ℤ !{j!get}): ℤ !{io!get}\n",
               m="on sys\n\nimpl fn f(io: port.Io; n: ℤ): ℤ !{io!get} {\n    io!get(n)\n}\nimpl fn twice(io: port.Io; n: ℤ, h: fn(j: port.Io; k: ℤ): ℤ !{j!get}): ℤ !{io!get} {\n    let a: ℤ ≔ h!(io; n)\n    h!(io; a)\n}\n")]),
+    ("09§3", "列、写像、項目、選ぶ式から取り出した、作用のある関数を呼ぶ", [
+        performing(f"hs: Seq[{TURN}]", "if 0 ∈ indices(hs) then hs[0]!(io; n) else n", "[m.one, m.two]"),
+        performing(f"hs: ℤ ⇀ ({TURN})", "if n ∈ dom(hs) then hs[n]!(io; n) else n", "{0 ↦ m.one}"),
+        performing("r: R", "r.h!(io; n)", "m.R { h ≔ m.one }", types=f"record R {{\n    h: {TURN}\n}}\n"),
+        performing("b: Bool", "(if b then one else two)!(io; n)", "n > 0"),
+        performing("b: P", "(match b {\n    A(k) ↦ if k > n then one else two\n    B ↦ two\n})!(io; n)", "m.A(n)", types="type P ≔ A(ℤ) | B\n"),
+        performing(f"hs: Seq[{TURN}]", "if 0 ∈ indices(hs) then hs[0]!(io; n) else n", "[m.one]", limit="", want="reject"),
+        performing(f"hs: ℤ ⇀ ({TURN})", "if n ∈ dom(hs) then hs[n]!(io; n) else n", "{0 ↦ m.one}", limit="", want="reject"),
+        performing("r: R", "r.h!(io; n)", "m.R { h ≔ m.one }", limit=" !{io!put}", want="reject", types=f"record R {{\n    h: {TURN}\n}}\n"),
+        performing("b: Bool", "(if b then one else two)!(io; n)", "n > 0", limit="", want="reject"),
+        # 関数型の上限に書けるのは、その関数型が受け取る実体の操作だけ。
+        performing("h: fn(k: ℤ): ℤ !{io!get}", "h!(n)", "k ↦ k", want="reject")]),
     ("09§4", "外部状態の契約 before、after", [
         files(port_effect="effect Io {\n    total: ℕ\n}\n\nfn Io!add(n: ℕ): ℕ\n    failed ⇔ false\n    post after.total = before.total + n\n",
               sys_platform="use port\n\nentry fn main(io: port.Io; n: ℕ): ℕ !{io!add}\n", main_entry="on sys\n\nimpl fn main(io: port.Io; n: ℕ): ℕ !{io!add} {\n    io!add(n)\n}\n")]),

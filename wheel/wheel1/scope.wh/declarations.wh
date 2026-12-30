@@ -105,9 +105,19 @@ fn functionType(s: Scope, f: tree.Tree, clauses: Seq[tree.Tree], e: Env): Found
 {
     let Signed(x, local) ≔ header(s, f, e)?
     let Many(cs) ≔ many(s, effective(clauses, s.about), local, names.ValueName, [])?
+    let ends: Seq[names.Term] ≔ [if i = 1 then ownEntities(x.returned[i], e.next) else x.returned[i] | i ∈ indices(x.returned)]
     One(names.Node("fn", [
-        names.Node("", x.effects), names.Node("", x.values), names.Node("", x.returned), names.Node("", cs)
+        names.Node("", x.effects), names.Node("", x.values), names.Node("", ends), names.Node("", cs)
     ]))
+}
+
+// 関数型の作用の上限。実体は、その関数型の何番目の仮引数かで表す。型を書いた場所が違っても、同じ上限は同じ項になる。base は最初の仮引数の番号。
+fn ownEntities(x: names.Term, base: ℕ): names.Term
+≔ match x {
+    names.Local(k) ↦ if k ≥ base then names.Count(k − base) else x
+    names.Node(tag, xs) ↦ if tag = "!" then names.Node(tag, seqs.map(xs, y ↦ ownEntities(y, base))) else x
+    names.Unordered(tag, xs) ↦ names.Unordered(tag, seqs.map(xs, y ↦ ownEntities(y, base)))
+    _ ↦ x
 }
 
 fn withGenerics(s: Scope, xs: Seq[Text], seen: Seq[Text], out: Seq[Binding]): Found

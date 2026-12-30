@@ -182,10 +182,9 @@ fn branchOf(c: Context, xs: Seq[typed.Expr], whole: Bool, reach: Reach, p: Path)
 }
 
 // 分岐の条件 x の真偽がここで決まっていれば、実行時に調べず、その真偽を使う。どちらの枝も、検査はこれまでどおり受ける。
-// Always(true) は、条件が推論に使えないことも表すので、根拠にしない。
 fn foreseen(p: Path, x: Got): Got
 ≔ match x.formula {
-    facts.Always(_) ↦ x
+    facts.Always(b) ↦ x with { term ≔ code.Truth(b) }
     _ ↦
         // 添字の範囲は大小の条件になるので、推論して決める。ほかは、もう分かっていることを見るだけにする。
         let not: facts.Formula ≔ facts.negation(x.formula)
@@ -310,10 +309,9 @@ fn parted(c: Context, x: typed.Expr, d: Got, first: Step, other: Other, whole: B
 fn partedFrom(c: Context, x: typed.Expr, d: Got, first: Step, one: Path, other: Other, whole: Bool, reach: Reach, p: Path): Step
     pre leadsOn(x, other)
 {
-    // 枝の条件が推論に使えないときは、反対の条件も使わない。
-    let not: facts.Formula ≔ if d.formula = facts.Always(true) then d.formula else facts.negation(d.formula)
+    let not: facts.Formula ≔ facts.negation(d.formula)
     let r: Path ≔ left(p, one)
-    let Next(again) ≔ follow(c, not, chosen(if d.formula = facts.Always(true) then enter(r, not) else taken(r, not), not))?
+    let Next(again) ≔ follow(c, not, chosen(taken(r, not), not))?
     let second: Step ≔ restOf(c, x, other, whole, reach, again)
     match (first, second) {
         (_, Done(b, two)) ↦
@@ -675,12 +673,20 @@ fn chooseCase(c: Context, x: typed.Expr, z: Got, patterns: Seq[typed.Pattern], i
         let Opened(more, q) ≔ opened(c, z, patterns[i], x.at, p)?
         restOf(withLocals(c, more), x, Body(part(x, i + 1)), whole, reach, q)
     else
-        let Opened(more, start) ≔ opened(c, z, patterns[i], x.at, marked(enter(p, facts.Always(true)), p.reached ∧ isKnownCase(p.known, z.value, patterns[i]), p.asked))?
+        let Holds(fitted, q) ≔ fitting(p)?
+        let Opened(more, start) ≔ opened(c, z, patterns[i], x.at, marked(enter(q, facts.Always(true)), p.reached ∧ isKnownCase(p.known, z.value, patterns[i]), p.asked))?
         let rest: Other ≔ Cases(z, patterns, i + 1)
         if c.plain ∧ start.known.impossible ∧ ¬p.known.impossible then restOf(c, x, rest, whole, reach, p)
         else
-            let d: Got ≔ Got { ty ≔ names.Word("Bool"), value ≔ 0, term ≔ fits(c, z.ty, z.term, patterns[i]), formula ≔ facts.Always(true), limits ≔ [], lent ≔ false }
-            partedCase(c, x, d, restOf(withLocals(c, more), x, Body(part(x, i + 1)), whole, reach, start), rest, whole, reach, p)
+            let d: Got ≔ truthOf(fits(c, z.ty, z.term, patterns[i])) with { formula ≔ fitted }
+            partedCase(c, x, d, restOf(withLocals(c, more), x, Body(part(x, i + 1)), whole, reach, start), rest, whole, reach, q)
+}
+
+// 値がパターンに合うという条件。中身の分からない真偽の値にするので、合わないことからは何も推論しない。
+fn fitting(p: Path): Step
+{
+    let v: facts.Valued ≔ facts.opaque(p.known)
+    Holds(facts.Is(v.value, true), knowing(p, v.facts))
 }
 
 // どの値がこの枝に合わないかは、推論に使わない。

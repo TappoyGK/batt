@@ -706,13 +706,14 @@ fn bindArrived(c: Context, ty: names.Term, v: Got, from: Seq[Asked], xs: Seq[typ
                 let Opened(more, q) ≔ (if isPartial(c, pattern) then opened(c, v, pattern, at, p) else openedAs(c, xs[i], v, [], pattern, p))?
                 bodyExit(withLocals(c, more), ty, xs, i + 1, onward, q)
             else
-                let Opened(more, q) ≔ opened(c, v, pattern, at, enter(p, facts.Always(true)))?
-                let Called(whole, start) ≔ arriveWith(c, ty, v, from, [], at, p)?
+                let Holds(fits, w) ≔ fitting(p)?
+                let Opened(more, q) ≔ opened(c, v, pattern, at, enter(w, facts.Always(true)))?
+                let Called(whole, start) ≔ arriveWith(c, ty, v, from, [], at, w)?
                 if q.known.impossible ∧ ¬p.known.impossible then Called(whole, start)
                 else
                     let first: Step ≔ bodyExit(withLocals(c, more), ty, xs, i + 1, onward, q)
-                    let r: Path ≔ otherwise(first, p, p.known, facts.Always(true))
-                    bothExits(c, ty, facts.Always(true), first, arriveWith(c, ty, v, from, [], at, r), p)
+                    let r: Path ≔ otherwise(first, w, w.known, facts.negation(fits))
+                    bothExits(c, ty, fits, first, arriveWith(c, ty, v, from, [], at, r), w)
         _ ↦ unsupported(c, "this body in a proof", at)
     }
 }
@@ -740,12 +741,13 @@ fn chooseArrived(c: Context, ty: names.Term, x: typed.Expr, v: Got, from: Seq[As
                 let Opened(more, q) ≔ opened(c, v, patterns[i], x.at, passedBy(v, patterns, i, p))?
                 bodyExit(withLocals(c, more), ty, part(x, i + 1).parts, 0, onward, q)
             else
-                let Opened(more, q) ≔ opened(c, v, patterns[i], x.at, enter(passedBy(v, patterns, i, p), facts.Always(true)))?
+                let Holds(fits, w) ≔ fitting(p)?
+                let Opened(more, q) ≔ opened(c, v, patterns[i], x.at, enter(passedBy(v, patterns, i, w), facts.Always(true)))?
                 if q.known.impossible ∧ ¬p.known.impossible then chooseArrived(c, ty, x, v, from, i + 1, onward, p)
                 else
                     let first: Step ≔ bodyExit(withLocals(c, more), ty, part(x, i + 1).parts, 0, onward, q)
-                    let r: Path ≔ otherwise(first, p, p.known, facts.Always(true))
-                    bothExits(c, ty, facts.Always(true), first, chooseArrived(c, ty, x, v, from, i + 1, onward, r), p)
+                    let r: Path ≔ otherwise(first, w, w.known, facts.negation(fits))
+                    bothExits(c, ty, fits, first, chooseArrived(c, ty, x, v, from, i + 1, onward, r), w)
         _ ↦ unsupported(c, "this body in a proof", x.at)
     }
 }
@@ -795,7 +797,7 @@ fn bothExits(c: Context, ty: names.Term, here: facts.Formula, first: Step, secon
             if one.known.impossible then Called(b, two)
             else if two.known.impossible then Called(a, resumed(one, two))
             else
-                let not: facts.Formula ≔ if here = facts.Always(true) then here else facts.negation(here)
+                let not: facts.Formula ≔ facts.negation(here)
                 let Called(y, q) ≔ pickedExit(c, ty, code.Truth(true), here, not, a, one, b, two, left(p, one))?
                 // どちらの出口かも覚える。
                 let choice: facts.Formula ≔ facts.either(facts.both(here, sameExit(y, a)), facts.both(not, sameExit(y, b)))

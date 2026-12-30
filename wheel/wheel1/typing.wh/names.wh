@@ -276,6 +276,15 @@ fn promised(c: Context, t: names.Term, l: Locals, clauses: Seq[typed.Clause], so
     }
 }
 
+// 関数型の上限が、外側の束縛を指すか
+fn namesOuter(x: names.Term): Bool
+≔ match x {
+    names.Local(_) ↦ true
+    names.Node(tag, xs) ↦ tag = "!" ∧ seqs.any(xs, y ↦ namesOuter(y))
+    names.Unordered(_, xs) ↦ seqs.any(xs, y ↦ namesOuter(y))
+    _ ↦ false
+}
+
 // 関数型の契約。仮引数は、l の後に続く束縛になる。
 fn promise(c: Context, f: tree.Tree, clauses: Seq[tree.Tree], t: names.Term, l: Locals): Step
 {
@@ -287,7 +296,9 @@ fn promise(c: Context, f: tree.Tree, clauses: Seq[tree.Tree], t: names.Term, l: 
     let Shape(whole) ≔ shapeOf(c, l, t, c.within.about)?
     if ¬areEffects(c, s.effects) ∨ anyHoldsEffect(c, s.values ++ s.returned, 0) then wrong(c, names.Effects, "", c.within.about)
     else
-        let Next(_) ≔ grounded(c, s.effects, limitIn(t), l.env.next, c.within.about)?
+        let limit: Seq[names.Term] ≔ limitIn(t)
+        // 上限に書けるのは、この関数型が受け取る実体の操作だけ。
+        let Next(_) ≔ (if seqs.any(limit, x ↦ namesOuter(x)) then wrong(c, names.Effects, "", c.within.about) else grounded(c, s.effects, seqs.map(limit, x ↦ placed(x)), c.within.about))?
         let xs: Seq[names.Term] ≔ shape.partsOf(whole)
         let local: Locals ≔ Locals { env ≔ env, shapes ≔ l.shapes ++ allOf(whole) }
         let inner: Context ≔ c with {

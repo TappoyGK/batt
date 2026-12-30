@@ -15,7 +15,7 @@ use typed
 // want は、分かっていれば結果を受け取る型の形
 fn call(c: Context, at: source.Pos, f: tree.Tree, args: Seq[tree.Tree], l: Locals, st: State, want: Seq[names.Term], omit: Bool): Step
 {
-    if isBranching(f) then chosenCall(c, at, f, args, l, st, want, omit)
+    if isBranching(f) then chosenCall(c, at, f, (g, xs) ↦ tree.Call(g, xs), args, l, st, want, omit)
     else
         let Shape(g) ≔ resolved(c, scope.head(c.within, f, l.env))?
         calledBy(c, at, f, g, args, l, st, want, omit)
@@ -30,8 +30,8 @@ fn isBranching(f: tree.Tree): Bool
     }
 }
 
-// if や match で選んだ関数の呼び出し。枝ごとに、その枝の関数を呼ぶ。
-fn chosenCall(c: Context, at: source.Pos, f: tree.Tree, args: Seq[tree.Tree], l: Locals, st: State, want: Seq[names.Term], omit: Bool): Step
+// if や match で選んだ関数の呼び出し。枝ごとに、その枝の関数を呼ぶ。calling は、関数と実引数から呼び出しの式を作る。
+fn chosenCall(c: Context, at: source.Pos, f: tree.Tree, calling: fn(g: tree.Tree, xs: Seq[tree.Tree]): tree.Tree, args: Seq[tree.Tree], l: Locals, st: State, want: Seq[names.Term], omit: Bool): Step
 {
     fn holding(args: Seq[tree.Tree], i: ℕ, x: tree.Tree): tree.Tree
     {
@@ -39,12 +39,12 @@ fn chosenCall(c: Context, at: source.Pos, f: tree.Tree, args: Seq[tree.Tree], l:
         else if isEmptyList(args[i]) then holding(args, i + 1, x)
         else tree.Match(at, args[i], [tree.Arm(heldName(at, i), tree.Body([], tree.Exit(at, tree.Tail, holding(args, i + 1, x))))])
     }
-    if ¬introducesName(f) then chosenAs(c, at, applied(f, args), l, st, want, omit)
+    if ¬introducesName(f) then chosenAs(c, at, applied(f, g ↦ calling(g, args)), l, st, want, omit)
     else if seqs.any(args, x ↦ isFunctionValue(c, x, l)) then wrong(c, names.NeedType, "", at)
     else
         // 枝の中の名前が実引数の名前を隠さないように、先に実引数を受ける。空白のある名前は、ソースには書けない。
         let own: Seq[tree.Tree] ≔ [if isEmptyList(args[i]) then args[i] else heldName(at, i) | i ∈ indices(args)]
-        chosenAs(c, at, holding(args, 0, applied(f, own)), l, st, want, omit)
+        chosenAs(c, at, holding(args, 0, applied(f, g ↦ calling(g, own))), l, st, want, omit)
 }
 
 fn chosenAs(c: Context, at: source.Pos, x: tree.Tree, l: Locals, st: State, want: Seq[names.Term], omit: Bool): Step
@@ -54,6 +54,12 @@ fn chosenAs(c: Context, at: source.Pos, x: tree.Tree, l: Locals, st: State, want
 
 fn heldName(at: source.Pos, i: ℕ): tree.Tree
 ≔ tree.Leaf(lexer.Token { kind ≔ lexer.Name, spelling ≔ heldWord(i), start ≔ at, end ≔ at.byte })
+
+fn entityName(at: source.Pos, i: ℕ): tree.Tree
+≔ tree.Leaf(lexer.Token { kind ≔ lexer.Name, spelling ≔ entityWord(i), start ≔ at, end ≔ at.byte })
+
+fn entityWord(i: ℕ): Text
+≔ "entity " ++ heldWord(i)
 
 fn heldWord(i: ℕ): Text
 ≔ if i = 0 then "argument " else heldWord(i − 1) ++ "+"
@@ -75,15 +81,15 @@ fn isFunctionValue(c: Context, x: tree.Tree, l: Locals): Bool
 }
 
 // 枝の末尾の関数を呼ぶ式に置き換える。
-fn applied(f: tree.Tree, args: Seq[tree.Tree]): tree.Tree
+fn applied(f: tree.Tree, calling: fn(g: tree.Tree): tree.Tree): tree.Tree
 {
     match f {
-        tree.If(at, condition, yes, no) ↦ tree.If(at, condition, applied(yes, args), applied(no, args))
-        tree.Match(at, subject, arms) ↦ tree.Match(at, subject, [applied(arms[i], args) | i ∈ indices(arms)])
-        tree.Arm(pattern, y) ↦ tree.Arm(pattern, applied(y, args))
-        tree.Body(lets, exit) ↦ tree.Body(lets, applied(exit, args))
-        tree.Exit(at, way, y) ↦ if way = tree.Tail then tree.Exit(at, way, applied(y, args)) else f
-        _ ↦ tree.Call(f, args)
+        tree.If(at, condition, yes, no) ↦ tree.If(at, condition, applied(yes, calling), applied(no, calling))
+        tree.Match(at, subject, arms) ↦ tree.Match(at, subject, [applied(arms[i], calling) | i ∈ indices(arms)])
+        tree.Arm(pattern, y) ↦ tree.Arm(pattern, applied(y, calling))
+        tree.Body(lets, exit) ↦ tree.Body(lets, applied(exit, calling))
+        tree.Exit(at, way, y) ↦ if way = tree.Tail then tree.Exit(at, way, applied(y, calling)) else f
+        _ ↦ calling(f)
     }
 }
 
@@ -179,6 +185,13 @@ fn builtIn(c: Context, at: source.Pos, name: Text, xs: Seq[typed.Expr], st: Stat
 fn performed(c: Context, at: source.Pos, f: tree.Tree, effects: Seq[tree.Tree], args: Seq[tree.Tree], l: Locals, st: State, want: Seq[names.Term], omit: Bool): Step
 {
     if c.clause ∉ {"body", "trace"} ∨ 0 ∉ indices(c.returned) then wrong(c, names.Effects, "!", at)
+    else if isBranching(f) then
+        // 枝の中の名前が実体の名前を隠さないように、実体にも、ソースには書けない名前を付ける。
+        let Entities(given, types) ≔ entities(c, effects, l, [], [])?
+        let own: Seq[tree.Tree] ≔ [entityName(at, i) | i ∈ indices(given)]
+        let named: Seq[scope.Binding] ≔ [scope.Binding { name ≔ entityWord(i), value ≔ names.Local(given[i]), ty ≔ if i ∈ indices(types) then [types[i]] else [] } | i ∈ indices(given)]
+        let env: scope.Env ≔ l.env
+        chosenCall(c, at, f, (g, xs) ↦ tree.EffectCall(g, own, xs), args, l with { env ≔ env with { bindings ≔ env.bindings ++ named } }, st, want, omit)
     else
         let Shape(g) ≔ resolved(c, scope.head(c.within, f, l.env))?
         let Entities(given, types) ≔ entities(c, effects, l, [], [])?
@@ -189,16 +202,15 @@ fn performed(c: Context, at: source.Pos, f: tree.Tree, effects: Seq[tree.Tree], 
                     let Many(xs, st1) ≔ arguments(c, args, l, st, [])?
                     let Chosen(d, st2) ≔ selected(c, at, module, name, false, types, xs, st1)?
                     completed(c, d, args, l, want, called(c, at, d, typed.Performs(d.at, given), xs, st2, omit))
-            names.Local(_) ↦
-                let One(x, more) ≔ value(c, f, l, st)?
-                invoked(c, at, x, given, types, args, l, more, omit, true)
-            names.Node(_, xs) ↦
-                let i: ℕ ≔ if 0 ∈ indices(xs) then localIn(xs[0]) else 0
-                if let k: ℕ ≔ scope.innerIn(g) then innerCalled(c, at, f, k, xs, true, given, types, args, l, st, want, omit)
-                else if i ∉ indices(l.shapes) ∨ 1 ∉ indices(xs) then wrong(c, names.Effects, "", at)
-                else if let name: Text ≔ wordOf(xs[1]) then operated(c, at, l.shapes[i], name, [i] ++ given, types, args, l, st, omit)
-                else wrong(c, names.Effects, "", at)
-            _ ↦ wrong(c, names.WrongKind, "", at)
+            _ ↦
+                if let k: ℕ ≔ scope.innerIn(g) then innerCalled(c, at, f, k, shape.partsOf(g), true, given, types, args, l, st, want, omit)
+                else if let name: Text ≔ operationIn(g) then
+                    let i: ℕ ≔ entityIn(g)
+                    if i ∉ indices(l.shapes) then wrong(c, names.Effects, "", at)
+                    else operated(c, at, l.shapes[i], name, [i] ++ given, types, args, l, st, omit)
+                else
+                    let One(x, more) ≔ value(c, f, l, st)?
+                    invoked(c, at, x, given, types, args, l, more, omit, true)
         }
 }
 
@@ -334,7 +346,7 @@ fn limitOfValue(c: Context, l: Locals, x: typed.Expr): Step
         typed.Written(_) ↦ if 0 ∈ indices(x.parts) then limitOfValue(c, l, x.parts[0]) else Limits([])
         _ ↦
             let t: names.Term ≔ calledAs(c, l, x)
-            if isNode(t, "fn") then Limits(placed(limitIn(t), baseOf(x), []))
+            if isNode(t, "fn") then Limits(seqs.map(limitIn(t), y ↦ placed(y)))
             else unsupported(c, "the effects of a function from this expression", x.at)
     }
 }
@@ -342,27 +354,13 @@ fn limitOfValue(c: Context, l: Locals, x: typed.Expr): Step
 fn declaredLimit(x: pairing.Linked, at: names.Place): Seq[names.Term]
 ≔ if let r: pairing.Routine ≔ pairing.routineAt(x, at) then limitOf(r.about) else []
 
-// 関数型の仮引数の番号の始まり。束縛に書いた型では、その束縛の番号と同じ。
-fn baseOf(x: typed.Expr): ℕ
-{
-    match x.kind {
-        typed.LocalValue(i) ↦ i
-        _ ↦ 0
-    }
-}
-
-fn placed(xs: Seq[names.Term], base: ℕ, out: Seq[names.Term]): Seq[names.Term]
-{
-    out ++ seqs.map(xs, x ↦ placedOne(x, base))
-}
-
-fn placedOne(x: names.Term, base: ℕ): names.Term
-{
-    let k: ℕ ≔ entityIn(x)
-    match x {
-        names.Unordered(tag, xs) ↦ names.Unordered(tag, seqs.map(xs, y ↦ placedOne(y, base)))
-        _ ↦ if let w: Text ≔ operationIn(x) then (if k ≥ base then names.Node("!", [names.Local(k − base), word(w)]) else x) else x
-    }
+// 関数型の上限の実体を、宣言の上限と同じく、仮引数の番号で表す。
+fn placed(x: names.Term): names.Term
+≔ match x {
+    names.Count(k) ↦ names.Local(k)
+    names.Node(tag, xs) ↦ if tag = "!" then names.Node(tag, seqs.map(xs, y ↦ placed(y))) else x
+    names.Unordered(tag, xs) ↦ names.Unordered(tag, seqs.map(xs, y ↦ placed(y)))
+    _ ↦ x
 }
 
 // 関数の値を渡す式に書いてある型。別名は中身に置き換える。分からなければ Untyped。

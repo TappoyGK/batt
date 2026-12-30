@@ -99,7 +99,7 @@ fn promisedBy(c: Context, t: names.Term, p: Path): Promised or none
     else if 0 ∉ indices(groups) ∨ 1 ∉ indices(groups) then none
     else Promised {
         contract ≔ Contract { file ≔ x.file, clauses ≔ x.clauses, backing ≔ [], states ≔ [] }, ahead ≔ ahead, effects ≔ shape.partsOf(groups[0]), values ≔ shape.partsOf(groups[1])
-        returns ≔ valueType(returned[0]), optional ≔ isNode(returned[0], "or"), limit ≔ limitFrom(returned, x.base), traces ≔ x.traces
+        returns ≔ valueType(returned[0]), optional ≔ isNode(returned[0], "or"), limit ≔ limitFrom(returned), traces ≔ x.traces
     }
 }
 
@@ -124,23 +124,22 @@ fn keptValue(p: Path, v: ℕ): Got or none
 ≔ seqs.first(p.regions, x ↦ x.value = v)
 
 // 作用の上限。その関数の実体の仮引数を、0 から数える。
-fn limitFrom(returned: Seq[names.Term], base: ℕ): Seq[names.Term]
+fn limitFrom(returned: Seq[names.Term]): Seq[names.Term]
 {
     if 1 ∉ indices(returned) then []
     else match returned[1] {
-        names.Unordered(_, xs) ↦ [counted(xs[i], base) | i ∈ indices(xs)]
+        names.Unordered(_, xs) ↦ seqs.map(xs, x ↦ counted(x))
         _ ↦ [returned[1]]
     }
 }
 
-fn counted(t: names.Term, base: ℕ): names.Term
-{
-    match t {
-        names.Local(i) ↦ if i ≥ base then names.Local(i − base) else t
-        names.Node(tag, xs) ↦ if tag = "!" then names.Node(tag, [counted(xs[i], base) | i ∈ indices(xs)]) else t
-        names.Unordered(tag, xs) ↦ names.Unordered(tag, [counted(xs[i], base) | i ∈ indices(xs)])
-        _ ↦ t
-    }
+// 関数型の上限は、実体を何番目の仮引数かで表している。
+fn counted(t: names.Term): names.Term
+≔ match t {
+    names.Count(k) ↦ names.Local(k)
+    names.Node(tag, xs) ↦ if tag = "!" then names.Node(tag, seqs.map(xs, x ↦ counted(x))) else t
+    names.Unordered(tag, xs) ↦ names.Unordered(tag, seqs.map(xs, x ↦ counted(x)))
+    _ ↦ t
 }
 
 // 分かっている型のうち、契約を読める最初の関数型
@@ -351,7 +350,7 @@ fn assigned(c: Context, x: Got, t: names.Term, at: source.Pos, p: Path): Step
                     if let own: typing.Routine ≔ routineAt(c.whole, target) then
                         let r: typing.Routine ≔ if 0 ∈ indices(w.args) then generic.routineWith(own, w.args) else own
                         let d: pairing.Declared ≔ r.about
-                        let limit: Seq[names.Term] ≔ limitFrom(d.signature.returned, 0)
+                        let limit: Seq[names.Term] ≔ limitFrom(d.signature.returned)
                         let inner: Path ≔ q
                         forwarded(c, x, Callee {
                             traces ≔ tracesOf(c, target), silent ≔ false
@@ -539,19 +538,19 @@ fn limitsKept(limit: Seq[names.Term], types: Seq[names.Term], want: Promised, ou
     seqs.reduce(limit, out, (out, x) ↦
         if ¬isNode(x, "variable") then out ++ [x]
         else
-            let from: Seq[ℕ] ≔ [j | j ∈ indices(types) ∧ (∃k ∈ indices(limitWithin(types[j], 0)). limitWithin(types[j], 0)[k] = x)]
+            let from: Seq[ℕ] ≔ [j | j ∈ indices(types) ∧ (∃k ∈ indices(limitWithin(types[j])). limitWithin(types[j])[k] = x)]
             let open: Bool ≔ 0 ∉ indices(from)
-            let more: Seq[names.Term] ≔ if open then [x] else seqs.reduce(from, [], (some, j) ↦ if j ∈ indices(want.values) then some ++ limitWithin(want.values[j], countGots(want.ahead)) else some ++ [x])
+            let more: Seq[names.Term] ≔ if open then [x] else seqs.reduce(from, [], (some, j) ↦ if j ∈ indices(want.values) then some ++ limitWithin(want.values[j]) else some ++ [x])
             out ++ more
     )
 }
 
 // 関数型 t の作用の上限
-fn limitWithin(t: names.Term, base: ℕ): Seq[names.Term]
+fn limitWithin(t: names.Term): Seq[names.Term]
 {
     let ty: names.Term ≔ writtenIn(t)
     let groups: Seq[names.Term] ≔ shape.partsOf(ty)
-    if isNode(ty, "fn") ∧ 2 ∈ indices(groups) then limitFrom(shape.partsOf(groups[2]), base) else []
+    if isNode(ty, "fn") ∧ 2 ∈ indices(groups) then limitFrom(shape.partsOf(groups[2])) else []
 }
 
 fn namesEntity(xs: Seq[typed.Expr]): Bool

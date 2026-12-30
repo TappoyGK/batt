@@ -420,7 +420,7 @@ fn routine(linked: pairing.Linked, r: pairing.Routine, out: Seq[Routine]): Step
     if enters ∨ ¬areEffects(base, s.effects) ∨ anyHoldsEffect(base, s.values ++ s.returned, 0) then wrong(base, names.Effects, r.about.name, r.about.at.at)
     else
         let Next(_) ≔ permissions(base, limitOf(r.about), r.about)?
-        let Next(_) ≔ grounded(base, s.effects, limitOf(r.about), 0, r.about.at.at)?
+        let Next(_) ≔ grounded(base, s.effects, limitOf(r.about), r.about.at.at)?
         let Shape(_) ≔ regular(base, r.about.inputs, r.about.at.at)?
         let Shape(ty) ≔ shapeOf(base, l, present(returned), r.about.at.at)?
         let c: Context ≔ Context {
@@ -459,30 +459,30 @@ fn permissions(c: Context, xs: Seq[names.Term], d: pairing.Declared): Step
 ) or Next(begin())
 
 // 上限を許せる位置。開始中の取引を借りるなら、その操作だけ。借りないなら、取引の操作は tx(…) の中だけ。
-fn grounded(c: Context, effects: Seq[names.Term], limit: Seq[names.Term], base: ℕ, at: source.Pos): Step
+fn grounded(c: Context, effects: Seq[names.Term], limit: Seq[names.Term], at: source.Pos): Step
 {
     let borrowed: ℕ ≔ ∑(i ∈ indices(effects) | isActive(c, effects[i])) 1
     fn isAllowed(x: names.Term): Bool
     {
-        if let t: names.Term ≔ entityType(effects, x, base) then if borrowed > 0 then isActive(c, t) else ¬isUnstarted(c, t)
+        if let t: names.Term ≔ entityType(effects, x) then if borrowed > 0 then isActive(c, t) else ¬isUnstarted(c, t)
         else true
     }
     let bad: Bool ≔ borrowed > 1 ∨ seqs.any(limit, x ↦
-        if isJoint(x) then borrowed > 0 ∨ ¬isGroup(c, effects, jointIn(x), base)
+        if isJoint(x) then borrowed > 0 ∨ ¬isGroup(c, effects, jointIn(x))
         else isOperation(x) ∧ ¬isAllowed(x)
     )
     if bad then wrong(c, names.Effects, "tx", at) else Next(begin())
 }
 
-fn entityType(effects: Seq[names.Term], x: names.Term, base: ℕ): names.Term or none
+fn entityType(effects: Seq[names.Term], x: names.Term): names.Term or none
 {
     let k: ℕ ≔ entityIn(x)
-    if k ≥ base ∧ k − base ∈ indices(effects) then effects[k − base] else none
+    if k ∈ indices(effects) then effects[k] else none
 }
 
 // 一つの開始前の取引の操作だけを、一つ以上並べているか
-fn isGroup(c: Context, effects: Seq[names.Term], ops: Seq[names.Term], base: ℕ): Bool
-≔ 0 ∈ indices(ops) ∧ seqs.all(ops, x ↦ entityIn(x) = entityIn(ops[0]) ∧ (if let t: names.Term ≔ entityType(effects, x, base) then isUnstarted(c, t) else false))
+fn isGroup(c: Context, effects: Seq[names.Term], ops: Seq[names.Term]): Bool
+≔ 0 ∈ indices(ops) ∧ seqs.all(ops, x ↦ entityIn(x) = entityIn(ops[0]) ∧ (if let t: names.Term ≔ entityType(effects, x) then isUnstarted(c, t) else false))
 
 fn isUnchosen(x: names.Term): Bool
 {
@@ -617,18 +617,22 @@ fn needsFrom(limit: Seq[names.Term], given: Seq[ℕ], from: ℕ, at: source.Pos,
         else if isJoint(x) then
             let joint: Seq[names.Term] ≔ jointIn(x)
             let k: ℕ ≔ (if 0 ∈ indices(joint) then entityIn(joint[0]) else 0) + from
-            if k ∉ indices(given) then out
+            if k ∉ indices(given) then withNeed(out, unplaced(x, given, at))
             else withNeed(out, Access { want ≔ Starts(given[k], operationsIn(joint)), at ≔ at })
         else if let ty: names.Term ≔ bornIn(x) then withNeed(out, Access { want ≔ Bears(ty), at ≔ at })
         // アプリがまだ選んでいない上限は、選んだ後に調べる。
         else if isUnchosen(x) then out
         else
             let k: ℕ ≔ entityIn(x) + from
-            if k ∉ indices(given) then out
+            if k ∉ indices(given) then withNeed(out, unplaced(x, given, at))
             else if let name: Text ≔ operationIn(x) then withNeed(out, Access { want ≔ Runs(given[k], name), at ≔ at })
             else out
     )
 }
+
+// 渡した実体のどれを使うかが分からない許可。どの上限でも許さない。
+fn unplaced(x: names.Term, given: Seq[ℕ], at: source.Pos): Access
+≔ Access { want ≔ Follows(x, countOf(given), false), at ≔ at }
 
 fn withNeed(xs: Seq[Access], x: Access): Seq[Access]
 {

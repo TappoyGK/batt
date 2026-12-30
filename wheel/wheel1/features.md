@@ -13,7 +13,7 @@ python3 -B wheel/wheel1/check_features.py tmp/wheel/wheel --write    # 表を書
 - 表の後には、処理系が未対応と答える理由のうち、例が触れていないものを並べる。推論で示せないだけのものと、通常は出ないものを含む。
 
 <!-- ここから check_features.py が書く -->
-規則 140 件のうち、通らない例がある未完成の規則は 0 件。残る 140 件は置いた例が通るだけで、完成とは限らない。例は 497 個のうち 497 個が通る。
+規則 141 件のうち、通らない例がある未完成の規則は 0 件。残る 141 件は置いた例が通るだけで、完成とは限らない。例は 507 個のうち 507 個が通る。
 
 | 仕様 | 規則 | 状態 | 通る例 | 足りないもの |
 | --- | --- | --- | --- | --- |
@@ -138,6 +138,7 @@ python3 -B wheel/wheel1/check_features.py tmp/wheel/wheel --write    # 表を書
 | [09§3](../design/spec/09-effects.md) | 個体の生成 fresh | 例は通る | 2/2 |  |
 | [09§3](../design/spec/09-effects.md) | 作用変数 !E | 例は通る | 1/1 |  |
 | [09§3](../design/spec/09-effects.md) | 実体を受け取る関数値 | 例は通る | 1/1 |  |
+| [09§3](../design/spec/09-effects.md) | 列、写像、項目、選ぶ式から取り出した、作用のある関数を呼ぶ | 例は通る | 10/10 |  |
 | [09§4](../design/spec/09-effects.md) | 外部状態の契約 before、after | 例は通る | 1/1 |  |
 | [09§3](../design/spec/09-effects.md) | 取引を始める関数を値として渡す | 例は通る | 1/1 |  |
 | [09§5](../design/spec/09-effects.md) | 取引 tx | 例は通る | 3/3 |  |

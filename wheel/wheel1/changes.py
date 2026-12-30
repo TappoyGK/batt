@@ -72,7 +72,7 @@ CIRCLED = {
     "k.wh": "use j\nimpl proof p(n: ℤ) {\n    j.q(n)\n}\n"}
 change("ほかのモジュールの証明との輪", CIRCLED, {"j.wh": "use k\nimpl proof q(n: ℤ) {\n    k.p(n)\n}\n"})
 
-CASES = {"m.spec.wh": "type T ≔ A | B\nfn f(n: ℤ): ℤ\n", "m.wh": "impl fn f(n: ℤ): ℤ ≔ if A = B then n else 0\n"}
+CASES = {"m.spec.wh": "type T ≔ A | B\nfn f(n: ℤ): ℤ\n", "m.wh": "impl fn f(n: ℤ): ℤ {\n    let x: T ≔ if n > 0 then A else B\n    if x = B then n else 0\n}\n"}
 change("ケースの名前だけを使う", CASES, swapped(CASES, "m.spec.wh", "A | B", "B | A"), swapped(CASES, "m.spec.wh", "A | B", "A | B(ℤ)"))
 
 COPIED = {"k.spec.wh": "fn g[A](x: A, n: ℤ): ℤ\n", "k.wh": "impl fn g[A](x: A, n: ℤ): ℤ ≔ n\n",
