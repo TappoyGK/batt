@@ -99,11 +99,10 @@ fn swappedAll(xs: Seq[algebra.Term], old: algebra.Term, new: algebra.Term): Seq[
 
 fn loweredFrom(xs: Seq[algebra.Term], out: Many): Many
 {
-    fold (out: Many ≔ out) (i ∈ indices(xs)) {
-        let y: algebra.Term ≔ xs[i]
+    seqs.reduce(xs, out, (out, y) ↦
         let x: Lowered ≔ lowered(y, out.next)
         Many { steps ≔ out.steps ++ x.steps, values ≔ out.values ++ [x.value], next ≔ x.next }
-    }
+    )
 }
 
 // 使わない命令
@@ -191,23 +190,26 @@ fn hoisted(p: meaning.Program, params: Seq[code.Slot], xs: Seq[code.Step], next:
             _ ↦ Raised { block ≔ b with { steps ≔ steps }, next ≔ more }
         }
     }
-    let (_: ℕ, out: Seq[code.Step]) ≔ fold (next: ℕ ≔ next, out: Seq[code.Step] ≔ out) (i ∈ indices(xs)) {
-        match xs[i] {
+    fn go(i: ℕ, next: ℕ, out: Seq[code.Step]): (ℕ, Seq[code.Step])
+    {
+        if i ∉ indices(xs) then (next, out)
+        else match xs[i] {
             code.Loop(_, _, _, _, _, _, _) ↦
                 let x: Many ≔ hoistedFrom(p, params, Many { steps ≔ [xs[i]], values ≔ [], next ≔ next })
-                (x.next, out ++ x.steps)
+                go(i + 1, x.next, out ++ x.steps)
             code.Fold(slot, states, starts, ty, a, item, y) ↦
                 let x: Raised ≔ hoistedWithin(params ++ states, y, next)
-                (x.next, out ++ [code.Fold(slot, states, starts, ty, a, item, x.block)])
+                go(i + 1, x.next, out ++ [code.Fold(slot, states, starts, ty, a, item, x.block)])
             code.Pick(slot, a, yes, no) ↦
                 let first: Seq[code.Step] ≔ hoisted(p, params, yes.steps, next, [])
                 let more: ℕ ≔ later(next, walk.topOf(first))
                 let second: Seq[code.Step] ≔ hoisted(p, params, no.steps, more, [])
-                (later(more, walk.topOf(second)), out ++ [code.Pick(slot, a, code.Side { steps ≔ first, value ≔ yes.value },
+                go(i + 1, later(more, walk.topOf(second)), out ++ [code.Pick(slot, a, code.Side { steps ≔ first, value ≔ yes.value },
                     code.Side { steps ≔ second, value ≔ no.value })])
-            _ ↦ (next, out ++ [xs[i]])
+            _ ↦ go(i + 1, next, out ++ [xs[i]])
         }
     }
+    let (_: ℕ, out: Seq[code.Step]) ≔ go(0, next, out)
     out
 }
 
@@ -224,16 +226,16 @@ fn later(next: ℕ, top: ℕ): ℕ
 // 引数 i の計算項目 k を、集計の前で決める。
 fn hoistedFrom(p: meaning.Program, params: Seq[code.Slot], x: Many): Many
 {
-    fold (x: Many ≔ x) (i ∈ indices(params)) {
-        fold (x: Many ≔ x) (k ∈ indices(p.derived)) {
-            if ¬names.same(p.derived[k].ty, params[i].ty) ∨ ¬areSearches(p.derived[k].value.steps) then x
+    seqs.reduce(params, x, (x, z) ↦
+        seqs.reduce(p.derived, x, (x, y) ↦
+            if ¬names.same(y.ty, z.ty) ∨ ¬areSearches(y.value.steps) then x
             else
-                let old: code.Value ≔ code.FieldAt(params[i].ty, code.Variable(params[i].id), p.derived[k].field)
+                let old: code.Value ≔ code.FieldAt(z.ty, code.Variable(z.id), y.field)
                 let new: Seq[code.Step] ≔ walk.swapSteps(x.steps, old, code.Variable(x.next))
                 if new = x.steps then x
-                else Many { steps ≔ [code.Set(code.Slot { id ≔ x.next, ty ≔ p.derived[k].returns }, old)] ++ new, values ≔ [], next ≔ x.next + 1 }
-        }
-    }
+                else Many { steps ≔ [code.Set(code.Slot { id ≔ x.next, ty ≔ y.returns }, old)] ++ new, values ≔ [], next ≔ x.next + 1 }
+        )
+    )
 }
 
 fn isSearch(x: code.Step): Bool

@@ -57,12 +57,11 @@ fn placed(p: meaning.Program, x: Rewriting): Rewriting
 
 fn roundFrom(p: meaning.Program, xs: Seq[code.Function], out: Seq[code.Function]): Seq[code.Function]
 {
-    fold (out: Seq[code.Function] ≔ out) (i ∈ indices(xs)) {
-        let f: code.Function ≔ xs[i]
+    seqs.reduceAt(xs, out, (out, i, f) ↦
         let y: Placing ≔ place(p, xs, i, ownable(f))
         let owned: Seq[code.Owned] ≔ if 0 ∈ indices(y.used) then [code.Owned { params ≔ positions(f.params, y.used, []), body ≔ f.body }] else []
         out ++ [withBody(f, f.accepts, f.body, owned)]
-    }
+    )
 }
 
 // 自分を繰り返す本体の引数は、二周目から誰が持つか分からない。
@@ -82,8 +81,7 @@ fn place(p: meaning.Program, xs: Seq[code.Function], i: ℕ, owned: Seq[ℕ]): P
 
 fn finalFrom(p: meaning.Program, xs: Seq[code.Function], out: Rewriting): Rewriting
 {
-    fold (out: Rewriting ≔ out) (i ∈ indices(xs)) {
-        let f: code.Function ≔ xs[i]
+    seqs.reduceAt(xs, out, (out, i, f) ↦
         let shared: Placing ≔ place(p, xs, i, [])
         if 0 ∉ indices(f.owned) then
             Rewriting { functions ≔ out.functions ++ [withBody(f, f.accepts, shared.block, [])], notes ≔ out.notes ++ shared.notes }
@@ -94,7 +92,7 @@ fn finalFrom(p: meaning.Program, xs: Seq[code.Function], out: Rewriting): Rewrit
             Rewriting {
                 functions ≔ out.functions ++ [withBody(f, f.accepts, shared.block, all)], notes ≔ out.notes ++ shared.notes ++ own.notes
             }
-    }
+    )
 }
 
 fn repeats(b: code.Block): Bool
@@ -109,25 +107,23 @@ fn repeats(b: code.Block): Bool
 
 fn idsOf(xs: Seq[code.Slot]): Seq[ℕ]
 {
-    let start: Seq[ℕ] ≔ []
-    fold (out: Seq[ℕ] ≔ start) (i ∈ indices(xs)) { out ++ [xs[i].id] }
+    [xs[i].id | i ∈ indices(xs)]
 }
 
 fn idsAt(xs: Seq[code.Slot], at: Seq[ℕ], out: Seq[ℕ]): Seq[ℕ]
 {
-    fold (out: Seq[ℕ] ≔ out) (i ∈ indices(at)) {
-        let x: ℕ ≔ at[i]
+    seqs.reduce(at, out, (out, x) ↦
         if x ∉ indices(xs) then out
         else out ++ [xs[x].id]
-    }
+    )
 }
 
 fn positions(xs: Seq[code.Slot], ids: Seq[ℕ], out: Seq[ℕ]): Seq[ℕ]
 {
-    fold (out: Seq[ℕ] ≔ out) (i ∈ indices(xs)) {
-        if isIn(ids, xs[i].id) then out ++ [i]
+    seqs.reduceAt(xs, out, (out, i, x) ↦
+        if isIn(ids, x.id) then out ++ [i]
         else out
-    }
+    )
 }
 
 fn isIn(xs: Seq[ℕ], n: ℕ): Bool
@@ -211,11 +207,10 @@ fn handed(xs: Seq[code.Value], wanted: Seq[ℕ]): Seq[code.Value]
 
 fn usedFrom(x: Placing, xs: Seq[code.Value], wanted: Seq[ℕ]): Placing
 {
-    fold (x: Placing ≔ x) (k ∈ indices(wanted)) {
-        let y: ℕ ≔ wanted[k]
+    seqs.reduce(wanted, x, (x, y) ↦
         if y ∉ indices(xs) then x
         else withUsed(x, rootOf(x, xs[y]))
-    }
+    )
 }
 
 fn obstacles(x: Placing, xs: Seq[code.Value], wanted: Seq[ℕ], past: Seq[code.Step], i: ℕ): Text
@@ -229,9 +224,7 @@ fn obstacles(x: Placing, xs: Seq[code.Value], wanted: Seq[ℕ], past: Seq[code.S
 
 fn without(xs: Seq[code.Value], n: ℕ, out: Seq[code.Value]): Seq[code.Value]
 {
-    fold (out: Seq[code.Value] ≔ out) (i ∈ indices(xs)) {
-        if i = n then out else out ++ [xs[i]]
-    }
+    out ++ [xs[i] | i ∈ indices(xs) ∧ i ≠ n]
 }
 
 // 値 a の写像を上書きできない理由。できれば空。same は同じ命令の中の、ほかの読み取り。
@@ -264,7 +257,7 @@ fn usesAny(b: code.Block, hidden: Seq[code.Value], ids: Seq[ℕ]): Bool
 ≔ seqs.any(ids, x ↦ walk.laterUses(withoutAll(b, hidden), 0, x))
 
 fn withoutAll(b: code.Block, hidden: Seq[code.Value]): code.Block
-≔ fold (b: code.Block ≔ b) (i ∈ indices(hidden)) { walk.swapBlock(b, hidden[i], code.Truth(false)) }
+≔ seqs.reduce(hidden, b, (b, x) ↦ walk.swapBlock(b, x, code.Truth(false)))
 
 // 格納した項目だけをたどった元の変数。それ以外の値なら 0。
 fn rootOf(x: Placing, a: code.Value): ℕ
@@ -310,13 +303,12 @@ fn separateFrom(all: Seq[scope.Definition], ty: names.Term, root: code.Value, la
 // 先に決めた変数のうち、領域を分け合うかもしれないもの
 fn aliases(xs: Seq[code.Step], hidden: Seq[code.Value], out: Seq[ℕ]): Seq[ℕ]
 {
-    fold (out: Seq[ℕ] ≔ out) (i ∈ indices(xs)) {
-        let x: code.Step ≔ xs[i]
+    seqs.reduce(xs, out, (out, x) ↦
         let id: ℕ ≔ walk.definedBy(x)
         let one: code.Block ≔ code.Block { steps ≔ [x], end ≔ code.Again([], []) }
         if id ≠ 0 ∧ ¬isIn(out, id) ∧ ¬isNumber(x) ∧ usesAny(one, hidden, out) then out ++ [id]
         else out
-    }
+    )
 }
 
 // 数か真偽の変数を決めるだけの命令
@@ -372,10 +364,10 @@ fn layerName(x: Layer): Text
 
 fn reportFrom(x: Improved, layer: Layer, out: Text): Text
 {
-    fold (out: Text ≔ out) (i ∈ indices(x.notes)) {
-        if x.notes[i].layer ≠ layer then out
-        else out ++ lineOf(x.program.functions, x.notes[i])
-    }
+    seqs.reduce(x.notes, out, (out, y) ↦
+        if y.layer ≠ layer then out
+        else out ++ lineOf(x.program.functions, y)
+    )
 }
 
 fn lineOf(xs: Seq[code.Function], n: Note): Text

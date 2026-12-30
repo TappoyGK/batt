@@ -17,7 +17,7 @@ impl fn baseOf(definitions: Seq[scope.Definition], functions: Seq[code.Function]
 }
 
 fn claimed(xs: Seq[code.Claim], b: Base): Base
-≔ fold (b: Base ≔ b) (i ∈ indices(xs)) { withClaim(b, xs[i]) }
+≔ seqs.reduce(xs, b, (b, x) ↦ withClaim(b, x))
 
 fn withClaim(b: Base, x: code.Claim): Base
 {
@@ -128,10 +128,14 @@ impl fn following(b: Base, env: Env, x: code.Step): Env {
 
 fn steppedFrom(b: Base, env: Env, xs: Seq[code.Step], depth: ℕ): Env or none
 {
-    fold (env: Env ≔ env) (i ∈ indices(xs)) {
-        let more: Env ≔ stepped(b, env, xs[i], depth)?
-        more
+    fn go(i: ℕ, env: Env): Env or none
+    {
+        if i ∉ indices(xs) then env
+        else
+            let more: Env ≔ stepped(b, env, xs[i], depth)?
+            go(i + 1, more)
     }
+    go(0, env)
 }
 
 // 検査や途中の出口のように、値の計算だけではない命令は none。
@@ -171,9 +175,12 @@ fn called(b: Base, env: Env, id: ℕ, f: code.Function, xs: Seq[Term], depth: �
 
 fn given(params: Seq[code.Slot], xs: Seq[Term], env: Env): Env
 {
-    fold (env: Env ≔ env) (i ∈ indices(params)) {
-        if i ∉ indices(xs) then ret env else bound(env, params[i].id, xs[i])
+    fn go(i: ℕ, env: Env): Env
+    {
+        if i ∉ indices(params) ∨ i ∉ indices(xs) then env
+        else go(i + 1, bound(env, params[i].id, xs[i]))
     }
+    go(0, env)
 }
 
 record Ended {
@@ -545,7 +552,5 @@ fn shownMade(x: code.Value, xs: Seq[Term]): Text
 
 fn shownFrom(xs: Seq[Term], out: Text): Text
 {
-    fold (out: Text ≔ out) (i ∈ indices(xs)) {
-        out ++ (if i = 0 then "" else ", ") ++ shown(xs[i])
-    }
+    out ++ spelling.joined([shown(xs[i]) | i ∈ indices(xs)], ", ")
 }

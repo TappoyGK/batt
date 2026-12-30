@@ -126,14 +126,14 @@ fn arranged(p: meaning.Program, sought: Seq[Goal]): Emitted
 
 fn targetsFrom(xs: Seq[code.Function], out: Seq[Target]): Seq[Target]
 {
-    fold (out: Seq[Target] ≔ out) (i ∈ indices(xs)) {
+    seqs.reduceAt(xs, out, (out, i, x) ↦
         let label: Text ≔ "f" ++ spelling.decimal(i)
-        publicFrom(xs[i], label, out ++ [Target { at ≔ xs[i].at, args ≔ xs[i].args, label ≔ label, takes ≔ slotTypes(xs[i].params) }])
-    }
+        publicFrom(x, label, out ++ [Target { at ≔ x.at, args ≔ x.args, label ≔ label, takes ≔ slotTypes(x.params) }])
+    )
 }
 
 fn publicFrom(f: code.Function, label: Text, out: Seq[Target]): Seq[Target]
-≔ fold (out: Seq[Target] ≔ out) (k ∈ indices(f.public)) { out ++ [Target { at ≔ f.public[k], args ≔ f.args, label ≔ label, takes ≔ slotTypes(f.params) }] }
+≔ out ++ [Target { at ≔ f.public[k], args ≔ f.args, label ≔ label, takes ≔ slotTypes(f.params) } | k ∈ indices(f.public)]
 
 fn targetOf(xs: Seq[Target], at: names.Place, args: Seq[names.Term]): Text
 {

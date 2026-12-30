@@ -8,18 +8,21 @@ use tree
 
 fn parameters(s: Scope, xs: Seq[tree.Tree], e: Env, seen: Seq[Text], out: Seq[names.Term]): Found
 {
-    let (e: Env, _: Seq[Text], out: Seq[names.Term]) ≔ fold (e: Env ≔ e, seen: Seq[Text] ≔ seen, out: Seq[names.Term] ≔ out) (i ∈ indices(xs)) {
-        let (name: Text, written: tree.Tree) ≔ match xs[i] {
-            tree.Typed(x, ty) ↦ (spelling(x), ty)
-            _ ↦ ("", xs[i])
-        }
-        if name ≠ "" ∧ has(seen, name) then ret vague(s, names.Duplicate, name)
+    fn go(i: ℕ, e: Env, seen: Seq[Text], out: Seq[names.Term]): Found
+    {
+        if i ∉ indices(xs) then Given(out, e)
         else
-            let One(ty) ≔ annotation(s, written, e)?
-            // 名前のない仮引数にも位置がある。
-            (bind(e, name, names.Local(e.next), [ty]), seen ++ [name], out ++ [ty])
+            let (name: Text, written: tree.Tree) ≔ match xs[i] {
+                tree.Typed(x, ty) ↦ (spelling(x), ty)
+                _ ↦ ("", xs[i])
+            }
+            if name ≠ "" ∧ has(seen, name) then vague(s, names.Duplicate, name)
+            else
+                let One(ty) ≔ annotation(s, written, e)?
+                // 名前のない仮引数にも位置がある。
+                go(i + 1, bind(e, name, names.Local(e.next), [ty]), seen ++ [name], out ++ [ty])
     }
-    Given(out, e)
+    go(0, e, seen, out)
 }
 
 fn isTyped(x: tree.Tree): Bool
@@ -110,11 +113,13 @@ fn functionType(s: Scope, f: tree.Tree, clauses: Seq[tree.Tree], e: Env): Found
 
 fn withGenerics(s: Scope, xs: Seq[Text], seen: Seq[Text], out: Seq[Binding]): Found
 {
-    let (_: Seq[Text], out: Seq[Binding]) ≔ fold (seen: Seq[Text] ≔ seen, out: Seq[Binding] ≔ out) (i ∈ indices(xs)) {
-        if has(seen, xs[i]) then ret vague(s, names.Duplicate, xs[i])
-        else (seen ++ [xs[i]], out ++ [Binding { name ≔ xs[i], value ≔ names.Generic(i), ty ≔ [] }])
+    fn go(i: ℕ, seen: Seq[Text], out: Seq[Binding]): Found
+    {
+        if i ∉ indices(xs) then Opened(Env { bindings ≔ out, next ≔ 0 })
+        else if has(seen, xs[i]) then vague(s, names.Duplicate, xs[i])
+        else go(i + 1, seen ++ [xs[i]], out ++ [Binding { name ≔ xs[i], value ≔ names.Generic(i), ty ≔ [] }])
     }
-    Opened(Env { bindings ≔ out, next ≔ 0 })
+    go(0, seen, out)
 }
 
 impl fn signWithin(s: Scope, x: tree.Tree, clauses: Seq[tree.Tree], outer: Seq[Binding], n: ℕ): Found {
@@ -173,17 +178,20 @@ fn definition(s: Scope, name: Text, x: tree.Tree, e: Env, out: Seq[Definition]):
 
 fn casesOf(s: Scope, name: Text, all: Seq[tree.Tree], e: Env, out: Seq[Definition]): Found
 {
-    let out: Seq[Definition] ≔ fold (out: Seq[Definition] ≔ out) (i ∈ indices(all)) {
-        let (label: tree.Tree, parts: Seq[tree.Tree]) ≔ match all[i] {
-            tree.Case(y, xs) ↦ (y, xs)
-            _ ↦ (all[i], [])
-        }
-        let One(x) ≔ node(s, "case", parts, e, names.TypeName)?
-        out ++ [Definition {
-            module ≔ s.file.module, name ≔ name, field ≔ spelling(label), meaning ≔ CaseOf, body ≔ x
-        }]
+    fn go(i: ℕ, out: Seq[Definition]): Found
+    {
+        if i ∉ indices(all) then Defined(out)
+        else
+            let (label: tree.Tree, parts: Seq[tree.Tree]) ≔ match all[i] {
+                tree.Case(y, xs) ↦ (y, xs)
+                _ ↦ (all[i], [])
+            }
+            let One(x) ≔ node(s, "case", parts, e, names.TypeName)?
+            go(i + 1, out ++ [Definition {
+                module ≔ s.file.module, name ≔ name, field ≔ spelling(label), meaning ≔ CaseOf, body ≔ x
+            }])
     }
-    Defined(out)
+    go(0, out)
 }
 
 fn membersOf(s: Scope, name: Text, members: Seq[tree.Tree], e: Env, out: Seq[Definition]): Found
@@ -196,22 +204,22 @@ fn membersOf(s: Scope, name: Text, members: Seq[tree.Tree], e: Env, out: Seq[Def
 // 項目は宣言順によらず互いに見える。最初の束縛は、そのレコード。
 fn withMembers(s: Scope, name: Text, xs: Seq[Text], e: Env): Env
 {
-    fold (e: Env ≔ e) (i ∈ indices(xs)) {
-        let x: Text ≔ xs[i]
-        bind(e, x, names.Member(s.file.module, name, x), [])
-    } with { next ≔ 1 }
+    seqs.reduce(xs, e, (e, x) ↦ bind(e, x, names.Member(s.file.module, name, x), [])) with { next ≔ 1 }
 }
 
 fn membersFrom(s: Scope, name: Text, members: Seq[tree.Tree], e: Env, out: Seq[Definition]): Found
 {
-    let out: Seq[Definition] ≔ fold (out: Seq[Definition] ≔ out) (i ∈ indices(members)) {
-        let One(x) ≔ member(s, members[i], e)?
-        out ++ [Definition {
-            module ≔ s.file.module, name ≔ name, field ≔ spelling(members[i])
-            meaning ≔ if isTyped(members[i]) then Stored else Computed, body ≔ x
-        }]
+    fn go(i: ℕ, out: Seq[Definition]): Found
+    {
+        if i ∉ indices(members) then Defined(out)
+        else
+            let One(x) ≔ member(s, members[i], e)?
+            go(i + 1, out ++ [Definition {
+                module ≔ s.file.module, name ≔ name, field ≔ spelling(members[i])
+                meaning ≔ if isTyped(members[i]) then Stored else Computed, body ≔ x
+            }])
     }
-    Defined(out)
+    go(0, out)
 }
 
 fn member(s: Scope, x: tree.Tree, e: Env): Found

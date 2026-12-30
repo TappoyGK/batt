@@ -19,11 +19,14 @@ fn part(x: typed.Expr, i: ℕ): typed.Expr
 
 fn evals(c: Context, xs: Seq[typed.Expr], p: Path, out: Seq[Got]): Step
 {
-    let (p: Path, out: Seq[Got]) ≔ fold (p: Path ≔ p, out: Seq[Got] ≔ out) (i ∈ indices(xs)) {
-        let One(x, q) ≔ eval(c, xs[i], p)?
-        (q, out ++ [x])
+    fn go(i: ℕ, p: Path, out: Seq[Got]): Step
+    {
+        if i ∉ indices(xs) then Many(out, p)
+        else
+            let One(x, q) ≔ eval(c, xs[i], p)?
+            go(i + 1, q, out ++ [x])
     }
-    Many(out, p)
+    go(0, p, out)
 }
 
 // 有理数の値は、整数とは限らないものとして推論に使う。
@@ -336,13 +339,15 @@ fn leaning(c: Context, x: typed.Expr, r: typing.Routine, xs: Seq[Got], p: Path):
 
 fn leaningOn(c: Context, contract: Contract, xs: Seq[Got], done: Set[ℕ], p: Path): Step
 {
-    let p: Path ≔ fold (p: Path ≔ p) (i ∈ indices(contract.clauses)) {
-        if i ∉ done then p
+    fn go(i: ℕ, p: Path): Step
+    {
+        if i ∉ indices(contract.clauses) then Next(p)
+        else if i ∉ done then go(i + 1, p)
         else
             let One(y, q) ≔ eval(inside(c, contract.file, xs, []), contract.clauses[i].condition, p)?
-            assume(q, y.formula)
+            go(i + 1, assume(q, y.formula))
     }
-    Next(p)
+    go(0, p)
 }
 
 // 止まると示した呼び出しの出口。異常終了かどうかは問わない。

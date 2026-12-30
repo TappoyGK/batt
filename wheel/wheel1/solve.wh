@@ -48,11 +48,15 @@ fn unifyParts(s: Solved, xs: Seq[names.Term], ys: Seq[names.Term]): Solved or no
     if indices(xs) ≠ indices(ys) then none
     else
         let both: Seq[(names.Term, names.Term)] ≔ seqs.pairs(xs, ys)
-        fold (s: Solved ≔ s) (i ∈ indices(both)) {
-            let (x: names.Term, y: names.Term) ≔ both[i]
-            let more: Solved ≔ unify(s, x, y)?
-            more
+        fn go(i: ℕ, s: Solved): Solved or none
+        {
+            if i ∉ indices(both) then s
+            else
+                let (x: names.Term, y: names.Term) ≔ both[i]
+                let more: Solved ≔ unify(s, x, y)?
+                go(i + 1, more)
         }
+        go(0, s)
 }
 
 // 自身を含む型は代入しない。

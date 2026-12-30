@@ -1,6 +1,7 @@
 use layout
 use meaning
 use names
+use seqs
 use shape
 use spelling
 
@@ -10,47 +11,42 @@ impl fn accepted(p: meaning.Program): Text {
 
 fn proofsFrom(xs: Seq[meaning.Proof], out: Text): Text
 {
-    fold (out: Text ≔ out) (i ∈ indices(xs)) {
-        let x: meaning.Proof ≔ xs[i]
+    seqs.reduce(xs, out, (out, x) ↦
         out ++ "proof " ++ spelling.moduleOf(x.module) ++ "." ++ x.name ++ " "
             ++ x.at.file ++ " " ++ spelling.decimal(x.at.at.byte) ++ "\n"
-    }
+    )
 }
 
 fn birthsFrom(xs: Seq[meaning.Birth], out: Text): Text
 {
-    fold (out: Text ≔ out) (i ∈ indices(xs)) {
-        let x: meaning.Birth ≔ xs[i]
+    seqs.reduce(xs, out, (out, x) ↦
         out ++ "fresh " ++ spelling.bodyOf(x.module, x.at.file) ++ "." ++ x.name ++ " "
             ++ shown(x.ty) ++ " " ++ x.at.file ++ " " ++ spelling.decimal(x.at.at.byte) ++ "\n"
-    }
+    )
 }
 
 fn outsideFrom(xs: Seq[meaning.Outside], out: Text): Text
 {
-    fold (out: Text ≔ out) (i ∈ indices(xs)) {
-        let x: meaning.Outside ≔ xs[i]
+    seqs.reduce(xs, out, (out, x) ↦
         out ++ "effect " ++ spelling.bodyOf(x.module, x.at.file) ++ "." ++ x.name ++ " "
             ++ spelling.decimal(x.receiver) ++ " " ++ x.operation ++ " " ++ x.at.file ++ " " ++ spelling.decimal(x.at.at.byte) ++ "\n"
-    }
+    )
 }
 
 fn checksFrom(xs: Seq[meaning.Check], out: Text): Text
 {
-    fold (out: Text ≔ out) (i ∈ indices(xs)) {
-        let x: meaning.Check ≔ xs[i]
+    seqs.reduce(xs, out, (out, x) ↦
         out ++ "check " ++ spelling.moduleOf(x.module) ++ "." ++ x.name ++ " " ++ x.kind ++ " "
             ++ shown(x.ty) ++ " " ++ x.at.file ++ " " ++ spelling.decimal(x.at.at.byte) ++ "\n"
-    }
+    )
 }
 
 fn keptFrom(xs: Seq[meaning.Kept], out: Text): Text
 {
-    fold (out: Text ≔ out) (i ∈ indices(xs)) {
-        let x: meaning.Kept ≔ xs[i]
+    seqs.reduce(xs, out, (out, x) ↦
         out ++ "contract " ++ spelling.moduleOf(x.module) ++ "." ++ x.name ++ " " ++ x.kind ++ " "
             ++ x.at.file ++ " " ++ spelling.decimal(x.at.at.byte) ++ "\n"
-    }
+    )
 }
 
 impl fn shown(ty: names.Term): Text {
@@ -85,10 +81,10 @@ fn shownNode(tag: Text, xs: Seq[names.Term]): Text
 
 fn shownFrom(xs: Seq[names.Term], from: ℕ, out: Text): Text
 {
-    fold (out: Text ≔ out) (i ∈ indices(xs)) {
+    seqs.reduceAt(xs, out, (out, i, x) ↦
         if i < from then out
-        else out ++ (if out = "" then "" else ",") ++ shown(xs[i])
-    }
+        else out ++ (if out = "" then "" else ",") ++ shown(x)
+    )
 }
 
 impl fn problem(x: names.Problem): Text {
@@ -98,7 +94,7 @@ impl fn problem(x: names.Problem): Text {
 }
 
 fn givenFrom(xs: Seq[Text], out: Text): Text
-≔ fold (out: Text ≔ out) (i ∈ indices(xs)) { out ++ "given " ++ xs[i] ++ "\n" }
+≔ out ++ seqs.flat(xs, x ↦ "given " ++ x ++ "\n")
 
 impl fn explanation(x: names.Problem): Text {
     x.at.file ++ ":" ++ spelling.decimal(x.at.at.line) ++ ":" ++ spelling.decimal(x.at.at.column) ++ ": " ++ detailOf(x) ++ "\n"

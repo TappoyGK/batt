@@ -74,7 +74,6 @@ fn one(p: Input, item: Item, i: ℕ): Parse
         GenericItem ↦ generic(p, i)
         Permission ↦ permission(p, i)
         Access ↦ access(p, i)
-        StateItem ↦ state(p, i)
         ActualItem ↦ if is(p, i, "!") then limitSet(p, i + 1) else annotation(p, i)
     }
 }
@@ -304,7 +303,6 @@ fn atom(p: Input, i: ℕ): Parse
         let One(x, j) ≔ expr(p, i + 1)?
         let Many(arms, k) ≔ armList(p, j, false)?
         One(tree.Match(t.start, x, arms), k)
-    else if t.spelling = "fold" then folding(p, i)
     else if t.spelling = "tx" then block(p, i + 1, t.start)
     else if t.spelling = "fresh" then
         let One(x, j) ≔ path(p, i + 1)?
@@ -328,34 +326,6 @@ fn block(p: Input, i: ℕ, start: source.Pos): Parse
     else
         let One(b, j) ≔ ownBody(p, i + 4)?
         if is(p, j, "}") then One(tree.Transaction(start, leaf(p, i), leaf(p, i + 2), b), j + 1) else missing(p, j, "}")
-}
-
-// fold (名前: 型 ≔ 式, …) (名前 ∈ indices(式)) { 本体 }。本体は、囲む関数の出口をそのまま使う。
-fn folding(p: Input, i: ℕ): Parse
-{
-    if ¬is(p, i + 1, "(") then missing(p, i + 1, "(")
-    else
-        let Many(states, j) ≔ enclosed(p, StateItem, i + 2, ")")?
-        if ¬is(p, j, "(") then missing(p, j, "(")
-        else if ¬isName(p, j + 1) then missing(p, j + 1, "name")
-        else if ¬is(p, j + 2, "∈") then missing(p, j + 2, "∈")
-        else
-            let One(range, k) ≔ expr(p, j + 3)?
-            if ¬isIndices(range) then missing(p, j + 3, "indices")
-            else if ¬is(p, k, ")") then missing(p, k, ")")
-            else if ¬is(p, k + 1, "{") then missing(p, k + 1, "{")
-            else
-                let One(b, m) ≔ body(p, k + 2)?
-                if is(p, m, "}") then One(tree.Fold(at(p, i).start, states, leaf(p, j + 1), range, b), m + 1) else missing(p, m, "}")
-}
-
-fn state(p: Input, i: ℕ): Parse
-{
-    let One(x, j) ≔ (if is(p, i, "_") then typed(p, i) else named(p, i))?
-    if ¬is(p, j, "≔") then missing(p, j, "≔")
-    else
-        let One(y, k) ≔ expr(p, j + 1)?
-        One(tree.Let(at(p, i).start, x, y, false), k)
 }
 
 // indices(…)

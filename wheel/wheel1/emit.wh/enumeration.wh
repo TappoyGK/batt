@@ -27,7 +27,7 @@ fn searched(c: Context, p: meaning.Program, functions: Seq[code.Function], at: n
             if 0 ∈ indices(silent) then unwritten("trying every answer of type " ++ report.shown(silent[0].returns), silent[0].at)
             else
                 let ranks: Text ≔ ranksFrom(c, c.plan.kinds, line(rankHeads(c, c.plan.kinds, start ++ "\n"), 0, ""))
-                Written(trying(c, f, i, 0 ∈ indices(asked), fold (out: Text ≔ ranks) (k ∈ indices(asked)) { answering(c, asked[k], out) }))
+                Written(trying(c, f, i, 0 ∈ indices(asked), seqs.reduce(asked, ranks, (out, x) ↦ answering(c, x, out))))
     else unwritten("a search of this function", at)
 }
 
@@ -61,18 +61,21 @@ fn membersIn(xs: Seq[layout.Member]): Seq[names.Term]
 
 fn productOf(c: Context, xs: Seq[names.Term], within: Set[names.Term], out: Extent): Extent
 {
-    fold (out: Extent ≔ out) (i ∈ indices(xs)) {
-        match extentOf(c, xs[i], within) {
+    fn go(i: ℕ, out: Extent): Extent
+    {
+        if i ∉ indices(xs) then out
+        else match extentOf(c, xs[i], within) {
             Finite(n) ↦
                 let more: Extent ≔ match out {
                     Finite(m) ↦ Finite(times(m, n))
                     _ ↦ out
                 }
-                more
-            Endless ↦ if out = Uncounted then out else Endless
-            Uncounted ↦ ret Uncounted
+                go(i + 1, more)
+            Endless ↦ if out = Uncounted then go(i + 1, out) else go(i + 1, Endless)
+            Uncounted ↦ Uncounted
         }
     }
+    go(0, out)
 }
 
 fn times(m: ℕ, n: ℕ): ℕ
@@ -101,18 +104,21 @@ fn power(base: ℕ, n: ℕ, out: ℕ): ℕ
 
 fn sumOf(c: Context, xs: Seq[layout.Variant], within: Set[names.Term], out: Extent): Extent
 {
-    fold (out: Extent ≔ out) (i ∈ indices(xs)) {
-        match productOf(c, xs[i].parts, within, Finite(1)) {
+    fn go(i: ℕ, out: Extent): Extent
+    {
+        if i ∉ indices(xs) then out
+        else match productOf(c, xs[i].parts, within, Finite(1)) {
             Finite(n) ↦
                 let more: Extent ≔ match out {
                     Finite(m) ↦ Finite(m + n)
                     _ ↦ out
                 }
-                more
-            Endless ↦ if out = Uncounted then out else Endless
-            Uncounted ↦ ret Uncounted
+                go(i + 1, more)
+            Endless ↦ if out = Uncounted then go(i + 1, out) else go(i + 1, Endless)
+            Uncounted ↦ Uncounted
         }
     }
+    go(0, out)
 }
 
 // 列挙できない型か。番号が減らずに自分自身へ戻る型も列挙できない。
@@ -147,19 +153,27 @@ fn heightOf(c: Context, ty: names.Term, within: Set[names.Term]): ℕ or none
 
 fn highest(c: Context, xs: Seq[names.Term], within: Set[names.Term], out: ℕ): ℕ or none
 {
-    fold (out: ℕ ≔ out) (i ∈ indices(xs)) {
-        let n: ℕ ≔ heightOf(c, xs[i], within)?
-        if n + 1 > out then n + 1 else out
+    fn go(i: ℕ, out: ℕ): ℕ or none
+    {
+        if i ∉ indices(xs) then out
+        else
+            let n: ℕ ≔ heightOf(c, xs[i], within)?
+            if n + 1 > out then go(i + 1, n + 1) else go(i + 1, out)
     }
+    go(0, out)
 }
 
 // 段数の最も少ないケースの番号と、その段数。段数 0 は、まだ見つかっていないこと。
 fn lowest(c: Context, xs: Seq[layout.Variant], within: Set[names.Term]): (ℕ, ℕ) or none
 {
-    let (best: ℕ, least: ℕ) ≔ fold (best: ℕ ≔ 0, least: ℕ ≔ 0) (i ∈ indices(xs)) {
-        let n: ℕ ≔ highest(c, xs[i].parts, within, 1) or 0
-        if n > 0 ∧ (least = 0 ∨ n < least) then (i, n) else (best, least)
+    fn go(i: ℕ, best: ℕ, least: ℕ): (ℕ, ℕ)
+    {
+        if i ∉ indices(xs) then (best, least)
+        else
+            let n: ℕ ≔ highest(c, xs[i].parts, within, 1) or 0
+            if n > 0 ∧ (least = 0 ∨ n < least) then go(i + 1, i, n) else go(i + 1, best, least)
     }
+    let (best: ℕ, least: ℕ) ≔ go(0, 0, 0)
     if least = 0 then none else (best, least)
 }
 
@@ -203,20 +217,17 @@ fn isRanked(c: Context, k: layout.Kind): Bool
 
 fn rankHeads(c: Context, xs: Seq[layout.Kind], out: Text): Text
 {
-    fold (out: Text ≔ out) (i ∈ indices(xs)) {
-        if isRanked(c, xs[i]) then line(out, 0, rankHead(c, xs[i].ty) ++ ";") else out
-    }
+    seqs.reduce(xs, out, (out, x) ↦ if isRanked(c, x) then line(out, 0, rankHead(c, x.ty) ++ ";") else out)
 }
 
 fn ranksFrom(c: Context, xs: Seq[layout.Kind], out: Text): Text
 {
-    fold (out: Text ≔ out) (i ∈ indices(xs)) {
-        let x: layout.Kind ≔ xs[i]
+    seqs.reduce(xs, out, (out, x) ↦
         if ¬isRanked(c, x) then out
         else
             let start: Text ≔ line(out, 0, rankHead(c, x.ty) ++ " {")
             line(rankBody(c, x, start), 0, "}")
-    }
+    )
 }
 
 fn rankBody(c: Context, k: layout.Kind, out: Text): Text
@@ -268,9 +279,7 @@ fn rankPairs(c: Context, k: layout.Kind, key: names.Term, item: names.Term, out:
 
 fn fieldNames(xs: Seq[names.Term], out: Text): Text
 {
-    fold (out: Text ≔ out) (i ∈ indices(xs)) {
-        out ++ (if i = 0 then "" else ", ") ++ "a" ++ spelling.decimal(i)
-    }
+    out ++ spelling.joined(["a" ++ spelling.decimal(i) | i ∈ indices(xs)], ", ")
 }
 
 // n から有限の型 ty の値を一つ取り出し、n を残りの番号にする。
@@ -308,28 +317,30 @@ fn inputsOf(c: Context, xs: Seq[names.Term], asks: Bool, out: Text): Text
 
 fn finiteFields(c: Context, xs: Seq[names.Term], d: ℕ, out: Text): Text
 {
-    fold (out: Text ≔ out) (i ∈ indices(xs)) {
-        if isEndless(extentOf(c, xs[i], ∅)) then out
-        else taken(c, xs[i], "a" ++ spelling.decimal(i), d, out)
-    }
+    seqs.reduceAt(xs, out, (out, i, x) ↦
+        if isEndless(extentOf(c, x, ∅)) then out
+        else taken(c, x, "a" ++ spelling.decimal(i), d, out)
+    )
 }
 
 fn endlessFields(c: Context, xs: Seq[names.Term], count: ℕ, k: ℕ, d: ℕ, out: Text): Text
 {
-    let (_: ℕ, out: Text) ≔ fold (k: ℕ ≔ k, out: Text ≔ out) (i ∈ indices(xs)) {
-        if ¬isEndless(extentOf(c, xs[i], ∅)) then (k, out)
-        else (k + 1, line(out, d, ranked(c, xs[i], "a" ++ spelling.decimal(i)) ++ share(count, k) ++ ");"))
+    fn go(i: ℕ, k: ℕ, out: Text): (ℕ, Text)
+    {
+        if i ∉ indices(xs) then (k, out)
+        else if ¬isEndless(extentOf(c, xs[i], ∅)) then go(i + 1, k, out)
+        else go(i + 1, k + 1, line(out, d, ranked(c, xs[i], "a" ++ spelling.decimal(i)) ++ share(count, k) ++ ");"))
     }
+    let (_: ℕ, out: Text) ≔ go(0, k, out)
     out
 }
 
 fn endlessOf(c: Context, xs: Seq[names.Term], count: ℕ): ℕ
 {
-    fold (count: ℕ ≔ count) (i ∈ indices(xs)) {
-        let x: names.Term ≔ xs[i]
+    seqs.reduce(xs, count, (count, x) ↦
         if isEndless(extentOf(c, x, ∅)) then count + 1
         else count
-    }
+    )
 }
 
 fn caseWith(c: Context, k: layout.Kind, x: layout.Variant, i: ℕ, d: ℕ, out: Text): Text
@@ -340,37 +351,39 @@ fn caseWith(c: Context, k: layout.Kind, x: layout.Variant, i: ℕ, d: ℕ, out: 
 
 fn finiteCases(c: Context, k: layout.Kind, xs: Seq[layout.Variant], out: Text): Text
 {
-    fold (out: Text ≔ out) (i ∈ indices(xs)) {
-        let x: Extent ≔ productOf(c, xs[i].parts, {k.ty}, Finite(1))
+    seqs.reduceAt(xs, out, (out, i, y) ↦
+        let x: Extent ≔ productOf(c, y.parts, {k.ty}, Finite(1))
         if isEndless(x) then out
         else
             let size: Text ≔ spelling.decimal(countOf(x)) ++ "u"
-            let body: Text ≔ line(caseWith(c, k, xs[i], i, 2, line(out, 1, "if (n < " ++ size ++ ") {")), 1, "}")
+            let body: Text ≔ line(caseWith(c, k, y, i, 2, line(out, 1, "if (n < " ++ size ++ ") {")), 1, "}")
             line(body, 1, "n -= " ++ size ++ ";")
-    }
+    )
 }
 
 fn endlessCount(c: Context, ty: names.Term, xs: Seq[layout.Variant], count: ℕ): ℕ
 {
-    fold (count: ℕ ≔ count) (i ∈ indices(xs)) {
-        let x: layout.Variant ≔ xs[i]
+    seqs.reduce(xs, count, (count, x) ↦
         if isEndless(productOf(c, x.parts, {ty}, Finite(1))) then count + 1
         else count
-    }
+    )
 }
 
 fn endlessCases(c: Context, k: layout.Kind, xs: Seq[layout.Variant], first: ℕ, count: ℕ, out: Text): Text
 {
-    let (_: ℕ, out: Text) ≔ fold (count: ℕ ≔ count, out: Text ≔ out) (i ∈ indices(xs)) {
-        // first を先頭に移した順
-        let at: ℕ ≔ if i = 0 then first else if i ≤ first then i − 1 else i
-        if at ∉ indices(xs) then ret out
-        else if ¬isEndless(productOf(c, xs[at].parts, {k.ty}, Finite(1))) then (count, out)
+    fn go(i: ℕ, count: ℕ, out: Text): Text
+    {
+        if i ∉ indices(xs) then out
         else
-            let head: Text ≔ line(out, 1, "if (which == " ++ spelling.decimal(count) ++ ") {")
-            (count + 1, line(caseWith(c, k, xs[at], at, 2, head), 1, "}"))
+            // first を先頭に移した順
+            let at: ℕ ≔ if i = 0 then first else if i ≤ first then i − 1 else i
+            if at ∉ indices(xs) then out
+            else if ¬isEndless(productOf(c, xs[at].parts, {k.ty}, Finite(1))) then go(i + 1, count, out)
+            else
+                let head: Text ≔ line(out, 1, "if (which == " ++ spelling.decimal(count) ++ ") {")
+                go(i + 1, count + 1, line(caseWith(c, k, xs[at], at, 2, head), 1, "}"))
     }
-    out
+    go(0, count, out)
 }
 
 fn slotTypes(xs: Seq[code.Slot]): Seq[names.Term]
@@ -397,9 +410,7 @@ fn trying(c: Context, f: code.Function, i: ℕ, asks: Bool, out: Text): Text
 // 実体の仮引数に渡す、区別だけのできる印
 fn lentFrom(xs: Seq[names.Term], out: Text): Text
 {
-    fold (out: Text ≔ out) (i ∈ indices(xs)) {
-        out ++ ", (" ++ border.typeName(xs[i]) ++ " *)wh_lent(" ++ spelling.decimal(i) ++ ")"
-    }
+    seqs.reduceAt(xs, out, (out, i, x) ↦ out ++ ", (" ++ border.typeName(x) ++ " *)wh_lent(" ++ spelling.decimal(i) ++ ")")
 }
 
 // 操作の代わりに、宣言に合う応答を番号で選ぶ関数。
@@ -423,7 +434,7 @@ fn answering(c: Context, b: meaning.Boundary, out: Text): Text
     let some: Text ≔ line(line(missing, 1, "return (" ++ ty ++ "){ .failed = n % 2 == 1, .defined = true, .value = wh_rank_" ++ keyOf(c, b.returns) ++ "(n / 2) };"), 0, "}")
     let start: Text ≔ line(line(some, 0, "static " ++ ty ++ " " ++ name ++ "(" ++ paramsFrom(c, slotsOf(b.values), holdersFrom(b.entities, "")) ++ ") {"), 1, "if (wh_telling) {")
     let called: Text ≔ line(start, 2, "wh_say_call(" ++ spelling.quoted(spelling.moduleOf(b.module) ++ "." ++ b.name) ++ ");")
-    let told: Text ≔ line(givensFrom(c, b.values, fold (out: Text ≔ called) (i ∈ indices(b.entities)) { line(out, 2, "wh_say_lent(" ++ held(i) ++ ");") }), 1, "}")
+    let told: Text ≔ line(givensFrom(c, b.values, seqs.reduceAt(b.entities, called, (out, i, x) ↦ line(out, 2, "wh_say_lent(" ++ held(i) ++ ");"))), 1, "}")
     let fits: Text ≔ fitting(c, b)
     let chosen: Text ≔ line(line(line(told, 1, "const uint64_t n = wh_choose(" ++ count ++ ");"), 1, "wh_around = wh_last_born + 1;"), 1, ty ++ " e = wh_answer_" ++ name ++ "(n);")
     let refused: Text ≔ line(chosen, 1, "if (wh_nothing || !" ++ fits ++ ") {")
@@ -438,17 +449,17 @@ fn answering(c: Context, b: meaning.Boundary, out: Text): Text
 
 fn givensFrom(c: Context, xs: Seq[names.Term], out: Text): Text
 {
-    fold (out: Text ≔ out) (i ∈ indices(xs)) {
-        let value: Text ≔ line(line(out, 2, "printf(\"given \");"), 2, "wh_print_" ++ keyOf(c, xs[i]) ++ "(" ++ variable(i + 1) ++ ");")
+    seqs.reduceAt(xs, out, (out, i, x) ↦
+        let value: Text ≔ line(line(out, 2, "printf(\"given \");"), 2, "wh_print_" ++ keyOf(c, x) ++ "(" ++ variable(i + 1) ++ ");")
         line(value, 2, "printf(\"\\n\");")
-    }
+    )
 }
 
 fn shownFrom(c: Context, xs: Seq[names.Term], out: Text): Text
 {
-    fold (out: Text ≔ out) (i ∈ indices(xs)) {
+    seqs.reduceAt(xs, out, (out, i, x) ↦
         let head: Text ≔ line(out, 1, "printf(\"argument " ++ spelling.decimal(i) ++ " \");")
-        let value: Text ≔ line(head, 1, "wh_print_" ++ keyOf(c, xs[i]) ++ "(a" ++ spelling.decimal(i) ++ ");")
+        let value: Text ≔ line(head, 1, "wh_print_" ++ keyOf(c, x) ++ "(a" ++ spelling.decimal(i) ++ ");")
         line(value, 1, "printf(\"\\n\");")
-    }
+    )
 }

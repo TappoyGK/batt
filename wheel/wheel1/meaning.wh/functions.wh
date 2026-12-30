@@ -110,11 +110,14 @@ fn repeated(x: Got, n: ℕ, out: Seq[Got]): Seq[Got]
 
 fn keptValues(p: Path, xs: Seq[names.Term], out: Seq[Got]): Seq[Got]
 {
-    fold (out: Seq[Got] ≔ out) (i ∈ indices(xs)) {
-        if xs[i] = names.Word("entity") then out ++ [entityGot(names.Untyped)]
-        else if let x: Got ≔ keptValue(p, countIn(xs[i])) then out ++ [x]
-        else ret out
+    fn go(i: ℕ, out: Seq[Got]): Seq[Got]
+    {
+        if i ∉ indices(xs) then out
+        else if xs[i] = names.Word("entity") then go(i + 1, out ++ [entityGot(names.Untyped)])
+        else if let x: Got ≔ keptValue(p, countIn(xs[i])) then go(i + 1, out ++ [x])
+        else out
     }
+    go(0, out)
 }
 
 fn keptValue(p: Path, v: ℕ): Got or none
@@ -259,7 +262,7 @@ fn functionNamed(c: Context, x: typed.Expr, target: names.Place, p: Path): Step
         let open: Bool ≔ 0 ∈ indices(r.about.signature.generics)
         if let own: Seq[names.Term] ≔ argumentsIf(open, r.about, groups) then
             // 値はどこで呼ばれるか分からないので、取引の中で呼ぶ版も作る。
-            let splits: Bool ≔ ¬isActing(r.about) ∧ meetsFailure(c, target)
+            let splits: Bool ≔ c.whole.borrows ∧ ¬isActing(r.about) ∧ meetsFailure(c, target)
             let v: facts.Valued ≔ facts.build(p.known, facts.FunctionOf(target, own), [])
             let ready: Path ≔ wanting(knowing(p, v.facts), target, own)
             One(plainGot(x.ty, v.value, code.Closure(x.ty, target, own, [])),
@@ -379,14 +382,17 @@ fn allowsOne(limit: Seq[names.Term], x: names.Term): Bool
 // 受け取る型の範囲の任意の入力
 fn anyInputs(c: Context, types: Seq[names.Term], p: Path, out: Seq[Got]): Step
 {
-    let (p: Path, out: Seq[Got]) ≔ fold (p: Path ≔ p, out: Seq[Got] ≔ out) (i ∈ indices(types)) {
-        let v: facts.Valued ≔ facts.any(p.known)
-        let Typed(t, r) ≔ settle(c, types[i], out, [], numbered(knowing(p, v.facts)))?
-        let ty: names.Term ≔ shapeAmong(c, out, writtenIn(t))
-        let Next(q) ≔ learn(c, v.value, t, r)?
-        (marked(q, q.reached ∧ isIndependent(c, ty) ∧ ¬q.known.impossible, q.asked), out ++ [plainGot(ty, v.value, code.Variable(r.numbers))])
+    fn go(i: ℕ, p: Path, out: Seq[Got]): Step
+    {
+        if i ∉ indices(types) then Opened(out, p)
+        else
+            let v: facts.Valued ≔ facts.any(p.known)
+            let Typed(t, r) ≔ settle(c, types[i], out, [], numbered(knowing(p, v.facts)))?
+            let ty: names.Term ≔ shapeAmong(c, out, writtenIn(t))
+            let Next(q) ≔ learn(c, v.value, t, r)?
+            go(i + 1, marked(q, q.reached ∧ isIndependent(c, ty) ∧ ¬q.known.impossible, q.asked), out ++ [plainGot(ty, v.value, code.Variable(r.numbers))])
     }
-    Opened(out, p)
+    go(0, p, out)
 }
 
 // 受け取る型の契約を、own にある関数の契約として調べる場所
@@ -427,7 +433,7 @@ fn body(w: Waiting, x: Got, needs: Seq[names.Term], want: Promised, t: names.Ter
         let Done(b, r) ≔ block(inner with { ended ≔ c.ended }, whole, ready)?
         let Next(_) ≔ plainSteps(inner, b, ready)?
         // 値はどこで呼ばれるか分からないので、取引の中で呼ぶ版も調べて作る。
-        let splits: Bool ≔ 0 ∉ indices(want.effects) ∧ anyFailure(c, [whole])
+        let splits: Bool ≔ c.whole.borrows ∧ 0 ∉ indices(want.effects) ∧ anyFailure(c, [whole])
         let Done(again, r1) ≔ (if splits then block(inner with { ended ≔ c.ended, within ≔ true }, whole, resumed(ready, r)) else Done(b, r))?
         let held: Seq[code.Slot] ≔ [p.slots[i] | i ∈ indices(p.slots) ∧ (walk.laterUses(b, 0, p.slots[i].id) ∨ walk.laterUses(again, 0, p.slots[i].id))]
         let Next(_) ≔ onlyHeld(c, b, held, p.numbers, w.of.at, p)?
@@ -525,17 +531,14 @@ fn forwarded(c: Context, x: Got, f: Callee, first: Seq[Got], types: Seq[names.Te
 // 渡す関数の作用の上限。作用変数は、その変数を上限に書いた引数に、受け取る型が渡す関数の上限で決まる。
 fn limitsKept(limit: Seq[names.Term], types: Seq[names.Term], want: Promised, out: Seq[names.Term]): Seq[names.Term]
 {
-    fold (out: Seq[names.Term] ≔ out) (i ∈ indices(limit)) {
-        if ¬isNode(limit[i], "variable") then out ++ [limit[i]]
+    seqs.reduce(limit, out, (out, x) ↦
+        if ¬isNode(x, "variable") then out ++ [x]
         else
-            let from: Seq[ℕ] ≔ [j | j ∈ indices(types) ∧ (∃k ∈ indices(limitWithin(types[j], 0)). limitWithin(types[j], 0)[k] = limit[i])]
+            let from: Seq[ℕ] ≔ [j | j ∈ indices(types) ∧ (∃k ∈ indices(limitWithin(types[j], 0)). limitWithin(types[j], 0)[k] = x)]
             let open: Bool ≔ 0 ∉ indices(from)
-            let more: Seq[names.Term] ≔ if open then [limit[i]] else fold (some: Seq[names.Term] ≔ []) (n ∈ indices(from)) {
-                let j: ℕ ≔ from[n]
-                if j ∈ indices(want.values) then some ++ limitWithin(want.values[j], countGots(want.ahead)) else some ++ [limit[i]]
-            }
+            let more: Seq[names.Term] ≔ if open then [x] else seqs.reduce(from, [], (some, j) ↦ if j ∈ indices(want.values) then some ++ limitWithin(want.values[j], countGots(want.ahead)) else some ++ [x])
             out ++ more
-    }
+    )
 }
 
 // 関数型 t の作用の上限
@@ -568,14 +571,15 @@ fn sameTrace(c: Context, f: Callee, want: Promised, inputs: Seq[Got], xs: Seq[Go
 
 fn handedOver(c: Context, xs: Seq[Got], types: Seq[names.Term], at: source.Pos, p: Path, out: Seq[Got]): Step
 {
-    let (p: Path, out: Seq[Got]) ≔ fold (p: Path ≔ p, out: Seq[Got] ≔ out) (i ∈ indices(xs)) {
-        if i ∉ indices(types) then ret Many(out, p)
+    fn go(i: ℕ, p: Path, out: Seq[Got]): Step
+    {
+        if i ∉ indices(xs) ∨ i ∉ indices(types) then Many(out, p)
         else
             let Typed(t, q) ≔ settle(c, types[i], out, [], p)?
             let Next(r) ≔ receive(c, xs[i], t, "argument", at, [], q)?
-            (r, out ++ [xs[i]])
+            go(i + 1, r, out ++ [xs[i]])
     }
-    Many(out, p)
+    go(0, p, out)
 }
 
 // 実行時の検査が残っているか

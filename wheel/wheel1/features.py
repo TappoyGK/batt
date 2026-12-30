@@ -110,6 +110,15 @@ def traced(body, want="accept", more={}):
     return {"m.spec.wh": EACH_SPEC, "m.wh": body, **more}, (), want
 
 
+def walk(returns, states, step, start, end, xs="xs"):
+    """列 xs を順にたどる局所関数だけの本体"""
+    return (f"{{\n    fn go(i: ℕ{', ' + states if states else ''}): {returns}\n    {{\n        if i ∉ indices({xs}) then {end}\n        else {step}\n    }}\n"
+            f"    go(0{', ' + start if start else ''})\n}}")
+
+
+JOINED = "fn all(rows: Seq[Text]): Text\n    failed ⇔ false\n" + walk("Text", "t: Text", "go(i + 1, t ++ rows[i] ++ \";\")", "\"\"", "t", "rows") + "\n"
+
+
 def fold(step, want="accept", *calls):
     return f("n: ℕ", "ℕ", "{\n    let empty: Set[ℕ] ≔ ∅\n    let some: Set[ℕ] ≔ {1, 2}\n    remaining(n, some, { k ↦ k + 2 | k ∈ some }) + remaining(n, empty, { k ↦ k | k ∈ empty })\n}", *calls, contract="", more=FOLD.replace("STEP", step), want=want)
 
@@ -494,18 +503,23 @@ FEATURES = [
         fold("s + power[b]", "accept", ("1", "ret 9")),
         fold("power[b]", "reject"),
         fold("s × 2 + power[b]", "reject")]),
-    # 設計の提案（design/proposals/declarative-control.md）。正式な仕様にはまだない。
-    ("02§3", "反復 fold（提案）", [
-        f("xs: Seq[ℤ]", "ℤ", "fold (s: ℤ ≔ 0) (i ∈ indices(xs)) { s + xs[i] }", ("[1, 2, 3]", "ret 6"), ("[]", "ret 0")),
-        f("xs: Seq[ℤ]", "(ℤ, ℤ)", "fold (a: ℤ ≔ 0, b: ℤ ≔ 1) (i ∈ indices(xs)) { (b, a + b) }", ("[7, 7, 7]", "ret (2, 3)")),
-        f("xs: Seq[Seq[ℤ]]", "ℤ", "{\n    fold (s: ℤ ≔ 0) (i ∈ indices(xs)) {\n        fold (t: ℤ ≔ s) (j ∈ indices(xs[i])) {\n            if xs[i][j] < 0 then ret −1 else t + xs[i][j]\n        }\n    }\n}", ("[[1, 2], [], [3]]", "ret 6"), ("[[1], [2, −1]]", "ret -1")),
-        f("xs: Seq[ℤ]", "Set[ℤ]", "fold (s: Set[ℤ] ≔ ∅) (i ∈ indices(xs)) { s ∪ {xs[i]} }", ("[2, 2, 5]", "ret {2, 5}")),
-        # 途中の出口は囲む関数を抜け、反復の後の計算を通らない。
-        f("xs: Seq[ℤ]", "ℕ", "{\n    let n: ℕ ≔ fold (n: ℕ ≔ 0) (i ∈ indices(xs)) {\n        if xs[i] > 0 then ret n else if xs[i] < 0 then fail n else n + 1\n    }\n    n + 10\n}", ("[0, 3]", "ret 1"), ("[0, 0, −1]", "fail 2"), ("[0]", "ret 11"), contract="may fail"),
-        f("xs: Seq[ℤ]", "ℤ or none", "{\n    fold (s: ℤ ≔ 0) (i ∈ indices(xs)) {\n        let x: ℤ ≔ g(xs[i])?\n        s + x\n    }\n}", ("[1, 2]", "ret 3"), ("[1, 0, 2]", "ret none"), more=HALF),
-        f("xs: Seq[ℤ]", "ℤ", "fold (s: ℕ ≔ −1) (i ∈ indices(xs)) { 3 }", want="reject"),
-        f("xs: Set[ℤ]", "ℤ", "fold (s: ℤ ≔ 0) (i ∈ xs) { s + i }", want="reject"),
-        f("xs: Seq[ℤ]", "ℤ", "fold (s: ℤ ≔ 0) (i ∈ indices(xs)) { if xs[i] < 0 then fail s else s }", want="reject")]),
+    # 設計の提案（design/proposals/fold-choice.md）。列を順にたどる再帰を、中間言語の反復に直す。
+    ("02§3", "列を順にたどる再帰（提案）", [
+        f("xs: Seq[ℤ]", "ℤ", walk("ℤ", "s: ℤ", "go(i + 1, s + xs[i])", "0", "s"), ("[1, 2, 3]", "ret 6"), ("[]", "ret 0")),
+        f("xs: Seq[ℤ]", "(ℤ, ℤ)", walk("(ℤ, ℤ)", "a: ℤ, b: ℤ", "go(i + 1, b, a + b)", "0, 1", "(a, b)"), ("[7, 7, 7]", "ret (2, 3)")),
+        f("xs: Seq[Seq[ℤ]]", "ℤ", walk("ℤ", "s: ℤ", "\n            let n: ℤ ≔ sum(xs[i], s)\n            if n < 0 then n else go(i + 1, n)", "0", "s"),
+          ("[[1, 2], [], [3]]", "ret 6"), ("[[1], [2, −1]]", "ret -1"),
+          more="fn sum(xs: Seq[ℤ], s: ℤ): ℤ\n" + walk("ℤ", "t: ℤ", "if xs[i] < 0 then −1 else go(i + 1, t + xs[i])", "s", "t") + "\n"),
+        f("xs: Seq[ℤ]", "Set[ℤ]", walk("Set[ℤ]", "s: Set[ℤ]", "go(i + 1, s ∪ {xs[i]})", "∅", "s"), ("[2, 2, 5]", "ret {2, 5}")),
+        # 途中の出口は、完走した後の計算を通らない。
+        f("xs: Seq[ℤ]", "ℕ", walk("ℕ", "n: ℕ", "if xs[i] > 0 then n\n        else if xs[i] < 0 then fail n\n        else go(i + 1, n + 1)", "0", "n + 10").replace("ℕ): ℕ\n", "ℕ): ℕ\n        may fail\n"),
+          ("[0, 3]", "ret 1"), ("[0, 0, −1]", "fail 2"), ("[0]", "ret 11"), contract="may fail"),
+        f("xs: Seq[ℤ]", "ℤ or none", walk("ℤ or none", "s: ℤ", "\n            let x: ℤ ≔ g(xs[i])?\n            go(i + 1, s + x)", "0", "s"), ("[1, 2]", "ret 3"), ("[1, 0, 2]", "ret none"), more=HALF),
+        f("xs: Seq[ℤ]", "ℤ", walk("ℤ", "s: ℕ", "go(i + 1, 3)", "−1", "s"), want="reject"),
+        f("xs: Seq[ℤ]", "ℤ", walk("ℤ", "s: ℤ", "if xs[i] < 0 then fail s else go(i + 1, s)", "0", "s"), want="reject"),
+        # 反復の構文はない。
+        f("xs: Seq[ℤ]", "ℤ", "fold (s: ℤ ≔ 0) (i ∈ indices(xs)) { s + xs[i] }", want="reject"),
+        f("fold: ℤ", "ℤ", "fold + 1", ("2", "ret 3"))]),
     ("02§3", "局所 fn（提案）", [
         f("xs: Seq[ℤ], k: ℤ", "ℤ", "{\n    fn from(i: ℕ, s: ℤ): ℤ ≔ if i ∈ indices(xs) then from(i + 1, s + xs[i] × k) else s\n    from(0, 0)\n}", ("[1, 2, 3], 2", "ret 12"), ("[], 5", "ret 0")),
         f("n: ℕ", "Bool", "{\n    fn even(i: ℕ): Bool ≔ if i = 0 then true else odd(i − 1)\n    fn odd(i: ℕ): Bool ≔ if i = 0 then false else even(i − 1)\n    even(n)\n}", ("5", "ret false"), ("6", "ret true")),
@@ -513,20 +527,20 @@ FEATURES = [
         f("n: ℤ", "ℤ", "{\n    fn one(): ℤ\n        post result = 2\n    { 1 }\n    one()\n}", want="reject"),
         f("n: ℤ", "ℤ", "{\n    fn one(): ℤ ≔ 1\n    let g: fn(): ℤ ≔ one\n    g()\n}", want="reject"),
         f("n: ℤ","ℤ","count([1, 2, 3]) × 10 + count([true, false])",("0","ret 32"),more="fn count[T](xs: Seq[T]): ℤ {\n    fn from(i: ℕ, out: Seq[T]): ℤ ≔ if i ∈ indices(xs) then from(i + 1, out ++ [xs[i]]) else ∑(k ∈ indices(out)) 1\n    from(0, [])\n}\n"),
-        f("xs: Seq[ℤ]","ℤ","{\n    fn firstOver(m: ℤ): ℤ {\n        let n: ℤ ≔ fold (s: ℤ ≔ 0) (i ∈ indices(xs)) { if xs[i] > m then ret xs[i] else s + 1 }\n        −n\n    }\n    firstOver(5) × 100 + firstOver(1)\n}",("[1, 2, 3]","ret -298"),("[9]","ret 909")),
+        f("xs: Seq[ℤ]","ℤ","{\n    fn firstOver(m: ℤ): ℤ {\n        fn from(i: ℕ, s: ℤ): ℤ ≔ if i ∉ indices(xs) then −s else if xs[i] > m then xs[i] else from(i + 1, s + 1)\n        from(0, 0)\n    }\n    firstOver(5) × 100 + firstOver(1)\n}",("[1, 2, 3]","ret -298"),("[9]","ret 909")),
         f("xs: Seq[ℤ]","ℤ or none","{\n    fn at(i: ℕ): ℤ or none ≔ if i ∈ indices(xs) then xs[i] else none\n    let a: ℤ ≔ at(0)?\n    let b: ℤ ≔ at(1)?\n    a + b\n}",("[1, 2]","ret 3"),("[1]","ret none")),
         f("n: ℤ","ℤ","{\n    fn half(k: ℤ): ℤ\n        may fail\n    ≔ if k < n then fail k else k\n    half(3)\n}",("3","ret 3"),("4","fail 3"),contract="may fail"),
         f("n: ℕ", "ℕ", "{\n    fn far(i: ℕ): ℕ ≔ far(i + 1)\n    1\n}", contract=FAILS, want="accept")]),
-    ("08§2", "反復 fold の途中で保つ条件（提案）", [
-        f("xs: Seq[ℤ]", "ℕ", "fold (n: ℕ ≔ 8) (k ∈ indices(xs)) { n + 2 }", ("[0, 0]", "ret 12"), contract=FAILS + "; post result = 8 + 2 × (∑(j ∈ indices(xs)) 1)"),
-        f("xs: Seq[ℤ]", "ℕ", "fold (n: ℕ ≔ 8) (k ∈ indices(xs)) { n + 3 }", contract=FAILS + "; post result = 8 + 2 × (∑(j ∈ indices(xs)) 1)", want="reject"),
-        f("xs: Seq[ℤ]", "ℕ", "fold (n: ℕ ≔ 0) (k ∈ indices(xs)) { if n = k ∧ xs[k] = 0 then n + 1 else n }", ("[0, 7, 0]", "ret 1"),
+    ("08§2", "列を順にたどる再帰の途中で保つ条件（提案）", [
+        f("xs: Seq[ℤ]", "ℕ", walk("ℕ", "n: ℕ", "go(i + 1, n + 2)", "8", "n"), ("[0, 0]", "ret 12"), contract=FAILS + "; post result = 8 + 2 × (∑(j ∈ indices(xs)) 1)"),
+        f("xs: Seq[ℤ]", "ℕ", walk("ℕ", "n: ℕ", "go(i + 1, n + 3)", "8", "n"), contract=FAILS + "; post result = 8 + 2 × (∑(j ∈ indices(xs)) 1)", want="reject"),
+        f("xs: Seq[ℤ]", "ℕ", walk("ℕ", "n: ℕ", "go(i + 1, if n = i ∧ xs[i] = 0 then n + 1 else n)", "0", "n"), ("[0, 7, 0]", "ret 1"),
           contract=FAILS + "; post ∀j ∈ indices(xs). j < result ⇒ xs[j] = 0; post result ∈ indices(xs) ⇒ xs[result] ≠ 0"),
-        f("xs: Seq[ℤ]", "ℕ", "{\n    let (a: ℕ, _: ℕ) ≔ fold (l: ℕ ≔ 0, r: ℕ ≔ 0) (i ∈ indices(xs)) { (r + 1, l) }\n    a\n}", ("[5, 5, 5]", "ret 2"),
+        f("xs: Seq[ℤ]", "ℕ", walk("ℕ", "l: ℕ, r: ℕ", "go(i + 1, r + 1, l)", "0, 0", "l"), ("[5, 5, 5]", "ret 2"),
           contract=FAILS + "; post (∑(j ∈ indices(xs)) 1) ≤ 2 × result; post 2 × result ≤ (∑(j ∈ indices(xs)) 1) + 1")]),
-    ("08§3", "反復 fold の値についての証明（提案）", [
-        f("n: ℤ", "ℤ", "n", more="fn all(rows: Seq[Text]): Text\n    failed ⇔ false\n≔ fold (t: Text ≔ \"\") (i ∈ indices(rows)) { t ++ rows[i] ++ \";\" }\nproof p(rows: Seq[Text], c: Text)\n    post all([]) = \"\"\n    post all(rows ++ [c]) = all(rows) ++ c ++ \";\"\n{\n    assert true\n}\n"),
-        f("n: ℤ", "ℤ", "n", more="fn all(rows: Seq[Text]): Text\n    failed ⇔ false\n≔ fold (t: Text ≔ \"\") (i ∈ indices(rows)) { t ++ rows[i] ++ \";\" }\nproof p(rows: Seq[Text], c: Text)\n    post all(rows ++ [c]) = c ++ all(rows)\n{\n    assert true\n}\n", want="reject")]),
+    ("08§3", "列を順にたどる再帰の値についての証明（提案）", [
+        f("n: ℤ", "ℤ", "n", more=JOINED + "proof p(rows: Seq[Text], c: Text)\n    post all([]) = \"\"\n    post all(rows ++ [c]) = all(rows) ++ c ++ \";\"\n{\n    assert true\n}\n"),
+        f("n: ℤ", "ℤ", "n", more=JOINED + "proof p(rows: Seq[Text], c: Text)\n    post all(rows ++ [c]) = c ++ all(rows)\n{\n    assert true\n}\n", want="reject")]),
     # 見つけた不足。通るまで未完成と表示される。
     ("05§4", "別の値の同じ計算項目を使う計算項目", [
         f("n: ℤ", "ℤ", "R { t ≔ N(R { t ≔ N(R { t ≔ L }) }) }.size", ("1", "ret 2"), types="type T ≔ L | N(R)\nrecord R {\n    t: T\n    size ≔ count(t)\n}\n",

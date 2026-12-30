@@ -61,11 +61,15 @@ fn sampleCount(xs: Seq[Sample]): ℕ
 // n 番の組。最初の引数が一番早く変わる。なければ none。
 fn sampled(all: Seq[Seq[Sample]], n: ℕ): Seq[Sample] or none
 {
-    let (n: ℕ, out: Seq[Sample]) ≔ fold (n: ℕ ≔ n, out: Seq[Sample] ≔ []) (i ∈ indices(all)) {
-        let split: Split ≔ divided(n, sampleCount(all[i]), 0)
-        if split.rest ∈ indices(all[i]) then (split.times, out ++ [all[i][split.rest]]) else ret none
+    fn go(i: ℕ, n: ℕ, out: Seq[Sample]): Seq[Sample] or none
+    {
+        if i ∉ indices(all) then
+            if n = 0 then out else none
+        else
+            let split: Split ≔ divided(n, sampleCount(all[i]), 0)
+            if split.rest ∈ indices(all[i]) then go(i + 1, split.times, out ++ [all[i][split.rest]]) else none
     }
-    if n = 0 then out else none
+    go(0, n, [])
 }
 
 record Split {
@@ -124,14 +128,17 @@ fn sameAs(v: ℕ, x: facts.Valued, p: Path): Step
 // 中の値。types は順に繰り返して使う。
 fn samplesMade(c: Context, types: Seq[names.Term], xs: Seq[Sample], p: Path, out: Seq[Got]): Step
 {
-    let (p: Path, out: Seq[Got]) ≔ fold (p: Path ≔ p, out: Seq[Got] ≔ out) (i ∈ indices(xs)) {
-        let k: Split ≔ divided(i, typeCount(types), 0)
-        let ty: names.Term ≔ if k.rest ∈ indices(types) then shapeOf(c, types[k.rest]) else names.Untyped
-        let v: facts.Valued ≔ facts.any(p.known)
-        let Next(q) ≔ sampleMade(c, ty, v.value, xs[i], knowing(p, v.facts))?
-        (q, out ++ [plainGot(ty, v.value, code.Variable(0))])
+    fn go(i: ℕ, p: Path, out: Seq[Got]): Step
+    {
+        if i ∉ indices(xs) then Many(out, p)
+        else
+            let k: Split ≔ divided(i, typeCount(types), 0)
+            let ty: names.Term ≔ if k.rest ∈ indices(types) then shapeOf(c, types[k.rest]) else names.Untyped
+            let v: facts.Valued ≔ facts.any(p.known)
+            let Next(q) ≔ sampleMade(c, ty, v.value, xs[i], knowing(p, v.facts))?
+            go(i + 1, q, out ++ [plainGot(ty, v.value, code.Variable(0))])
     }
-    Many(out, p)
+    go(0, p, out)
 }
 
 fn typeCount(xs: Seq[names.Term]): ℕ
@@ -171,18 +178,21 @@ fn proofsFrom(whole: typing.Program, out: Seq[Proof], uses: Seq[Use]): Step
             }
         else first
     }
-    let (out: Seq[Proof], uses: Seq[Use]) ≔ fold (out: Seq[Proof] ≔ out, uses: Seq[Use] ≔ uses) (i ∈ indices(whole.routines)) {
-        if ¬whole.routines[i].proves ∨ 0 ∉ indices(whole.routines[i].body) then (out, uses)
+    fn go(i: ℕ, out: Seq[Proof], uses: Seq[Use]): Step
+    {
+        if i ∉ indices(whole.routines) then
+            let Next(_) ≔ acyclic(whole, uses)?
+                let Next(_) ≔ apartFrom(whole)?
+                Checked(out)
+        else if ¬whole.routines[i].proves ∨ 0 ∉ indices(whole.routines[i].body) then go(i + 1, out, uses)
         else
             let r: typing.Routine ≔ whole.routines[i]
             let public: Seq[names.Place] ≔ publicOf(whole.linked.pairs, r.about.at)
             let own: names.Place ≔ if 0 ∈ indices(public) then public[0] else r.about.at
             let Next(p) ≔ proved(r, own, proving(whole, r, own, []), 0)?
-            (out ++ [Proof { module ≔ r.about.module, name ≔ r.about.name, at ≔ own }], usesFrom(own, r.about, p.wanted, uses))
+            go(i + 1, out ++ [Proof { module ≔ r.about.module, name ≔ r.about.name, at ≔ own }], usesFrom(own, r.about, p.wanted, uses))
     }
-    let Next(_) ≔ acyclic(whole, uses)?
-        let Next(_) ≔ apartFrom(whole)?
-        Checked(out)
+    go(0, out, uses)
 }
 
 fn isWrong(x: Step): Bool
@@ -201,10 +211,10 @@ fn withGiven(x: names.Problem, whole: typing.Program, r: typing.Routine, samples
 
 fn givenFrom(bindings: Seq[scope.Binding], samples: Seq[Sample], out: Seq[Text]): Seq[Text]
 {
-    fold (out: Seq[Text] ≔ out) (i ∈ indices(samples)) {
-        let shown: Text ≔ shownSample(samples[i])
+    seqs.reduceAt(samples, out, (out, i, x) ↦
+        let shown: Text ≔ shownSample(x)
         if shown = "" then out else out ++ [boundAt(bindings, i) ++ " " ++ shown]
-    }
+    )
 }
 
 fn boundAt(bindings: Seq[scope.Binding], n: ℕ): Text
@@ -241,11 +251,11 @@ fn writtenSample(x: Sample): Text
 // between は、奇数番の前に書く区切り
 fn writtenSamples(xs: Seq[Sample], between: Text, out: Text): Text
 {
-    fold (out: Text ≔ out) (i ∈ indices(xs)) {
+    seqs.reduceAt(xs, out, (out, i, x) ↦
         let pair: Split ≔ divided(i, 2, 0)
         let gap: Text ≔ if i = 0 then "" else if pair.rest = 1 then between else ", "
-        out ++ gap ++ writtenSample(xs[i])
-    }
+        out ++ gap ++ writtenSample(x)
+    )
 }
 
 fn sizeIn(n: ℤ): ℕ
@@ -273,7 +283,7 @@ fn proving(whole: typing.Program, r: typing.Routine, own: names.Place, samples: 
 }
 
 fn reliedOn(ps: Seq[Path], out: Path): Path
-≔ fold (out: Path ≔ out) (i ∈ indices(ps)) { withWanted(out, out.wanted ++ ps[i].wanted) }
+≔ seqs.reduce(ps, out, (out, x) ↦ withWanted(out, out.wanted ++ x.wanted))
 
 fn withWanted(p: Path, wanted: Seq[Instance]): Path
 {
@@ -284,31 +294,34 @@ fn withWanted(p: Path, wanted: Seq[Instance]): Path
 fn premises(c: Context, p: Path): Step
 {
     let contract: Contract ≔ c.routine.contract
-    let p: Path ≔ fold (p: Path ≔ p) (i ∈ indices(contract.clauses)) {
-        let k: typed.Expr ≔ contract.clauses[i].condition
-        let within: Context ≔ inside(c, contract.file, c.routine.inputs, [])
-        if contract.clauses[i].kind ≠ "pre" then p
-        else if monotone(c, k) then
-            let Next(q) ≔ takeMonotone(c, k, p)?
-            q
-        else if subsetPromise(k) then
-            let Pledged(_, x, d, q) ≔ allOpened(within, k, [], enter(p, facts.Always(true)))?
-            let Next(r) ≔ assumeEnds(d, part(x, 0), q)?
-            apart(p, r) with { pledges ≔ p.pledges ++ [Pledge { of ≔ k, within ≔ within }] }
-        else if localEquality(k) then
-            let Many(xs, q) ≔ appliedTo(within, part(k, 0), p)?
-            let One(y, r) ≔ eval(inMode(within, Assuming), k, ending(q, walk.applied(), valuesOf(xs)))?
-            let Next(s) ≔ granted(c, y.formula, r)?
-            s
-        else if appliedEnding(k) then
-            let Next(q) ≔ assumeEnds(within, part(k, 0), p)?
-            q
+    fn go(i: ℕ, p: Path): Step
+    {
+        if i ∉ indices(contract.clauses) then Next(p)
         else
-            let One(y, q) ≔ eval(within, k, p)?
-            let Next(r) ≔ granted(c, y.formula, q)?
-            r
+            let k: typed.Expr ≔ contract.clauses[i].condition
+            let within: Context ≔ inside(c, contract.file, c.routine.inputs, [])
+            if contract.clauses[i].kind ≠ "pre" then go(i + 1, p)
+            else if monotone(c, k) then
+                let Next(q) ≔ takeMonotone(c, k, p)?
+                go(i + 1, q)
+            else if subsetPromise(k) then
+                let Pledged(_, x, d, q) ≔ allOpened(within, k, [], enter(p, facts.Always(true)))?
+                let Next(r) ≔ assumeEnds(d, part(x, 0), q)?
+                go(i + 1, apart(p, r) with { pledges ≔ p.pledges ++ [Pledge { of ≔ k, within ≔ within }] })
+            else if localEquality(k) then
+                let Many(xs, q) ≔ appliedTo(within, part(k, 0), p)?
+                let One(y, r) ≔ eval(inMode(within, Assuming), k, ending(q, walk.applied(), valuesOf(xs)))?
+                let Next(s) ≔ granted(c, y.formula, r)?
+                go(i + 1, s)
+            else if appliedEnding(k) then
+                let Next(q) ≔ assumeEnds(within, part(k, 0), p)?
+                go(i + 1, q)
+            else
+                let One(y, q) ≔ eval(within, k, p)?
+                let Next(r) ≔ granted(c, y.formula, q)?
+                go(i + 1, r)
     }
-    Next(p)
+    go(0, p)
 }
 
 fn granted(c: Context, x: facts.Formula, p: Path): Step
@@ -334,24 +347,29 @@ fn proofFrom(c: Context, xs: Seq[typed.Expr], i: ℕ, p: Path): Step
 
 fn proofEach(c: Context, xs: Seq[typed.Expr], i: ℕ, ps: Seq[Path], out: Seq[Path]): Step
 {
-    let out: Seq[Path] ≔ fold (out: Seq[Path] ≔ out) (k ∈ indices(ps)) {
-        let Paths(more) ≔ proofFrom(c, xs, i, ps[k])?
-        out ++ more
+    fn go(k: ℕ, out: Seq[Path]): Step
+    {
+        if k ∉ indices(ps) then Paths(out)
+        else
+            let Paths(more) ≔ proofFrom(c, xs, i, ps[k])?
+            go(k + 1, out ++ more)
     }
-    Paths(out)
+    go(0, out)
 }
 
 fn concluded(c: Context, p: Path): Step
 {
     let contract: Contract ≔ c.routine.contract
-    let p: Path ≔ fold (p: Path ≔ p) (i ∈ indices(contract.clauses)) {
-        if contract.clauses[i].kind ≠ "post" then p
+    fn go(i: ℕ, p: Path): Step
+    {
+        if i ∉ indices(contract.clauses) then Next(p)
+        else if contract.clauses[i].kind ≠ "post" then go(i + 1, p)
         else
             let inner: Context ≔ inside(c, contract.file, c.routine.inputs, [])
             let Next(s) ≔ established(inner, contract.clauses[i].condition, names.Contract, "post", contract.clauses[i].at, p)?
-            s
+            go(i + 1, s)
     }
-    Next(p)
+    go(0, p)
 }
 
 // 条件を示し、分かったことに加える。そのまま示せなければ、条件の中の match が調べる値のケースごとに調べる。
@@ -417,15 +435,19 @@ fn isFreeInput(c: Context, z: Got): Bool
 
 fn eachCase(c: Context, x: typed.Expr, z: Got, all: Seq[scope.Definition], reason: names.Reason, what: Text, at: source.Pos, depth: ℕ, open: Bool, whole: Step, p: Path): Step
 {
-    let p: Path ≔ fold (p: Path ≔ p) (i ∈ indices(all)) {
-        let types: Seq[names.Term] ≔ payload(c, z.ty, all[i].module, all[i].name, all[i].field)
-        let Opened(_, q) ≔ opened(c, z, typed.OfCase(all[i].module, all[i].name, all[i].field, seqs.map(types, y ↦ typed.Named)), at, p)?
-        let one: Step ≔ if q.known.impossible then Next(q) else byCases(c, x, reason, what, at, depth, open, q)
-        // 一部のケースだけ示せなければ、分ける前の問題を示す。
-        let Next(r) ≔ (if isUnsupported(one) then whole else one)?
-        withWanted(p, r.wanted)
+    fn go(i: ℕ, p: Path): Step
+    {
+        if i ∉ indices(all) then
+            if 0 ∈ indices(all) then Next(p) else whole
+        else
+            let types: Seq[names.Term] ≔ payload(c, z.ty, all[i].module, all[i].name, all[i].field)
+            let Opened(_, q) ≔ opened(c, z, typed.OfCase(all[i].module, all[i].name, all[i].field, seqs.map(types, y ↦ typed.Named)), at, p)?
+            let one: Step ≔ if q.known.impossible then Next(q) else byCases(c, x, reason, what, at, depth, open, q)
+            // 一部のケースだけ示せなければ、分ける前の問題を示す。
+            let Next(r) ≔ (if isUnsupported(one) then whole else one)?
+            go(i + 1, withWanted(p, r.wanted))
     }
-    if 0 ∈ indices(all) then Next(p) else whole
+    go(0, p)
 }
 
 // どのケースの値か分かっているか
@@ -464,13 +486,16 @@ fn proofStep(c: Context, x: typed.Expr, p: Path): Step
 
 fn proofArms(c: Context, x: typed.Expr, y: Got, patterns: Seq[typed.Pattern], p: Path, out: Seq[Path]): Step
 {
-    let out: Seq[Path] ≔ fold (out: Seq[Path] ≔ out) (i ∈ indices(patterns)) {
-        let Opened(more, q) ≔ opened(c, y, patterns[i], x.at, passedBy(y, patterns, i, p))?
-        // 前の分岐と両立しない枝には届かない。
-        let Paths(ps) ≔ (if q.known.impossible ∧ ¬p.known.impossible then Paths([]) else proofStep(withLocals(c, more), part(x, i + 1), q))?
-        out ++ ps
+    fn go(i: ℕ, out: Seq[Path]): Step
+    {
+        if i ∉ indices(patterns) then Paths(out)
+        else
+            let Opened(more, q) ≔ opened(c, y, patterns[i], x.at, passedBy(y, patterns, i, p))?
+            // 前の分岐と両立しない枝には届かない。
+            let Paths(ps) ≔ (if q.known.impossible ∧ ¬p.known.impossible then Paths([]) else proofStep(withLocals(c, more), part(x, i + 1), q))?
+            go(i + 1, out ++ ps)
     }
-    Paths(out)
+    go(0, out)
 }
 
 // ほかの証明を使う。引数の所属と pre をここで示し、結論を加える。
@@ -498,14 +523,16 @@ fn applied(c: Context, x: typed.Expr, target: names.Place, p: Path): Step
 
 fn meets(c: Context, r: typing.Routine, xs: Seq[Got], at: source.Pos, p: Path): Step
 {
-    let p: Path ≔ fold (p: Path ≔ p) (i ∈ indices(r.clauses)) {
-        if r.clauses[i].kind ≠ "pre" then p
+    fn go(i: ℕ, p: Path): Step
+    {
+        if i ∉ indices(r.clauses) then Next(p)
+        else if r.clauses[i].kind ≠ "pre" then go(i + 1, p)
         else
             let One(y, q) ≔ eval(inside(c, r.about.at.file, xs, []), r.clauses[i].condition, p)?
             let Next(s) ≔ mustHold(c, y.formula, names.Contract, "pre", at, q)?
-            s
+            go(i + 1, s)
     }
-    Next(p)
+    go(0, p)
 }
 
 fn relying(c: Context, target: names.Place, sizes: Seq[descent.Shrink], at: source.Pos, p: Path): Step
@@ -516,12 +543,14 @@ fn relying(c: Context, target: names.Place, sizes: Seq[descent.Shrink], at: sour
 
 fn using(c: Context, r: typing.Routine, xs: Seq[Got], p: Path): Step
 {
-    let p: Path ≔ fold (p: Path ≔ p) (i ∈ indices(r.clauses)) {
-        if r.clauses[i].kind ≠ "post" then p
+    fn go(i: ℕ, p: Path): Step
+    {
+        if i ∉ indices(r.clauses) then Next(p)
+        else if r.clauses[i].kind ≠ "post" then go(i + 1, p)
         else
             let One(y, q) ≔ eval(inMode(inside(c, r.about.at.file, xs, []), Assuming), r.clauses[i].condition, p)?
             let Next(s) ≔ noting(c, y.formula, q)?
-            s
+            go(i + 1, s)
     }
-    Next(p)
+    go(0, p)
 }

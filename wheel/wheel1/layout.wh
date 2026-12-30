@@ -21,11 +21,10 @@ impl fn arrange(definitions: Seq[scope.Definition], subsets: Seq[code.Subset], d
 // 使うレコードの項目だけを見る。
 fn derivedFrom(xs: Seq[code.Derived], l: Layout): Layout
 {
-    fold (l: Layout ≔ l) (i ∈ indices(xs)) {
-        let x: code.Derived ≔ xs[i]
+    seqs.reduce(xs, l, (l, x) ↦
         if ¬hasKind(l.kinds, x.ty) then l
         else side(add(l, x.returns), x.value)
-    }
+    )
 }
 
 fn builtin(name: Text, key: Text): Kind
@@ -34,18 +33,14 @@ fn builtin(name: Text, key: Text): Kind
 }
 
 fn subsetsFrom(xs: Seq[code.Subset], l: Layout): Layout
-≔ fold (l: Layout ≔ l) (k ∈ indices(xs)) {
-    let x: code.Subset ≔ xs[k]
-    side(tested(add(add(l, x.ty), x.base), x.base), x.condition)
-}
+≔ seqs.reduce(xs, l, (l, x) ↦ side(tested(add(add(l, x.ty), x.base), x.base), x.condition))
 
 fn functionsFrom(xs: Seq[code.Function], l: Layout): Layout
 {
-    fold (l: Layout ≔ l) (i ∈ indices(xs)) {
-        let x: code.Function ≔ xs[i]
+    seqs.reduce(xs, l, (l, x) ↦
         let more: Layout ≔ block(add(slotsFrom(x.params, l), x.returns), x.body)
         sidesFrom(more, x.accepts)
-    }
+    )
 }
 
 // 表し方のない型があれば、それを使う最初の関数を示す。
@@ -64,10 +59,10 @@ fn missingIn(xs: Seq[code.Function], l: Layout): Arranged
 }
 
 fn sidesFrom(l: Layout, xs: Seq[code.Side]): Layout
-≔ fold (l: Layout ≔ l) (j ∈ indices(xs)) { side(l, xs[j]) }
+≔ seqs.reduce(xs, l, (l, x) ↦ side(l, x))
 
 fn slotsFrom(xs: Seq[code.Slot], l: Layout): Layout
-≔ fold (l: Layout ≔ l) (k ∈ indices(xs)) { add(l, xs[k].ty) }
+≔ seqs.reduce(xs, l, (l, x) ↦ add(l, x.ty))
 
 // 型
 
@@ -148,13 +143,13 @@ fn parts(l: Layout, form: Form): Layout
 }
 
 fn membersFrom(l: Layout, xs: Seq[Member]): Layout
-≔ fold (l: Layout ≔ l) (j ∈ indices(xs)) { add(l, xs[j].ty) }
+≔ seqs.reduce(xs, l, (l, x) ↦ add(l, x.ty))
 
 fn variantsFrom(l: Layout, xs: Seq[Variant]): Layout
-≔ fold (l: Layout ≔ l) (k ∈ indices(xs)) { typesFrom(l, xs[k].parts) }
+≔ seqs.reduce(xs, l, (l, x) ↦ typesFrom(l, x.parts))
 
 fn typesFrom(l: Layout, xs: Seq[names.Term]): Layout
-≔ fold (l: Layout ≔ l) (i ∈ indices(xs)) { add(l, xs[i]) }
+≔ seqs.reduce(xs, l, (l, x) ↦ add(l, x))
 
 fn formOf(l: Layout, ty: names.Term): Form
 {
@@ -178,9 +173,7 @@ fn isDefined(all: Seq[scope.Definition], module: Text, name: Text): Bool
 
 fn positioned(xs: Seq[names.Term], out: Seq[Member]): Seq[Member]
 {
-    fold (out: Seq[Member] ≔ out) (i ∈ indices(xs)) {
-        out ++ [Member { label ≔ spelling.decimal(i), ty ≔ xs[i] }]
-    }
+    out ++ [Member { label ≔ spelling.decimal(i), ty ≔ xs[i] } | i ∈ indices(xs)]
 }
 
 impl fn setOf(item: names.Term): names.Term {
@@ -205,17 +198,20 @@ impl fn itemOf(ty: names.Term): names.Term or none {
 // args は型に付けた型引数
 fn declared(all: Seq[scope.Definition], args: Seq[names.Term], module: Text, name: Text, fields: Seq[Member], cases: Seq[Variant]): Form
 {
-    let (fields: Seq[Member], cases: Seq[Variant]) ≔ fold (fields: Seq[Member] ≔ fields, cases: Seq[Variant] ≔ cases) (i ∈ indices(all)) {
-        if all[i].name ≠ name ∨ all[i].module ≠ module then (fields, cases)
-        else if all[i].meaning = scope.Parameters then (fields, cases)
+    fn go(i: ℕ, fields: Seq[Member], cases: Seq[Variant]): Form
+    {
+        if i ∉ indices(all) then
+            if 0 ∈ indices(fields) then Members(fields) else if 0 ∈ indices(cases) then Variants(cases) else Missing
+        else if all[i].name ≠ name ∨ all[i].module ≠ module then go(i + 1, fields, cases)
+        else if all[i].meaning = scope.Parameters then go(i + 1, fields, cases)
         else if all[i].meaning = scope.Stored then
-            (fields ++ [Member { label ≔ all[i].field, ty ≔ solve.instantiate(fieldShape(all, all[i]), args) }], cases)
-        else if all[i].meaning ∈ {scope.Computed, scope.Inferred} then (fields, cases)
+            go(i + 1, fields ++ [Member { label ≔ all[i].field, ty ≔ solve.instantiate(fieldShape(all, all[i]), args) }], cases)
+        else if all[i].meaning ∈ {scope.Computed, scope.Inferred} then go(i + 1, fields, cases)
         else if all[i].meaning = scope.CaseOf then
-            (fields, cases ++ [Variant { label ≔ all[i].field, parts ≔ shape.partsOf(solve.instantiate(all[i].body, args)) }])
-        else ret Missing
+            go(i + 1, fields, cases ++ [Variant { label ≔ all[i].field, parts ≔ shape.partsOf(solve.instantiate(all[i].body, args)) }])
+        else Missing
     }
-    if 0 ∈ indices(fields) then Members(fields) else if 0 ∈ indices(cases) then Variants(cases) else Missing
+    go(0, fields, cases)
 }
 
 // 所属の検査
@@ -287,9 +283,7 @@ fn withRecast(l: Layout, from: names.Term, to: names.Term): Layout
             (Elements(x), Elements(y)) ↦ withRecast(next, x, y)
             (Pairs(k, x), Pairs(m, y)) ↦ withRecast(withRecast(next, k, m), x, y)
             (Members(xs), Members(ys)) ↦ withRecasts(next, seqs.map(xs, x ↦ x.ty), seqs.map(ys, y ↦ y.ty))
-            (Variants(xs), Variants(ys)) ↦ fold (l: Layout ≔ next) (i ∈ indices(xs)) {
-                if i ∈ indices(xs) ∧ i ∈ indices(ys) then withRecasts(l, xs[i].parts, ys[i].parts) else l
-            }
+            (Variants(xs), Variants(ys)) ↦ seqs.reduceAt(xs, next, (l, i, x) ↦ if i ∈ indices(ys) then withRecasts(l, x.parts, ys[i].parts) else l)
             (Function, Function) ↦
                 // 引数は逆の向きに変換する。
                 let x: Shape ≔ functionOf(a.ty)
@@ -300,7 +294,7 @@ fn withRecast(l: Layout, from: names.Term, to: names.Term): Layout
 }
 
 fn withRecasts(l: Layout, from: Seq[names.Term], to: Seq[names.Term]): Layout
-≔ fold (l: Layout ≔ l) (i ∈ indices(from)) { if i ∈ indices(from) ∧ i ∈ indices(to) then withRecast(l, from[i], to[i]) else l }
+≔ seqs.reduceAt(from, l, (l, i, x) ↦ if i ∈ indices(to) then withRecast(l, x, to[i]) else l)
 
 fn boxed(l: Layout, ty: names.Term): Layout
 {
@@ -368,7 +362,7 @@ fn sequenceOf(item: Text): names.Term
 }
 
 fn visitAll(l: Layout, xs: Seq[code.Value]): Layout
-≔ fold (l: Layout ≔ l) (i ∈ indices(xs)) { visit(l, xs[i]) }
+≔ seqs.reduce(xs, l, (l, x) ↦ visit(l, x))
 
 fn block(l: Layout, b: code.Block): Layout
 {
@@ -382,10 +376,10 @@ fn block(l: Layout, b: code.Block): Layout
 }
 
 fn blocksFrom(l: Layout, xs: Seq[code.Block]): Layout
-≔ fold (l: Layout ≔ l) (j ∈ indices(xs)) { block(l, xs[j]) }
+≔ seqs.reduce(xs, l, (l, x) ↦ block(l, x))
 
 fn stepsFrom(l: Layout, xs: Seq[code.Step]): Layout
-≔ fold (l: Layout ≔ l) (k ∈ indices(xs)) { step(l, xs[k]) }
+≔ seqs.reduce(xs, l, (l, x) ↦ step(l, x))
 
 fn step(l: Layout, x: code.Step): Layout
 {
@@ -401,7 +395,7 @@ fn step(l: Layout, x: code.Step): Layout
         code.Loop(slot, _, ty, a, item, inner, xs) ↦
             visitAll(stepsFrom(add(add(visit(add(l, ty), a), slot.ty), item.ty), inner), xs)
         code.Fold(slot, states, starts, ty, a, item, b) ↦
-            let more: Layout ≔ fold (l: Layout ≔ add(add(add(l, ty), slot.ty), item.ty)) (i ∈ indices(states)) { add(l, states[i].ty) }
+            let more: Layout ≔ seqs.reduce(states, add(add(add(l, ty), slot.ty), item.ty), (l, x) ↦ add(l, x.ty))
             block(visit(visitAll(more, starts), a), b)
         code.Refuse(a) ↦ visit(l, a)
         code.Keep(_, _, a, _) ↦ visit(l, a)

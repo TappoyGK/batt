@@ -1,4 +1,5 @@
 use lexer
+use seqs
 use tree
 
 impl fn read(size: tree.Tree): Step {
@@ -56,24 +57,27 @@ fn whole(x: tree.Tree, sign: ℤ): ℤ
 // 小数点とほかの字を除いた数字の並びの値
 fn digits(word: Text, out: ℤ): ℤ
 {
-    fold (out: ℤ ≔ out) (i ∈ indices(word)) {
-        let Code(n) ≔ word[i]
+    seqs.reduce(word, out, (out, x) ↦
+        let Code(n) ≔ x
         if 48 ≤ n ∧ n ≤ 57 then out × 10 + n − 48 else out
-    }
+    )
 }
 
 // 小数点より後の字数
 fn places(word: Text, seen: Bool, out: ℤ): ℤ
 {
-    let (_: Bool, out: ℤ) ≔ fold (seen: Bool ≔ seen, out: ℤ ≔ out) (i ∈ indices(word)) {
-        (seen ∨ word[i] = "."[0], if seen then out + 1 else out)
+    fn go(i: ℕ, seen: Bool, out: ℤ): (Bool, ℤ)
+    {
+        if i ∉ indices(word) then (seen, out)
+        else go(i + 1, seen ∨ word[i] = "."[0], if seen then out + 1 else out)
     }
+    let (_: Bool, out: ℤ) ≔ go(0, seen, out)
     out
 }
 
 // 上付き数字の並びの値
 fn exponent(word: Text, out: ℤ): ℤ
-≔ fold (out: ℤ ≔ out) (i ∈ indices(word)) { raised(word[i], out) }
+≔ seqs.reduce(word, out, (out, x) ↦ raised(x, out))
 
 fn raised(c: Char, out: ℤ): ℤ
 {

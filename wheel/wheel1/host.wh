@@ -122,9 +122,7 @@ fn unsought(x: meaning.Sought): Answer
         meaning.Lost(problem) ↦ stopped(problem)
         meaning.Several(xs) ↦ Answer {
             status ≔ 2, out ≔ ""
-            err ≔ fold (out: Text ≔ "error: write the type arguments and the types of the arguments of one of these functions:\n") (i ∈ indices(xs)) {
-                out ++ "  " ++ calledAs(xs[i]) ++ "\n"
-            }
+            err ≔ "error: write the type arguments and the types of the arguments of one of these functions:\n" ++ seqs.flat(xs, x ↦ "  " ++ calledAs(x) ++ "\n")
         }
         _ ↦ Answer { status ≔ 2, out ≔ "", err ≔ "error: no function with that name and a body\n" }
     }
@@ -137,7 +135,7 @@ fn calledAs(x: meaning.Candidate): Text
 }
 
 fn listed(xs: Seq[names.Term]): Text
-≔ fold (out: Text ≔ "") (i ∈ indices(xs)) { out ++ (if out = "" then "" else ", ") ++ report.shown(xs[i]) }
+≔ spelling.joined(seqs.map(xs, x ↦ report.shown(x)), ", ")
 
 fn written(x: emit.Emitted): Answer
 {
@@ -178,10 +176,7 @@ impl fn meaning(paths: Seq[source.Byte], contents: Seq[Seq[source.Byte]], roots:
 
 // 必要だった式と証明の結論を、書いてある行で示す。
 fn quoted(files: Seq[package.File], places: Seq[names.Place]): Text
-≔ fold (out: Text ≔ "") (i ∈ indices(places)) {
-    let x: names.Place ≔ places[i]
-    out ++ "  " ++ x.file ++ ":" ++ spelling.decimal(x.at.line) ++ ": " ++ lineAt(files, x) ++ "\n"
-}
+≔ seqs.flat(places, x ↦ "  " ++ x.file ++ ":" ++ spelling.decimal(x.at.line) ++ ": " ++ lineAt(files, x) ++ "\n")
 
 fn lineAt(files: Seq[package.File], x: names.Place): Text
 {
@@ -210,17 +205,18 @@ fn lines(bytes: Seq[source.Byte]): Seq[Text] or none
 
 fn linesFrom(src: Text, line: Text, out: Seq[Text]): Seq[Text]
 {
-    let (line: Text, out: Seq[Text]) ≔ fold (line: Text ≔ line, out: Seq[Text] ≔ out) (i ∈ indices(src)) {
-        if src[i] = "\n"[0] then ("", out ++ [line])
-        else (line ++ [src[i]], out)
+    fn go(i: ℕ, line: Text, out: Seq[Text]): (Text, Seq[Text])
+    {
+        if i ∉ indices(src) then (line, out)
+        else if src[i] = "\n"[0] then go(i + 1, "", out ++ [line])
+        else go(i + 1, line ++ [src[i]], out)
     }
+    let (line: Text, out: Seq[Text]) ≔ go(0, line, out)
     (if line = "" then out else out ++ [line])
 }
 
 fn filesFrom(all: Seq[Text], contents: Seq[Seq[source.Byte]]): Seq[package.File] or none
 {
-    let (n: ℕ, out: Seq[package.File]) ≔ fold (n: ℕ ≔ 0, out: Seq[package.File] ≔ []) (i ∈ indices(all)) {
-        if i ∉ indices(contents) then ret none else (n + 1, out ++ [package.File { path ≔ all[i], bytes ≔ contents[i] }])
-    }
-    if n ∈ indices(contents) then none else out
+    if indices(all) ≠ indices(contents) then none
+    else [package.File { path ≔ all[i], bytes ≔ contents[i] } | i ∈ indices(all) ∧ i ∈ indices(contents)]
 }

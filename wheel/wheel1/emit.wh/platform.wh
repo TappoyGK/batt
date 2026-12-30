@@ -12,8 +12,7 @@ use spelling
 
 fn operationsFrom(p: meaning.Program, out: Seq[code.Function]): Seq[code.Function]
 {
-    fold (out: Seq[code.Function] ≔ out) (i ∈ indices(p.boundary)) {
-        let x: meaning.Boundary ≔ p.boundary[i]
+    seqs.reduce(p.boundary, out, (out, x) ↦
         if ¬x.operates then out
         else
             let b: meaning.Boundary ≔ x
@@ -22,7 +21,7 @@ fn operationsFrom(p: meaning.Program, out: Seq[code.Function]): Seq[code.Functio
                 params ≔ slotsOf(b.values), returns ≔ b.returns, accepts ≔ [], known ≔ []
                 body ≔ code.Block { steps ≔ [], end ≔ code.Again([], []) }, owned ≔ [], outset ≔ []
             }]
-    }
+    )
 }
 
 fn slotsOf(xs: Seq[names.Term]): Seq[code.Slot]
@@ -67,17 +66,14 @@ fn crossing(p: meaning.Program, xs: Seq[meaning.Boundary], out: Seq[names.Term])
             _ ↦ crossingIn(xs, i + 1, out)
         }
     }
-    fold (out: Seq[names.Term] ≔ out) (j ∈ indices(xs)) {
-        let x: meaning.Boundary ≔ xs[j]
-        crossingIn(border.outerOf(p, x) ++ [border.givenBy(p, x)], 0, out)
-    }
+    seqs.reduce(xs, out, (out, x) ↦ crossingIn(border.outerOf(p, x) ++ [border.givenBy(p, x)], 0, out))
 }
 
 fn fieldTypes(xs: Seq[border.Field]): Seq[names.Term]
 ≔ seqs.map(xs, x ↦ x.ty)
 
 fn partTypes(xs: Seq[border.Case], out: Seq[names.Term]): Seq[names.Term]
-≔ fold (out: Seq[names.Term] ≔ out) (i ∈ indices(xs)) { out ++ xs[i].parts }
+≔ out ++ seqs.flat(xs, x ↦ x.parts)
 
 // アプリが選んだ型を入れた、内部での型
 fn insideOf(p: meaning.Program, ty: names.Term): names.Term
@@ -119,9 +115,7 @@ fn textCarrier(c: Context, out: Text): Text
 
 fn clonedFrom(c: Context, p: meaning.Program, xs: Seq[names.Term], out: Set[names.Term]): Set[names.Term]
 {
-    fold (out: Set[names.Term] ≔ out) (i ∈ indices(xs)) {
-        if border.carried(p, xs[i]) = border.Hidden then hashedWith(c.plan, insideKind(c, p, xs[i]).ty, out) else out
-    }
+    seqs.reduce(xs, out, (out, x) ↦ if border.carried(p, x) = border.Hidden then hashedWith(c.plan, insideKind(c, p, x).ty, out) else out)
 }
 
 fn cloneHead(key: Text): Text
@@ -130,10 +124,10 @@ fn cloneHead(key: Text): Text
 }
 
 fn cloneHeads(c: Context, xs: Seq[names.Term], out: Text): Text
-≔ fold (out: Text ≔ out) (j ∈ indices(xs)) { line(out, 0, cloneHead(keyOf(c, xs[j])) ++ ";") }
+≔ seqs.reduce(xs, out, (out, x) ↦ line(out, 0, cloneHead(keyOf(c, x)) ++ ";"))
 
 fn clonesFrom(c: Context, xs: Seq[names.Term], out: Text): Text
-≔ fold (out: Text ≔ out) (i ∈ indices(xs)) { clone(c, layout.kindOf(c.plan, xs[i]), out) }
+≔ seqs.reduce(xs, out, (out, x) ↦ clone(c, layout.kindOf(c.plan, x), out))
 
 fn clone(c: Context, k: layout.Kind, out: Text): Text
 {
@@ -151,21 +145,19 @@ fn clone(c: Context, k: layout.Kind, out: Text): Text
 
 fn clonedParts(c: Context, xs: Seq[names.Term], a: Text, out: Text): Text
 {
-    fold (out: Text ≔ out) (i ∈ indices(xs)) {
-        out ++ (if i = 0 then "" else ", ") ++ "wh_clone_" ++ keyOf(c, xs[i]) ++ "(" ++ a ++ "p" ++ spelling.decimal(i) ++ ")"
-    }
+    out ++ spelling.joined(["wh_clone_" ++ keyOf(c, xs[i]) ++ "(" ++ a ++ "p" ++ spelling.decimal(i) ++ ")" | i ∈ indices(xs)], ", ")
 }
 
 fn cloneCases(c: Context, key: Text, xs: Seq[layout.Variant], out: Text): Text
 {
-    fold (out: Text ≔ out) (i ∈ indices(xs)) {
-        if 0 ∉ indices(xs[i].parts) then out
+    seqs.reduceAt(xs, out, (out, i, y) ↦
+        if 0 ∉ indices(y.parts) then out
         else
             let n: Text ≔ spelling.decimal(i)
             let open: Text ≔ line(line(out, 1, "if (a.which == " ++ n ++ ") {"), 2, "const wh_t" ++ key ++ "_" ++ n ++ " *x = a.parts;")
-            let made: Text ≔ line(open, 2, "return wh_case_" ++ key ++ "_" ++ n ++ "(" ++ clonedParts(c, xs[i].parts, "x->", "") ++ ");")
+            let made: Text ≔ line(open, 2, "return wh_case_" ++ key ++ "_" ++ n ++ "(" ++ clonedParts(c, y.parts, "x->", "") ++ ");")
             line(made, 1, "}")
-    }
+    )
 }
 
 // 値を C から受け取る関数 wh_in と、C に渡す関数 wh_out
@@ -207,28 +199,26 @@ fn outHead(c: Context, p: meaning.Program, ty: names.Term, i: ℕ): Text
 
 fn carrierHeads(c: Context, p: meaning.Program, xs: Seq[names.Term], out: Text): Text
 {
-    fold (out: Text ≔ out) (i ∈ indices(xs)) {
-        match border.carried(p, xs[i]) {
-            border.Placed(_) ↦ line(out, 0, outHead(c, p, xs[i], i) ++ ";")
-            border.Stepped(_) ↦ line(out, 0, inHead(c, p, xs[i], i) ++ ";")
+    seqs.reduceAt(xs, out, (out, i, x) ↦
+        match border.carried(p, x) {
+            border.Placed(_) ↦ line(out, 0, outHead(c, p, x, i) ++ ";")
+            border.Stepped(_) ↦ line(out, 0, inHead(c, p, x, i) ++ ";")
             border.Hidden ↦
-                let name: Text ≔ border.typeName(xs[i])
-                let held: Text ≔ line(out, 0, "struct " ++ name ++ "__Value { " ++ typeNamed(insideKind(c, p, xs[i]).key) ++ " value; };")
-                line(line(held, 0, inHead(c, p, xs[i], i) ++ ";"), 0, outHead(c, p, xs[i], i) ++ ";")
+                let name: Text ≔ border.typeName(x)
+                let held: Text ≔ line(out, 0, "struct " ++ name ++ "__Value { " ++ typeNamed(insideKind(c, p, x).key) ++ " value; };")
+                line(line(held, 0, inHead(c, p, x, i) ++ ";"), 0, outHead(c, p, x, i) ++ ";")
             _ ↦
-                let plain: Text ≔ line(line(out, 0, inHead(c, p, xs[i], i) ++ ";"), 0, outHead(c, p, xs[i], i) ++ ";")
-                let inside: Text ≔ typeNamed(insideKind(c, p, xs[i]).key)
-                let deep: Text ≔ "(" ++ spelling.decimal(i) ++ ", " ++ border.typeName(xs[i]) ++ ", " ++ inside ++ ")"
-                if border.isLooped(p, xs[i]) then line(plain, 0, "WH_DEEP" ++ deep) else plain
+                let plain: Text ≔ line(line(out, 0, inHead(c, p, x, i) ++ ";"), 0, outHead(c, p, x, i) ++ ";")
+                let inside: Text ≔ typeNamed(insideKind(c, p, x).key)
+                let deep: Text ≔ "(" ++ spelling.decimal(i) ++ ", " ++ border.typeName(x) ++ ", " ++ inside ++ ")"
+                if border.isLooped(p, x) then line(plain, 0, "WH_DEEP" ++ deep) else plain
         }
-    }
+    )
 }
 
 fn carriersFrom(c: Context, p: meaning.Program, xs: Seq[names.Term], out: Text): Text
 {
-    fold (out: Text ≔ out) (i ∈ indices(xs)) {
-        carriersOf(c, p, xs, xs[i], i, out)
-    }
+    seqs.reduceAt(xs, out, (out, i, x) ↦ carriersOf(c, p, xs, x, i, out))
 }
 
 fn eachIn(c: Context, p: meaning.Program, xs: Seq[names.Term], item: names.Term): Text
@@ -343,60 +333,56 @@ fn itemsOf(item: names.Term, out: Text): Text
 
 fn takenFields(c: Context, p: meaning.Program, xs: Seq[names.Term], ty: names.Term, ys: Seq[border.Field], out: Text): Text
 {
-    fold (out: Text ≔ out) (i ∈ indices(ys)) {
+    seqs.reduceAt(ys, out, (out, i, x) ↦
         out ++ (if i = 0 then "" else ", ") ++ ".p" ++ spelling.decimal(i) ++ " = "
-            ++ carriedPart(c, p, xs, ty, ys[i].ty, "wh_in_", "a." ++ border.fieldName(ys[i].label))
-    }
+            ++ carriedPart(c, p, xs, ty, x.ty, "wh_in_", "a." ++ border.fieldName(x.label))
+    )
 }
 
 fn givenFields(c: Context, p: meaning.Program, xs: Seq[names.Term], ty: names.Term, ys: Seq[border.Field], out: Text): Text
 {
-    fold (out: Text ≔ out) (i ∈ indices(ys)) {
-        out ++ (if i = 0 then "" else ", ") ++ "." ++ border.fieldName(ys[i].label) ++ " = "
-            ++ carriedPart(c, p, xs, ty, ys[i].ty, "wh_out_", "a.p" ++ spelling.decimal(i))
-    }
+    seqs.reduceAt(ys, out, (out, i, x) ↦
+        out ++ (if i = 0 then "" else ", ") ++ "." ++ border.fieldName(x.label) ++ " = "
+            ++ carriedPart(c, p, xs, ty, x.ty, "wh_out_", "a.p" ++ spelling.decimal(i))
+    )
 }
 
 fn takenCases(c: Context, p: meaning.Program, xs: Seq[names.Term], ty: names.Term, key: Text, ys: Seq[border.Case], out: Text): Text
 {
-    fold (out: Text ≔ out) (i ∈ indices(ys)) {
-        let made: Text ≔ if 0 ∉ indices(ys[i].parts) then "(wh_t" ++ key ++ "){ .which = " ++ spelling.decimal(i) ++ " }"
-            else "wh_case_" ++ key ++ "_" ++ spelling.decimal(i) ++ "(" ++ takenParts(c, p, xs, ty, ys[i], "") ++ ")"
-        line(out, 2, "case " ++ border.typeName(ty) ++ "__Case_" ++ ys[i].label ++ ": return " ++ made ++ ";")
-    }
+    seqs.reduceAt(ys, out, (out, i, x) ↦
+        let made: Text ≔ if 0 ∉ indices(x.parts) then "(wh_t" ++ key ++ "){ .which = " ++ spelling.decimal(i) ++ " }"
+            else "wh_case_" ++ key ++ "_" ++ spelling.decimal(i) ++ "(" ++ takenParts(c, p, xs, ty, x, "") ++ ")"
+        line(out, 2, "case " ++ border.typeName(ty) ++ "__Case_" ++ x.label ++ ": return " ++ made ++ ";")
+    )
 }
 
 fn takenParts(c: Context, p: meaning.Program, xs: Seq[names.Term], ty: names.Term, y: border.Case, out: Text): Text
 {
-    fold (out: Text ≔ out) (i ∈ indices(y.parts)) {
+    seqs.reduceAt(y.parts, out, (out, i, x) ↦
         let part: Text ≔ "a.as_" ++ y.label ++ (if 1 ∈ indices(y.parts) then ".p" ++ spelling.decimal(i) else "")
-        out ++ (if i = 0 then "" else ", ") ++ carriedPart(c, p, xs, ty, y.parts[i], "wh_in_", part)
-    }
+        out ++ (if i = 0 then "" else ", ") ++ carriedPart(c, p, xs, ty, x, "wh_in_", part)
+    )
 }
 
 fn givenCases(c: Context, p: meaning.Program, xs: Seq[names.Term], ty: names.Term, key: Text, ys: Seq[border.Case], out: Text): Text
 {
-    fold (out: Text ≔ out) (i ∈ indices(ys)) {
+    seqs.reduceAt(ys, out, (out, i, x) ↦
         let name: Text ≔ border.typeName(ty)
         let from: Text ≔ "((const wh_t" ++ key ++ "_" ++ spelling.decimal(i) ++ " *)a.parts)->p"
-        let inner: Text ≔ givenParts(c, p, xs, ty, ys[i].parts, from, "")
-        let part: Text ≔ if 0 ∉ indices(ys[i].parts) then "" else ", .as_" ++ ys[i].label ++ " = " ++ (if 1 ∈ indices(ys[i].parts) then "{ " ++ inner ++ " }" else inner)
-        line(out, 2, "case " ++ spelling.decimal(i) ++ ": return (" ++ name ++ "){ .tag = " ++ name ++ "__Case_" ++ ys[i].label ++ part ++ " };")
-    }
+        let inner: Text ≔ givenParts(c, p, xs, ty, x.parts, from, "")
+        let part: Text ≔ if 0 ∉ indices(x.parts) then "" else ", .as_" ++ x.label ++ " = " ++ (if 1 ∈ indices(x.parts) then "{ " ++ inner ++ " }" else inner)
+        line(out, 2, "case " ++ spelling.decimal(i) ++ ": return (" ++ name ++ "){ .tag = " ++ name ++ "__Case_" ++ x.label ++ part ++ " };")
+    )
 }
 
 fn givenParts(c: Context, p: meaning.Program, xs: Seq[names.Term], ty: names.Term, parts: Seq[names.Term], from: Text, out: Text): Text
 {
-    fold (out: Text ≔ out) (i ∈ indices(parts)) {
-        out ++ (if i = 0 then "" else ", ") ++ carriedPart(c, p, xs, ty, parts[i], "wh_out_", from ++ spelling.decimal(i))
-    }
+    out ++ spelling.joined([carriedPart(c, p, xs, ty, parts[i], "wh_out_", from ++ spelling.decimal(i)) | i ∈ indices(parts)], ", ")
 }
 
 fn boundaryFrom(c: Context, p: meaning.Program, xs: Seq[names.Term], out: Text): Text
 {
-    fold (out: Text ≔ out) (i ∈ indices(p.boundary)) {
-        if p.boundary[i].operates then operationOf(c, p, xs, p.boundary[i], out ++ "\n") else entryOf(c, p, xs, p.boundary[i], out ++ "\n")
-    }
+    seqs.reduce(p.boundary, out, (out, x) ↦ if x.operates then operationOf(c, p, xs, x, out ++ "\n") else entryOf(c, p, xs, x, out ++ "\n"))
 }
 
 // 値を C の形で渡し、出口をそのまま受け取る。
@@ -419,16 +405,12 @@ fn operationOf(c: Context, p: meaning.Program, xs: Seq[names.Term], b: meaning.B
 
 fn ownFrom(xs: Seq[names.Term], out: Text): Text
 {
-    fold (out: Text ≔ out) (i ∈ indices(xs)) {
-        out ++ ", " ++ held(i)
-    }
+    seqs.reduceAt(xs, out, (out, i, x) ↦ out ++ ", " ++ held(i))
 }
 
 fn outward(c: Context, p: meaning.Program, xs: Seq[names.Term], types: Seq[names.Term], out: Text): Text
 {
-    fold (out: Text ≔ out) (i ∈ indices(types)) {
-        out ++ ", " ++ carrier(c, p, xs, types[i], "wh_out_") ++ "(" ++ variable(i + 1) ++ ")"
-    }
+    seqs.reduceAt(types, out, (out, i, x) ↦ out ++ ", " ++ carrier(c, p, xs, x, "wh_out_") ++ "(" ++ variable(i + 1) ++ ")")
 }
 
 // 計算は一時の領域で行い、渡す値だけを呼び出し側の領域に写す。引数が宣言に合わなければ止まる。
@@ -447,14 +429,10 @@ fn entryOf(c: Context, p: meaning.Program, xs: Seq[names.Term], b: meaning.Bound
 
 fn outerFrom(xs: Seq[names.Term], out: Text): Text
 {
-    fold (out: Text ≔ out) (i ∈ indices(xs)) {
-        out ++ ", e" ++ spelling.decimal(i)
-    }
+    seqs.reduceAt(xs, out, (out, i, x) ↦ out ++ ", e" ++ spelling.decimal(i))
 }
 
 fn inward(c: Context, p: meaning.Program, xs: Seq[names.Term], types: Seq[names.Term], out: Text): Text
 {
-    fold (out: Text ≔ out) (i ∈ indices(types)) {
-        out ++ ", " ++ carrier(c, p, xs, types[i], "wh_in_") ++ "(v" ++ spelling.decimal(i) ++ ")"
-    }
+    seqs.reduceAt(types, out, (out, i, x) ↦ out ++ ", " ++ carrier(c, p, xs, x, "wh_in_") ++ "(v" ++ spelling.decimal(i) ++ ")")
 }

@@ -46,17 +46,20 @@ fn publicOf(pairs: Seq[pairing.Pair], at: names.Place): Seq[names.Place]
 // 型引数のない関数を作り、型引数のある関数を一度ずつ調べる。edges は、型引数を渡す関係
 fn functionsFrom(whole: typing.Program, out: Seq[code.Function], checks: Seq[Check], kept: Seq[Kept], wanted: Seq[Instance], edges: Seq[uniform.Edge]): Step
 {
-    let (out: Seq[code.Function], checks: Seq[Check], kept: Seq[Kept], wanted: Seq[Instance], edges: Seq[uniform.Edge]) ≔ fold (out: Seq[code.Function] ≔ out, checks: Seq[Check] ≔ checks, kept: Seq[Kept] ≔ kept, wanted: Seq[Instance] ≔ wanted, edges: Seq[uniform.Edge] ≔ edges) (i ∈ indices(whole.routines)) {
-        let inner: Bool ≔ i ∈ indices(whole.linked.routines) ∧ whole.linked.routines[i].way = pairing.Within
-        // 本体の中で宣言した関数は、宣言した位置で調べる。
-        if inner ∨ 0 ∉ indices(whole.routines[i].body) ∨ whole.routines[i].proves then (out, checks, kept, wanted, edges)
+    fn go(i: ℕ, out: Seq[code.Function], checks: Seq[Check], kept: Seq[Kept], wanted: Seq[Instance], edges: Seq[uniform.Edge]): Step
+    {
+        if i ∉ indices(whole.routines) then Surveyed(out, checks, kept, wanted, edges)
         else
-            let open: Bool ≔ 0 ∈ indices(whole.routines[i].about.signature.generics)
-            let Functions(one, some, held, more, _, _) ≔ examined(whole, whole.routines[i], whole.routines[i].body[0])?
-            // 型引数のある関数は、どの型でも成り立つことをここで一度調べ、使う型ごとに後で作る。
-            (if open then out else out ++ one, checks ++ some, kept ++ held, if open then wanted else wanted ++ more, if open then edges ++ edgesOf(whole, whole.routines[i].about.at, more) else edges)
+            let inner: Bool ≔ i ∈ indices(whole.linked.routines) ∧ whole.linked.routines[i].way = pairing.Within
+            // 本体の中で宣言した関数は、宣言した位置で調べる。
+            if inner ∨ 0 ∉ indices(whole.routines[i].body) ∨ whole.routines[i].proves then go(i + 1, out, checks, kept, wanted, edges)
+            else
+                let open: Bool ≔ 0 ∈ indices(whole.routines[i].about.signature.generics)
+                let Functions(one, some, held, more, _, _) ≔ examined(whole, whole.routines[i], whole.routines[i].body[0])?
+                // 型引数のある関数は、どの型でも成り立つことをここで一度調べ、使う型ごとに後で作る。
+                go(i + 1, if open then out else out ++ one, checks ++ some, kept ++ held, if open then wanted else wanted ++ more, if open then edges ++ edgesOf(whole, whole.routines[i].about.at, more) else edges)
     }
-    Surveyed(out, checks, kept, wanted, edges)
+    go(0, out, checks, kept, wanted, edges)
 }
 
 fn isWanted(xs: Seq[Instance], x: Instance, end: ℕ): Bool
@@ -77,11 +80,7 @@ fn edgesOf(whole: typing.Program, at: names.Place, wanted: Seq[Instance]): Seq[u
 {
     let public: Seq[names.Place] ≔ publicOf(whole.linked.pairs, at)
     let own: names.Place ≔ if 0 ∈ indices(public) then public[0] else at
-    let start: Seq[uniform.Edge] ≔ []
-    fold (out: Seq[uniform.Edge] ≔ start) (i ∈ indices(wanted)) {
-        let x: Instance ≔ wanted[i]
-        out ++ uniform.edgesFrom(uniform.placeKey(own), uniform.placeKey(x.target), x.args)
-    }
+    seqs.flat(wanted, x ↦ uniform.edgesFrom(uniform.placeKey(own), uniform.placeKey(x.target), x.args))
 }
 
 // 伸びる型引数をそろえる。
@@ -133,7 +132,8 @@ fn function(whole: typing.Program, r: typing.Routine, body: typed.Expr, args: Se
     let Done(b, q) ≔ block(inner, body, start)?
     let Next(_) ≔ plainSteps(inner, b, q)?
     let types: Seq[names.Term] ≔ r.about.signature.values
-    let accepted: Step ≔ if 0 ∈ indices(public) ∨ isOpenIn(whole.sought, r.about.at)
+    // 外から直接呼べる関数だけが、引数を確かめる。型引数を決めて作った関数は、反例を探すときだけ外から呼ぶ。
+    let accepted: Step ≔ if (0 ∈ indices(public) ∧ 0 ∉ indices(args)) ∨ isOpenIn(whole.sought, r.about.at)
         then acceptedAll(inner, acceptsFrom(inner, types, afterReceivers(inputs, effects, []), code.Truth(true), p)) else Checked([])
     Functions([code.Function {
         module ≔ r.about.module, name ≔ r.about.name, at ≔ r.about.at, public ≔ public, args ≔ args, entities ≔ effects, opens ≔ false
@@ -174,10 +174,7 @@ fn examined(whole: typing.Program, r: typing.Routine, body: typed.Expr): Step
         let limit: ℕ ≔ if 1 ∉ indices(types) then 60 else if 2 ∉ indices(types) then 9 else if 3 ∉ indices(types) then 5 else 3
         let plain: Seq[Seq[Sample]] ≔ [shortened(choicesOf(c, types[i], 0), limit) | i ∈ indices(types)]
         // 一度調べるのに要る値が多い関数では、入力を入れて調べ直す回数を減らす。
-        let size: ℕ ≔ fold (out: ℕ ≔ 0) (k ∈ indices(doubts)) {
-            let x: Doubt ≔ doubts[k]
-            if x.known.count > out then x.known.count else out
-        }
+        let size: ℕ ≔ seqs.reduce(doubts, 0, (out, x) ↦ if x.known.count > out then x.known.count else out)
         if size > 1000 then first
         else
             let some: ℕ ≔ if size > 400 then 2 else limit
@@ -220,24 +217,28 @@ fn breaking(c: Context, types: Seq[names.Term], plain: Seq[Seq[Sample]], x: Doub
 
 fn breakingFrom(c: Context, types: Seq[names.Term], plain: Seq[Seq[Sample]], inputs: Seq[Got], f: facts.Facts, out: Seq[Sample]): Seq[Sample]
 {
-    let (_: facts.Facts, out: Seq[Sample]) ≔ fold (f: facts.Facts ≔ f, out: Seq[Sample] ≔ out) (i ∈ indices(types)) {
-        let k: ℕ ≔ i + less(countGots(inputs), typeCount(types))
-        let v: ℕ ≔ if k ∈ indices(inputs) then inputs[k].value else 0
-        let ty: names.Term ≔ shapeOf(c, types[i])
-        let first: Sample ≔ if i ∈ indices(plain) then chosenAt(plain[i], 0) else Any
-        if isNumber(ty) then
-            let n: ℤ ≔ pointOf(f, v)
-            (fixed(f, v, n), out ++ [Amount(n)])
-        else if ty = names.Word("Bool") then
-            let b: Bool ≔ ¬facts.proves(f, facts.Is(v, false))
-            (facts.assume(f, facts.Is(v, b)), out ++ [Answer(b)])
-        else if let item: names.Term ≔ itemOf(ty) then
-            let n: facts.Valued ≔ length(f, v)
-            let size: ℤ ≔ pointOf(n.facts, n.value)
-            if ¬isNumber(shapeOf(c, item)) ∨ size > 4 then (fixed(n.facts, n.value, size), out ++ [Size(sizeIn(size))])
-            else (fixed(n.facts, n.value, size), out ++ [Listed(itemsBreaking(f, v, 0, size, []))])
-        else (f, out ++ [first])
+    fn go(i: ℕ, f: facts.Facts, out: Seq[Sample]): (facts.Facts, Seq[Sample])
+    {
+        if i ∉ indices(types) then (f, out)
+        else
+            let k: ℕ ≔ i + less(countGots(inputs), typeCount(types))
+            let v: ℕ ≔ if k ∈ indices(inputs) then inputs[k].value else 0
+            let ty: names.Term ≔ shapeOf(c, types[i])
+            let first: Sample ≔ if i ∈ indices(plain) then chosenAt(plain[i], 0) else Any
+            if isNumber(ty) then
+                let n: ℤ ≔ pointOf(f, v)
+                go(i + 1, fixed(f, v, n), out ++ [Amount(n)])
+            else if ty = names.Word("Bool") then
+                let b: Bool ≔ ¬facts.proves(f, facts.Is(v, false))
+                go(i + 1, facts.assume(f, facts.Is(v, b)), out ++ [Answer(b)])
+            else if let item: names.Term ≔ itemOf(ty) then
+                let n: facts.Valued ≔ length(f, v)
+                let size: ℤ ≔ pointOf(n.facts, n.value)
+                if ¬isNumber(shapeOf(c, item)) ∨ size > 4 then go(i + 1, fixed(n.facts, n.value, size), out ++ [Size(sizeIn(size))])
+                else go(i + 1, fixed(n.facts, n.value, size), out ++ [Listed(itemsBreaking(f, v, 0, size, []))])
+            else go(i + 1, f, out ++ [first])
     }
+    let (_: facts.Facts, out: Seq[Sample]) ≔ go(0, f, out)
     out
 }
 
@@ -337,9 +338,7 @@ fn isEntity(c: Context, ty: names.Term): Bool
 
 fn pairsWith(xs: Seq[Sample], out: Seq[Sample]): Seq[Sample]
 {
-    fold (out: Seq[Sample] ≔ out) (i ∈ indices(xs)) {
-        out ++ [Listed([xs[i], xs[k]]) | k ∈ indices(xs)]
-    }
+    out ++ seqs.flat(xs, x ↦ seqs.map(xs, y ↦ Listed([x, y])))
 }
 
 fn filledWith(c: Context, types: Seq[names.Term], depth: ℕ): Seq[Sample]
@@ -361,20 +360,17 @@ fn chosenAt(xs: Seq[Sample], n: ℕ): Sample
 
 fn variedFrom(all: Seq[Seq[Sample]], out: Seq[Seq[Sample]]): Seq[Seq[Sample]]
 {
-    fold (out: Seq[Seq[Sample]] ≔ out) (i ∈ indices(all)) {
-        out ++ [[if k = i then all[i][n] else chosenAt(all[k], 0) | k ∈ indices(all)] | n ∈ indices(all[i]) ∧ n > 0]
-    }
+    seqs.reduceAt(all, out, (out, i, x) ↦ out ++ [[if k = i then x[n] else chosenAt(all[k], 0) | k ∈ indices(all)] | n ∈ indices(x) ∧ n > 0])
 }
 
 fn casesWith(c: Context, ty: names.Term, depth: ℕ, out: Seq[Sample]): Seq[Sample]
 {
-    fold (out: Seq[Sample] ≔ out) (i ∈ indices(c.definitions)) {
-        let x: scope.Definition ≔ c.definitions[i]
+    seqs.reduce(c.definitions, out, (out, x) ↦
         if x.meaning ≠ scope.CaseOf ∨ x.name ≠ nameOf(ty) ∨ x.module ≠ moduleOf(ty) then out
         else
             let rows: Seq[Seq[Sample]] ≔ rowsOf(c, payload(c, ty, moduleOf(ty), nameOf(ty), x.field), depth)
             out ++ [Cased(x.field, rows[k]) | k ∈ indices(rows)]
-    }
+    )
 }
 
 fn clausesOf(r: typing.Routine): Seq[typed.Clause]
@@ -401,24 +397,28 @@ fn claimsOf(x: Step): Seq[code.Claim]
 // 引数の型から分かることのうち、後の段階が実行の仕方を選ぶ根拠に使うもの
 fn claimsFrom(c: Context, types: Seq[names.Term], xs: Seq[Got], out: Seq[code.Claim], p: Path): Step
 {
-    let (out: Seq[code.Claim], p: Path) ≔ fold (out: Seq[code.Claim] ≔ out, p: Path ≔ p) (i ∈ indices(types)) {
-        if i ∉ indices(xs) then ret Claimed(out, p)
+    fn go(i: ℕ, out: Seq[code.Claim], p: Path): Step
+    {
+        if i ∉ indices(types) ∨ i ∉ indices(xs) then Claimed(out, p)
         else
             let Typed(t, q) ≔ settle(c, types[i], xs, [], p)?
             let Claimed(more, r) ≔ fieldClaims(c, xs[i], fieldNames(c.definitions, xs[i].ty, []), out ++ claims(c, xs[i], t, q), q)?
-            (more, r)
+            go(i + 1, more, r)
     }
-    Claimed(out, p)
+    go(0, out, p)
 }
 
 fn fieldClaims(c: Context, x: Got, fields: Seq[Text], out: Seq[code.Claim], p: Path): Step
 {
-    let (out: Seq[code.Claim], p: Path) ≔ fold (out: Seq[code.Claim] ≔ out, p: Path ≔ p) (i ∈ indices(fields)) {
-        let Typed(t, q) ≔ settle(c, fieldType(c, x.ty, fields[i]), [], [x], p)?
-        let y: Got ≔ plainGot(shapeOf(c, t), 0, code.FieldAt(x.ty, x.term, fields[i]))
-        (out ++ claims(c, y, t, q), q)
+    fn go(i: ℕ, out: Seq[code.Claim], p: Path): Step
+    {
+        if i ∉ indices(fields) then Claimed(out, p)
+        else
+            let Typed(t, q) ≔ settle(c, fieldType(c, x.ty, fields[i]), [], [x], p)?
+            let y: Got ≔ plainGot(shapeOf(c, t), 0, code.FieldAt(x.ty, x.term, fields[i]))
+            go(i + 1, out ++ claims(c, y, t, q), q)
     }
-    Claimed(out, p)
+    go(0, out, p)
 }
 
 fn claims(c: Context, x: Got, t: names.Term, p: Path): Seq[code.Claim]
@@ -460,37 +460,41 @@ fn holdsNaturals(c: Context, t: names.Term): Bool
 
 fn acceptsFrom(c: Context, types: Seq[names.Term], xs: Seq[Got], out: code.Value, p: Path): Step
 {
-    let (out: code.Value, p: Path) ≔ fold (out: code.Value ≔ out, p: Path ≔ p) (i ∈ indices(types)) {
-        if i ∉ indices(xs) then ret One(truthOf(out), p)
+    fn go(i: ℕ, out: code.Value, p: Path): Step
+    {
+        if i ∉ indices(types) ∨ i ∉ indices(xs) then One(truthOf(out), p)
         else
             // 束縛の番号は、実体から数える。
             let Typed(t, q) ≔ settle(c, types[i], c.routine.inputs, [], p)?
             let One(y, r) ≔ testOf(c, xs[i], t, [names.Untyped], withSteps(q, []))?
             let One(both, s) ≔ alsoTested(out, q, y.term, r, isRelated(t))?
-            (both.term, s)
+            go(i + 1, both.term, s)
     }
-    One(truthOf(out), p)
+    go(0, out, p)
 }
 
 // 型の条件が成り立つときに限り、pre も順に調べる。
 fn acceptedAll(c: Context, x: Step): Step
 {
     let contract: Contract ≔ c.routine.contract
-    fold (x: Step ≔ x) (i ∈ indices(contract.clauses)) {
-        if contract.clauses[i].kind ≠ "pre" then x
+    fn go(i: ℕ, x: Step): Step
+    {
+        if i ∉ indices(contract.clauses) then x
+        else if contract.clauses[i].kind ≠ "pre" then go(i + 1, x)
         else
             let One(first, p) ≔ x?
             let One(y, q) ≔ eval(inside(c, contract.file, c.routine.inputs, [notYet()]), contract.clauses[i].condition, withSteps(p, []))?
-            if enumerates(q.steps, []) ∧ ¬shows(q, y.formula) then ret wrong(c, names.Unproven, "a precondition over subsets", contract.clauses[i].at)
+            if enumerates(q.steps, []) ∧ ¬shows(q, y.formula) then wrong(c, names.Unproven, "a precondition over subsets", contract.clauses[i].at)
             else if asksEnding([contract.clauses[i].condition]) ∨ enumerates(q.steps, []) then
-                if shows(q, y.formula) then One(first, withSteps(q, p.steps))
-                else ret unsupported(c, "a proof that the call in this pre ends", contract.clauses[i].at)
+                if shows(q, y.formula) then go(i + 1, One(first, withSteps(q, p.steps)))
+                else unsupported(c, "a proof that the call in this pre ends", contract.clauses[i].at)
             else
                 let r: Path ≔ numbered(q)
                 let slot: code.Slot ≔ code.Slot { id ≔ r.numbers, ty ≔ names.Word("Bool") }
                 let next: code.Step ≔ code.Pick(slot, first.term, code.Side { steps ≔ q.steps, value ≔ y.term }, code.Side { steps ≔ [], value ≔ code.Truth(false) })
-                One(truthOf(code.Variable(r.numbers)), withSteps(r, p.steps ++ [next]))
+                go(i + 1, One(truthOf(code.Variable(r.numbers)), withSteps(r, p.steps ++ [next])))
     }
+    go(0, x)
 }
 
 fn slots(xs: Seq[Got]): Seq[code.Slot]
@@ -499,55 +503,59 @@ fn slots(xs: Seq[Got]): Seq[code.Slot]
 // 引数の番号は 1 から順に取る。推論の途中で使う番号と重ならないよう、先に確保する。
 fn reserved(p: Path, types: Seq[names.Term]): Path
 {
-    fold (p: Path ≔ p) (i ∈ indices(types)) {
-        numbered(p)
-    }
+    seqs.reduce(types, p, (p, x) ↦ numbered(p))
 }
 
 // samples は、反例を探すときに決める入力。決めない引数は任意の値にする。
 fn inputsFrom(c: Context, types: Seq[names.Term], samples: Seq[Sample], base: ℕ, p: Path, out: Seq[Got]): Step
 {
-    let (p: Path, out: Seq[Got]) ≔ fold (p: Path ≔ p, out: Seq[Got] ≔ out) (i ∈ indices(types)) {
-        let v: facts.Valued ≔ facts.any(p.known)
-        let Typed(t, q) ≔ settle(c, types[i], out, [], knowing(p, v.facts))?
-        let ty: names.Term ≔ shapeAmong(c, out, writtenIn(t))
-        let x: Got ≔ plainGot(ty, v.value, code.Variable(base + i + 1))
-        let sample: Sample ≔ if i ∈ indices(samples) then samples[i] else Any
-        if sample = Any then
-            let Next(r) ≔ learn(c, v.value, t, q)?
-            // 集まりの入力には互いに関係する条件があるので、任意の値が届くとは限らない。
-            (marked(r, r.reached ∧ isIndependent(c, ty), r.asked), out ++ [x])
+    fn go(i: ℕ, p: Path, out: Seq[Got]): Step
+    {
+        if i ∉ indices(types) then Opened(out, p)
         else
-            // 決めた値が型に属すると示せなければ、反例の入力には使わない。
-            let Next(set) ≔ sampleMade(c, ty, v.value, sample, q)?
-            let Holds(y, r) ≔ membership(c, x, t, set)?
-            let anyItem: Bool ≔ match (sample, itemOr(ty)) {
-                (Size(n), names.Word(w)) ↦ n = 0 ∨ w ∈ {"ℤ", "ℕ", "ℚ", "Bool", "Char"}
-                (Size(_), names.Generic(_)) ↦ true
-                (Size(n), _) ↦ n = 0
-                _ ↦ true
-            }
-            let fits: Bool ≔ facts.proves(r.known, y) ∧ anyItem
-            let Next(s) ≔ learn(c, v.value, t, r)?
-            (marked(s, p.reached ∧ fits ∧ ¬s.known.impossible, false), out ++ [x])
+            let v: facts.Valued ≔ facts.any(p.known)
+            let Typed(t, q) ≔ settle(c, types[i], out, [], knowing(p, v.facts))?
+            let ty: names.Term ≔ shapeAmong(c, out, writtenIn(t))
+            let x: Got ≔ plainGot(ty, v.value, code.Variable(base + i + 1))
+            let sample: Sample ≔ if i ∈ indices(samples) then samples[i] else Any
+            if sample = Any then
+                let Next(r) ≔ learn(c, v.value, t, q)?
+                // 集まりの入力には互いに関係する条件があるので、任意の値が届くとは限らない。
+                go(i + 1, marked(r, r.reached ∧ isIndependent(c, ty), r.asked), out ++ [x])
+            else
+                // 決めた値が型に属すると示せなければ、反例の入力には使わない。
+                let Next(set) ≔ sampleMade(c, ty, v.value, sample, q)?
+                let Holds(y, r) ≔ membership(c, x, t, set)?
+                let anyItem: Bool ≔ match (sample, itemOr(ty)) {
+                    (Size(n), names.Word(w)) ↦ n = 0 ∨ w ∈ {"ℤ", "ℕ", "ℚ", "Bool", "Char"}
+                    (Size(_), names.Generic(_)) ↦ true
+                    (Size(n), _) ↦ n = 0
+                    _ ↦ true
+                }
+                let fits: Bool ≔ facts.proves(r.known, y) ∧ anyItem
+                let Next(s) ≔ learn(c, v.value, t, r)?
+                go(i + 1, marked(s, p.reached ∧ fits ∧ ¬s.known.impossible, false), out ++ [x])
     }
-    Opened(out, p)
+    go(0, p, out)
 }
 
 fn subsetsFrom(c: Context, all: Seq[scope.Definition], out: Seq[code.Subset], used: Path): Step
 {
-    let (out: Seq[code.Subset], used: Path) ≔ fold (out: Seq[code.Subset] ≔ out, used: Path ≔ used) (i ∈ indices(all)) {
-        let t: names.Term ≔ names.Named(names.TypeName, all[i].module, all[i].name)
-        if all[i].meaning ≠ scope.Alias ∨ hasParameters(c, t) then (out, used)
-        else if let r: Refined ≔ refinedOf(c, t, used) then
-            let v: facts.Valued ≔ facts.any(facts.nothing())
-            let Next(p) ≔ learn(c, v.value, r.base, numbered(knowing(continued(used), v.facts)))?
-            let One(y, q) ≔ conditionValue(c, r, plainGot(shapeOf(c, r.base), v.value, code.Variable(1)), p)?
-            (out ++ [code.Subset { ty ≔ t, base ≔ r.base, condition ≔ code.Side { steps ≔ q.steps, value ≔ y.term } }], q)
-        else if let _: names.Term ≔ baseOf(c, t) then ret unsupported(c, "a condition of this type", c.routine.about.at.at)
-        else (out, used)
+    fn go(i: ℕ, out: Seq[code.Subset], used: Path): Step
+    {
+        if i ∉ indices(all) then Subsets(out, used)
+        else
+            let t: names.Term ≔ names.Named(names.TypeName, all[i].module, all[i].name)
+            if all[i].meaning ≠ scope.Alias ∨ hasParameters(c, t) then go(i + 1, out, used)
+            else if let r: Refined ≔ refinedOf(c, t, used) then
+                let v: facts.Valued ≔ facts.any(facts.nothing())
+                let Next(p) ≔ learn(c, v.value, r.base, numbered(knowing(continued(used), v.facts)))?
+                let One(y, q) ≔ conditionValue(c, r, plainGot(shapeOf(c, r.base), v.value, code.Variable(1)), p)?
+                go(i + 1, out ++ [code.Subset { ty ≔ t, base ≔ r.base, condition ≔ code.Side { steps ≔ q.steps, value ≔ y.term } }], q)
+            else if let _: names.Term ≔ baseOf(c, t) then unsupported(c, "a condition of this type", c.routine.about.at.at)
+            else go(i + 1, out, used)
     }
-    Subsets(out, used)
+    go(0, out, used)
 }
 
 impl fn program(files: Seq[package.File], roots: Seq[Text]): Meaning {
@@ -560,14 +568,17 @@ impl fn program(files: Seq[package.File], roots: Seq[Text]): Meaning {
 fn derivedFrom(c: Context, out: Seq[code.Derived], used: Path): Step
 {
     let all: Seq[typing.Derived] ≔ c.whole.derived
-    let (out: Seq[code.Derived], used: Path) ≔ fold (out: Seq[code.Derived] ≔ out, used: Path ≔ used) (i ∈ indices(all)) {
-        let ty: names.Term ≔ names.Named(names.TypeName, all[i].module, all[i].name)
-        if hasParameters(c, ty) then (out, used)
+    fn go(i: ℕ, out: Seq[code.Derived], used: Path): Step
+    {
+        if i ∉ indices(all) then Deriveds(out, used)
         else
-            let Deriveds(more, q) ≔ derivedOf(c, all[i], ty, out, used)?
-            (more, q)
+            let ty: names.Term ≔ names.Named(names.TypeName, all[i].module, all[i].name)
+            if hasParameters(c, ty) then go(i + 1, out, used)
+            else
+                let Deriveds(more, q) ≔ derivedOf(c, all[i], ty, out, used)?
+                go(i + 1, more, q)
     }
-    Deriveds(out, used)
+    go(0, out, used)
 }
 
 fn hasParameters(c: Context, t: names.Term): Bool
@@ -601,11 +612,10 @@ fn bridgeOf(c: Context, grown: Seq[uniform.Spot]): uniform.Bridge
     let start: Seq[uniform.Callee] ≔ []
     uniform.Bridge {
         definitions ≔ c.definitions, types ≔ uniform.grownTypes(c.definitions), functions ≔ grown
-        callees ≔ fold (out: Seq[uniform.Callee] ≔ start) (i ∈ indices(c.whole.linked.routines)) {
-            let r: pairing.Routine ≔ c.whole.linked.routines[i]
+        callees ≔ seqs.reduce(c.whole.linked.routines, start, (out, r) ↦
             if ¬seqs.any(grown, x ↦ x.key = uniform.placeKey(r.about.at)) then out
             else out ++ [uniform.Callee { at ≔ r.about.at, values ≔ r.about.signature.values, returned ≔ returnsOf(r.about) }]
-        }
+        )
     }
 }
 
@@ -619,40 +629,47 @@ fn usedTypes(c: Context, x: Assembly, subsets: Seq[code.Subset]): Seq[names.Term
 
 fn recordsFrom(c: Context, types: Seq[names.Term], out: Seq[code.Derived], used: Path): Step
 {
-    let (out: Seq[code.Derived], used: Path) ≔ fold (out: Seq[code.Derived] ≔ out, used: Path ≔ used) (i ∈ indices(types)) {
-        if 0 ∉ indices(shape.argumentsOf(types[i])) ∨ seqs.any(out, x ↦ names.same(x.ty, types[i])) then (out, used)
+    fn go(i: ℕ, out: Seq[code.Derived], used: Path): Step
+    {
+        if i ∉ indices(types) then Deriveds(out, used)
+        else if 0 ∉ indices(shape.argumentsOf(types[i])) ∨ seqs.any(out, x ↦ names.same(x.ty, types[i])) then go(i + 1, out, used)
         else
             let some: Seq[typing.Derived] ≔ seqs.keep(c.whole.derived, d ↦ d.name = nameOf(types[i]) ∧ d.module = moduleOf(types[i]))
             let Deriveds(more, q) ≔ derivedAll(c, some, types[i], out, used)?
-            (more, q)
+            go(i + 1, more, q)
     }
-    Deriveds(out, used)
+    go(0, out, used)
 }
 
 fn derivedAll(c: Context, xs: Seq[typing.Derived], ty: names.Term, out: Seq[code.Derived], used: Path): Step
 {
-    let (out: Seq[code.Derived], used: Path) ≔ fold (out: Seq[code.Derived] ≔ out, used: Path ≔ used) (i ∈ indices(xs)) {
-        let Deriveds(more, q) ≔ derivedOf(c, xs[i], ty, out, used)?
-        (more, q)
+    fn go(i: ℕ, out: Seq[code.Derived], used: Path): Step
+    {
+        if i ∉ indices(xs) then Deriveds(out, used)
+        else
+            let Deriveds(more, q) ≔ derivedOf(c, xs[i], ty, out, used)?
+            go(i + 1, more, q)
     }
-    Deriveds(out, used)
+    go(0, out, used)
 }
 
 // データの所属を調べる関数
 fn testsFrom(c: Context, wanted: Seq[Instance], out: Seq[code.Subset], used: Path): Step
 {
-    let (out: Seq[code.Subset], used: Path) ≔ fold (out: Seq[code.Subset] ≔ out, used: Path ≔ used) (i ∈ indices(wanted)) {
-        if wanted[i].target ≠ testing() ∨ 0 ∉ indices(wanted[i].args) ∨ isUnending(wanted[i]) then (out, used)
+    fn go(i: ℕ, out: Seq[code.Subset], used: Path): Step
+    {
+        if i ∉ indices(wanted) then Subsets(out, used)
+        else if wanted[i].target ≠ testing() ∨ 0 ∉ indices(wanted[i].args) ∨ isUnending(wanted[i]) then go(i + 1, out, used)
         else
             let t: names.Term ≔ wanted[i].args[0]
-            if seqs.any(out, x ↦ names.same(x.ty, t)) then (out, used)
+            if seqs.any(out, x ↦ names.same(x.ty, t)) then go(i + 1, out, used)
             else
                 let v: facts.Valued ≔ facts.any(facts.nothing())
                 let base: names.Term ≔ shapeOf(c, t)
                 let One(y, q) ≔ testData(c, plainGot(base, v.value, code.Variable(1)), t, numbered(knowing(continued(used), v.facts)))?
-                (out ++ [code.Subset { ty ≔ t, base ≔ base, condition ≔ code.Side { steps ≔ q.steps, value ≔ y.term } }], q)
+                go(i + 1, out ++ [code.Subset { ty ≔ t, base ≔ base, condition ≔ code.Side { steps ≔ q.steps, value ≔ y.term } }], q)
     }
-    Subsets(out, used)
+    go(0, out, used)
 }
 
 // 所属を調べる関数が要る型を wanted に入れるときの、関数の代わりの位置
@@ -789,10 +806,10 @@ fn openedAt(xs: Seq[pairing.Routine], d: pairing.Declared): pairing.Declared
 
 fn boundaryFrom(all: pairing.Linked, xs: Seq[pairing.Routine], out: Seq[Boundary]): Seq[Boundary]
 {
-    fold (out: Seq[Boundary] ≔ out) (i ∈ indices(xs)) {
-        let d: pairing.Declared ≔ xs[i].about
-        let operates: Bool ≔ xs[i].way = pairing.OperationWay
-        if ¬operates ∧ (xs[i].proves ∨ xs[i].way ≠ pairing.Declaration ∨ xs[i].within.file.role ≠ parser.Platform) then out
+    seqs.reduce(xs, out, (out, x) ↦
+        let d: pairing.Declared ≔ x.about
+        let operates: Bool ≔ x.way = pairing.OperationWay
+        if ¬operates ∧ (x.proves ∨ x.way ≠ pairing.Declaration ∨ x.within.file.role ≠ parser.Platform) then out
         else
           let values: Seq[names.Term] ≔ dependable(all.definitions, d.signature.values, [names.Untyped | k ∈ indices(d.signature.effects)])
           out ++ [Boundary {
@@ -801,12 +818,12 @@ fn boundaryFrom(all: pairing.Linked, xs: Seq[pairing.Routine], out: Seq[Boundary
             returns ≔ dependableOne(all.definitions, returnsOf(d), [names.Untyped | k ∈ indices(d.signature.effects)] ++ values), optional ≔ isOptional(d), outer ≔ namedAll(all.shared, d.module, openedAt(all.opened, d).signature.values)
             gives ≔ namedIn(all.shared, d.module, returnsOf(openedAt(all.opened, d)))
         }]
-    }
+    )
 }
 
 // 前の引数から決まる型は、その形に置き換える。given は、名前を付けた実体の分だけ先に埋めておく。
 fn dependable(all: Seq[scope.Definition], xs: Seq[names.Term], given: Seq[names.Term]): Seq[names.Term]
-≔ fold (out: Seq[names.Term] ≔ []) (i ∈ indices(xs)) { out ++ [dependableOne(all, xs[i], given ++ out)] }
+≔ seqs.reduce(xs, [], (out, x) ↦ out ++ [dependableOne(all, x, given ++ out)])
 
 fn dependableOne(all: Seq[scope.Definition], ty: names.Term, given: Seq[names.Term]): names.Term
 {
@@ -831,10 +848,13 @@ fn receiverType(all: pairing.Linked, d: pairing.Declared): names.Term
 // 操作の名前 Fs!readFile の、! の前
 fn receiverOf(name: Text, out: Text): Text
 {
-    fold (out: Text ≔ out) (i ∈ indices(name)) {
-        if name[i] = "!"[0] then ret out
-        else out ++ [name[i]]
+    fn go(i: ℕ, out: Text): Text
+    {
+        if i ∉ indices(name) then out
+        else if name[i] = "!"[0] then out
+        else go(i + 1, out ++ [name[i]])
     }
+    go(0, out)
 }
 
 // 中身の定義がないデータ
@@ -843,43 +863,40 @@ fn entitiesFrom(all: Seq[scope.Definition], xs: Seq[package.Symbol]): Seq[names.
     ∧ ¬seqs.any(all, x ↦ x.name = xs[i].name ∧ x.module = xs[i].module)]
 
 fn resourcesFrom(xs: Seq[package.Symbol]): Seq[names.Term]
-≔ fold (out: Seq[names.Term] ≔ []) (n ∈ indices(xs)) {
-    let x: package.Symbol ≔ xs[n]
+≔ seqs.reduce(xs, [], (out, x) ↦
     let ty: names.Term ≔ names.Named(names.TypeName, x.module, x.name)
     if x.category = package.EffectType then out ++ [ty]
     else if x.category = package.LastingType then out ++ [ty, names.Node("active", [ty])]
     else out
-}
+)
 
 fn birthsFrom(xs: Seq[typing.Routine], out: Seq[Birth]): Seq[Birth]
-≔ fold (out: Seq[Birth] ≔ out) (j ∈ indices(xs)) { birthsOf(xs[j], out) }
+≔ seqs.reduce(xs, out, (out, x) ↦ birthsOf(x, out))
 
 fn birthsOf(r: typing.Routine, out: Seq[Birth]): Seq[Birth]
 {
-    fold (out: Seq[Birth] ≔ out) (k ∈ indices(r.needs)) {
-        let x: typing.Access ≔ r.needs[k]
+    seqs.reduce(r.needs, out, (out, x) ↦
         match x.want {
             typing.Bears(ty) ↦ out ++ [Birth { module ≔ r.about.module, name ≔ r.about.name, ty ≔ ty, at ≔ names.Place { file ≔ r.about.at.file, at ≔ x.at } }]
             _ ↦ out
         }
-    }
+    )
 }
 
 fn outsideFrom(xs: Seq[typing.Routine], out: Seq[Outside]): Seq[Outside]
-≔ fold (out: Seq[Outside] ≔ out) (j ∈ indices(xs)) { outsideOf(xs[j], out) }
+≔ seqs.reduce(xs, out, (out, x) ↦ outsideOf(x, out))
 
 fn outsideOf(r: typing.Routine, out: Seq[Outside]): Seq[Outside]
 {
     fn withOutside(out: Seq[Outside], k: ℕ, name: Text, at: source.Pos): Seq[Outside]
     ≔ out ++ [Outside { module ≔ r.about.module, name ≔ r.about.name, receiver ≔ k, operation ≔ name, at ≔ names.Place { file ≔ r.about.at.file, at ≔ at } }]
-    fold (out: Seq[Outside] ≔ out) (k ∈ indices(r.needs)) {
-        let x: typing.Access ≔ r.needs[k]
+    seqs.reduce(r.needs, out, (out, x) ↦
         match x.want {
             typing.Runs(i, name) ↦ withOutside(out, i, name, x.at)
             typing.Starts(i, all) ↦
-                let list: Text ≔ fold (some: Text ≔ "") (j ∈ indices(all)) { if j = 0 then all[j] else some ++ "," ++ all[j] }
+                let list: Text ≔ seqs.reduceAt(all, "", (some, j, x) ↦ if j = 0 then x else some ++ "," ++ x)
                 withOutside(out, i, "tx(" ++ list ++ ")", x.at)
             _ ↦ out
         }
-    }
+    )
 }

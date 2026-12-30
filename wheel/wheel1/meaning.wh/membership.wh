@@ -53,10 +53,13 @@ fn bothIn(c: Context, xs: Seq[ℕ], t: names.Term, p: Path): Step
 // 内包表記で作った列の、すべての要素が型 t に属すると示せるか
 fn allMade(c: Context, xs: ℕ, t: names.Term, p: Path): Step
 {
-    fold (found: Step ≔ Proven(false, p)) (i ∈ indices(p.sets)) {
-        if p.sets[i].kind ≠ "Seq" ∨ ¬isSame(p, p.sets[i].value, xs) then found
-        else ret allApplied(c, p.sets[i], 0, t, p)
+    fn go(i: ℕ, found: Step): Step
+    {
+        if i ∉ indices(p.sets) then found
+        else if p.sets[i].kind ≠ "Seq" ∨ ¬isSame(p, p.sets[i].value, xs) then go(i + 1, found)
+        else allApplied(c, p.sets[i], 0, t, p)
     }
+    go(0, Proven(false, p))
 }
 
 fn allApplied(c: Context, d: Described, i: ℕ, t: names.Term, p: Path): Step
@@ -122,11 +125,14 @@ fn extent(x: Extent, p: Path): Step
 
 fn extentsOf(c: Context, types: Seq[names.Term], within: Seq[names.Term], out: Seq[Extent], p: Path): Step
 {
-    let (out: Seq[Extent], p: Path) ≔ fold (out: Seq[Extent] ≔ out, p: Path ≔ p) (i ∈ indices(types)) {
-        let Extents(xs, q) ≔ extentOf(c, types[i], within, p)?
-        (out ++ xs, q)
+    fn go(i: ℕ, out: Seq[Extent], p: Path): Step
+    {
+        if i ∉ indices(types) then Extents(out, p)
+        else
+            let Extents(xs, q) ≔ extentOf(c, types[i], within, p)?
+            go(i + 1, out ++ xs, q)
     }
-    Extents(out, p)
+    go(0, out, p)
 }
 
 fn power(n: ℕ, k: ℕ): ℕ
@@ -216,7 +222,7 @@ fn extentOfMaps(keys: Extent, values: Extent, total: Bool): Extent
 fn everyRow(c: Context, types: Seq[names.Term], within: Seq[names.Term], form: facts.How, make: fn(Seq[code.Value]): code.Value, t: names.Term, p: Path): Step
 {
     let Extents(all, q) ≔ extentsOf(c, types, within, [], p)?
-    let whole: Extent ≔ fold (n: Extent ≔ Exactly(1)) (i ∈ indices(all)) { timesExtent(n, all[i]) }
+    let whole: Extent ≔ seqs.reduce(all, Exactly(1), (n, x) ↦ timesExtent(n, x))
     match whole {
         Exactly(n) ↦ if n > 256 then extent(whole, q) else builtRows(rowsFrom(all, [[]]), form, make, t, [], q)
         _ ↦ extent(whole, q)
@@ -226,41 +232,45 @@ fn everyRow(c: Context, types: Seq[names.Term], within: Seq[names.Term], form: f
 // 挙げられない部品があれば、値が一つもないときだけ呼ばれる。
 fn rowsFrom(all: Seq[Extent], out: Seq[Seq[Got]]): Seq[Seq[Got]]
 {
-    fold (out: Seq[Seq[Got]] ≔ out) (i ∈ indices(all)) {
-        let xs: Seq[Got] ≔ match all[i] {
+    seqs.reduce(all, out, (out, z) ↦
+        let xs: Seq[Got] ≔ match z {
             EachOf(xs) ↦ xs
             _ ↦ []
         }
-        let nothing: Seq[Seq[Got]] ≔ []
-        fold (rows: Seq[Seq[Got]] ≔ nothing) (k ∈ indices(out)) { rows ++ seqs.map(xs, x ↦ out[k] ++ [x]) }
-    }
+        seqs.flat(out, y ↦ seqs.map(xs, x ↦ y ++ [x]))
+    )
 }
 
 fn builtRows(rows: Seq[Seq[Got]], form: facts.How, make: fn(Seq[code.Value]): code.Value, t: names.Term, out: Seq[Got], p: Path): Step
 {
-    let (out: Seq[Got], p: Path) ≔ fold (out: Seq[Got] ≔ out, p: Path ≔ p) (i ∈ indices(rows)) {
-        let v: facts.Valued ≔ facts.build(p.known, form, valuesOf(rows[i]))
-        (out ++ [plainGot(t, v.value, make(codesOf(rows[i])))], knowing(p, v.facts))
+    fn go(i: ℕ, out: Seq[Got], p: Path): (Seq[Got], Path)
+    {
+        if i ∉ indices(rows) then (out, p)
+        else
+            let v: facts.Valued ≔ facts.build(p.known, form, valuesOf(rows[i]))
+            go(i + 1, out ++ [plainGot(t, v.value, make(codesOf(rows[i])))], knowing(p, v.facts))
     }
+    let (out: Seq[Got], p: Path) ≔ go(0, out, p)
     extent(EachOf(out), p)
 }
 
 fn everySubset(t: names.Term, xs: Seq[Got], out: Seq[Seq[Got]], p: Path): Step
 {
-    let out: Seq[Seq[Got]] ≔ fold (out: Seq[Seq[Got]] ≔ out) (i ∈ indices(xs)) {
-        out ++ seqs.map(out, row ↦ row ++ [xs[i]])
-    }
+    let out: Seq[Seq[Got]] ≔ seqs.reduce(xs, out, (out, x) ↦ out ++ seqs.map(out, row ↦ row ++ [x]))
     builtRows(out, facts.SetOf, ys ↦ code.Group(t, ys), t, [], p)
 }
 
 fn extentOfCases(c: Context, t: names.Term, all: Seq[scope.Definition], within: Seq[names.Term], out: Extent, p: Path): Step
 {
-    let (_: Context, _: names.Term, _: Seq[names.Term], out: Extent, p: Path) ≔ fold (c: Context ≔ c, t: names.Term ≔ t, within: Seq[names.Term] ≔ within, out: Extent ≔ out, p: Path ≔ p) (i ∈ indices(all)) {
-        let name: Text ≔ all[i].field
-        let Extents(some, q) ≔ everyRow(c, payload(c, t, moduleOf(t), nameOf(t), name), within, facts.CaseOf(moduleOf(t), nameOf(t), name), xs ↦ code.CaseValue(t, name, xs), t, p)?
-        (c, t, within, fold (a: Extent ≔ out) (k ∈ indices(some)) { plusExtent(a, some[k]) }, q)
+    fn go(i: ℕ, c: Context, t: names.Term, within: Seq[names.Term], out: Extent, p: Path): Step
+    {
+        if i ∉ indices(all) then extent(out, p)
+        else
+            let name: Text ≔ all[i].field
+            let Extents(some, q) ≔ everyRow(c, payload(c, t, moduleOf(t), nameOf(t), name), within, facts.CaseOf(moduleOf(t), nameOf(t), name), xs ↦ code.CaseValue(t, name, xs), t, p)?
+            go(i + 1, c, t, within, seqs.reduce(some, out, (a, x) ↦ plusExtent(a, x)), q)
     }
-    extent(out, p)
+    go(0, c, t, within, out, p)
 }
 
 // 値を集めた集合の要素の数
@@ -343,16 +353,18 @@ fn extentRefined(c: Context, t: names.Term, base: names.Term, within: Seq[names.
 // 条件に合うと示せたものを残す。どちらとも示せないものがあれば、数は分からない。
 fn sifted(c: Context, t: names.Term, xs: Seq[Got], out: Seq[Got], p: Path): Step
 {
-    let (out: Seq[Got], p: Path) ≔ fold (out: Seq[Got] ≔ out, p: Path ≔ p) (i ∈ indices(xs)) {
-        match membership(c, xs[i], t, p) {
+    fn go(i: ℕ, out: Seq[Got], p: Path): Step
+    {
+        if i ∉ indices(xs) then extent(EachOf(out), p)
+        else match membership(c, xs[i], t, p) {
             Holds(x, q) ↦
-                if shows(q, x) then (out ++ [xs[i]], knowing(p, q.known))
-                else if facts.proves(q.known, facts.negation(x)) then (out, knowing(p, q.known))
-                else ret extent(Uncounted, p)
-            _ ↦ ret extent(Uncounted, p)
+                if shows(q, x) then go(i + 1, out ++ [xs[i]], knowing(p, q.known))
+                else if facts.proves(q.known, facts.negation(x)) then go(i + 1, out, knowing(p, q.known))
+                else extent(Uncounted, p)
+            _ ↦ extent(Uncounted, p)
         }
     }
-    extent(EachOf(out), p)
+    go(0, out, p)
 }
 
 // 部分型を定める条件。Node("subset", [元の型, 条件, 番号])
@@ -387,26 +399,32 @@ fn everyNumber(m: ℤ, n: ℤ, out: Seq[Got], p: Path): Step
 
 fn areAllIn(c: Context, xs: Seq[Got], s: ℕ, p: Path): Step
 {
-    let p: Path ≔ fold (p: Path ≔ p) (i ∈ indices(xs)) {
-        let Proven(yes, q) ≔ proveIn(c, xs[i].value, s, p)?
-        if yes then q else ret Proven(false, q)
+    fn go(i: ℕ, p: Path): Step
+    {
+        if i ∉ indices(xs) then Proven(true, p)
+        else
+            let Proven(yes, q) ≔ proveIn(c, xs[i].value, s, p)?
+            if yes then go(i + 1, q) else Proven(false, q)
     }
-    Proven(true, p)
+    go(0, p)
 }
 
 // 型全体で定義した写像 m の、その型に属するキー k
 fn isTotalAt(c: Context, m: Got, k: Got, p: Path): Step
 {
     let all: Seq[names.Term] ≔ typesKnown(p, m.value)
-    let p: Path ≔ fold (p: Path ≔ p) (i ∈ indices(all)) {
-        let xs: Seq[names.Term] ≔ shape.partsOf(all[i])
-        if ¬isNode(all[i], "→") ∨ 0 ∉ indices(xs) then p
-        else if isNode(xs[0], "in") then p
+    fn go(i: ℕ, p: Path): Step
+    {
+        if i ∉ indices(all) then Proven(false, p)
         else
-            let Proven(yes, q) ≔ proveMember(c, k.value, xs[0], p)?
-            if yes then ret Proven(true, q) else q
+            let xs: Seq[names.Term] ≔ shape.partsOf(all[i])
+            if ¬isNode(all[i], "→") ∨ 0 ∉ indices(xs) then go(i + 1, p)
+            else if isNode(xs[0], "in") then go(i + 1, p)
+            else
+                let Proven(yes, q) ≔ proveMember(c, k.value, xs[0], p)?
+                if yes then Proven(true, q) else go(i + 1, q)
     }
-    Proven(false, p)
+    go(0, p)
 }
 
 fn mapMembership(c: Context, x: Got, parts: Seq[names.Term], total: Bool, p: Path): Step
@@ -497,51 +515,59 @@ fn allListed(c: Context, xs: Seq[ℕ], i: ℕ, step: ℕ, t: names.Term, p: Path
 // 型引数を付けた型では、どの項目も、型引数を入れた型に属する。
 fn fieldsMembership(c: Context, x: Got, t: names.Term, fields: Seq[Text], out: facts.Formula, p: Path): Step
 {
-    let (out: facts.Formula, p: Path) ≔ fold (out: facts.Formula ≔ out, p: Path ≔ p) (i ∈ indices(fields)) {
-        if depends(fieldType(c, t, fields[i])) then ret unsupported(c, "a condition of this type", c.routine.about.at.at)
+    fn go(i: ℕ, out: facts.Formula, p: Path): Step
+    {
+        if i ∉ indices(fields) then Holds(out, p)
+        else if depends(fieldType(c, t, fields[i])) then unsupported(c, "a condition of this type", c.routine.about.at.at)
         else
             let part: names.Term ≔ fieldType(c, t, fields[i])
             let v: facts.Valued ≔ fieldValue(c, x, fields[i], p)
             let Holds(y, q) ≔ membership(c, plainGot(shapeOf(c, part), v.value, code.Variable(0)), part, knowing(p, v.facts))?
-            (facts.both(out, y), q)
+            go(i + 1, facts.both(out, y), q)
     }
-    Holds(out, p)
+    go(0, out, p)
 }
 
 // どのケースか分かっている値の中身。分からなければ決められない。
 fn casesMembership(c: Context, x: Got, t: names.Term, p: Path): Step
 {
     let all: Seq[scope.Definition] ≔ c.definitions
-    fold (found: Step ≔ decided(false, p)) (i ∈ indices(all)) {
-        if all[i].meaning ≠ scope.CaseOf ∨ all[i].name ≠ nameOf(t) ∨ all[i].module ≠ moduleOf(t) then found
+    fn go(i: ℕ, found: Step): Step
+    {
+        if i ∉ indices(all) then found
+        else if all[i].meaning ≠ scope.CaseOf ∨ all[i].name ≠ nameOf(t) ∨ all[i].module ≠ moduleOf(t) then go(i + 1, found)
         else if let xs: Seq[ℕ] ≔ facts.partsOf(p.known, x.value, facts.CaseOf(moduleOf(t), nameOf(t), all[i].field)) then
-            ret partsMembership(c, xs, payload(c, t, moduleOf(t), nameOf(t), all[i].field), facts.Always(true), p)
-        else found
+            partsMembership(c, xs, payload(c, t, moduleOf(t), nameOf(t), all[i].field), facts.Always(true), p)
+        else go(i + 1, found)
     }
+    go(0, decided(false, p))
 }
 
 fn partsMembership(c: Context, xs: Seq[ℕ], types: Seq[names.Term], out: facts.Formula, p: Path): Step
 {
-    let (out: facts.Formula, p: Path) ≔ fold (out: facts.Formula ≔ out, p: Path ≔ p) (i ∈ indices(xs)) {
-        if i ∉ indices(types) then ret Holds(out, p)
+    fn go(i: ℕ, out: facts.Formula, p: Path): Step
+    {
+        if i ∉ indices(xs) ∨ i ∉ indices(types) then Holds(out, p)
         else
             let Holds(y, q) ≔ membership(c, plainGot(shapeOf(c, types[i]), xs[i], code.Variable(0)), types[i], p)?
-            (facts.both(out, y), q)
+            go(i + 1, facts.both(out, y), q)
     }
-    Holds(out, p)
+    go(0, out, p)
 }
 
 fn tupleMembership(c: Context, x: Got, types: Seq[names.Term], out: facts.Formula, p: Path): Step
 {
-    let (out: facts.Formula, p: Path) ≔ fold (out: facts.Formula ≔ out, p: Path ≔ p) (i ∈ indices(types)) {
-        if let xs: Seq[ℕ] ≔ facts.partsOf(p.known, x.value, facts.RecordOf("", "tuple")) then
-            if i ∉ indices(xs) then ret decided(false, p)
+    fn go(i: ℕ, out: facts.Formula, p: Path): Step
+    {
+        if i ∉ indices(types) then Holds(out, p)
+        else if let xs: Seq[ℕ] ≔ facts.partsOf(p.known, x.value, facts.RecordOf("", "tuple")) then
+            if i ∉ indices(xs) then decided(false, p)
             else
                 let Holds(y, q) ≔ membership(c, plainGot(shapeOf(c, types[i]), xs[i], code.Variable(0)), types[i], p)?
-                (facts.both(out, y), q)
-        else ret decided(false, p)
+                go(i + 1, facts.both(out, y), q)
+        else decided(false, p)
     }
-    Holds(out, p)
+    go(0, out, p)
 }
 
 // 実行時に型への所属を調べる命令
@@ -645,32 +671,37 @@ fn testData(c: Context, x: Got, t: names.Term, p: Path): Step
 fn testCases(c: Context, x: Got, t: names.Term, out: code.Value, p: Path): Step
 {
     let all: Seq[scope.Definition] ≔ c.definitions
-    let (out: code.Value, p: Path) ≔ fold (out: code.Value ≔ out, p: Path ≔ p) (i ∈ indices(all)) {
-        if all[i].meaning ≠ scope.CaseOf ∨ all[i].name ≠ nameOf(t) ∨ all[i].module ≠ moduleOf(t) then (out, p)
+    fn go(i: ℕ, out: code.Value, p: Path): Step
+    {
+        if i ∉ indices(all) then One(truthOf(out), p)
+        else if all[i].meaning ≠ scope.CaseOf ∨ all[i].name ≠ nameOf(t) ∨ all[i].module ≠ moduleOf(t) then go(i + 1, out, p)
         else
             let name: Text ≔ all[i].field
             let One(y, q) ≔ testPayload(c, x, t, name, payload(c, t, moduleOf(t), nameOf(t), name), code.Truth(true), withSteps(p, []))?
-            if y.term = code.Truth(true) then (out, withSteps(q, p.steps))
+            if y.term = code.Truth(true) then go(i + 1, out, withSteps(q, p.steps))
             else
                 let r: Path ≔ numbered(q)
                 let slot: code.Slot ≔ code.Slot { id ≔ r.numbers, ty ≔ names.Word("Bool") }
                 let one: code.Step ≔ code.Pick(slot, code.IsCase(x.ty, x.term, name), code.Side { steps ≔ q.steps, value ≔ y.term }, code.Side { steps ≔ [], value ≔ code.Truth(true) })
                 let One(both, s) ≔ alsoTested(out, p, code.Variable(r.numbers), withSteps(r, [one]), false)?
-                (both.term, s)
+                go(i + 1, both.term, s)
     }
-    One(truthOf(out), p)
+    go(0, out, p)
 }
 
 fn testPayload(c: Context, x: Got, t: names.Term, name: Text, types: Seq[names.Term], out: code.Value, p: Path): Step
 {
-    let (out: code.Value, p: Path) ≔ fold (out: code.Value ≔ out, p: Path ≔ p) (i ∈ indices(types)) {
-        let v: facts.Valued ≔ facts.any(p.known)
-        let y: Got ≔ plainGot(shapeOf(c, types[i]), v.value, code.PayloadAt(x.ty, x.term, name, i))
-        let One(z, q) ≔ testOf(c, y, types[i], [t], withSteps(knowing(p, v.facts), []))?
-        let One(both, r) ≔ alsoTested(out, p, z.term, q, false)?
-        (both.term, r)
+    fn go(i: ℕ, out: code.Value, p: Path): Step
+    {
+        if i ∉ indices(types) then One(truthOf(out), p)
+        else
+            let v: facts.Valued ≔ facts.any(p.known)
+            let y: Got ≔ plainGot(shapeOf(c, types[i]), v.value, code.PayloadAt(x.ty, x.term, name, i))
+            let One(z, q) ≔ testOf(c, y, types[i], [t], withSteps(knowing(p, v.facts), []))?
+            let One(both, r) ≔ alsoTested(out, p, z.term, q, false)?
+            go(i + 1, both.term, r)
     }
-    One(truthOf(out), p)
+    go(0, out, p)
 }
 
 // 形のほかに、外から受け取るときに調べることのある型か
@@ -765,14 +796,17 @@ fn testDomain(c: Context, ty: names.Term, keys: code.Value, t: names.Term, p: Pa
 
 fn testTuple(c: Context, x: Got, types: Seq[names.Term], within: Seq[names.Term], out: code.Value, p: Path): Step
 {
-    let (out: code.Value, p: Path) ≔ fold (out: code.Value ≔ out, p: Path ≔ p) (i ∈ indices(types)) {
-        let v: facts.Valued ≔ facts.any(p.known)
-        let y: Got ≔ plainGot(shapeOf(c, types[i]), v.value, code.FieldAt(x.ty, x.term, spelling.decimal(i)))
-        let One(z, q) ≔ testOf(c, y, types[i], within, withSteps(knowing(p, v.facts), []))?
-        let One(both, r) ≔ alsoTested(out, p, z.term, q, isRelated(types[i]))?
-        (both.term, r)
+    fn go(i: ℕ, out: code.Value, p: Path): Step
+    {
+        if i ∉ indices(types) then One(truthOf(out), p)
+        else
+            let v: facts.Valued ≔ facts.any(p.known)
+            let y: Got ≔ plainGot(shapeOf(c, types[i]), v.value, code.FieldAt(x.ty, x.term, spelling.decimal(i)))
+            let One(z, q) ≔ testOf(c, y, types[i], within, withSteps(knowing(p, v.facts), []))?
+            let One(both, r) ≔ alsoTested(out, p, z.term, q, isRelated(types[i]))?
+            go(i + 1, both.term, r)
     }
-    One(truthOf(out), p)
+    go(0, out, p)
 }
 
 fn isAmong(types: Seq[names.Term], t: names.Term): Bool
@@ -780,14 +814,17 @@ fn isAmong(types: Seq[names.Term], t: names.Term): Bool
 
 fn testFields(c: Context, x: Got, whole: names.Term, fields: Seq[Text], within: Seq[names.Term], out: code.Value, p: Path): Step
 {
-    let (out: code.Value, p: Path) ≔ fold (out: code.Value ≔ out, p: Path ≔ p) (i ∈ indices(fields)) {
-        let t: names.Term ≔ fieldType(c, whole, fields[i])
-        let Typed(s, q) ≔ settle(c, t, [], [x], p)?
-        let v: facts.Valued ≔ fieldValue(c, x, fields[i], q)
-        let y: Got ≔ plainGot(shapeOf(c, s), v.value, code.FieldAt(x.ty, x.term, fields[i]))
-        let One(z, r) ≔ testOf(c, y, s, within, withSteps(knowing(q, v.facts), []))?
-        let One(both, u) ≔ alsoTested(out, q, z.term, r, isRelated(s))?
-        (both.term, u)
+    fn go(i: ℕ, out: code.Value, p: Path): Step
+    {
+        if i ∉ indices(fields) then One(truthOf(out), p)
+        else
+            let t: names.Term ≔ fieldType(c, whole, fields[i])
+            let Typed(s, q) ≔ settle(c, t, [], [x], p)?
+            let v: facts.Valued ≔ fieldValue(c, x, fields[i], q)
+            let y: Got ≔ plainGot(shapeOf(c, s), v.value, code.FieldAt(x.ty, x.term, fields[i]))
+            let One(z, r) ≔ testOf(c, y, s, within, withSteps(knowing(q, v.facts), []))?
+            let One(both, u) ≔ alsoTested(out, q, z.term, r, isRelated(s))?
+            go(i + 1, both.term, u)
     }
-    One(truthOf(out), p)
+    go(0, out, p)
 }

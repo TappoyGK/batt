@@ -1,0 +1,19 @@
+use tree
+
+// 列を先頭から順にたどる末尾再帰を、中間言語の反復 tree.Fold に直す。
+//
+//     fn walk(i: ℕ, out: B): B {
+//         if i ∈ indices(xs) then walk(i + 1, f(out, xs[i])) else out
+//     }
+//
+// 添字 i が 0 から始まり一つずつ進み、列 xs が変わらず、範囲の外で終わるなら、walk の本体は
+// 状態 out の反復と、完走した後の計算になる。途中の枝で返す値は、反復の途中の出口になる。
+// 対応を確かめられない再帰は、そのまま残す。
+
+// 一つのファイルの宣言。module が同じファイルは、互いの非公開関数を呼べる。
+record Part {
+    module: Text
+    declarations: Seq[tree.Tree]
+}
+
+fn recovered(parts: Seq[Part]): Seq[Part]

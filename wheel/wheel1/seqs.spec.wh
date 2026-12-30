@@ -9,6 +9,12 @@ fn any[A](xs: Seq[A], test: fn(x: A): Bool
 fn all[A](xs: Seq[A], test: fn(x: A): Bool
 ): Bool
 
+// 最後の要素
+fn last[A](xs: Seq[A]): A or none
+
+// 最初の要素を除いた残り
+fn tail[A](xs: Seq[A]): Seq[A]
+
 // 条件に合う最初の要素
 fn first[A](xs: Seq[A], test: fn(x: A): Bool
 ): A or none
@@ -37,5 +43,13 @@ fn map[A, B](xs: Seq[A], f: fn(x: A): B
 fn keep[A](xs: Seq[A], test: fn(x: A): Bool
 ): Seq[A]
 
+// f が作る列を、順につなぐ。
+fn flat[A, B](xs: Seq[A], f: fn(x: A): Seq[B]
+): Seq[B]
+
 fn reduce[A, B](xs: Seq[A], start: B, f: fn(out: B, x: A): B
+): B
+
+// 要素の位置も渡す reduce
+fn reduceAt[A, B](xs: Seq[A], start: B, f: fn(out: B, i: ℕ, x: A): B
 ): B

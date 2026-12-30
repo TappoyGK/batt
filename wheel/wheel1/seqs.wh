@@ -8,6 +8,15 @@ impl fn all[A](xs: Seq[A], test: fn(x: A): Bool
     if let _: ℕ ≔ position(xs, x ↦ ¬test(x)) then false else true
 }
 
+impl fn last[A](xs: Seq[A]): A or none {
+    let end: Seq[A] ≔ [xs[i] | i ∈ indices(xs) ∧ i + 1 ∉ indices(xs)]
+    if 0 ∈ indices(end) then end[0] else none
+}
+
+impl fn tail[A](xs: Seq[A]): Seq[A] {
+    [xs[i] | i ∈ indices(xs) ∧ i > 0]
+}
+
 impl fn first[A](xs: Seq[A], test: fn(x: A): Bool
 ): A or none {
     if let i: ℕ ≔ position(xs, test) then xs[i] else none
@@ -15,19 +24,25 @@ impl fn first[A](xs: Seq[A], test: fn(x: A): Bool
 
 impl fn firstOf[A, B](xs: Seq[A], f: fn(x: A): B or none
 ): B or none {
-    // 状態を使わずに途中で抜ける反復の書き方はないので、使わない状態を一つ置く。position も同じ。
-    let _: Bool ≔ fold (found: Bool ≔ false) (i ∈ indices(xs)) {
-        if let y: B ≔ f(xs[i]) then ret y else found
+    fn from(i: ℕ): B or none
+    {
+        if i ∉ indices(xs) then none
+        else if let y: B ≔ f(xs[i]) then y
+        else from(i + 1)
     }
-    none
+    from(0)
 }
 
 impl fn position[A](xs: Seq[A], test: fn(x: A): Bool
 ): ℕ or none {
-    let _: Bool ≔ fold (found: Bool ≔ false) (i ∈ indices(xs)) {
-        if test(xs[i]) then ret i else found
+    fn from(i: ℕ): ℕ or none
+        post result ∈ indices(xs)
+    {
+        if i ∉ indices(xs) then none
+        else if test(xs[i]) then i
+        else from(i + 1)
     }
-    none
+    from(0)
 }
 
 impl fn agree[A, B](xs: Seq[A], ys: Seq[B], test: fn(x: A, y: B): Bool
@@ -50,16 +65,23 @@ impl fn keep[A](xs: Seq[A], test: fn(x: A): Bool
     [xs[i] | i ∈ indices(xs) ∧ test(xs[i])]
 }
 
-impl fn reduce[A, B](xs: Seq[A], start: B, f: fn(out: B, x: A): B
-): B {
-    reduceFrom(xs, start, f)
+impl fn flat[A, B](xs: Seq[A], f: fn(x: A): Seq[B]
+): Seq[B] {
+    reduce(xs, [], (out, x) ↦ out ++ f(x))
 }
 
-fn reduceFrom[A, B](xs: Seq[A], out: B, f: fn(out: B, x: A): B): B
-{
-    fold (out: B ≔ out) (i ∈ indices(xs)) {
-        f(out, xs[i])
+impl fn reduce[A, B](xs: Seq[A], start: B, f: fn(out: B, x: A): B
+): B {
+    reduceAt(xs, start, (out, i, x) ↦ f(out, x))
+}
+
+impl fn reduceAt[A, B](xs: Seq[A], start: B, f: fn(out: B, i: ℕ, x: A): B
+): B {
+    fn from(i: ℕ, out: B): B
+    {
+        if i ∉ indices(xs) then out else from(i + 1, f(out, i, xs[i]))
     }
+    from(0, start)
 }
 
 // 満たすはずの性質。check_search.py が search で入力を順に入れて確かめる。

@@ -141,11 +141,14 @@ fn valuesIn(xs: Seq[Got]): names.Term
 
 fn settleFrom(c: Context, tag: Text, xs: Seq[names.Term], inputs: Seq[Got], self: Seq[Got], p: Path, out: Seq[names.Term]): Step
 {
-    let (p: Path, out: Seq[names.Term]) ≔ fold (p: Path ≔ p, out: Seq[names.Term] ≔ out) (i ∈ indices(xs)) {
-        let Typed(t, q) ≔ settle(c, xs[i], inputs, self, p)?
-        (q, out ++ [t])
+    fn go(i: ℕ, p: Path, out: Seq[names.Term]): Step
+    {
+        if i ∉ indices(xs) then Typed(names.Node(tag, out), p)
+        else
+            let Typed(t, q) ≔ settle(c, xs[i], inputs, self, p)?
+            go(i + 1, q, out ++ [t])
     }
-    Typed(names.Node(tag, out), p)
+    go(0, p, out)
 }
 
 fn region(c: Context, t: names.Term, inputs: Seq[Got], self: Seq[Got], p: Path): Step
@@ -322,45 +325,51 @@ fn enters(c: Context, x: ℕ, s: ℕ, p: Path): Step
 // s を含む集合にも属する。
 fn entersWider(c: Context, x: ℕ, all: Seq[ℕ], p: Path): Step
 {
-    let p: Path ≔ fold (p: Path ≔ p) (i ∈ indices(all)) {
-        let Next(q) ≔ enters(atDepth(c, c.depth + 1), x, all[i], p)?
-        q
+    fn go(i: ℕ, p: Path): Step
+    {
+        if i ∉ indices(all) then Next(p)
+        else
+            let Next(q) ≔ enters(atDepth(c, c.depth + 1), x, all[i], p)?
+            go(i + 1, q)
     }
-    Next(p)
+    go(0, p)
 }
 
 fn entersFrom(c: Context, x: ℕ, s: ℕ, all: Seq[Described], p: Path): Step
 {
-    let p: Path ≔ fold (p: Path ≔ p) (i ∈ indices(all)) {
-        let d: Described ≔ all[i]
-        if d.kind ∉ {"filter", "Set", "⋃", "⋂"} ∨ ¬isSame(p, d.value, s) then p
-        else if d.loose then
-            match entersFrom(c, x, s, [d with { loose ≔ false }], p) {
-                Next(q) ↦ q
-                _ ↦ p
-            }
-        else if d.kind = "filter" then
-            let Next(q) ≔ enters(atDepth(c, c.depth + 1), x, d.range, p)?
-            let One(y, r) ≔ applied(c, d, 0, x, q)?
-            let Next(t) ≔ follow(c, y.formula, knowing(r, facts.assume(r.known, y.formula)))?
-            t
-        else if d.kind = "⋂" then
-            // 範囲には、必ず要素がある。
-            let k: facts.Valued ≔ facts.any(p.known)
-            let Next(q) ≔ enters(atDepth(c, c.depth + 1), k.value, d.range, knowing(p, k.facts))?
-            let Next(r) ≔ entersEach(c, x, d, itemsOf(q, d.range), q)?
-            r
+    fn go(i: ℕ, p: Path): Step
+    {
+        if i ∉ indices(all) then Next(p)
         else
-            // x は、範囲のどれかの要素から作った値か、作った集合の要素
-            let k: facts.Valued ≔ facts.any(p.known)
-            let Next(q) ≔ enters(atDepth(c, c.depth + 1), k.value, d.range, knowing(p, k.facts))?
-            let One(y, r) ≔ applied(c, d, 0, k.value, q)?
-            if d.kind = "Set" then knowing(r, facts.unite(r.known, y.value, x))
+            let d: Described ≔ all[i]
+            if d.kind ∉ {"filter", "Set", "⋃", "⋂"} ∨ ¬isSame(p, d.value, s) then go(i + 1, p)
+            else if d.loose then
+                match entersFrom(c, x, s, [d with { loose ≔ false }], p) {
+                    Next(q) ↦ go(i + 1, q)
+                    _ ↦ go(i + 1, p)
+                }
+            else if d.kind = "filter" then
+                let Next(q) ≔ enters(atDepth(c, c.depth + 1), x, d.range, p)?
+                let One(y, r) ≔ applied(c, d, 0, x, q)?
+                let Next(t) ≔ follow(c, y.formula, knowing(r, facts.assume(r.known, y.formula)))?
+                go(i + 1, t)
+            else if d.kind = "⋂" then
+                // 範囲には、必ず要素がある。
+                let k: facts.Valued ≔ facts.any(p.known)
+                let Next(q) ≔ enters(atDepth(c, c.depth + 1), k.value, d.range, knowing(p, k.facts))?
+                let Next(r) ≔ entersEach(c, x, d, itemsOf(q, d.range), q)?
+                go(i + 1, r)
             else
-                let Next(t) ≔ enters(atDepth(c, c.depth + 1), x, y.value, r)?
-                t
+                // x は、範囲のどれかの要素から作った値か、作った集合の要素
+                let k: facts.Valued ≔ facts.any(p.known)
+                let Next(q) ≔ enters(atDepth(c, c.depth + 1), k.value, d.range, knowing(p, k.facts))?
+                let One(y, r) ≔ applied(c, d, 0, k.value, q)?
+                if d.kind = "Set" then go(i + 1, knowing(r, facts.unite(r.known, y.value, x)))
+                else
+                    let Next(t) ≔ enters(atDepth(c, c.depth + 1), x, y.value, r)?
+                    go(i + 1, t)
     }
-    Next(p)
+    go(0, p)
 }
 
 // 集合 s に属すると分かっている値
@@ -372,12 +381,15 @@ fn itemsOf(p: Path, s: ℕ): Seq[ℕ]
 // 範囲の要素のどれから作った集合にも、x は属する。
 fn entersEach(c: Context, x: ℕ, d: Described, ks: Seq[ℕ], p: Path): Step
 {
-    let p: Path ≔ fold (p: Path ≔ p) (i ∈ indices(ks)) {
-        let One(y, q) ≔ applied(c, d, 0, ks[i], p)?
-        let Next(r) ≔ enters(atDepth(c, c.depth + 1), x, y.value, q)?
-        r
+    fn go(i: ℕ, p: Path): Step
+    {
+        if i ∉ indices(ks) then Next(p)
+        else
+            let One(y, q) ≔ applied(c, d, 0, ks[i], p)?
+            let Next(r) ≔ enters(atDepth(c, c.depth + 1), x, y.value, q)?
+            go(i + 1, r)
     }
-    Next(p)
+    go(0, p)
 }
 
 fn entersMade(c: Context, x: ℕ, s: ℕ, p: Path): Step
@@ -404,17 +416,19 @@ fn entersMade(c: Context, x: ℕ, s: ℕ, p: Path): Step
 }
 
 fn oneOf(xs: Seq[ℕ], x: ℕ, out: facts.Formula): facts.Formula
-≔ fold (out: facts.Formula ≔ out) (k ∈ indices(xs)) { facts.either(out, facts.Same(x, xs[k], true, false)) }
+≔ seqs.reduce(xs, out, (out, y) ↦ facts.either(out, facts.Same(x, y, true, false)))
 
 fn entersTypes(c: Context, x: ℕ, types: Seq[names.Term], p: Path): Step
 {
-    let p: Path ≔ fold (p: Path ≔ p) (i ∈ indices(types)) {
-        if let item: names.Term ≔ elementOf(types[i]) then
+    fn go(i: ℕ, p: Path): Step
+    {
+        if i ∉ indices(types) then Next(p)
+        else if let item: names.Term ≔ elementOf(types[i]) then
             let Next(q) ≔ learn(c, x, item, p)?
-            q
-        else p
+            go(i + 1, q)
+        else go(i + 1, p)
     }
-    Next(p)
+    go(0, p)
 }
 
 // 成り立つと決めた条件の中の所属から、さらに分かること
@@ -451,25 +465,28 @@ fn provedIn(c: Context, x: ℕ, s: ℕ, p: Path): Step
 {
     fn proveFrom(s: ℕ, all: Seq[Described], p: Path): Step
     {
-        let p: Path ≔ fold (p: Path ≔ p) (i ∈ indices(all)) {
-            let d: Described ≔ all[i]
-            if d.kind ∉ {"filter", "Set", "⋃", "⋂"} ∨ ¬isSame(p, d.value, s) then p
-            else if d.loose then
-                match proveFrom(s, [d with { loose ≔ false }], p) {
-                    Proven(yes, q) ↦ if yes then ret Proven(true, q) else q
-                    _ ↦ p
-                }
-            else if d.kind ≠ "filter" then
-                let Proven(yes, q) ≔ (if d.kind = "⋂" then proveEach(c, x, d, p) else proveSome(c, x, d, p))?
-                if yes then ret Proven(true, q) else q
+        fn go(i: ℕ, p: Path): Step
+        {
+            if i ∉ indices(all) then Proven(false, p)
             else
-                let Proven(yes, q) ≔ proveIn(atDepth(c, c.depth + 1), x, d.range, p)?
-                if ¬yes then q
+                let d: Described ≔ all[i]
+                if d.kind ∉ {"filter", "Set", "⋃", "⋂"} ∨ ¬isSame(p, d.value, s) then go(i + 1, p)
+                else if d.loose then
+                    match proveFrom(s, [d with { loose ≔ false }], p) {
+                        Proven(yes, q) ↦ if yes then Proven(true, q) else go(i + 1, q)
+                        _ ↦ go(i + 1, p)
+                    }
+                else if d.kind ≠ "filter" then
+                    let Proven(yes, q) ≔ (if d.kind = "⋂" then proveEach(c, x, d, p) else proveSome(c, x, d, p))?
+                    if yes then Proven(true, q) else go(i + 1, q)
                 else
-                    let One(y, r) ≔ applied(c, d, 0, x, q)?
-                    if facts.proves(r.known, y.formula) then ret Proven(true, r) else r
+                    let Proven(yes, q) ≔ proveIn(atDepth(c, c.depth + 1), x, d.range, p)?
+                    if ¬yes then go(i + 1, q)
+                    else
+                        let One(y, r) ≔ applied(c, d, 0, x, q)?
+                        if facts.proves(r.known, y.formula) then Proven(true, r) else go(i + 1, r)
         }
-        Proven(false, p)
+        go(0, p)
     }
     // 要素の条件を計算せずに、x が s に属すると分かるか。s に含まれる集合を順に見る。包含は輪になり得るので、4 段で止める。
     fn isNear(p: Path, s: ℕ, depth: ℕ): Bool
@@ -495,12 +512,15 @@ fn provedIn(c: Context, x: ℕ, s: ℕ, p: Path): Step
 
 fn entersAll(c: Context, x: ℕ, sets: Seq[ℕ], p: Path): Step
 {
-    let p: Path ≔ fold (p: Path ≔ p) (i ∈ indices(sets)) {
-        let k: facts.Class ≔ facts.classOf(p.known, sets[i])
-        let Next(q) ≔ entersTypes(c, x, k.types, p)?
-        q
+    fn go(i: ℕ, p: Path): Step
+    {
+        if i ∉ indices(sets) then Next(p)
+        else
+            let k: facts.Class ≔ facts.classOf(p.known, sets[i])
+            let Next(q) ≔ entersTypes(c, x, k.types, p)?
+            go(i + 1, q)
     }
-    Next(p)
+    go(0, p)
 }
 
 fn isMarked(p: Path, x: ℕ, s: ℕ): Bool
@@ -533,12 +553,15 @@ fn proveSome(c: Context, x: ℕ, d: Described, p: Path): Step
 
 fn proveWith(c: Context, x: ℕ, d: Described, ks: Seq[ℕ], p: Path): Step
 {
-    let p: Path ≔ fold (p: Path ≔ p) (i ∈ indices(ks)) {
-        let One(y, q) ≔ applied(c, d, 0, ks[i], p)?
-        let Proven(yes, r) ≔ (if d.kind = "Set" then Proven(isSame(q, y.value, x), q) else proveIn(atDepth(c, c.depth + 1), x, y.value, q))?
-        if yes then ret Proven(true, r) else r
+    fn go(i: ℕ, p: Path): Step
+    {
+        if i ∉ indices(ks) then Proven(false, p)
+        else
+            let One(y, q) ≔ applied(c, d, 0, ks[i], p)?
+            let Proven(yes, r) ≔ (if d.kind = "Set" then Proven(isSame(q, y.value, x), q) else proveIn(atDepth(c, c.depth + 1), x, y.value, q))?
+            if yes then Proven(true, r) else go(i + 1, r)
     }
-    Proven(false, p)
+    go(0, p)
 }
 
 fn proveMade(c: Context, x: ℕ, s: ℕ, p: Path): Step
@@ -642,12 +665,15 @@ fn valueLearned(c: Context, ty: names.Term, m: ℕ, v: ℕ, p: Path): Step
 
 fn learnValues(c: Context, v: ℕ, types: Seq[names.Term], p: Path): Step
 {
-    let p: Path ≔ fold (p: Path ≔ p) (i ∈ indices(types)) {
-        let xs: Seq[names.Term] ≔ shape.partsOf(types[i])
-        if isMap(types[i]) ∧ 1 ∈ indices(xs) then
-            let Next(q) ≔ learn(c, v, xs[1], p)?
-            q
-        else p
+    fn go(i: ℕ, p: Path): Step
+    {
+        if i ∉ indices(types) then Next(p)
+        else
+            let xs: Seq[names.Term] ≔ shape.partsOf(types[i])
+            if isMap(types[i]) ∧ 1 ∈ indices(xs) then
+                let Next(q) ≔ learn(c, v, xs[1], p)?
+                go(i + 1, q)
+            else go(i + 1, p)
     }
-    Next(p)
+    go(0, p)
 }

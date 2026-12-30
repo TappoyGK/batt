@@ -29,9 +29,7 @@ fn acceptOf(f: code.Function): code.Side
 
 fn argumentsFrom(xs: Seq[code.Slot], given: Seq[ℕ], out: Seq[code.Value]): Seq[code.Value]
 {
-    fold (out: Seq[code.Value] ≔ out) (i ∈ indices(xs)) {
-        out ++ [if isIn(given, i) then code.Given(code.Variable(xs[i].id)) else code.Variable(xs[i].id)]
-    }
+    out ++ [if isIn(given, i) then code.Given(code.Variable(xs[i].id)) else code.Variable(xs[i].id) | i ∈ indices(xs)]
 }
 
 fn isIn(xs: Seq[ℕ], n: ℕ): Bool
@@ -43,7 +41,7 @@ fn higher(a: ℕ, b: ℕ): ℕ
 }
 
 fn topOfSlots(xs: Seq[code.Slot], out: ℕ): ℕ
-≔ fold (out: ℕ ≔ out) (i ∈ indices(xs)) { higher(out, xs[i].id) }
+≔ seqs.reduce(xs, out, (out, x) ↦ higher(out, x.id))
 
 // 条件
 
@@ -68,10 +66,14 @@ fn allDefine(xs: Seq[code.Step]): Bool
 // 条件ごとに、まだ動かしていない必要な命令と、断る命令を並べる。done は動かした命令の番号。
 fn stagesFrom(steps: Seq[code.Step], all: Seq[code.Value], done: Seq[ℕ], out: Seq[code.Step]): Seq[code.Step]
 {
-    let (_: Seq[ℕ], out: Seq[code.Step]) ≔ fold (done: Seq[ℕ] ≔ done, out: Seq[code.Step] ≔ out) (i ∈ indices(all)) {
-        let some: Seq[ℕ] ≔ neededFor(steps, code.Refuse(all[i]), done)
-        (done ++ some, out ++ taken(steps, some, []) ++ [code.Refuse(all[i])])
+    fn go(i: ℕ, done: Seq[ℕ], out: Seq[code.Step]): (Seq[ℕ], Seq[code.Step])
+    {
+        if i ∉ indices(all) then (done, out)
+        else
+            let some: Seq[ℕ] ≔ neededFor(steps, code.Refuse(all[i]), done)
+            go(i + 1, done ++ some, out ++ taken(steps, some, []) ++ [code.Refuse(all[i])])
     }
+    let (_: Seq[ℕ], out: Seq[code.Step]) ≔ go(0, done, out)
     out
 }
 
@@ -108,11 +110,10 @@ fn anyUses(xs: Seq[code.Step], id: ℕ): Bool
 
 fn taken(steps: Seq[code.Step], at: Seq[ℕ], out: Seq[code.Step]): Seq[code.Step]
 {
-    fold (out: Seq[code.Step] ≔ out) (i ∈ indices(at)) {
-        let x: ℕ ≔ at[i]
+    seqs.reduce(at, out, (out, x) ↦
         if x ∉ indices(steps) then out
         else out ++ [steps[x]]
-    }
+    )
 }
 
 // 呼び出し先を開く
@@ -149,28 +150,29 @@ fn ungiven(x: code.Value): code.Value
 
 fn topOfValues(xs: Seq[code.Value], out: ℕ): ℕ
 {
-    fold (out: ℕ ≔ out) (i ∈ indices(xs)) {
-        let x: code.Value ≔ xs[i]
+    seqs.reduce(xs, out, (out, x) ↦
         match ungiven(x) {
             code.Variable(n) ↦ higher(out, n)
             _ ↦ out
         }
-    }
+    )
 }
 
 // 仮引数を実引数で置き換える。変数でない実引数は、先に変数に入れる。
 fn bound(b: code.Block, params: Seq[code.Slot], xs: Seq[code.Value], shift: ℕ): code.Block
 {
-    fold (b: code.Block ≔ b) (i ∈ indices(params)) {
-        if i ∉ indices(xs) then ret b
+    fn go(i: ℕ, b: code.Block): code.Block
+    {
+        if i ∉ indices(params) ∨ i ∉ indices(xs) then b
         else
             let id: ℕ ≔ params[i].id + shift
             let a: code.Value ≔ ungiven(xs[i])
             match a {
-                code.Variable(_) ↦ walk.swapBlock(b, code.Variable(id), a)
-                _ ↦ code.Block { steps ≔ [code.Set(code.Slot { id ≔ id, ty ≔ params[i].ty }, a)] ++ b.steps, end ≔ b.end }
+                code.Variable(_) ↦ go(i + 1, walk.swapBlock(b, code.Variable(id), a))
+                _ ↦ go(i + 1, code.Block { steps ≔ [code.Set(code.Slot { id ≔ id, ty ≔ params[i].ty }, a)] ++ b.steps, end ≔ b.end })
             }
     }
+    go(0, b)
 }
 
 fn part(xs: Seq[code.Step], from: ℕ, to: ℕ): Seq[code.Step]
@@ -261,16 +263,12 @@ fn valueCount(xs: Seq[code.Value]): ℕ
 
 fn values(xs: Seq[code.Value], to: ℕ, out: Seq[code.Value]): Seq[code.Value]
 {
-    fold (out: Seq[code.Value] ≔ out) (from ∈ indices(xs)) {
-        if from ≥ to then ret out else out ++ [xs[from]]
-    }
+    out ++ [xs[i] | i ∈ indices(xs) ∧ i < to]
 }
 
 fn stagedBy(steps: Seq[code.Step], all: Seq[code.Value], to: ℕ, done: Seq[ℕ]): Seq[ℕ]
 {
-    fold (done: Seq[ℕ] ≔ done) (i ∈ indices(all)) {
-        if i ≥ to then ret done else done ++ neededFor(steps, code.Refuse(all[i]), done)
-    }
+    seqs.reduce(values(all, to, []), done, (done, x) ↦ done ++ neededFor(steps, code.Refuse(x), done))
 }
 
 // 条件の形。Covers は、写像の定義域が更新の範囲に等しいこと。

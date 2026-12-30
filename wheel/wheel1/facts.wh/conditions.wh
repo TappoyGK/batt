@@ -207,9 +207,12 @@ fn samePlace(f: Facts, x: Made, i: ℕ): ℕ or none
 
 fn unitedAll(f: Facts, xs: Seq[ℕ], ys: Seq[ℕ]): Facts
 {
-    fold (f: Facts ≔ f) (i ∈ indices(xs)) {
-        if i ∉ indices(ys) then ret f else unite(f, xs[i], ys[i])
+    fn go(i: ℕ, f: Facts): Facts
+    {
+        if i ∉ indices(xs) ∨ i ∉ indices(ys) then f
+        else go(i + 1, unite(f, xs[i], ys[i]))
     }
+    go(0, f)
 }
 
 // どの選び方も不可能なこと。選ぶたびに、決まるものを決める。
@@ -285,10 +288,10 @@ fn settledRows(f: Facts): Seq[Linear]
 
 fn naturalRows(f: Facts, values: Seq[ℕ], out: Seq[Linear]): Seq[Linear]
 {
-    fold (out: Seq[Linear] ≔ out) (i ∈ indices(values)) {
-        let x: Class ≔ classOf(f, values[i])
-        if x.natural then out ++ [single(f, values[i])] else out
-    }
+    seqs.reduce(values, out, (out, y) ↦
+        let x: Class ≔ classOf(f, y)
+        if x.natural then out ++ [single(f, y)] else out
+    )
 }
 
 // どの選び方も不可能なこと。新しい選択から調べる。

@@ -110,12 +110,12 @@ fn merged(xs: Seq[ℕ], ys: Seq[ℕ]): Seq[ℕ]
 // n 番の部分 args を、それぞれの組に書く。
 fn usedBy(f: Facts, t: table.Table[Links], args: Seq[ℕ], n: ℕ): table.Table[Links]
 {
-    fold (t: table.Table[Links] ≔ t) (i ∈ indices(args)) {
-        let root: ℕ ≔ find(f, args[i])
+    seqs.reduceAt(args, t, (t, i, y) ↦
+        let root: ℕ ≔ find(f, y)
         let x: Links ≔ table.at(t, root) or unlinked()
         let more: table.Table[Links] ≔ if ∃j ∈ indices(args). j < i ∧ find(f, args[j]) = root then t else table.set(t, root, x with { used ≔ x.used ++ [n] })
         more
-    }
+    )
 }
 
 fn withClass(f: Facts, v: ℕ, x: Class, impossible: Bool): Facts
@@ -156,11 +156,7 @@ impl fn isMember(f: Facts, v: ℕ, ty: names.Term): Bool {
 
 fn redirected(xs: Seq[ℕ], from: ℕ, to: ℕ): Seq[ℕ]
 {
-    let start: Seq[ℕ] ≔ []
-    fold (out: Seq[ℕ] ≔ start) (i ∈ indices(xs)) {
-        let x: ℕ ≔ xs[i]
-        out ++ [if x = from then to else x]
-    }
+    seqs.map(xs, x ↦ if x = from then to else x)
 }
 
 // 等しい二つの値の一方だけに分かっていることを、どちらの値にも書く。

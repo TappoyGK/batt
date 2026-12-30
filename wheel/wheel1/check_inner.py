@@ -41,10 +41,14 @@ MORE = {
     twice()
 }
 """, lambda xs: 3 * len(xs)),
-    "反復の中": (HEAD + """    fold (sum: ℤ ≔ 0) (i ∈ indices(xs)) {
-        fn at(k: ℤ): ℤ { sum × k + xs[i] }
-        at(2)
+    "反復の中": (HEAD + """    fn go(i: ℕ, sum: ℤ): ℤ
+    {
+        if i ∉ indices(xs) then sum
+        else
+            fn at(k: ℤ): ℤ { sum × k + xs[i] }
+            go(i + 1, at(2))
     }
+    go(0, 0)
 }
 """, lambda xs: __import__("functools").reduce(lambda s, x: 2 * s + x, xs, 0)),
     "匿名関数の中": (HEAD + """    apply(n ↦
@@ -160,6 +164,19 @@ def effects(wheel):
     return 6
 
 
+def unborrowed(wheel):
+    """取引の中から呼ばない関数は、途中で受け取る失敗と返す値の型が違ってもよい。"""
+    size = "\nfn size(x: ℤ): Text\n    may fail\n≔ if x < 0 then fail \"\" else \"ab\"\n"
+    long = "        let t: Text ≔ size(x)\n        if t = \"\" then 0 else 2\n"
+    pick = "    if 0 ∈ indices(xs) then f(xs[0]) else 7\n}\n"
+    count = 0
+    for src in (HEAD + "    fn f(x: ℤ): ℤ {\n" + long + "    }\n" + pick + size,
+                HEAD + "    let f: fn(x: ℤ): ℤ ≔ x ↦\n" + long + pick + size,
+                HEAD + "    let f: fn(x: ℤ): ℤ ≔ far\n" + pick + "\nfn far(x: ℤ): ℤ {\n" + long + "}\n" + size):
+        count += values(wheel, local.testfile("visit", src), lambda xs: (0 if xs[0] < 0 else 2) if xs else 7, SHORT)
+    return count
+
+
 def known(wheel, cases):
     """宣言した位置で分かっていることを使う。分からないだけなら、検査を元の位置に残す。"""
     n = 0
@@ -188,7 +205,7 @@ def main():
     jobs = [(name, designed, (name, code)) for name, code in cases.items()]
     jobs += [(name, values, (local.testfile("visit", code), answer, SHORT)) for name, (code, answer) in MORE.items()]
     jobs += [("拒否 " + name, reject, (base or "visit", edit(cases.get(base, "")), reason)) for name, (base, edit, reason) in BAD.items()]
-    jobs += [("isPaired", paired, ()), ("作用", effects, ()), ("分かっていること", known, (more,))]
+    jobs += [("isPaired", paired, ()), ("作用", effects, ()), ("取引の外の失敗", unborrowed, ()), ("分かっていること", known, (more,))]
     bad, total = 0, 0
     with ThreadPoolExecutor(8) as pool:
         for (name, _, _), done in [(j, pool.submit(j[1], wheel, *j[2])) for j in jobs]:

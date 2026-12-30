@@ -47,12 +47,15 @@ fn passed(c: Context, at: source.Pos, name: Text, args: Seq[tree.Tree], types: S
     if indices(args) ≠ indices(types) then wrong(c, names.Arguments, name, at)
     else
         let both: Seq[(tree.Tree, names.Term)] ≔ seqs.pairs(args, types)
-        let (out: Seq[typed.Expr], st: State) ≔ fold (out: Seq[typed.Expr] ≔ [], st: State ≔ st) (i ∈ indices(both)) {
-            let (x: tree.Tree, ty: names.Term) ≔ both[i]
-            let One(y, more) ≔ given(awaiting(c, typeAt(own, i)), x, l, st, ty, false)?
-            (out ++ [y], more)
+        fn go(i: ℕ, out: Seq[typed.Expr], st: State): Step
+        {
+            if i ∉ indices(both) then Many(out, st)
+            else
+                let (x: tree.Tree, ty: names.Term) ≔ both[i]
+                let One(y, more) ≔ given(awaiting(c, typeAt(own, i)), x, l, st, ty, false)?
+                go(i + 1, out ++ [y], more)
         }
-        Many(out, st)
+        go(0, [], st)
 }
 
 fn recordOf(c: Context, at: source.Pos, head: tree.Tree, fields: Seq[tree.Tree], l: Locals, st: State, want: Seq[names.Term]): Step
@@ -98,14 +101,17 @@ fn complete(all: Seq[scope.Definition], module: Text, name: Text, written: Seq[T
 
 fn fieldsFrom(c: Context, fields: Seq[tree.Tree], ty: names.Term, seen: Seq[Text], l: Locals, st: State, out: Seq[typed.Expr]): Step
 {
-    let (_: Seq[Text], st: State, out: Seq[typed.Expr]) ≔ fold (seen: Seq[Text] ≔ seen, st: State ≔ st, out: Seq[typed.Expr] ≔ out) (i ∈ indices(fields)) {
-        let name: Text ≔ fieldName(fields[i])
-        if hasText(seen, name) then ret wrong(c, names.Arguments, name, place(c, fieldTarget(fields[i])))
+    fn go(i: ℕ, seen: Seq[Text], st: State, out: Seq[typed.Expr]): Step
+    {
+        if i ∉ indices(fields) then Many(out, st)
         else
-            let One(x, more) ≔ fieldValue(c, fields[i], ty, name, l, st)?
-            (seen ++ [name], more, out ++ [x])
+            let name: Text ≔ fieldName(fields[i])
+            if hasText(seen, name) then wrong(c, names.Arguments, name, place(c, fieldTarget(fields[i])))
+            else
+                let One(x, more) ≔ fieldValue(c, fields[i], ty, name, l, st)?
+                go(i + 1, seen ++ [name], more, out ++ [x])
     }
-    Many(out, st)
+    go(0, seen, st, out)
 }
 
 fn fieldTarget(x: tree.Tree): tree.Tree
@@ -145,22 +151,25 @@ fn updated(c: Context, at: source.Pos, y: tree.Tree, fields: Seq[tree.Tree], l: 
 
 fn changesFrom(c: Context, fields: Seq[tree.Tree], ty: names.Term, seen: Seq[Text], l: Locals, st: State, out: Seq[typed.Expr]): Step
 {
-    let (_: Seq[Text], st: State, out: Seq[typed.Expr]) ≔ fold (seen: Seq[Text] ≔ seen, st: State ≔ st, out: Seq[typed.Expr] ≔ out) (i ∈ indices(fields)) {
-        let target: tree.Tree ≔ fieldTarget(fields[i])
-        let name: Text ≔ fieldName(match target {
-            tree.Index(y, _) ↦ y
-            _ ↦ target
-        })
-        let at: source.Pos ≔ place(c, target)
-        if hasText(seen, name) then
-            ret wrong(c, names.Arguments, name, at)
-        else if let own: names.Term ≔ shape.definitionOf(c.linked.definitions, moduleOf(ty), nameOf(ty), name, scope.Stored, 0) then
-            let Shape(s) ≔ checkedShape(c, shape.ofField(c.linked.definitions, moduleOf(ty), nameOf(ty), name))?
-            let One(x, more) ≔ change(awaiting(c, solve.instantiate(own, argsOf(if moduleOf(c.awaits) = moduleOf(ty) ∧ nameOf(c.awaits) = nameOf(ty) then c.awaits else ty))), fields[i], name, solve.instantiate(s, argsOf(ty)), at, l, st)?
-            (seen ++ [name], more, out ++ [x])
-        else ret wrong(c, names.TypeMismatch, name, at)
+    fn go(i: ℕ, seen: Seq[Text], st: State, out: Seq[typed.Expr]): Step
+    {
+        if i ∉ indices(fields) then Many(out, st)
+        else
+            let target: tree.Tree ≔ fieldTarget(fields[i])
+            let name: Text ≔ fieldName(match target {
+                tree.Index(y, _) ↦ y
+                _ ↦ target
+            })
+            let at: source.Pos ≔ place(c, target)
+            if hasText(seen, name) then
+                wrong(c, names.Arguments, name, at)
+            else if let own: names.Term ≔ shape.definitionOf(c.linked.definitions, moduleOf(ty), nameOf(ty), name, scope.Stored, 0) then
+                let Shape(s) ≔ checkedShape(c, shape.ofField(c.linked.definitions, moduleOf(ty), nameOf(ty), name))?
+                let One(x, more) ≔ change(awaiting(c, solve.instantiate(own, argsOf(if moduleOf(c.awaits) = moduleOf(ty) ∧ nameOf(c.awaits) = nameOf(ty) then c.awaits else ty))), fields[i], name, solve.instantiate(s, argsOf(ty)), at, l, st)?
+                go(i + 1, seen ++ [name], more, out ++ [x])
+            else wrong(c, names.TypeMismatch, name, at)
     }
-    Many(out, st)
+    go(0, seen, st, out)
 }
 
 fn change(c: Context, x: tree.Tree, name: Text, ty: names.Term, at: source.Pos, l: Locals, st: State): Step
@@ -231,7 +240,7 @@ fn countNames(xs: Seq[tree.Tree]): ℕ
 }
 
 fn introduceAll(l: Locals, xs: Seq[Text], item: names.Term): Locals
-≔ fold (l: Locals ≔ l) (i ∈ indices(xs)) { introduce(l, xs[i], [item], []) }
+≔ seqs.reduce(xs, l, (l, x) ↦ introduce(l, x, [item], []))
 
 fn aggregate(c: Context, op: lexer.Token, name: lexer.Token, d: tree.Tree, condition: Seq[tree.Tree], y: tree.Tree, l: Locals, st: State): Step
 {
@@ -403,18 +412,21 @@ fn body(c: Context, x: tree.Tree, l: Locals, st: State, want: names.Term, omit: 
 
 fn bodyFrom(c: Context, at: source.Pos, lets: Seq[tree.Tree], exit: tree.Tree, l: Locals, st: State, want: names.Term, omit: Bool, out: Seq[typed.Expr]): Step
 {
-    let (c: Context, l: Locals, st: State, out: Seq[typed.Expr]) ≔ fold (c: Context ≔ c, l: Locals ≔ l, st: State ≔ st, out: Seq[typed.Expr] ≔ out) (i ∈ indices(lets)) {
-        match lets[i] {
+    fn go(i: ℕ, c: Context, l: Locals, st: State, out: Seq[typed.Expr]): Step
+    {
+        if i ∉ indices(lets) then
+            let One(x, more) ≔ leaving(c, exit, l, st, want, omit)?
+                One(branching(at, typed.BodyOf, want, out ++ [x], x.absent), more)
+        else match lets[i] {
             tree.Inner(xs) ↦
                 let Within(d, x, local) ≔ nested(c, xs, l)?
-                (d, local, st, out ++ [x])
+                go(i + 1, d, local, st, out ++ [x])
             _ ↦
                 let Bound(x, local, more) ≔ binding(c, lets[i], l, st)?
-                (c, local, more, out ++ [x])
+                go(i + 1, c, local, more, out ++ [x])
         }
     }
-    let One(x, more) ≔ leaving(c, exit, l, st, want, omit)?
-        One(branching(at, typed.BodyOf, want, out ++ [x], x.absent), more)
+    go(0, c, l, st, out)
 }
 
 fn binding(c: Context, x: tree.Tree, l: Locals, st: State): Step
@@ -486,15 +498,18 @@ fn receiveTyped(c: Context, at: source.Pos, patterns: Seq[tree.Tree], x: tree.Tr
 
 fn annotations(c: Context, patterns: Seq[tree.Tree], l: Locals, types: Seq[names.Term], shapes: Seq[names.Term], promises: Seq[typed.Promise]): Step
 {
-    let (types: Seq[names.Term], shapes: Seq[names.Term], promises: Seq[typed.Promise]) ≔ fold (types: Seq[names.Term] ≔ types, shapes: Seq[names.Term] ≔ shapes, promises: Seq[typed.Promise] ≔ promises) (i ∈ indices(patterns)) {
-        let Written(t, more) ≔ (match patterns[i] {
-            tree.Typed(_, ty) ↦ annotation(c, ty, l)
-            _ ↦ wrong(c, names.WrongKind, "", place(c, patterns[i]))
-        })?
-        let Shape(s) ≔ shapeOf(c, l, t, place(c, patterns[i]))?
-        (types ++ [t], shapes ++ [s], promises ++ more)
+    fn go(i: ℕ, types: Seq[names.Term], shapes: Seq[names.Term], promises: Seq[typed.Promise]): Step
+    {
+        if i ∉ indices(patterns) then Annotated(types, shapes, promises)
+        else
+            let Written(t, more) ≔ (match patterns[i] {
+                tree.Typed(_, ty) ↦ annotation(c, ty, l)
+                _ ↦ wrong(c, names.WrongKind, "", place(c, patterns[i]))
+            })?
+            let Shape(s) ≔ shapeOf(c, l, t, place(c, patterns[i]))?
+            go(i + 1, types ++ [t], shapes ++ [s], promises ++ more)
     }
-    Annotated(types, shapes, promises)
+    go(0, types, shapes, promises)
 }
 
 fn boundName(x: tree.Tree): Text
@@ -511,11 +526,13 @@ fn namesIn(xs: Seq[tree.Tree]): Seq[Bool]
 
 fn introduceTyped(l: Locals, xs: Seq[tree.Tree], types: Seq[names.Term], shapes: Seq[names.Term]): Locals
 {
-    fold (l: Locals ≔ l) (i ∈ indices(xs)) {
-        if i ∉ indices(shapes) then ret l
-        else if boundName(xs[i]) = "" then l
-        else introduce(l, boundName(xs[i]), [shapes[i]], if i ∈ indices(types) then [types[i]] else [])
+    fn go(i: ℕ, l: Locals): Locals
+    {
+        if i ∉ indices(xs) ∨ i ∉ indices(shapes) then l
+        else if boundName(xs[i]) = "" then go(i + 1, l)
+        else go(i + 1, introduce(l, boundName(xs[i]), [shapes[i]], if i ∈ indices(types) then [types[i]] else []))
     }
+    go(0, l)
 }
 
 fn receiveCase(c: Context, at: source.Pos, pattern: tree.Tree, x: tree.Tree, l: Locals, st: State, omit: Bool, passes: Bool): Step
@@ -543,17 +560,19 @@ fn receiveCase(c: Context, at: source.Pos, pattern: tree.Tree, x: tree.Tree, l: 
 fn passed(c: Context, p: typed.Pattern, ty: names.Term, returned: names.Term, at: source.Pos, st: State): Step
 {
     let all: Seq[scope.Definition] ≔ c.linked.definitions
-    let st: State ≔ fold (st: State ≔ st) (i ∈ indices(all)) {
-        if ¬isCaseOf(all[i], ty) then st
+    fn go(i: ℕ, st: State): Step
+    {
+        if i ∉ indices(all) then Next(st)
+        else if ¬isCaseOf(all[i], ty) then go(i + 1, st)
         else
             let others: Seq[typed.Pattern] ≔ [anyCase(all[k]) | k ∈ indices(all) ∧ k ≠ i ∧ isCaseOf(all[k], ty)]
             if let _: typed.Pattern ≔ uncovered(c, [p] ++ others, ty) then
                 let Shape(whole) ≔ shapeOf(c, Locals { env ≔ scope.empty(), shapes ≔ [] }, all[i].body, at)?
                 let Next(more) ≔ meet(c, st, solve.instantiate(whole, argsOf(ty)), solve.instantiate(whole, argsOf(returned)), at)?
-                more
-            else st
+                go(i + 1, more)
+            else go(i + 1, st)
     }
-    Next(st)
+    go(0, st)
 }
 
 fn isCaseOf(x: scope.Definition, ty: names.Term): Bool
@@ -614,13 +633,14 @@ fn patternsIn(c: Context, f: tree.Tree, parts: Seq[tree.Tree], types: Seq[names.
 
 fn patternsFrom(c: Context, parts: Seq[tree.Tree], types: Seq[names.Term], own: Seq[names.Term], l: Locals, out: Seq[typed.Pattern]): Step
 {
-    let (l: Locals, out: Seq[typed.Pattern]) ≔ fold (l: Locals ≔ l, out: Seq[typed.Pattern] ≔ out) (i ∈ indices(parts)) {
-        if i ∉ indices(types) then ret Inside(out, l)
+    fn go(i: ℕ, l: Locals, out: Seq[typed.Pattern]): Step
+    {
+        if i ∉ indices(parts) ∨ i ∉ indices(types) then Inside(out, l)
         else
             let Taken(p, local) ≔ patternIn(c, parts[i], types[i], typeAt(own, i), l)?
-            (local, out ++ [p])
+            go(i + 1, local, out ++ [p])
     }
-    Inside(out, l)
+    go(0, l, out)
 }
 
 fn isNode(t: names.Term, tag: Text): Bool

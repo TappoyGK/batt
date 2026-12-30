@@ -57,21 +57,35 @@ record Row {
 // 二つ目は、引数のレコードが持つ列の項目の数。型だけで決まる。
 fn rowsOf(c: Context, xs: Seq[Got], f: facts.Facts): (Seq[Row], ℕ, facts.Facts)
 {
-    let (n: ℕ, out: Seq[Row], f: facts.Facts) ≔ fold (n: ℕ ≔ 0, out: Seq[Row] ≔ [], f: facts.Facts ≔ f) (k ∈ indices(xs)) {
-        let x: Got ≔ xs[k]
-        if isRow(x.ty) then (n, out ++ [Row { at ≔ k, items ≔ x.value, field ≔ false }], f)
-        else if moduleOf(x.ty) = "" then (n, out, f)
+    fn go(k: ℕ, out: Seq[Row], n: ℕ, f: facts.Facts): (Seq[Row], ℕ, facts.Facts)
+    {
+        if k ∉ indices(xs) then (out, n, f)
+        else if isRow(xs[k].ty) then go(k + 1, out ++ [Row { at ≔ k, items ≔ xs[k].value, field ≔ false }], n, f)
+        else if moduleOf(xs[k].ty) = "" then go(k + 1, out, n, f)
         else
-            let fields: Seq[Text] ≔ seqs.keep(fieldNames(c.definitions, x.ty, []), y ↦ isRow(shapeOf(c, fieldType(c, x.ty, y))))
-            let few: Bool ≔ 4 ∉ indices(fields)
-            fold (n: ℕ ≔ n, out: Seq[Row] ≔ out, f: facts.Facts ≔ f) (j ∈ indices(fields)) {
-                if ¬few then (if let v: ℕ ≔ facts.knownAs(f, facts.FieldOf(fields[j]), [x.value]) then (n + 1, out ++ [Row { at ≔ n, items ≔ v, field ≔ true }], f) else (n + 1, out, f))
-                else
-                    let v: facts.Valued ≔ facts.build(f, facts.FieldOf(fields[j]), [x.value])
-                    (n + 1, out ++ [Row { at ≔ n, items ≔ v.value, field ≔ true }], v.facts)
-            }
+            let (more: Seq[Row], count: ℕ, g: facts.Facts) ≔ fieldRows(c, xs[k], out, n, f)
+            go(k + 1, more, count, g)
     }
-    (out, n, f)
+    go(0, [], 0, f)
+}
+
+// レコード x の、列の項目
+fn fieldRows(c: Context, x: Got, out: Seq[Row], n: ℕ, f: facts.Facts): (Seq[Row], ℕ, facts.Facts)
+{
+    let fields: Seq[Text] ≔ seqs.keep(fieldNames(c.definitions, x.ty, []), y ↦ isRow(shapeOf(c, fieldType(c, x.ty, y))))
+    // 項目が多ければ、もう分かっている列だけを使う。
+    let few: Bool ≔ 4 ∉ indices(fields)
+    fn go(i: ℕ, out: Seq[Row], n: ℕ, f: facts.Facts): (Seq[Row], ℕ, facts.Facts)
+    {
+        if i ∉ indices(fields) then (out, n, f)
+        else if few then
+            let v: facts.Valued ≔ facts.build(f, facts.FieldOf(fields[i]), [x.value])
+            go(i + 1, out ++ [Row { at ≔ n, items ≔ v.value, field ≔ true }], n + 1, v.facts)
+        else if let v: ℕ ≔ facts.knownAs(f, facts.FieldOf(fields[i]), [x.value]) then
+            go(i + 1, out ++ [Row { at ≔ n, items ≔ v, field ≔ true }], n + 1, f)
+        else go(i + 1, out, n + 1, f)
+    }
+    go(0, out, n, f)
 }
 
 fn cursorsOf(c: Context, xs: Seq[Got], f: facts.Facts): (Seq[Cursor], facts.Facts)
@@ -81,15 +95,18 @@ fn cursorsOf(c: Context, xs: Seq[Got], f: facts.Facts): (Seq[Cursor], facts.Fact
     if 0 ∉ indices(whole) then ([], f)
     else
         let (rows: Seq[Row], fields: ℕ, g: facts.Facts) ≔ rowsOf(c, xs, f)
-        let out: Seq[Cursor] ≔ fold (out: Seq[Cursor] ≔ []) (m ∈ indices(whole)) {
-            let i: ℕ ≔ whole[m]
-            let x: Got ≔ if i ∈ indices(xs) then xs[i] else ret (out, g)
-            out ++ seqs.map(rows, r ↦ Cursor {
-                // 引数と集合の残りの番号の後に、引数の列との組、項目の列との組を並べる。
-                id ≔ if r.field then n × 2 + n × n + i × fields + r.at else n × 2 + i × n + r.at, index ≔ x.value, items ≔ r.items, field ≔ r.field
-            })
+        fn go(m: ℕ, out: Seq[Cursor]): (Seq[Cursor], facts.Facts)
+        {
+            if m ∉ indices(whole) then (out, g)
+            else
+                let i: ℕ ≔ whole[m]
+                let x: Got ≔ if i ∈ indices(xs) then xs[i] else ret (out, g)
+                go(m + 1, out ++ seqs.map(rows, r ↦ Cursor {
+                    // 引数と集合の残りの番号の後に、引数の列との組、項目の列との組を並べる。
+                    id ≔ if r.field then n × 2 + n × n + i × fields + r.at else n × 2 + i × n + r.at, index ≔ x.value, items ≔ r.items, field ≔ r.field
+                }))
         }
-        (out, g)
+        go(0, [])
 }
 
 fn isRow(t: names.Term): Bool
@@ -105,21 +122,33 @@ fn advances(c: Context, xs: Seq[Got], ys: Seq[Got], out: Seq[descent.Shrink], p:
 
 fn advancesFrom(old: Seq[Cursor], new: Seq[Cursor], out: Seq[descent.Shrink], p: Path): Step
 {
-    let (out: Seq[descent.Shrink], p: Path) ≔ fold (out: Seq[descent.Shrink] ≔ out, p: Path ≔ p) (i ∈ indices(old)) {
-        fold (out: Seq[descent.Shrink] ≔ out, p: Path ≔ p) (j ∈ indices(new)) {
-            // 項目の列は、同じ列のままで添字だけが進むときに限る。
-            if (old[i].field ∨ new[j].field) ∧ ¬isSame(p, old[i].items, new[j].items) then (out, p)
-            else
-                let a: facts.Valued ≔ length(p.known, old[i].items)
-                let b: facts.Valued ≔ length(a.facts, new[j].items)
-                let f: facts.Facts ≔ b.facts
-                let keeps: Bool ≔ (isSame(p, old[i].items, new[j].items) ∨ facts.proves(f, facts.atLeast(f, a.value, b.value, 0)))
-                    ∧ facts.proves(f, facts.atLeast(f, new[j].index, old[i].index, 0))
-                let falls: Bool ≔ keeps ∧ facts.proves(f, facts.atLeast(f, new[j].index, old[i].index, 1)) ∧ facts.proves(f, facts.atLeast(f, a.value, old[i].index, 1))
-                (if keeps then out ++ [descent.Shrink { param ≔ new[j].id, from ≔ old[i].id, less ≔ falls }] else out, knowing(p, f))
-        }
+    fn go(i: ℕ, out: Seq[descent.Shrink], p: Path): Step
+    {
+        if i ∉ indices(old) then Sized(out, p)
+        else
+            let Sized(more, q) ≔ advancesOf(old[i], new, out, p)?
+            go(i + 1, more, q)
     }
-    Sized(out, p)
+    go(0, out, p)
+}
+
+fn advancesOf(x: Cursor, new: Seq[Cursor], out: Seq[descent.Shrink], p: Path): Step
+{
+    fn go(i: ℕ, out: Seq[descent.Shrink], p: Path): Step
+    {
+        if i ∉ indices(new) then Sized(out, p)
+        // 項目の列は、同じ列のままで添字だけが進むときに限る。
+        else if (x.field ∨ new[i].field) ∧ ¬isSame(p, x.items, new[i].items) then go(i + 1, out, p)
+        else
+            let y: Cursor ≔ new[i]
+            let a: facts.Valued ≔ length(p.known, x.items)
+            let b: facts.Valued ≔ length(a.facts, y.items)
+            let f: facts.Facts ≔ b.facts
+            let keeps: Bool ≔ (isSame(p, x.items, y.items) ∨ facts.proves(f, facts.atLeast(f, a.value, b.value, 0))) ∧ facts.proves(f, facts.atLeast(f, y.index, x.index, 0))
+            let falls: Bool ≔ keeps ∧ facts.proves(f, facts.atLeast(f, y.index, x.index, 1)) ∧ facts.proves(f, facts.atLeast(f, a.value, x.index, 1))
+            go(i + 1, if keeps then out ++ [descent.Shrink { param ≔ y.id, from ≔ x.id, less ≔ falls }] else out, knowing(p, f))
+    }
+    go(0, out, p)
 }
 
 // 上限の集合を書いた Set[u]
@@ -131,27 +160,41 @@ fn isBounded(t: names.Term): Bool
 // 上限 u が同じ x: Set[u] どうしで、残り u ∖ x の大きさを比べる。その番号は、引数の数に引数の番号を足したもの。
 fn grows(c: Context, own: Seq[names.Term], types: Seq[names.Term], ys: Seq[Got], out: Seq[descent.Shrink], p: Path): Step
 {
+    fn go(i: ℕ, out: Seq[descent.Shrink], p: Path): Step
+    {
+        if i ∉ indices(ys) ∨ i ∉ indices(types) then Sized(out, p)
+        else
+            let Sized(more, q) ≔ (if isBounded(types[i]) then growsAt(c, own, types[i], ys, i, out, p) else Sized(out, p))?
+            go(i + 1, more, q)
+    }
+    go(0, out, p)
+}
+
+// ys の at 番の値を、元の引数のそれぞれと比べる。t は、受け取る側の型。
+fn growsAt(c: Context, own: Seq[names.Term], t: names.Term, ys: Seq[Got], at: ℕ, out: Seq[descent.Shrink], p: Path): Step
+{
     let xs: Seq[Got] ≔ c.routine.inputs
-    let arity: ℕ ≔ countGots(xs)
-    let (out: Seq[descent.Shrink], p: Path) ≔ fold (out: Seq[descent.Shrink] ≔ out, p: Path ≔ p) (j ∈ indices(ys)) {
-        fold (out: Seq[descent.Shrink] ≔ out, p: Path ≔ p) (i ∈ indices(xs)) {
-            if j ∉ indices(types) ∨ i ∉ indices(own) then ret Sized(out, p)
-            else if ¬isBounded(own[i]) ∨ ¬isBounded(types[j]) then (out, p)
-            else
-                let (change: Change, q: Path) ≔ match regionValue(c, elementOf(own[i]) or names.Untyped, xs, [], p) {
-                    One(u, q) ↦ match regionValue(c, elementOf(types[j]) or names.Untyped, ys, [], q) {
-                        One(v, r) ↦ if isSame(r, u.value, v.value) then growth(r, ys[j].value, xs[i].value) else (Unclear, r)
-                        _ ↦ (Unclear, p)
-                    }
-                    // 値で表せない上限からは、何も言わない。
-                    _ ↦ (Unclear, p)
-                }
-                let more: Seq[descent.Shrink] ≔ if change = Unclear then out
-                    else out ++ [descent.Shrink { param ≔ countGots(ys) + j, from ≔ arity + i, less ≔ change = Falls }]
-                (more, q)
+    fn compared(x: Got, u: names.Term, p: Path): (Change, Path)
+    {
+        match regionValue(c, elementOf(u) or names.Untyped, xs, [], p) {
+            One(a, q) ↦ match regionValue(c, elementOf(t) or names.Untyped, ys, [], q) {
+                One(b, r) ↦ if isSame(r, a.value, b.value) ∧ at ∈ indices(ys) then growth(r, ys[at].value, x.value) else (Unclear, r)
+                _ ↦ (Unclear, p)
+            }
+            // 値で表せない上限からは、何も言わない。
+            _ ↦ (Unclear, p)
         }
     }
-    Sized(out, p)
+    fn go(i: ℕ, out: Seq[descent.Shrink], p: Path): Step
+    {
+        if i ∉ indices(xs) ∨ i ∉ indices(own) then Sized(out, p)
+        else if ¬isBounded(own[i]) then go(i + 1, out, p)
+        else
+            let (change: Change, q: Path) ≔ compared(xs[i], own[i], p)
+            let shrink: descent.Shrink ≔ descent.Shrink { param ≔ countGots(ys) + at, from ≔ countGots(xs) + i, less ≔ change = Falls }
+            go(i + 1, if change = Unclear then out else out ++ [shrink], q)
+    }
+    go(0, out, p)
 }
 
 // 元の集合 old に要素を足した集合 new。違う集合だと分かれば、残りは必ず減る。
@@ -184,13 +227,26 @@ fn growth(p: Path, new: ℕ, old: ℕ): (Change, Path)
 // 渡す値 ys と元の引数 xs の大きさを、すべての組で比べる。k は組の番号。
 fn shrinks(c: Context, xs: Seq[Got], ys: Seq[Got], out: Seq[descent.Shrink], p: Path): Step
 {
-    let (out: Seq[descent.Shrink], p: Path) ≔ fold (out: Seq[descent.Shrink] ≔ out, p: Path ≔ p) (j ∈ indices(ys)) {
-        fold (out: Seq[descent.Shrink] ≔ out, p: Path ≔ p) (i ∈ indices(xs)) {
-            let (change: Change, f: facts.Facts) ≔ changeOf(c, ys[j], xs[i], p)
-            (if change = Unclear then out else out ++ [descent.Shrink { param ≔ j, from ≔ i, less ≔ change = Falls }], knowing(p, f))
-        }
+    fn go(j: ℕ, out: Seq[descent.Shrink], p: Path): Step
+    {
+        if j ∉ indices(ys) then Sized(out, p)
+        else
+            let Sized(more, q) ≔ shrinksAt(c, xs, ys[j], j, out, p)?
+            go(j + 1, more, q)
     }
-    Sized(out, p)
+    go(0, out, p)
+}
+
+fn shrinksAt(c: Context, xs: Seq[Got], y: Got, at: ℕ, out: Seq[descent.Shrink], p: Path): Step
+{
+    fn go(i: ℕ, out: Seq[descent.Shrink], p: Path): Step
+    {
+        if i ∉ indices(xs) then Sized(out, p)
+        else
+            let (change: Change, f: facts.Facts) ≔ changeOf(c, y, xs[i], p)
+            go(i + 1, if change = Unclear then out else out ++ [descent.Shrink { param ≔ at, from ≔ i, less ≔ change = Falls }], knowing(p, f))
+    }
+    go(0, out, p)
 }
 
 // 大きさの変化。Falls は必ず小さくなること、Keeps は大きくならないこと。
@@ -293,24 +349,20 @@ fn withEndings(whole: typing.Program): typing.Program
             if r.about.at ∈ v.seen ∨ r.proves then v
             else
                 let next: Seq[names.Place] ≔ callees(r.body ++ seqs.map(r.clauses, x ↦ x.condition), [])
-                let w: Visit ≔ fold (w: Visit ≔ v with { seen ≔ v.seen ∪ {r.about.at} }) (i ∈ indices(next)) { visited(next[i], w) }
+                let w: Visit ≔ seqs.reduce(next, v with { seen ≔ v.seen ∪ {r.about.at} }, (w, x) ↦ visited(x, w))
                 w with { all ≔ w.all ++ [target] }
         else v
     }
-    let roots: Seq[names.Place] ≔ fold (out: Seq[names.Place] ≔ []) (n ∈ indices(whole.routines)) {
-        let r: typing.Routine ≔ whole.routines[n]
-        callees(seqs.map(r.clauses, x ↦ x.condition) ++ (if r.proves then r.body else []), out)
-    }
-    let all: Seq[names.Place] ≔ fold (v: Visit ≔ Visit { seen ≔ ∅, all ≔ [] }) (j ∈ indices(roots)) { visited(roots[j], v) }.all
-    fold (w: typing.Program ≔ withFailing(whole)) (i ∈ indices(all)) {
-        let target: names.Place ≔ all[i]
+    let roots: Seq[names.Place] ≔ seqs.reduce(whole.routines, [], (out, r) ↦ callees(seqs.map(r.clauses, x ↦ x.condition) ++ (if r.proves then r.body else []), out))
+    let all: Seq[names.Place] ≔ seqs.reduce(roots, Visit { seen ≔ ∅, all ≔ [] }, (v, x) ↦ visited(x, v)).all
+    seqs.reduce(all, withFailing(whole), (w, target) ↦
         if let r: typing.Routine ≔ implementationOf(w, target) then
             let x: Ending ≔ endingFrom(nowhere(w, r.about), [target], 0, [], true, [])
             w with { ended ≔ w.ended ++ [typing.Ended {
                 at ≔ r.about.at, ends ≔ x.ends, circles ≔ x.circles, safe ≔ x.safe, wanted ≔ seqs.map(x.wanted, y ↦ typing.Basis { target ≔ y.target, args ≔ y.args, sizes ≔ y.sizes })
             }] }
         else w
-    }
+    )
 }
 
 // all は、呼び出し先が先に並ぶ。
@@ -320,14 +372,13 @@ record Visit {
 }
 
 fn callees(xs: Seq[typed.Expr], out: Seq[names.Place]): Seq[names.Place]
-≔ fold (out: Seq[names.Place] ≔ out) (m ∈ indices(xs)) {
-    let x: typed.Expr ≔ xs[m]
+≔ seqs.reduce(xs, out, (out, x) ↦
     let more: Seq[names.Place] ≔ callees(x.evidence, callees(x.parts, out))
     match x.kind {
         typed.CallOf(target) ↦ if isOpenIn(more, target) then more else more ++ [target]
         _ ↦ more
     }
-}
+)
 
 // xs は、target から呼ぶ同じモジュールの関数。i 番から先の本体を調べ、呼び出しを集める。
 fn endingFrom(c: Context, xs: Seq[names.Place], i: ℕ, calls: Seq[descent.Call], safe: Bool, wanted: Seq[Instance]): Ending
@@ -349,10 +400,7 @@ fn endingFrom(c: Context, xs: Seq[names.Place], i: ℕ, calls: Seq[descent.Call]
                     if seqs.any(sites, x ↦ x.open ∨ (x.call.from ≠ xs[i] ∧ ¬isOpenIn(inner, x.call.from))) ∨ ¬areNoticed(r.body, sites) then never
                     else
                         let own: Seq[Site] ≔ seqs.keep(sites, x ↦ isOwnModule(c, x.call.to))
-                        let more: Seq[names.Place] ≔ fold (out: Seq[names.Place] ≔ xs) (n ∈ indices(own)) {
-                            let x: Site ≔ own[n]
-                            if isOpenIn(out, x.call.to) ∨ isOpenIn(inner, x.call.to) then out else out ++ [x.call.to]
-                        }
+                        let more: Seq[names.Place] ≔ seqs.reduce(own, xs, (out, x) ↦ if isOpenIn(out, x.call.to) ∨ isOpenIn(inner, x.call.to) then out else out ++ [x.call.to])
                         endingFrom(c, more, i + 1, calls ++ seqs.map(own, x ↦ x.call), safe ∧ 0 ∉ indices(checks) ∧ 0 ∉ indices(kept), wanted ++ used)
                 _ ↦ never
             }
@@ -382,10 +430,7 @@ record Use {
 }
 
 fn usesFrom(own: names.Place, about: pairing.Declared, xs: Seq[Instance], out: Seq[Use]): Seq[Use]
-≔ fold (out: Seq[Use] ≔ out) (j ∈ indices(xs)) {
-    let x: Instance ≔ xs[j]
-    out ++ [Use { module ≔ about.module, call ≔ descent.Call { from ≔ own, to ≔ x.target, sizes ≔ x.sizes } }]
-}
+≔ out ++ seqs.flat(xs, x ↦ [Use { module ≔ about.module, call ≔ descent.Call { from ≔ own, to ≔ x.target, sizes ≔ x.sizes } }])
 
 // 自分の結論を根拠に戻って使う証明は、同じモジュールの中で、戻るたびに引数が小さくなるものだけを認める。
 fn acyclic(whole: typing.Program, uses: Seq[Use]): Step
@@ -419,7 +464,7 @@ fn apartFrom(whole: typing.Program): Step
         let public: Seq[names.Place] ≔ publicOf(whole.linked.pairs, r.about.at)
         let own: names.Place ≔ if 0 ∈ indices(public) then public[0] else r.about.at
         let start: Seq[names.Place] ≔ []
-        let given: Seq[names.Place] ≔ fold (out: Seq[names.Place] ≔ start) (k ∈ indices(xs)) { mentioned(xs[k], false, out) }
+        let given: Seq[names.Place] ≔ seqs.reduce(xs, start, (out, x) ↦ mentioned(x, false, out))
         isOpenIn(relied(whole, given, 0), own)
     }
     if let r: typing.Routine ≔ seqs.first(whole.routines, x ↦ usesOwn(x)) then
@@ -432,14 +477,13 @@ fn relied(whole: typing.Program, xs: Seq[names.Place], i: ℕ): Seq[names.Place]
 {
     if i ∉ indices(xs) then xs
     else
-        let more: Seq[names.Place] ≔ fold (out: Seq[names.Place] ≔ xs) (k ∈ indices(whole.routines)) {
-            let r: typing.Routine ≔ whole.routines[k]
+        let more: Seq[names.Place] ≔ seqs.reduce(whole.routines, xs, (out, r) ↦
             let public: Seq[names.Place] ≔ publicOf(whole.linked.pairs, r.about.at)
             if r.about.at = xs[i] ∨ (0 ∈ indices(public) ∧ public[0] = xs[i]) then
                 seqs.reduce(r.body ++ seqs.map(r.clauses, y ↦ y.condition), out, (out, x) ↦ mentioned(x, true, out))
             else if r.proves ∧ endsWith(r, xs[i]) ∧ ¬isOpenIn(out, r.about.at) then out ++ [r.about.at]
             else out
-        }
+        )
         relied(whole, more, i + 1)
 }
 
@@ -453,8 +497,6 @@ fn mentioned(x: typed.Expr, all: Bool, out: Seq[names.Place]): Seq[names.Place]
         typed.Applies(target) ↦ [target]
         _ ↦ []
     }
-    let inner: Seq[names.Place] ≔ fold (out: Seq[names.Place] ≔ out ++ seqs.keep(target, y ↦ ¬isOpenIn(out, y))) (k ∈ indices(x.parts)) {
-        mentioned(x.parts[k], all, out)
-    }
-    fold (out: Seq[names.Place] ≔ inner) (i ∈ indices(x.evidence)) { mentioned(x.evidence[i], true, out) }
+    let inner: Seq[names.Place] ≔ seqs.reduce(x.parts, out ++ seqs.keep(target, y ↦ ¬isOpenIn(out, y)), (out, y) ↦ mentioned(y, all, out))
+    seqs.reduce(x.evidence, inner, (out, y) ↦ mentioned(y, true, out))
 }

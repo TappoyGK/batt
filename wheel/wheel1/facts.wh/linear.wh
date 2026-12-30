@@ -34,19 +34,18 @@ fn areWhole(xs: Seq[Part]): Bool
 
 fn addedFrom(xs: Seq[Part], m: ℚ, ys: Seq[Part], n: ℚ, out: Seq[Part]): Seq[Part]
 {
-    fold (out: Seq[Part] ≔ out) (i ∈ indices(xs)) {
-        let times: ℚ ≔ xs[i].times × m + timesOf(ys, xs[i].value) × n
-        if times = 0.0 then out else out ++ [xs[i] with { times ≔ times }]
-    }
+    seqs.reduce(xs, out, (out, x) ↦
+        let times: ℚ ≔ x.times × m + timesOf(ys, x.value) × n
+        if times = 0.0 then out else out ++ [x with { times ≔ times }]
+    )
 }
 
 fn restFrom(ys: Seq[Part], n: ℚ, xs: Seq[Part], out: Seq[Part]): Seq[Part]
 {
-    fold (out: Seq[Part] ≔ out) (i ∈ indices(ys)) {
-        let x: Part ≔ ys[i]
+    seqs.reduce(ys, out, (out, x) ↦
         if n = 0.0 ∨ hasPart(xs, x.value) then out
         else out ++ [x with { times ≔ x.times × n }]
-    }
+    )
 }
 
 impl fn isFormed(f: Facts, v: ℕ): Bool {
@@ -63,10 +62,7 @@ fn settled(f: Facts, x: Linear): Linear
 ≔ settledFrom(f, x.parts, x with { parts ≔ [] })
 
 fn settledFrom(f: Facts, xs: Seq[Part], out: Linear): Linear
-≔ fold (out: Linear ≔ out) (i ∈ indices(xs)) {
-    let x: Part ≔ xs[i]
-    combined(out, 1.0, known(f, x), x.times)
-}
+≔ seqs.reduce(xs, out, (out, x) ↦ combined(out, 1.0, known(f, x), x.times))
 
 // 一つの変数。前に有理数とした値は、整数と分かっていなければ有理数のままにする。
 fn known(f: Facts, x: Part): Linear
@@ -238,22 +234,18 @@ fn spanOf(f: Facts, x: Linear): span.Span
 // いくつかの値の和についての条件。行との差か和が定数なら、x の下限か上限が分かる。
 fn alikeSpan(f: Facts, x: Linear, out: span.Span): span.Span
 {
-    fold (out: span.Span ≔ out) (i ∈ indices(f.rows)) {
-        let y: Linear ≔ f.rows[i]
+    seqs.reduce(f.rows, out, (out, y) ↦
         let row: Linear ≔ settled(f, y)
         let rest: Linear ≔ less(row, x)
         let more: Linear ≔ combined(row, 1.0, x, 1.0)
         if 0 ∉ indices(rest.parts) then span.both(out, bounded(1.0, rest.plus))
         else if 0 ∉ indices(more.parts) then span.both(out, bounded(−1.0, more.plus))
         else out
-    }
+    )
 }
 
 fn spanFrom(f: Facts, xs: Seq[Part], out: span.Span): span.Span
-≔ fold (out: span.Span ≔ out) (i ∈ indices(xs)) {
-    let x: Part ≔ xs[i]
-    if x.times ∈ ratio.Exact then span.sum(out, span.scaled(valueSpan(f, x.value), ratio.floor(x.times))) else span.all()
-}
+≔ seqs.reduce(xs, out, (out, x) ↦ if x.times ∈ ratio.Exact then span.sum(out, span.scaled(valueSpan(f, x.value), ratio.floor(x.times))) else span.all())
 
 fn valueSpan(f: Facts, v: ℕ): span.Span
 {
@@ -264,13 +256,13 @@ fn valueSpan(f: Facts, v: ℕ): span.Span
 
 fn rowSpan(f: Facts, v: ℕ, out: span.Span): span.Span
 {
-    fold (out: span.Span ≔ out) (i ∈ indices(f.rows)) {
-        let x: Linear ≔ settled(f, f.rows[i])
+    seqs.reduce(f.rows, out, (out, y) ↦
+        let x: Linear ≔ settled(f, y)
         if 0 ∉ indices(x.parts) ∨ 1 ∈ indices(x.parts) then out
         else if x.parts[0].value ≠ v then out
         // v × times + plus ≥ 0
         else span.both(out, bounded(x.parts[0].times, x.plus))
-    }
+    )
 }
 
 // 係数が 1 か −1 のものだけを使う。ほかも同じ形に直されていることが多い。
@@ -325,9 +317,7 @@ fn isNever(x: Linear): Bool
 
 fn commonFrom(xs: Seq[Part], out: ℚ): ℚ
 {
-    fold (out: ℚ ≔ out) (i ∈ indices(xs)) {
-        ratio.common(out, ratio.size(xs[i].times))
-    }
+    seqs.reduce(xs, out, (out, x) ↦ ratio.common(out, ratio.size(x.times)))
 }
 
 // 同じ条件を、係数を小さくして表す。整数だけの条件は、整数の間の隙間も詰める。
@@ -347,18 +337,17 @@ fn tightened(x: Linear): Linear
 
 fn addValues(xs: Seq[Part], out: Seq[ℕ]): Seq[ℕ]
 {
-    fold (out: Seq[ℕ] ≔ out) (i ∈ indices(xs)) {
-        let x: Part ≔ xs[i]
+    seqs.reduce(xs, out, (out, x) ↦
         if hasValue(out, x.value) then out
         else out ++ [x.value]
-    }
+    )
 }
 
 fn hasValue(xs: Seq[ℕ], v: ℕ): Bool
 ≔ seqs.any(xs, x ↦ x = v)
 
 fn valuesIn(rows: Seq[Linear], out: Seq[ℕ]): Seq[ℕ]
-≔ fold (out: Seq[ℕ] ≔ out) (k ∈ indices(rows)) { addValues(rows[k].parts, out) }
+≔ seqs.reduce(rows, out, (out, x) ↦ addValues(x.parts, out))
 
 fn hasContradiction(rows: Seq[Linear]): Bool
 ≔ seqs.any(rows, x ↦ 0 ∉ indices(x.parts) ∧ isNever(x))
@@ -371,12 +360,16 @@ fn countRows(rows: Seq[Linear]): ℕ
 // v を除いたときにできる式の数
 fn growth(rows: Seq[Linear], v: ℕ, low: ℕ, high: ℕ): ℤ
 {
-    let (low: ℕ, high: ℕ) ≔ fold (low: ℕ ≔ low, high: ℕ ≔ high) (i ∈ indices(rows)) {
-        let n: ℚ ≔ timesOf(rows[i].parts, v)
-        if n > 0.0 then (low + 1, high)
-        else if n < 0.0 then (low, high + 1)
-        else (low, high)
+    fn go(i: ℕ, low: ℕ, high: ℕ): (ℕ, ℕ)
+    {
+        if i ∉ indices(rows) then (low, high)
+        else
+            let n: ℚ ≔ timesOf(rows[i].parts, v)
+            if n > 0.0 then go(i + 1, low + 1, high)
+            else if n < 0.0 then go(i + 1, low, high + 1)
+            else go(i + 1, low, high)
     }
+    let (low: ℕ, high: ℕ) ≔ go(0, low, high)
     low × high
 }
 
@@ -387,20 +380,17 @@ record Best {
 
 fn bestOf(rows: Seq[Linear], values: Seq[ℕ], best: Best): Best
 {
-    fold (best: Best ≔ best) (i ∈ indices(values)) {
-        let n: ℤ ≔ growth(rows, values[i], 0, 0)
-        if best.growth < 0 ∨ n < best.growth then Best { value ≔ values[i], growth ≔ n } else best
-    }
+    seqs.reduce(values, best, (best, x) ↦
+        let n: ℤ ≔ growth(rows, x, 0, 0)
+        if best.growth < 0 ∨ n < best.growth then Best { value ≔ x, growth ≔ n } else best
+    )
 }
 
 // 整数とは限らない変数
 fn looseIn(rows: Seq[Linear]): Seq[ℕ]
 {
     let start: Seq[ℕ] ≔ []
-    fold (out: Seq[ℕ] ≔ start) (i ∈ indices(rows)) {
-        let x: Linear ≔ rows[i]
-        if areWhole(x.parts) then out else addValues(seqs.keep(x.parts, y ↦ ¬y.whole), out)
-    }
+    seqs.reduce(rows, start, (out, x) ↦ if areWhole(x.parts) then out else addValues(seqs.keep(x.parts, y ↦ ¬y.whole), out))
 }
 
 // すべてを満たす数がないこと。変数を一つずつ除き、下からの式と上からの式を組み合わせる。
@@ -421,21 +411,21 @@ fn without(rows: Seq[Linear], v: ℕ): Seq[Linear]
 
 fn crossed(rows: Seq[Linear], v: ℕ, out: Seq[Linear]): Seq[Linear]
 {
-    fold (out: Seq[Linear] ≔ out) (i ∈ indices(rows)) {
-        let m: ℚ ≔ timesOf(rows[i].parts, v)
-        if m > 0.0 then crossedWith(rows, rows[i], m, v, out) else out
-    }
+    seqs.reduce(rows, out, (out, x) ↦
+        let m: ℚ ≔ timesOf(x.parts, v)
+        if m > 0.0 then crossedWith(rows, x, m, v, out) else out
+    )
 }
 
 fn crossedWith(rows: Seq[Linear], low: Linear, m: ℚ, v: ℕ, out: Seq[Linear]): Seq[Linear]
 {
-    fold (out: Seq[Linear] ≔ out) (i ∈ indices(rows)) {
-        let n: ℚ ≔ timesOf(rows[i].parts, v)
+    seqs.reduce(rows, out, (out, y) ↦
+        let n: ℚ ≔ timesOf(y.parts, v)
         if n ≥ 0.0 then out
         else
-            let x: Linear ≔ tightened(combined(low, −n, rows[i], m))
+            let x: Linear ≔ tightened(combined(low, −n, y, m))
             if hasRow(out, x) then out else out ++ [x]
-    }
+    )
 }
 
 fn hasRow(rows: Seq[Linear], x: Linear): Bool

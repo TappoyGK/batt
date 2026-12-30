@@ -46,7 +46,7 @@ record State {
     holding ≔ held ∨ 0 ∈ indices(waits)
 }
 
-type Step ≔ One(typed.Expr, State) | Many(Seq[typed.Expr], State) | Next(State) | Within(Context, typed.Expr, Locals) | Lifted(pairing.Routine) | Bound(typed.Expr, Locals, State)
+type Step ≔ One(typed.Expr, State) | Many(Seq[typed.Expr], State) | Next(State) | Within(Context, typed.Expr, Locals) | Lifted(pairing.Routine) | Gathered(Seq[pairing.Routine]) | Bound(typed.Expr, Locals, State)
     | Received(typed.Expr, typed.Pattern, Locals, State) | Taken(typed.Pattern, Locals) | Inside(Seq[typed.Pattern], Locals) | Shape(names.Term) | Chosen(pairing.Declared, State)
     | Annotated(Seq[names.Term], Seq[names.Term], Seq[typed.Promise]) | Written(names.Term, Seq[typed.Promise]) | Promises(Locals, Seq[typed.Promise]) | Limits(Seq[names.Term]) | Clauses(Seq[typed.Clause]) | Routines(Seq[Routine]) | Conditions(Seq[typed.Promise])
     | Finished(typed.Expr) | Converted(Seq[typed.Pattern], Seq[typed.Pattern], Seq[typed.Expr], State) | Computed(pairing.Linked, Seq[Derived]) | Rest(pairing.Linked, Seq[Computing], Seq[Derived], Seq[names.Problem]) | Entities(Seq[ℕ], Seq[names.Term]) | Headed(Seq[names.Term], State) | Needed(Seq[Access]) | Wrong(names.Problem)
@@ -302,11 +302,14 @@ fn traces(xs: Seq[typed.Clause], wanted: Bool): Seq[typed.Clause]
 
 fn conditionsFrom(c: Context, xs: Seq[tree.Tree], l: Locals, out: Seq[typed.Promise]): Step
 {
-    let out: Seq[typed.Promise] ≔ fold (out: Seq[typed.Promise] ≔ out) (i ∈ indices(xs)) {
-        let Conditions(more) ≔ conditionsIn(c, xs[i], l, out)?
-        more
+    fn go(i: ℕ, out: Seq[typed.Promise]): Step
+    {
+        if i ∉ indices(xs) then Conditions(out)
+        else
+            let Conditions(more) ≔ conditionsIn(c, xs[i], l, out)?
+            go(i + 1, more)
     }
-    Conditions(out)
+    go(0, out)
 }
 
 fn truth(c: Context, x: tree.Tree, l: Locals): Step

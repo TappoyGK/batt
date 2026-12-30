@@ -215,9 +215,7 @@ impl fn ofDigits(digits: Text): ℕ {
 
 fn digitsFrom(s: Text, out: ℕ): ℕ
 {
-    fold (out: ℕ ≔ out) (i ∈ indices(s)) {
-        if isDigit(s[i]) then 10 × out + digit(s[i]) else out
-    }
+    seqs.reduce(s, out, (out, x) ↦ if isDigit(x) then 10 × out + digit(x) else out)
 }
 
 fn digit(c: Char): ℕ

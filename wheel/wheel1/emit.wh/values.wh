@@ -90,16 +90,16 @@ fn runType(c: Context, ty: names.Term): Text
 }
 
 fn runHolders(xs: Seq[names.Term], out: Text): Text
-≔ fold (out: Text ≔ out) (n ∈ indices(xs)) { out ++ ", " ++ border.typeName(xs[n]) ++ " *" }
+≔ out ++ seqs.flat(xs, x ↦ ", " ++ border.typeName(x) ++ " *")
 
 fn runTypes(c: Context, xs: Seq[names.Term], out: Text): Text
-≔ fold (out: Text ≔ out) (j ∈ indices(xs)) { out ++ ", " ++ typeOf(c, xs[j]) }
+≔ out ++ seqs.flat(xs, x ↦ ", " ++ typeOf(c, x))
 
 // 値にした関数ごとに、渡しておく値を取り出して元の関数を呼ぶ関数 wh_apply と、関数の値を作る wh_bind を置く。
 fn closuresFrom(c: Context, all: Seq[code.Function], out: Text): Text
 {
-    fold (out: Text ≔ out) (i ∈ indices(c.plan.closures)) {
-        match c.plan.closures[i] {
+    seqs.reduceAt(c.plan.closures, out, (out, i, x) ↦
+        match x {
             code.Closure(ty, target, types, _) ↦
                 let label: Text ≔ targetOf(c.targets, target, types)
                 let params: Seq[code.Slot] ≔ if let f: code.Function ≔ functionOf(all, target, types) then f.params else []
@@ -109,7 +109,7 @@ fn closuresFrom(c: Context, all: Seq[code.Function], out: Text): Text
                 closure(c, spelling.decimal(i), other, ty, params, out)
             _ ↦ out
         }
-    }
+    )
 }
 
 // 宣言の位置と型引数から、関数を探す。
@@ -143,23 +143,17 @@ fn trimmed(s: Text): Text
 
 fn holding(xs: Seq[names.Term], out: Text): Text
 {
-    fold (out: Text ≔ out) (i ∈ indices(xs)) {
-        out ++ ", " ++ border.typeName(xs[i]) ++ " *h" ++ spelling.decimal(i)
-    }
+    seqs.reduceAt(xs, out, (out, i, x) ↦ out ++ ", " ++ border.typeName(x) ++ " *h" ++ spelling.decimal(i))
 }
 
 fn slotted(c: Context, xs: Seq[names.Term], name: Text, out: Text): Text
 {
-    fold (out: Text ≔ out) (i ∈ indices(xs)) {
-        out ++ ", " ++ typeOf(c, xs[i]) ++ " " ++ name ++ spelling.decimal(i)
-    }
+    seqs.reduceAt(xs, out, (out, i, x) ↦ out ++ ", " ++ typeOf(c, x) ++ " " ++ name ++ spelling.decimal(i))
 }
 
 fn listed(name: Text, xs: Seq[names.Term], out: Text): Text
 {
-    fold (out: Text ≔ out) (i ∈ indices(xs)) {
-        out ++ (if out = "" then "" else ", ") ++ name ++ spelling.decimal(i)
-    }
+    seqs.reduceAt(xs, out, (out, i, x) ↦ out ++ (if out = "" then "" else ", ") ++ name ++ spelling.decimal(i))
 }
 
 // 定義域への所属は、キーの集合を作らずに調べる。
@@ -271,7 +265,7 @@ fn integer(negative: Bool, digits: Text): Text
 }
 
 fn valuesFrom(c: Context, xs: Seq[code.Value], out: Text): Text
-≔ fold (out: Text ≔ out) (j ∈ indices(xs)) { out ++ (if out = "" then "" else ", ") ++ value(c, xs[j]) }
+≔ seqs.reduce(xs, out, (out, x) ↦ out ++ (if out = "" then "" else ", ") ++ value(c, x))
 
 // 実体は、値の引数の前に渡す。
 // 関数の値を、取引の中で呼ぶか
@@ -279,7 +273,7 @@ fn joining(types: Seq[names.Term]): Text
 ≔ if seqs.any(types, t ↦ t = walk.joined()) then "true" else "false"
 
 fn entitiesFrom(xs: Seq[ℕ], out: Text): Text
-≔ fold (out: Text ≔ out) (k ∈ indices(xs)) { out ++ (if out = "" then "" else ", ") ++ held(xs[k]) }
+≔ seqs.reduce(xs, out, (out, x) ↦ out ++ (if out = "" then "" else ", ") ++ held(x))
 
 fn countFrom(xs: Seq[code.Value]): ℕ
 {
@@ -300,7 +294,7 @@ fn pushed(c: Context, w: Text, ty: names.Term, a: code.Value, b: code.Value): Te
     match b {
         code.Items(_, xs) ↦
             if w = "++" ∧ 0 ∈ indices(xs) ∧ 4 ∉ indices(xs) then
-                fold (out: Text ≔ value(c, a)) (i ∈ indices(xs)) { "wh_push_" ++ keyOf(c, ty) ++ "(" ++ out ++ ", " ++ value(c, xs[i]) ++ ")" }
+                seqs.reduce(xs, value(c, a), (out, x) ↦ "wh_push_" ++ keyOf(c, ty) ++ "(" ++ out ++ ", " ++ value(c, x) ++ ")")
             else none
         _ ↦ none
     }

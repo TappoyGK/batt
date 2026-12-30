@@ -1,3 +1,4 @@
+use seqs
 use source
 
 // 一つの字句の種類とその直後の添字。または誤りの理由とその添字。
@@ -15,7 +16,8 @@ fn scan(src: Text, i: ℕ, at: source.Pos, filled: Bool, out: Seq[Token]): Lexed
 {
     fn lineEnd(i: ℕ): ℕ
     {
-        if i ∉ indices(src) ∨ has(src, i, "\n") ∨ has(src, i, "\r") then i else lineEnd(i + 1)
+        if i ∉ indices(src) ∨ has(src, i, "\n") ∨ has(src, i, "\r") then i
+        else lineEnd(i + 1)
     }
     if i ∉ indices(src) then
         let end: Token ≔ Token { kind ≔ End, spelling ≔ "", start ≔ at, end ≔ at.byte }
@@ -57,7 +59,7 @@ fn newline(at: source.Pos, last: source.Pos): Token
 
 // s の添字 i から最後まで読んだ位置。
 fn move(s: Text, at: source.Pos): source.Pos
-≔ fold (at: source.Pos ≔ at) (k ∈ indices(s)) { source.advance(at, s[k]) }
+≔ seqs.reduce(s, at, (at, x) ↦ source.advance(at, x))
 
 // 添字 i から j の直前までを out に続ける。
 fn slice(src: Text, i: ℕ, j: ℕ, out: Text): Text
@@ -163,7 +165,7 @@ fn wordKind(kind: Kind, s: Text): Kind
 {
     if kind = Name ∧ s ∈ {
         "as", "effect", "entity", "entry", "fn", "impl", "on", "record", "type", "use",
-        "else", "fail", "false", "fold", "fresh", "if", "let", "match", "none", "or", "ret", "then", "true",
+        "else", "fail", "false", "fresh", "if", "let", "match", "none", "or", "ret", "then", "true",
         "tx", "with", "after", "before", "by", "created", "defined", "failed", "may", "post", "pre", "proof",
         "result", "trace", "assert"
     } then Keyword else kind

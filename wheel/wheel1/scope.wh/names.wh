@@ -37,9 +37,7 @@ fn find(all: Seq[Binding], name: Text): names.Term or none
 // 最後に見つけたものが一番内側の束縛
 fn findFrom(all: Seq[Binding], name: Text, last: Seq[names.Term]): names.Term or none
 {
-    let last: Seq[names.Term] ≔ fold (last: Seq[names.Term] ≔ last) (i ∈ indices(all)) {
-        if all[i].name = name then [all[i].value] else last
-    }
+    let last: Seq[names.Term] ≔ seqs.reduce(all, last, (last, x) ↦ if x.name = name then [x.value] else last)
     if 0 ∈ indices(last) then last[0]
     else none
 }
@@ -64,11 +62,13 @@ impl fn bind(e: Env, name: Text, value: names.Term, ty: Seq[names.Term]): Env {
 // 一つの束縛に同じ名前を二度書けない。
 fn declare(s: Scope, xs: Seq[Text], seen: Seq[Text], e: Env): Found
 {
-    let (_: Seq[Text], e: Env) ≔ fold (seen: Seq[Text] ≔ seen, e: Env ≔ e) (i ∈ indices(xs)) {
-        if has(seen, xs[i]) then ret vague(s, names.Duplicate, xs[i])
-        else (seen ++ [xs[i]], bind(e, xs[i], names.Local(e.next), []))
+    fn go(i: ℕ, seen: Seq[Text], e: Env): Found
+    {
+        if i ∉ indices(xs) then Opened(e)
+        else if has(seen, xs[i]) then vague(s, names.Duplicate, xs[i])
+        else go(i + 1, seen ++ [xs[i]], bind(e, xs[i], names.Local(e.next), []))
     }
-    Opened(e)
+    go(0, seen, e)
 }
 
 fn spellings(xs: Seq[tree.Tree]): Seq[Text]
@@ -184,11 +184,14 @@ fn annotation(s: Scope, x: tree.Tree, e: Env): Found
 
 fn many(s: Scope, xs: Seq[tree.Tree], e: Env, space: names.Space, out: Seq[names.Term]): Found
 {
-    let out: Seq[names.Term] ≔ fold (out: Seq[names.Term] ≔ out) (i ∈ indices(xs)) {
-        let One(x) ≔ term(s, xs[i], e, space)?
-        out ++ [x]
+    fn go(i: ℕ, out: Seq[names.Term]): Found
+    {
+        if i ∉ indices(xs) then Many(out)
+        else
+            let One(x) ≔ term(s, xs[i], e, space)?
+            go(i + 1, out ++ [x])
     }
-    Many(out)
+    go(0, out)
 }
 
 fn node(s: Scope, tag: Text, xs: Seq[tree.Tree], e: Env, space: names.Space): Found

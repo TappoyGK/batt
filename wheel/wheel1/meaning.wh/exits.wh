@@ -125,24 +125,26 @@ fn restOf(c: Context, x: typed.Expr, other: Other, whole: Bool, reach: Reach, p:
 // 枝の本体。束縛の後の末尾式の結果を渡す。
 fn branchOf(c: Context, xs: Seq[typed.Expr], whole: Bool, reach: Reach, p: Path): Step
 {
-    let (c: Context, _: Path) ≔ fold (c: Context ≔ c, p: Path ≔ p) (i ∈ indices(xs)) {
-        match xs[i].kind {
+    fn go(i: ℕ, c: Context, p: Path): Step
+    {
+        if i ∉ indices(xs) then unsupported(c, "this body", c.routine.about.at.at)
+        else match xs[i].kind {
             typed.LetOf(pattern, passes) ↦
-                if passes ∧ reach = Pure then ret leaves(c, "?", xs[i].at)
+                if passes ∧ reach = Pure then leaves(c, "?", xs[i].at)
                 else
                     let Opened(more, q) ≔ binding(calm(c), xs[i], pattern, passes, reach, p)?
-                    (withLocals(c, more), q)
+                    go(i + 1, withLocals(c, more), q)
             typed.Declares(ys) ↦
                 let Entered(d, q) ≔ declaring(c, ys, p)?
-                (d, q)
+                go(i + 1, d, q)
             typed.ExitOf(way) ↦
-                if way ≠ tree.Tail then if reach = Pure then ret leaves(c, wordOf(way), xs[i].at) else ret leaving(c, xs[i], way, p)
-                else if 0 ∈ indices(xs[i].parts) then ret resultOf(c, xs[i].parts[0], whole, reach, p)
-                else ret settledExit(c, xs[i].ty, [], p)
-            _ ↦ ret unsupported(c, "this body", xs[i].at)
+                if way ≠ tree.Tail then if reach = Pure then leaves(c, wordOf(way), xs[i].at) else leaving(c, xs[i], way, p)
+                else if 0 ∈ indices(xs[i].parts) then resultOf(c, xs[i].parts[0], whole, reach, p)
+                else settledExit(c, xs[i].ty, [], p)
+            _ ↦ unsupported(c, "this body", xs[i].at)
         }
     }
-    unsupported(c, "this body", c.routine.about.at.at)
+    go(0, c, p)
 }
 
 // 値を選ぶ if
@@ -358,12 +360,15 @@ fn typesKnown(p: Path, v: ℕ): Seq[names.Term]
 
 fn eitherAll(c: Context, types: Seq[names.Term], xs: Seq[ℕ], first: Path, ys: Seq[ℕ], second: Path, out: Fresh): Fresh
 {
-    fold (out: Fresh ≔ out) (i ∈ indices(types)) {
-        if i ∉ indices(xs) ∨ i ∉ indices(ys) then ret out
+    fn go(i: ℕ, out: Fresh): Fresh
+    {
+        if i ∉ indices(types) then out
+        else if i ∉ indices(xs) ∨ i ∉ indices(ys) then out
         else
             let v: facts.Valued ≔ either(c, types[i], xs[i], first, ys[i], second, out.known)
-            Fresh { values ≔ out.values ++ [v.value], known ≔ v.facts }
+            go(i + 1, Fresh { values ≔ out.values ++ [v.value], known ≔ v.facts })
     }
+    go(0, out)
 }
 
 fn sharedTypes(c: Context, f: facts.Facts, v: ℕ, a: ℕ, first: Path, b: ℕ, second: Path): facts.Facts
@@ -376,13 +381,13 @@ fn sharedTypes(c: Context, f: facts.Facts, v: ℕ, a: ℕ, first: Path, b: ℕ, 
 // xs のうち、もう一方の道の値 other も属する型
 fn withTypes(c: Context, f: facts.Facts, v: ℕ, xs: Seq[names.Term], other: ℕ, p: Path): facts.Facts
 {
-    fold (f: facts.Facts ≔ f) (i ∈ indices(xs)) {
-        let shared: Bool ≔ p.known.impossible ∨ isAmong(typesKnown(p, other), xs[i]) ∨ (match proveMember(c, other, xs[i], p) {
+    seqs.reduce(xs, f, (f, x) ↦
+        let shared: Bool ≔ p.known.impossible ∨ isAmong(typesKnown(p, other), x) ∨ (match proveMember(c, other, x, p) {
             Proven(yes, _) ↦ yes
             _ ↦ false
         })
-        if shared then facts.asMember(f, v, xs[i]) else f
-    }
+        if shared then facts.asMember(f, v, x) else f
+    )
 }
 
 // 二つの枝の出口の一方
@@ -447,11 +452,14 @@ fn countPatterns(xs: Seq[typed.Pattern]): ℕ
 
 fn conversions(c: Context, y: Got, patterns: Seq[typed.Pattern], x: typed.Expr, p: Path, out: Seq[code.Block]): Step
 {
-    let (p: Path, out: Seq[code.Block]) ≔ fold (p: Path ≔ p, out: Seq[code.Block] ≔ out) (i ∈ indices(patterns)) {
-        let Done(b, q) ≔ conversion(c, y, patterns[i], part(x, i + 1), x.at, passedBy(y, patterns, i, withSteps(p, [])))?
-        (resumed(p, q), out ++ [b])
+    fn go(i: ℕ, p: Path, out: Seq[code.Block]): Step
+    {
+        if i ∉ indices(patterns) then Blocks(out, p)
+        else
+            let Done(b, q) ≔ conversion(c, y, patterns[i], part(x, i + 1), x.at, passedBy(y, patterns, i, withSteps(p, [])))?
+            go(i + 1, resumed(p, q), out ++ [b])
     }
-    Blocks(out, p)
+    go(0, p, out)
 }
 
 // 枝一つ。右辺は、必ず結果の決まる純粋な式に限る。

@@ -17,20 +17,15 @@ fn head(c: Context, f: code.Function, i: ℕ, own: Text): Text
 }
 
 fn paramsFrom(c: Context, xs: Seq[code.Slot], out: Text): Text
-≔ fold (out: Text ≔ out) (k ∈ indices(xs)) { out ++ (if out = "" then "" else ", ") ++ declared(c, xs[k]) }
+≔ seqs.reduce(xs, out, (out, x) ↦ out ++ (if out = "" then "" else ", ") ++ declared(c, x))
 
 fn holdersFrom(xs: Seq[names.Term], out: Text): Text
 {
-    fold (out: Text ≔ out) (i ∈ indices(xs)) {
-        out ++ (if i = 0 then "" else ", ") ++ "[[maybe_unused]] " ++ border.typeName(xs[i]) ++ " *" ++ held(i)
-    }
+    out ++ spelling.joined(["[[maybe_unused]] " ++ border.typeName(xs[i]) ++ " *" ++ held(i) | i ∈ indices(xs)], ", ")
 }
 
 fn resourceTypes(xs: Seq[names.Term], out: Text): Text
-≔ fold (out: Text ≔ out) (i ∈ indices(xs)) {
-    let x: names.Term ≔ xs[i]
-    line(out, 0, "typedef struct " ++ border.typeName(x) ++ " " ++ border.typeName(x) ++ ";")
-}
+≔ seqs.reduce(xs, out, (out, x) ↦ line(out, 0, "typedef struct " ++ border.typeName(x) ++ " " ++ border.typeName(x) ++ ";"))
 
 fn labelOf(f: code.Function): Text
 {
@@ -39,10 +34,10 @@ fn labelOf(f: code.Function): Text
 
 fn headsFrom(c: Context, xs: Seq[code.Function], out: Text): Text
 {
-    fold (out: Text ≔ out) (i ∈ indices(xs)) {
-        let first: Text ≔ line(out, 0, head(c, xs[i], i, "") ++ "; // " ++ labelOf(xs[i]) ++ (if xs[i].opens then ", a transaction" else ""))
-        if 0 ∈ indices(xs[i].owned) then line(first, 0, head(c, xs[i], i, "own") ++ "; // the same, with arguments to write into") else first
-    }
+    seqs.reduceAt(xs, out, (out, i, x) ↦
+        let first: Text ≔ line(out, 0, head(c, x, i, "") ++ "; // " ++ labelOf(x) ++ (if x.opens then ", a transaction" else ""))
+        if 0 ∈ indices(x.owned) then line(first, 0, head(c, x, i, "own") ++ "; // the same, with arguments to write into") else first
+    )
 }
 
 // 作った関数の中だけで使う関数の値。渡しておく値も、その関数の変数に置く。
@@ -69,8 +64,7 @@ fn madeInBlock(b: code.Block): Seq[ℕ]
 
 fn madeIn(xs: Seq[code.Step]): Seq[ℕ]
 {
-    let start: Seq[ℕ] ≔ []
-    fold (out: Seq[ℕ] ≔ start) (i ∈ indices(xs)) { out ++ madeBy(xs[i]) }
+    seqs.flat(xs, x ↦ madeBy(x))
 }
 
 fn madeBy(x: code.Step): Seq[ℕ]
@@ -80,8 +74,7 @@ fn madeBy(x: code.Step): Seq[ℕ]
         code.Pick(_, _, yes, no) ↦ madeIn(yes.steps) ++ madeIn(no.steps)
         code.Leave(_, b) ↦ madeInBlock(b)
         code.Take(_, _, absent) ↦
-            let start: Seq[ℕ] ≔ []
-            fold (out: Seq[ℕ] ≔ start) (i ∈ indices(absent)) { out ++ madeInBlock(absent[i]) }
+            seqs.flat(absent, x ↦ madeInBlock(x))
         code.Loop(_, _, _, _, _, inner, _) ↦ madeIn(inner)
         code.Fold(_, _, _, _, _, _, b) ↦ madeInBlock(b)
         _ ↦ []
@@ -132,23 +125,20 @@ fn holdsFunction(l: layout.Layout, types: Seq[names.Term], i: ℕ): Bool
         layout.Elements(t) ↦ holdsFunction(l, joined(types, [t]), i + 1)
         layout.Pairs(a, b) ↦ holdsFunction(l, joined(types, [a, b]), i + 1)
         layout.Members(xs) ↦ holdsFunction(l, joined(types, [xs[k].ty | k ∈ indices(xs)]), i + 1)
-        layout.Variants(xs) ↦ holdsFunction(l, fold (out: Seq[names.Term] ≔ types) (j ∈ indices(xs)) { joined(out, xs[j].parts) }, i + 1)
+        layout.Variants(xs) ↦ holdsFunction(l, seqs.reduce(xs, types, (out, x) ↦ joined(out, x.parts)), i + 1)
     }
 }
 
 fn joined(xs: Seq[names.Term], more: Seq[names.Term]): Seq[names.Term]
-≔ fold (out: Seq[names.Term] ≔ xs) (k ∈ indices(more)) {
-    let x: names.Term ≔ more[k]
-    if seqs.any(out, y ↦ y = x) then out else out ++ [x]
-}
+≔ seqs.reduce(more, xs, (out, x) ↦ if seqs.any(out, y ↦ y = x) then out else out ++ [x])
 
 fn functionsFrom(c: Context, xs: Seq[code.Function], out: Text): Text
 {
-    fold (out: Text ≔ out) (i ∈ indices(xs)) {
-        let inner: Context ≔ c with { params ≔ xs[i].params, label ≔ "", outside ≔ false, quick ≔ false, flat ≔ false, tested ≔ [], places ≔ [] }
-        let first: Text ≔ bodyOf(inner with { near ≔ nearIn(c.plan, xs[i].body) }, xs[i], xs[i].body, i, "", out)
-        if 0 ∈ indices(xs[i].owned) then bodyOf(inner with { near ≔ nearIn(c.plan, xs[i].owned[0].body) }, xs[i], xs[i].owned[0].body, i, "own", first) else first
-    }
+    seqs.reduceAt(xs, out, (out, i, x) ↦
+        let inner: Context ≔ c with { params ≔ x.params, label ≔ "", outside ≔ false, quick ≔ false, flat ≔ false, tested ≔ [], places ≔ [] }
+        let first: Text ≔ bodyOf(inner with { near ≔ nearIn(c.plan, x.body) }, x, x.body, i, "", out)
+        if 0 ∈ indices(x.owned) then bodyOf(inner with { near ≔ nearIn(c.plan, x.owned[0].body) }, x, x.owned[0].body, i, "own", first) else first
+    )
 }
 
 fn labelled(c: Context, label: Text): Context
@@ -249,7 +239,7 @@ fn transactionOf(c: Context, f: code.Function, i: ℕ, own: Text, out: Text): Te
 }
 
 fn argumentsOf(xs: Seq[code.Slot], out: Text): Text
-≔ fold (out: Text ≔ out) (i ∈ indices(xs)) { out ++ ", " ++ variable(xs[i].id) }
+≔ out ++ seqs.flat(xs, x ↦ ", " ++ variable(x.id))
 
 // 型の宣言。構造体の中の構造体は先に宣言する。
 
@@ -265,12 +255,12 @@ fn declareTypes(c: Context, out: Text): Text
 
 fn shortFrom(xs: Seq[layout.Kind], out: Text): Text
 {
-    fold (out: Text ≔ out) (i ∈ indices(xs)) {
-        if ¬xs[i].own then out
+    seqs.reduce(xs, out, (out, x) ↦
+        if ¬x.own then out
         else
-            let first: Text ≔ line(out, 0, "typedef struct wh_t" ++ xs[i].key ++ " wh_t" ++ xs[i].key ++ ";")
-            if isPairs(xs[i].form) then line(first, 0, "typedef struct wh_p" ++ xs[i].key ++ " wh_p" ++ xs[i].key ++ ";") else first
-    }
+            let first: Text ≔ line(out, 0, "typedef struct wh_t" ++ x.key ++ " wh_t" ++ x.key ++ ";")
+            if isPairs(x.form) then line(first, 0, "typedef struct wh_p" ++ x.key ++ " wh_p" ++ x.key ++ ";") else first
+    )
 }
 
 fn isPairs(form: layout.Form): Bool
@@ -288,8 +278,7 @@ fn listHead(key: Text, item: Text, out: Text): Text
 
 fn pointersFrom(c: Context, xs: Seq[layout.Kind], out: Text): Text
 {
-    fold (out: Text ≔ out) (i ∈ indices(xs)) {
-        let x: layout.Kind ≔ xs[i]
+    seqs.reduce(xs, out, (out, x) ↦
         if ¬x.own then out
         else match x.form {
             layout.Items(item) ↦
@@ -300,7 +289,7 @@ fn pointersFrom(c: Context, xs: Seq[layout.Kind], out: Text): Text
             layout.Function ↦ line(out, 0, "struct wh_t" ++ x.key ++ " { void (*run)(void); const void *env; };")
             _ ↦ out
         }
-    }
+    )
 }
 
 record Declared {
@@ -309,7 +298,7 @@ record Declared {
 }
 
 fn recordsFrom(c: Context, xs: Seq[layout.Kind], x: Declared): Declared
-≔ fold (x: Declared ≔ x) (i ∈ indices(xs)) { recordOf(c, xs[i], x) }
+≔ seqs.reduce(xs, x, (x, y) ↦ recordOf(c, y, x))
 
 fn recordOf(c: Context, k: layout.Kind, x: Declared): Declared
 {
@@ -327,28 +316,25 @@ fn recordOf(c: Context, k: layout.Kind, x: Declared): Declared
 }
 
 fn innerFrom(c: Context, xs: Seq[layout.Member], x: Declared): Declared
-≔ fold (x: Declared ≔ x) (k ∈ indices(xs)) { recordOf(c, layout.kindOf(c.plan, xs[k].ty), x) }
+≔ seqs.reduce(xs, x, (x, y) ↦ recordOf(c, layout.kindOf(c.plan, y.ty), x))
 
 fn typesOf(xs: Seq[layout.Member]): Seq[names.Term]
 ≔ seqs.map(xs, x ↦ x.ty)
 
 fn slotsFrom(c: Context, xs: Seq[names.Term], out: Text): Text
 {
-    fold (out: Text ≔ out) (i ∈ indices(xs)) {
-        out ++ typeOf(c, xs[i]) ++ " p" ++ spelling.decimal(i) ++ "; "
-    }
+    seqs.reduceAt(xs, out, (out, i, x) ↦ out ++ typeOf(c, x) ++ " p" ++ spelling.decimal(i) ++ "; ")
 }
 
 fn exitsFrom(c: Context, xs: Seq[layout.Kind], out: Text): Text
 {
-    fold (out: Text ≔ out) (i ∈ indices(xs)) {
-        let x: layout.Kind ≔ xs[i]
+    seqs.reduce(xs, out, (out, x) ↦
         if ¬x.own then out
         else
             let key: Text ≔ x.key
             let start: Text ≔ line(out, 0, "typedef struct { bool failed, defined; wh_t" ++ key ++ " value; } wh_exit_" ++ key ++ ";")
             payloadsFrom(c, variantsOf(x), key, pairOf(c, x, start))
-    }
+    )
 }
 
 fn pairOf(c: Context, k: layout.Kind, out: Text): Text
@@ -361,8 +347,8 @@ fn pairOf(c: Context, k: layout.Kind, out: Text): Text
 
 fn payloadsFrom(c: Context, xs: Seq[layout.Variant], key: Text, out: Text): Text
 {
-    fold (out: Text ≔ out) (i ∈ indices(xs)) {
-        if 0 ∉ indices(xs[i].parts) then out
-        else line(out, 0, "typedef struct { " ++ slotsFrom(c, xs[i].parts, "") ++ "} wh_t" ++ key ++ "_" ++ spelling.decimal(i) ++ ";")
-    }
+    seqs.reduceAt(xs, out, (out, i, x) ↦
+        if 0 ∉ indices(x.parts) then out
+        else line(out, 0, "typedef struct { " ++ slotsFrom(c, x.parts, "") ++ "} wh_t" ++ key ++ "_" ++ spelling.decimal(i) ++ ";")
+    )
 }

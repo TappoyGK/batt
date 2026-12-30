@@ -254,10 +254,7 @@ impl fn topOf(xs: Seq[code.Step]): ℕ {
 }
 
 fn topFrom(xs: Seq[code.Step], out: ℕ): ℕ
-≔ fold (out: ℕ ≔ out) (k ∈ indices(xs)) {
-    let x: code.Step ≔ xs[k]
-    higher(out, higher(definedBy(x), topInside(x)))
-}
+≔ seqs.reduce(xs, out, (out, x) ↦ higher(out, higher(definedBy(x), topInside(x))))
 
 fn topInside(x: code.Step): ℕ
 {
@@ -266,7 +263,7 @@ fn topInside(x: code.Step): ℕ
         code.Leave(_, b) ↦ topOfBlock(b)
         code.Take(_, _, absent) ↦ topBlocks(absent, 0)
         code.Loop(_, _, _, _, item, inner, _) ↦ higher(item.id, topOf(inner))
-        code.Fold(_, states, _, _, _, item, b) ↦ fold (out: ℕ ≔ higher(item.id, topOfBlock(b))) (i ∈ indices(states)) { higher(out, states[i].id) }
+        code.Fold(_, states, _, _, _, item, b) ↦ seqs.reduce(states, higher(item.id, topOfBlock(b)), (out, x) ↦ higher(out, x.id))
         code.Tally(_, r) ↦ higher(r.item.id, higher(topOf(r.steps), topOf(r.inner)))
         code.Spread(_, _, _, _, r) ↦ higher(r.item.id, higher(topOf(r.steps), topOf(r.inner)))
         _ ↦ 0
@@ -274,7 +271,7 @@ fn topInside(x: code.Step): ℕ
 }
 
 fn topBlocks(xs: Seq[code.Block], out: ℕ): ℕ
-≔ fold (out: ℕ ≔ out) (i ∈ indices(xs)) { higher(out, topOfBlock(xs[i])) }
+≔ seqs.reduce(xs, out, (out, x) ↦ higher(out, topOfBlock(x)))
 
 impl fn topOfBlock(b: code.Block): ℕ {
     let n: ℕ ≔ topOf(b.steps)
@@ -353,8 +350,7 @@ fn valuesFrom(r: Renaming, xs: Seq[code.Value]): Seq[code.Value]
 
 fn numbersFrom(r: Renaming, xs: Seq[ℕ]): Seq[ℕ]
 {
-    let start: Seq[ℕ] ≔ []
-    fold (out: Seq[ℕ] ≔ start) (i ∈ indices(xs)) { out ++ [moved(r, xs[i])] }
+    [moved(r, xs[i]) | i ∈ indices(xs)]
 }
 
 fn stepsOf(r: Renaming, xs: Seq[code.Step]): Seq[code.Step]

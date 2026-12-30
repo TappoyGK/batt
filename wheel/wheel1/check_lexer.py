@@ -19,8 +19,7 @@ sys.path.insert(0, str(HERE.parent / "design"))
 import check_lexical  # noqa: E402
 from check_lexical import Invalid, SYMBOLS, scan  # noqa: E402
 
-# fold は設計の提案にある予約語で、正式な字句の仕様にはまだない。
-KEYWORDS = check_lexical.KEYWORDS = check_lexical.KEYWORDS | {"fold"}
+KEYWORDS = check_lexical.KEYWORDS
 
 KINDS = {"name": "Name", "keyword": "Keyword", "integer": "Integer", "decimal": "Decimal", "step": "Step",
          "text": "String", "discard": "Discard", "symbol": "Symbol", "select": "Select",

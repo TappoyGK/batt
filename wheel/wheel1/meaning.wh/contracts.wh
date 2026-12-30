@@ -20,35 +20,37 @@ fn notYet(): Exit
 // 呼び出し先の pre を示すか、呼び出す前の検査として残す。
 fn keepPremises(c: Context, contract: Contract, xs: Seq[Got], done: Set[ℕ], at: source.Pos, p: Path): Step
 {
-    let p: Path ≔ fold (p: Path ≔ p) (i ∈ indices(contract.clauses)) {
-        if contract.clauses[i].kind ≠ "pre" then p
+    fn go(i: ℕ, p: Path): Step
+    {
+        if i ∉ indices(contract.clauses) then Next(p)
+        else if contract.clauses[i].kind ≠ "pre" then go(i + 1, p)
         else if i ∈ done then
             // 証明で示した pre。値を計算できるなら、この先でも使う。
             match eval(inside(c, contract.file, xs, [notYet() with { states ≔ contract.states }]), contract.clauses[i].condition, p) {
                 One(y, q) ↦
                     let Next(r) ≔ granted(c, y.formula, withSteps(q, p.steps))?
-                    r
-                _ ↦ p
+                    go(i + 1, r)
+                _ ↦ go(i + 1, p)
             }
         else
             let k: typed.Clause ≔ contract.clauses[i]
             let asked: Step ≔ eval(inside(c, contract.file, xs, [notYet() with { states ≔ contract.states }]), k.condition, p)
             // すべての値についての前提は、実行時に調べられない。示せなければ拒否する。
             let One(y, q) ≔ (if isPledged(k.condition) ∧ isUndecided(asked) then wrong(c, names.Contract, "pre", at) else asked)?
-            if shows(q, y.formula) then withSteps(q, p.steps)
-            else if p.reached ∧ facts.proves(q.known, facts.negation(y.formula)) then ret wrong(c, names.Contract, "pre", at)
-            else if asksEnding([k.condition]) then ret unsupported(c, "a proof that the call in this pre ends", at)
-            else if enumerates(q.steps, p.steps) then ret wrong(c, names.Unproven, "a precondition over subsets", at)
-            else if asksState([k.condition]) then ret unsupported(c, "a proof about the state of an effect", at)
-            else if c.plain then ret unsupported(c, "deciding whether a call keeps the pre of the function", at)
+            if shows(q, y.formula) then go(i + 1, withSteps(q, p.steps))
+            else if p.reached ∧ facts.proves(q.known, facts.negation(y.formula)) then wrong(c, names.Contract, "pre", at)
+            else if asksEnding([k.condition]) then unsupported(c, "a proof that the call in this pre ends", at)
+            else if enumerates(q.steps, p.steps) then wrong(c, names.Unproven, "a precondition over subsets", at)
+            else if asksState([k.condition]) then unsupported(c, "a proof about the state of an effect", at)
+            else if c.plain then unsupported(c, "deciding whether a call keeps the pre of the function", at)
             else
                 let place: names.Place ≔ names.Place { file ≔ contract.file, at ≔ k.at }
                 let r: Path ≔ does(doubting(c, q, y.formula), code.Keep(0, "pre", y.term, place))
                 let note: Kept ≔ Kept { module ≔ c.routine.about.module, name ≔ c.routine.about.name, kind ≔ "pre", at ≔ place }
                 let Next(s) ≔ follow(c, y.formula, assume(if isNoted(r.kept, note) then r else noted(r, note), y.formula))?
-                s
+                go(i + 1, s)
     }
-    Next(p)
+    go(0, p)
 }
 
 // by で渡した証明
@@ -63,20 +65,23 @@ fn covered(c: Context, contract: Contract, xs: Seq[Got], p: Path): Step
     else
         let x: typed.Expr ≔ contract.backing[0].call
         let e: typed.Expr ≔ contract.backing[0].proves
-        let (done: Set[ℕ], p: Path) ≔ fold (done: Set[ℕ] ≔ ∅, p: Path ≔ p) (i ∈ indices(contract.clauses)) {
-            if contract.clauses[i].kind ≠ "pre" then (done, p)
+        fn go(i: ℕ, done: Set[ℕ], p: Path): Step
+        {
+            if i ∉ indices(contract.clauses) then
+                if done = ∅ then Wrong(names.Problem {
+                    reason ≔ names.Contract, what ≔ "by", at ≔ names.Place { file ≔ c.file, at ≔ e.at }
+                    other ≔ neededAt(contract) ++ concluded(c, part(e, 0), p), given ≔ []
+                })
+                else Covered(done, p)
+            else if contract.clauses[i].kind ≠ "pre" then go(i + 1, done, p)
             else match part(e, 0).kind {
                 typed.Applies(target) ↦
                     let Proven(yes, q) ≔ coveredBy(c, contract.file, contract.clauses[i].condition, xs, x, e, target, p)?
-                    (if yes then done ∪ {i} else done, q)
-                _ ↦ ret unsupported(c, "this proof given with by", e.at)
+                    go(i + 1, if yes then done ∪ {i} else done, q)
+                _ ↦ unsupported(c, "this proof given with by", e.at)
             }
         }
-        if done = ∅ then Wrong(names.Problem {
-            reason ≔ names.Contract, what ≔ "by", at ≔ names.Place { file ≔ c.file, at ≔ e.at }
-            other ≔ neededAt(contract) ++ concluded(c, part(e, 0), p), given ≔ []
-        })
-        else Covered(done, p)
+        go(0, ∅, p)
 }
 
 // 示す必要のあった pre の位置
@@ -134,22 +139,24 @@ fn givenAs(parts: Seq[typed.Expr], xs: Seq[Got], own: Seq[Meant]): Seq[Meant]
 // 先頭の全称を types の数だけ外し、変数に範囲の任意の要素を置く。形が合わなければ、残りの式は空。
 fn peeled(c: Context, x: typed.Expr, types: Seq[names.Term], items: Seq[Got], p: Path): Step
 {
-    let (_: Context, x: typed.Expr, items: Seq[Got], p: Path) ≔ fold (c: Context ≔ c, x: typed.Expr ≔ x, items: Seq[Got] ≔ items, p: Path ≔ p) (i ∈ indices(types)) {
-        match x.kind {
+    fn go(i: ℕ, c: Context, x: typed.Expr, items: Seq[Got], p: Path): Step
+    {
+        if i ∉ indices(types) then Peeled(items, [x], p)
+        else match x.kind {
             typed.Quantify(op, among, n) ↦
-                if op ≠ "∀" then ret Peeled([], [], p)
+                if op ≠ "∀" then Peeled([], [], p)
                 else
                     let inner: typed.Expr ≔ withinName(c, x, op, among, n)
                     let q: Path ≔ numbered(p)
                     let v: facts.Valued ≔ facts.any(q.known)
                     let Typed(limit, r) ≔ ranged(c, part(x, 0), among, v.value, knowing(q, v.facts))?
                     let item: Got ≔ plainGot(types[i], v.value, code.Variable(q.numbers)) with { limits ≔ [limit] }
-                    if ¬names.same(types[i], rangeItem(part(x, 0), among)) then ret Peeled([], [], p)
-                    else (withLocals(c, [item]), inner, items ++ [item], r)
-            _ ↦ ret Peeled([], [], p)
+                    if ¬names.same(types[i], rangeItem(part(x, 0), among)) then Peeled([], [], p)
+                    else go(i + 1, withLocals(c, [item]), inner, items ++ [item], r)
+            _ ↦ Peeled([], [], p)
         }
     }
-    Peeled(items, [x], p)
+    go(0, c, x, items, p)
 }
 
 fn rangeItem(r: typed.Expr, among: Text): names.Term
@@ -361,24 +368,26 @@ fn isCompared(c: Context, xs: Seq[typed.Expr]): Bool
 fn assumePremises(c: Context, p: Path): Step
 {
     let contract: Contract ≔ c.routine.contract
-    let p: Path ≔ fold (p: Path ≔ p) (i ∈ indices(contract.clauses)) {
-        if contract.clauses[i].kind ≠ "pre" then p
+    fn go(i: ℕ, p: Path): Step
+    {
+        if i ∉ indices(contract.clauses) then Next(p)
+        else if contract.clauses[i].kind ≠ "pre" then go(i + 1, p)
         else if monotone(c, contract.clauses[i].condition) then
             let Next(q) ≔ takeMonotone(c, contract.clauses[i].condition, p)?
-            q
+            go(i + 1, q)
         else if isPledged(contract.clauses[i].condition) then
             let k: typed.Expr ≔ contract.clauses[i].condition
             let within: Context ≔ inside(c, contract.file, c.routine.inputs, [notYet() with { states ≔ contract.states }])
             // 約束した条件そのものも、任意の値について計算できなければならない。
             let Pledged(_, x, d, q) ≔ allOpened(within, k, [], enter(p, facts.Always(true)))?
             let One(_, r) ≔ eval(d, x, q)?
-            withWanted(p, r.wanted) with { pledges ≔ p.pledges ++ [Pledge { of ≔ k, within ≔ within }] }
+            go(i + 1, withWanted(p, r.wanted) with { pledges ≔ p.pledges ++ [Pledge { of ≔ k, within ≔ within }] })
         else
             let One(y, q) ≔ eval(inside(c, contract.file, c.routine.inputs, [notYet() with { states ≔ contract.states }]), contract.clauses[i].condition, p)?
             let Next(r) ≔ granted(c, y.formula, withSteps(q, p.steps))?
-            r
+            go(i + 1, r)
     }
-    Next(p)
+    go(0, p)
 }
 
 // 関数がこの出口で終わる。given なら post、そうでなければ defined と failed を示すか、検査として残す。
@@ -394,15 +403,18 @@ fn keepContract(c: Context, e: Exit, given: Bool, p: Path): Step
 fn keepKind(c: Context, e: Exit, kind: Text, p: Path): Step
 {
     let contract: Contract ≔ c.routine.contract
-    let p: Path ≔ fold (p: Path ≔ p) (i ∈ indices(contract.clauses)) {
-        let k: typed.Clause ≔ contract.clauses[i]
-        if k.kind ≠ kind then p
+    fn go(i: ℕ, p: Path): Step
+    {
+        if i ∉ indices(contract.clauses) then Next(p)
         else
-            let own: Exit ≔ e with { states ≔ if 0 ∈ indices(contract.states) then [contract.states[0]] ++ valuesOf(p.standing) else [] }
-            let Next(q) ≔ keepClause(inside(c, contract.file, c.routine.inputs, [own]), k, own, p)?
-            q
+            let k: typed.Clause ≔ contract.clauses[i]
+            if k.kind ≠ kind then go(i + 1, p)
+            else
+                let own: Exit ≔ e with { states ≔ if 0 ∈ indices(contract.states) then [contract.states[0]] ++ valuesOf(p.standing) else [] }
+                let Next(q) ≔ keepClause(inside(c, contract.file, c.routine.inputs, [own]), k, own, p)?
+                go(i + 1, q)
     }
-    Next(p)
+    go(0, p)
 }
 
 // x と y が同じ値で、formula が成り立つこと

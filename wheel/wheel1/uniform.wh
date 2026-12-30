@@ -19,10 +19,7 @@ fn typeKey(module: Text, name: Text): Text
 // 辺をたどって着く型引数
 fn reached(edges: Seq[Edge], from: Seq[Spot], rounds: ℕ): Seq[Spot]
 {
-    let more: Seq[Spot] ≔ fold (out: Seq[Spot] ≔ from) (i ∈ indices(edges)) {
-        let x: Edge ≔ edges[i]
-        if isAmong(out, x.from) then added(out, x.to) else out
-    }
+    let more: Seq[Spot] ≔ seqs.reduce(edges, from, (out, x) ↦ if isAmong(out, x.from) then added(out, x.to) else out)
     if rounds = 0 ∨ more = from then from else reached(edges, more, rounds − 1)
 }
 
@@ -36,27 +33,23 @@ impl fn growing(edges: Seq[Edge]): Seq[Spot] {
     let start: Seq[Spot] ≔ []
     // 一回ごとに一つは増えるので、辺の数だけ回れば足りる。
     let rounds: ℕ ≔ 1 + ∑(i ∈ indices(edges)) 1
-    fold (out: Seq[Spot] ≔ start) (j ∈ indices(edges)) {
-        let x: Edge ≔ edges[j]
+    seqs.reduce(edges, start, (out, x) ↦
         if ¬x.grows then out
         else
             let some: Seq[Spot] ≔ reached(edges, [x.to], rounds)
             if ¬isAmong(some, x.from) then out
-            else fold (out: Seq[Spot] ≔ out) (k ∈ indices(some)) {
-                let y: Spot ≔ some[k]
-                if isAmong(reached(edges, [y], rounds), x.from) then added(out, y) else out
-            }
-    }
+            else seqs.reduce(some, out, (out, y) ↦ if isAmong(reached(edges, [y], rounds), x.from) then added(out, y) else out)
+    )
 }
 
 impl fn edgesFrom(from: Text, to: Text, args: Seq[names.Term]): Seq[Edge] {
     let start: Seq[Edge] ≔ []
-    fold (out: Seq[Edge] ≔ start) (i ∈ indices(args)) {
+    seqs.reduceAt(args, start, (out, i, x) ↦
         if i ∉ indices(args) then out else
-        out ++ seqs.map(genericsIn(args[i], []), k ↦ Edge {
-            from ≔ Spot { key ≔ from, index ≔ k }, to ≔ Spot { key ≔ to, index ≔ i }, grows ≔ args[i] ≠ names.Generic(k)
+        out ++ seqs.map(genericsIn(x, []), k ↦ Edge {
+            from ≔ Spot { key ≔ from, index ≔ k }, to ≔ Spot { key ≔ to, index ≔ i }, grows ≔ x ≠ names.Generic(k)
         })
-    }
+    )
 }
 
 fn genericsIn(t: names.Term, out: Seq[ℕ]): Seq[ℕ]
@@ -78,10 +71,7 @@ fn partsOf(t: names.Term): Seq[names.Term]
 
 impl fn grownTypes(all: Seq[scope.Definition]): Seq[Spot] {
     let start: Seq[Edge] ≔ []
-    growing(fold (out: Seq[Edge] ≔ start) (i ∈ indices(all)) {
-        let d: scope.Definition ≔ all[i]
-        if d.meaning ∈ {scope.Stored, scope.CaseOf} ∧ 0 ∈ indices(genericsIn(d.body, [])) then typeEdges(typeKey(d.module, d.name), d.body, out) else out
-    })
+    growing(seqs.reduce(all, start, (out, d) ↦ if d.meaning ∈ {scope.Stored, scope.CaseOf} ∧ 0 ∈ indices(genericsIn(d.body, [])) then typeEdges(typeKey(d.module, d.name), d.body, out) else out))
 }
 
 fn typeEdges(from: Text, t: names.Term, out: Seq[Edge]): Seq[Edge]
@@ -149,10 +139,7 @@ impl fn bridged(b: Bridge, xs: Seq[code.Function]): Seq[code.Function] {
     if 0 ∉ indices(b.types) ∧ 0 ∉ indices(b.functions) then xs
     else seqs.map(xs, f ↦
         // 新しい出口の番号は、使っている番号のどれとも重ならない。
-        let top: ℕ ≔ fold (n: ℕ ≔ walk.topOfBlock(f.body)) (i ∈ indices(f.params)) {
-            let x: code.Slot ≔ f.params[i]
-            if x.id > n then x.id else n
-        }
+        let top: ℕ ≔ seqs.reduce(f.params, walk.topOfBlock(f.body), (n, x) ↦ if x.id > n then x.id else n)
         f with { body ≔ block(b, top, f.body), accepts ≔ seqs.map(f.accepts, x ↦ bridgedSide(b, x)) }
     )
 }
@@ -177,8 +164,7 @@ fn block(b: Bridge, top: ℕ, x: code.Block): code.Block
 
 fn steps(b: Bridge, top: ℕ, xs: Seq[code.Step]): Seq[code.Step]
 {
-    let start: Seq[code.Step] ≔ []
-    fold (out: Seq[code.Step] ≔ start) (i ∈ indices(xs)) { out ++ step(b, top, xs[i]) }
+    seqs.flat(xs, x ↦ step(b, top, x))
 }
 
 fn step(b: Bridge, top: ℕ, x: code.Step): Seq[code.Step]

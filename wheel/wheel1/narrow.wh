@@ -39,12 +39,11 @@ impl fn fitted(p: meaning.Program): meaning.Program {
 // 外から受け取った引数は、調べ終わるまで型に属すると限らないので、accepts と outset は変えない。
 fn functionsFrom(all: Seq[scope.Definition], xs: Seq[code.Function], out: Seq[code.Function]): Seq[code.Function]
 {
-    fold (out: Seq[code.Function] ≔ out) (i ∈ indices(xs)) {
-        let x: code.Function ≔ xs[i]
+    seqs.reduce(xs, out, (out, x) ↦
         let f: code.Function ≔ x
         let env: Env ≔ Env { definitions ≔ all, known ≔ [], declared ≔ declaredFrom(f.known, []) }
         out ++ [f with { body ≔ block(env, f.body), owned ≔ ownedFrom(env, f.owned) }]
-    }
+    )
 }
 
 fn ownedFrom(env: Env, xs: Seq[code.Owned]): Seq[code.Owned]
@@ -52,13 +51,12 @@ fn ownedFrom(env: Env, xs: Seq[code.Owned]): Seq[code.Owned]
 
 fn declaredFrom(xs: Seq[code.Claim], out: Seq[Declared]): Seq[Declared]
 {
-    fold (out: Seq[Declared] ≔ out) (i ∈ indices(xs)) {
-        let y: code.Claim ≔ xs[i]
+    seqs.reduce(xs, out, (out, y) ↦
         match y {
             code.Declared(x, ty) ↦ out ++ [Declared { value ≔ x, ty ≔ ty }]
             _ ↦ out
         }
-    }
+    )
 }
 
 fn typeIn(xs: Seq[Declared], x: code.Value): names.Term or none
@@ -181,9 +179,12 @@ fn side(env: Env, x: code.Side): code.Side
 
 fn stepsFrom(env: Env, xs: Seq[code.Step], out: Seq[code.Step]): Stepped
 {
-    let (env: Env, out: Seq[code.Step]) ≔ fold (env: Env ≔ env, out: Seq[code.Step] ≔ out) (i ∈ indices(xs)) {
-        (following(env, xs[i]), out ++ [step(env, xs[i])])
+    fn go(i: ℕ, env: Env, out: Seq[code.Step]): (Env, Seq[code.Step])
+    {
+        if i ∉ indices(xs) then (env, out)
+        else go(i + 1, following(env, xs[i]), out ++ [step(env, xs[i])])
     }
+    let (env: Env, out: Seq[code.Step]) ≔ go(0, env, out)
     Stepped { env ≔ env, steps ≔ out }
 }
 

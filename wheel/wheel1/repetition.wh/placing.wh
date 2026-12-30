@@ -1,0 +1,267 @@
+use seqs
+use source
+use tree
+
+// 直した反復を、呼び出し元の本体に写す。契約、停止、作用の順序を、そこで一度に調べられる。
+
+// 呼べる位置にある反復の関数。hidden は、その宣言と今の位置の間で束縛した名前。
+record Near {
+    of: tree.Tree
+    hidden: Set[Text]
+}
+
+// 囲む関数の実体の引数、返す型、契約
+record Site {
+    effects: Seq[tree.Tree]
+    gives: Seq[tree.Tree]
+    clauses: Seq[tree.Tree]
+}
+
+fn placed(x: tree.Tree, near: Seq[Near]): tree.Tree
+{
+    match x {
+        tree.Routine(head, name, tree.Signature(generics, effects, params, gives), clauses, bodies) ↦
+            let site: Site ≔ Site { effects ≔ effects, gives ≔ gives, clauses ≔ clauses }
+            let inner: Seq[tree.Tree] ≔ seqs.map(bodies, y ↦ placedIn(site, y, hiding(near, namesOf(params ++ effects))))
+            tree.Routine(head, name, tree.Signature(generics, effects, params, gives), clauses, inner)
+        _ ↦ x
+    }
+}
+
+fn namesOf(params: Seq[tree.Tree]): Set[Text]
+≔ { paramName(params[k]) | k ∈ indices(params) }
+
+fn hiding(near: Seq[Near], more: Set[Text]): Seq[Near]
+≔ seqs.map(near, x ↦ x with { hidden ≔ x.hidden ∪ more })
+
+fn placedIn(site: Site, t: tree.Tree, near: Seq[Near]): tree.Tree
+{
+    match t {
+        tree.Body(lets, exit) ↦
+            fn loopsIn(x: tree.Tree): Seq[Near]
+            ≔ seqs.map(seqs.keep(grouped(x), y ↦ mentions(nameOf(y), lets ++ [exit]) = 1), y ↦ Near { of ≔ y, hidden ≔ ∅ })
+            fn from(i: ℕ, near: Seq[Near], out: Seq[tree.Tree]): tree.Tree
+            {
+                if i ∉ indices(lets) then
+                    let end: Ending ≔ endingOf(site, exit, near)
+                    tree.Body(out ++ end.lets, end.exit)
+                else
+                    let later: Set[Text] ≔ wordsIn([lets[k] | k ∈ indices(lets) ∧ k > i] ++ [exit])
+                    from(i + 1, hiding(near, boundIn(lets[i])) ++ loopsIn(lets[i]), out ++ lineOf(site, lets[i], near, later))
+            }
+            from(0, near, [])
+        _ ↦ t
+    }
+}
+
+// 本体の終わり。lets は、置き換えで加わった行。
+record Ending {
+    lets: Seq[tree.Tree]
+    exit: tree.Tree
+}
+
+fn endingOf(site: Site, exit: tree.Tree, near: Seq[Near]): Ending
+{
+    let same: Ending ≔ Ending { lets ≔ [], exit ≔ exit }
+    match exit {
+        tree.Exit(at, tree.Tail, y) ↦
+            if let x: Ending ≔ seqs.firstOf(near, n ↦ if fits(site, n) then opened(site, n, y) else none) then x
+            else match y {
+                tree.If(start, condition, yes, no) ↦
+                    let a: tree.Tree ≔ placedIn(site, yes, hiding(near, boundIn(condition)))
+                    same with { exit ≔ tree.Exit(at, tree.Tail, tree.If(start, condition, a, placedIn(site, no, near))) }
+                tree.Match(start, x, arms) ↦ same with { exit ≔ tree.Exit(at, tree.Tail, tree.Match(start, x, seqs.map(arms, z ↦ match z {
+                    tree.Arm(p, b) ↦ tree.Arm(p, placedIn(site, b, hiding(near, namesBound(p))))
+                    _ ↦ z
+                }))) }
+                tree.Transaction(start, x, name, b) ↦
+                    same with { exit ≔ tree.Exit(at, tree.Tail, tree.Transaction(start, x, name, placedIn(site, b, hiding(near, namesBound(name))))) }
+                _ ↦ same
+            }
+        _ ↦ same
+    }
+}
+
+// 出口が、囲む関数の出口と同じ意味になるか。返す型と、異常終了を許すかどうかが同じ場合に限る。
+fn fits(site: Site, n: Near): Bool
+{
+    match n.of {
+        tree.Routine(_, _, tree.Signature(_, _, _, gives), clauses, _) ↦
+            hasFitting(site.gives, gives) ∧ seqs.all(clauses, x ↦ isClause(x, {"may"}))
+                ∧ (0 ∈ indices(clauses) ∨ ¬seqs.any(site.clauses, x ↦ isClause(x, {"may", "failed"})))
+        _ ↦ false
+    }
+}
+
+fn isClause(x: tree.Tree, words: Set[Text]): Bool
+{
+    match x {
+        tree.Clause(t, _) ↦ t.spelling ∈ words
+        _ ↦ false
+    }
+}
+
+fn hasFitting(outer: Seq[tree.Tree], inner: Seq[tree.Tree]): Bool
+{
+    if 0 ∉ indices(outer) ∨ 0 ∉ indices(inner) then false
+    else match (outer[0], inner[0]) {
+        (tree.Gives(a, some, _), tree.Gives(b, optional, _)) ↦ isAlike(a, b) ∧ (some ∨ ¬optional)
+        _ ↦ false
+    }
+}
+
+// 書いた位置のほかは同じ型か
+fn isAlike(a: tree.Tree, b: tree.Tree): Bool
+{
+    match (a, b) {
+        (tree.Leaf(x), tree.Leaf(y)) ↦ x.spelling = y.spelling
+        (tree.Select(x, s), tree.Select(y, t)) ↦ s.spelling = t.spelling ∧ isAlike(x, y)
+        (tree.Binary(s, x, u), tree.Binary(t, y, v)) ↦ s.spelling = t.spelling ∧ isAlike(x, y) ∧ isAlike(u, v)
+        (tree.Apply(x, xs), tree.Apply(y, ys)) ↦ isAlike(x, y) ∧ seqs.agree(xs, ys, (s, t) ↦ isAlike(s, t))
+        (tree.Tuple(xs), tree.Tuple(ys)) ↦ seqs.agree(xs, ys, (s, t) ↦ isAlike(s, t))
+        _ ↦ false
+    }
+}
+
+// 束縛の右辺が、途中の出口を持たない反復なら、その場で計算する。later は、この後の行に現れる名前。
+fn lineOf(site: Site, x: tree.Tree, near: Seq[Near], later: Set[Text]): Seq[tree.Tree]
+{
+    fn computed(at: source.Pos, target: tree.Tree, y: tree.Tree, n: Near): Seq[tree.Tree] or none
+    {
+        let ty: tree.Tree ≔ writtenType(target)?
+        let end: Ending ≔ opened(site, n, y)?
+        let own: Site ≔ site with { gives ≔ [tree.Gives(ty, false, ty)] }
+        let bound: Set[Text] ≔ ⋃(i ∈ indices(end.lets)) boundIn(end.lets[i])
+        if ¬fits(own, n) ∨ seqs.any(end.lets, z ↦ leaves(z)) then none
+        else match end.exit {
+            tree.Exit(_, tree.Tail, z) ↦ if ∃name ∈ bound. name ∈ later then direct(target, z, end.lets) else end.lets ++ [tree.Let(at, target, z, false)]
+            _ ↦ none
+        }
+    }
+    match x {
+        tree.Let(at, target, y, passes) ↦ if passes then [x] else seqs.firstOf(near, n ↦ computed(at, target, y, n)) or [x]
+        _ ↦ [x]
+    }
+}
+
+// 状態がそのまま結果になるなら、状態の名前を残さずに受け取る。
+fn direct(target: tree.Tree, z: tree.Tree, lets: Seq[tree.Tree]): Seq[tree.Tree] or none
+{
+    let one: tree.Tree ≔ single(lets)?
+    match one {
+        tree.Let(at, states, loop, passes) ↦ if isAlike(namesIn(states), z) then [tree.Let(at, target, loop, passes)] else none
+        _ ↦ none
+    }
+}
+
+fn namesIn(x: tree.Tree): tree.Tree
+{
+    match x {
+        tree.Tuple(xs) ↦ tree.Tuple(seqs.map(xs, y ↦ targetOf(y)))
+        _ ↦ targetOf(x)
+    }
+}
+
+fn writtenType(x: tree.Tree): tree.Tree or none
+{
+    match x {
+        tree.Typed(_, ty) ↦ ty
+        tree.Tuple(xs) ↦ if seqs.all(xs, y ↦ paramType(y) ≠ y) then tree.Tuple(seqs.map(xs, y ↦ paramType(y))) else none
+        _ ↦ none
+    }
+}
+
+// 途中で囲む関数から出ることがあるか
+fn leaves(x: tree.Tree): Bool
+{
+    match x {
+        tree.Exit(_, way, y) ↦ way ≠ tree.Tail ∨ leaves(y)
+        tree.Let(_, _, y, passes) ↦ passes ∨ leaves(y)
+        _ ↦ seqs.any(partsOf(x), y ↦ leaves(y))
+    }
+}
+
+// n の呼び出し y を、実引数を入れた本体にする。
+fn opened(site: Site, n: Near, y: tree.Tree): Ending or none
+{
+    let call: Again ≔ callOf(nameOf(n.of), y)?
+    match n.of {
+        tree.Routine(_, _, tree.Signature(generics, effects, params, _), _, bodies) ↦
+            let body: tree.Tree ≔ single(bodies)?
+            let own: Set[Text] ≔ namesOf(params ++ effects)
+            let free: Set[Text] ≔ wordsIn(params ++ [body]) ∖ own
+            let given: Set[Text] ≔ wordsIn(call.effects)
+            // 名前の指すものが変わるなら、置き換えない。
+            if 0 ∈ indices(generics) ∨ (∃x ∈ free. x ∈ n.hidden) ∨ indices(call.effects) ≠ indices(effects) then none
+            else if ¬seqs.agree(effects, call.effects, (x, y) ↦ isLent(site, x, y)) then none
+            else if ∃x ∈ given. x ∈ wordsIn([body]) ∧ x ∉ namesOf(effects) then none
+            else match body {
+                tree.Body(lets, exit) ↦
+                    let all: Seq[tree.Tree] ≔ startedWith(params, call.args, lets)?
+                    let names: Seq[(tree.Tree, tree.Tree)] ≔ seqs.pairs(effects, call.effects)
+                    Ending { lets ≔ seqs.map(all, x ↦ renamed(x, names)), exit ≔ renamed(exit, names) }
+                _ ↦ none
+            }
+        _ ↦ none
+    }
+}
+
+// 渡した実体が、仮引数と同じ型で宣言した、囲む関数の実体か
+fn isLent(site: Site, param: tree.Tree, owner: tree.Tree): Bool
+≔ seqs.any(site.effects, x ↦ isName(owner, paramName(x)) ∧ isAlike(paramType(x), paramType(param)))
+
+// 実体の仮引数の名前を、渡した実体の名前にする。
+fn renamed(x: tree.Tree, names: Seq[(tree.Tree, tree.Tree)]): tree.Tree
+{
+    match x {
+        tree.Leaf(t) ↦ seqs.firstOf(names, y ↦
+            let (param: tree.Tree, owner: tree.Tree) ≔ y
+            if paramName(param) = t.spelling then owner else none
+        ) or x
+        _ ↦ rebuilt(x, y ↦ renamed(y, names))
+    }
+}
+
+// 実引数から始める反復。変わらない引数は、書いた型で先に束縛する。
+fn startedWith(params: Seq[tree.Tree], args: Seq[tree.Tree], lets: Seq[tree.Tree]): Seq[tree.Tree] or none
+{
+    if indices(params) ≠ indices(args) ∨ 0 ∉ indices(lets) then none
+    else match lets[0] {
+        tree.Let(at, target, tree.Fold(start, states, index, range, step), passes) ↦
+            let both: Seq[(tree.Tree, tree.Tree)] ≔ seqs.pairs(params, args)
+            let moving: Set[Text] ≔ ⋃(i ∈ indices(states)) boundIn(states[i])
+            let zero: tree.Tree ≔ argumentFor(both, wordOf(index))?
+            let fixed: Seq[(tree.Tree, tree.Tree)] ≔ seqs.keep(both, x ↦
+                let (param: tree.Tree, arg: tree.Tree) ≔ x
+                paramName(param) ≠ wordOf(index) ∧ paramName(param) ∉ moving
+            )
+            let first: Seq[tree.Tree] ≔ seqs.map(fixed, x ↦
+                let (param: tree.Tree, arg: tree.Tree) ≔ x
+                tree.Let(at, param, arg, false)
+            )
+            // 同じ名前を渡した引数は、束縛しても指すものが変わらない。
+            let bound: Set[Text] ≔ { paramName(params[k]) | k ∈ indices(params) ∧ k ∈ indices(args) ∧ ¬isName(args[k], paramName(params[k])) } ∖ moving ∖ {wordOf(index)}
+            if ¬isDigit(zero, "0") ∨ (∃x ∈ wordsIn(args). x ∈ bound) then none
+            else
+                let starts: Seq[tree.Tree] ≔ seqs.map(states, x ↦ match x {
+                    tree.Let(p, name, y, b) ↦ tree.Let(p, name, argumentFor(both, paramName(name)) or y, b)
+                    _ ↦ x
+                })
+                first ++ [tree.Let(at, target, tree.Fold(start, starts, index, range, step), passes)] ++ [lets[k] | k ∈ indices(lets) ∧ k > 0]
+        _ ↦ none
+    }
+}
+
+fn argumentFor(both: Seq[(tree.Tree, tree.Tree)], name: Text): tree.Tree or none
+≔ seqs.firstOf(both, x ↦
+    let (param: tree.Tree, arg: tree.Tree) ≔ x
+    if paramName(param) = name then arg else none
+)
+
+fn wordOf(x: tree.Tree): Text
+{
+    match x {
+        tree.Leaf(t) ↦ t.spelling
+        _ ↦ ""
+    }
+}

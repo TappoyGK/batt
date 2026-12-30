@@ -38,11 +38,14 @@ fn declaring(c: Context, xs: Seq[typed.Nested], p: Path): Step
     let d: Context ≔ c with { nests ≔ c.nests ++ seqs.map(xs, x ↦ Nest { of ≔ x, within ≔ c, start ≔ p, left ≔ 3 }) }
     if c.static ∨ c.plain then Entered(d, p)
     else
-        let q: Path ≔ fold (q: Path ≔ p) (i ∈ indices(xs)) {
-            let Next(r) ≔ declared(d, xs[i], q)?
-            r
+        fn go(i: ℕ, q: Path): Step
+        {
+            if i ∉ indices(xs) then Entered(d, q)
+            else
+                let Next(r) ≔ declared(d, xs[i], q)?
+                go(i + 1, r)
         }
-        Entered(d, q)
+        go(0, p)
 }
 
 fn declared(c: Context, x: typed.Nested, p: Path): Step
@@ -135,7 +138,7 @@ fn innerRun(c: Context, x: typed.Nested, r: typing.Routine, inputs: Seq[Got], p1
         let Done(b, q) ≔ block(inner, r.body[0], ready)?
         let Next(_) ≔ plainSteps(inner, b, q)?
         // 取引の中から呼ぶと、途中の失敗を値として受け取らずに渡す。
-        let splits: Bool ≔ meetsFailure(c, own) ∧ 0 ∉ indices(borrowed)
+        let splits: Bool ≔ meetsFailure(c, own) ∧ 0 ∉ indices(borrowed) ∧ ¬isActing(r.about) ∧ own ∈ c.whole.joining
         let again: Context ≔ inner with { within ≔ true, routine ≔ inner.routine with { args ≔ args ++ [walk.joined()] } }
         let Done(b1, q1) ≔ (if splits then block(again, r.body[0], resumed(ready, q)) else Done(b, q))?
         let f: code.Function ≔ code.Function {
@@ -165,12 +168,12 @@ fn innerBodies(x: typed.Expr): Seq[typed.Expr]
 }
 
 fn innerPlaces(xs: Seq[typed.Expr], out: Seq[names.Place]): Seq[names.Place]
-≔ fold (out: Seq[names.Place] ≔ out) (i ∈ indices(xs)) {
-    match xs[i].kind {
-        typed.Declares(ys) ↦ innerPlaces(innerBodies(xs[i]), out ++ seqs.map(ys, y ↦ y.routine.about.at))
-        _ ↦ innerPlaces(xs[i].parts, out)
+≔ seqs.reduce(xs, out, (out, x) ↦
+    match x.kind {
+        typed.Declares(ys) ↦ innerPlaces(innerBodies(x), out ++ seqs.map(ys, y ↦ y.routine.about.at))
+        _ ↦ innerPlaces(x.parts, out)
     }
-}
+)
 
 // 囲む関数を取引の中と外の二通りに作ると、その中で宣言した関数は同じものが二つできる。
 fn withoutTwins(whole: typing.Program, xs: Seq[code.Function]): Seq[code.Function]
@@ -178,11 +181,15 @@ fn withoutTwins(whole: typing.Program, xs: Seq[code.Function]): Seq[code.Functio
     let inner: Set[names.Place] ≔ { whole.linked.routines[i].about.at | i ∈ indices(whole.linked.routines) ∧ whole.linked.routines[i].way = pairing.Within }
     if inner = ∅ then xs
     else
-        let (_: Seq[code.Function], out: Seq[code.Function]) ≔ fold (seen: Seq[code.Function] ≔ [], out: Seq[code.Function] ≔ []) (i ∈ indices(xs)) {
-            let x: code.Function ≔ xs[i]
-            if x.at ∉ inner then (seen, out ++ [x])
-            else if seqs.any(seen, y ↦ y.at = x.at ∧ names.allSame(y.args, x.args)) then (seen, out)
-            else (seen ++ [x], out ++ [x])
+        fn go(i: ℕ, seen: Seq[code.Function], out: Seq[code.Function]): (Seq[code.Function], Seq[code.Function])
+        {
+            if i ∉ indices(xs) then (seen, out)
+            else
+                let x: code.Function ≔ xs[i]
+                if x.at ∉ inner then go(i + 1, seen, out ++ [x])
+                else if seqs.any(seen, y ↦ y.at = x.at ∧ names.allSame(y.args, x.args)) then go(i + 1, seen, out)
+                else go(i + 1, seen ++ [x], out ++ [x])
         }
+        let (_: Seq[code.Function], out: Seq[code.Function]) ≔ go(0, [], [])
         out
 }

@@ -64,8 +64,9 @@ record Evidence {
 // 実引数に書いた型の条件を、型引数に残す。別々の条件なら、条件を外した args の型のままにする。
 fn conditioned(c: Context, d: pairing.Declared, xs: Seq[typed.Expr], args: Seq[names.Term], found: Seq[Evidence], p: Path): Step
 {
-    let (found: Seq[Evidence], p: Path) ≔ fold (found: Seq[Evidence] ≔ found, p: Path ≔ p) (i ∈ indices(xs)) {
-        if i ∉ indices(d.signature.values) then ret Kinds([agreed(p.known, seqs.keep(found, x ↦ x.generic = k), args[k]) | k ∈ indices(args)], p)
+    fn go(i: ℕ, found: Seq[Evidence], p: Path): Step
+    {
+        if i ∉ indices(xs) ∨ i ∉ indices(d.signature.values) then Kinds([agreed(p.known, seqs.keep(found, x ↦ x.generic = k), args[k]) | k ∈ indices(args)], p)
         else
             let Typed(t, q) ≔ (match xs[i].kind {
                 typed.Written(t) ↦ settle(c, t, c.locals, [], p)
@@ -73,9 +74,9 @@ fn conditioned(c: Context, d: pairing.Declared, xs: Seq[typed.Expr], args: Seq[n
                 _ ↦ Typed(xs[i].ty, p)
             })?
             let empty: Bool ≔ xs[i].kind = typed.SequenceOf ∧ 0 ∉ indices(xs[i].parts)
-            (if empty then found else found ++ evidence(c, d.signature.values[i], t), q)
+            go(i + 1, if empty then found else found ++ evidence(c, d.signature.values[i], t), q)
     }
-    Kinds([agreed(p.known, seqs.keep(found, x ↦ x.generic = k), args[k]) | k ∈ indices(args)], p)
+    go(0, found, p)
 }
 
 fn agreed(f: facts.Facts, xs: Seq[Evidence], other: names.Term): names.Term
@@ -100,9 +101,12 @@ fn evidence(c: Context, declared: names.Term, t: names.Term): Seq[Evidence]
 
 fn evidenceFrom(c: Context, xs: Seq[names.Term], ys: Seq[names.Term], out: Seq[Evidence]): Seq[Evidence]
 {
-    fold (out: Seq[Evidence] ≔ out) (i ∈ indices(xs)) {
-        if i ∉ indices(ys) then ret out else out ++ evidence(c, xs[i], ys[i])
+    fn go(i: ℕ, out: Seq[Evidence]): Seq[Evidence]
+    {
+        if i ∉ indices(xs) ∨ i ∉ indices(ys) then out
+        else go(i + 1, out ++ evidence(c, xs[i], ys[i]))
     }
+    go(0, out)
 }
 
 fn callOf(c: Context, x: typed.Expr, r: typing.Routine, args: Seq[names.Term], p: Path): Step
@@ -126,9 +130,7 @@ fn entityValue(): ℕ
 
 fn afterReceivers(xs: Seq[Got], types: Seq[names.Term], out: Seq[Got]): Seq[Got]
 {
-    fold (out: Seq[Got] ≔ out) (i ∈ indices(xs)) {
-        if i ∈ indices(types) then out else out ++ [xs[i]]
-    }
+    out ++ [xs[i] | i ∈ indices(xs) ∧ i ∉ indices(types)]
 }
 
 // 同じ引数で呼んでも、同じ値を渡すとは限らない。
@@ -170,11 +172,48 @@ fn withFailing(whole: typing.Program): typing.Program
 {
     let risky: Bool ≔ seqs.any(whole.promises, x ↦ isNode(x.ty, "fn") ∧ ¬neverFails(x.clauses))
     let first: typing.Program ≔ whole with { failing ≔ ∅, risky ≔ risky }
-    let rows: Seq[Meeting] ≔ seqs.map(seqs.keep(whole.routines, r ↦ ¬r.proves ∧ 0 ∈ indices(r.body)), r ↦ Meeting {
+    let bodied: Seq[typing.Routine] ≔ seqs.keep(whole.routines, r ↦ ¬r.proves ∧ 0 ∈ indices(r.body))
+    let borrows: Bool ≔ seqs.any(bodied, r ↦ borrowsIn(r))
+    let rows: Seq[Meeting] ≔ seqs.map(bodied, r ↦ Meeting {
         own ≔ {r.about.at} ∪ setOfPlaces(publicOf(whole.linked.pairs, r.about.at))
         calls ≔ callees(r.body, []), fails ≔ anyFailure(nowhere(first, r.about), r.body)
     })
-    first with { failing ≔ failingFrom(rows, ∅) }
+    first with { failing ≔ failingFrom(rows, ∅), borrows ≔ borrows, joining ≔ if borrows then joiningFrom(rows, ⋃(i ∈ indices(bodied)) joinedBy(bodied[i])) else ∅ }
+}
+
+// 取引を始めるか、開始中の取引を借りる関数か
+fn borrowsIn(r: typing.Routine): Bool
+≔ seqs.any(r.about.signature.effects, t ↦ isNode(t, "active")) ∨ seqs.any(r.body, x ↦ transacts(x))
+
+fn transacts(x: typed.Expr): Bool
+≔ (match x.kind {
+    typed.Transacts(_, _) ↦ true
+    _ ↦ false
+}) ∨ seqs.any(x.parts, y ↦ transacts(y))
+
+// r の本体が、取引の中から呼び得る関数。関数の値は、どこで呼ばれるか分からない。
+fn joinedBy(r: typing.Routine): Set[names.Place]
+≔ if seqs.any(r.about.signature.effects, t ↦ isNode(t, "active")) then setOfPlaces(callees(r.body, []))
+else ⋃(i ∈ indices(r.body)) joinedIn(r.body[i])
+
+fn joinedIn(x: typed.Expr): Set[names.Place]
+{
+    match x.kind {
+        typed.Transacts(_, _) ↦ setOfPlaces(callees(x.parts, [])) ∪ valuesIn(x)
+        typed.Lambda(_) ↦ setOfPlaces(callees(x.parts, [])) ∪ valuesIn(x)
+        typed.FunctionOf(target) ↦ {target}
+        _ ↦ valuesIn(x)
+    }
+}
+
+fn valuesIn(x: typed.Expr): Set[names.Place]
+≔ ⋃(i ∈ indices(x.parts)) joinedIn(x.parts[i])
+
+// 取引の中から呼ぶ関数が呼ぶ関数を、増えなくなるまで加える。
+fn joiningFrom(rows: Seq[Meeting], found: Set[names.Place]): Set[names.Place]
+{
+    let more: Set[names.Place] ≔ found ∪ ⋃(i ∈ indices(rows)) (if rows[i].own ∩ found = ∅ then ∅ else rows[i].own ∪ setOfPlaces(rows[i].calls))
+    if more = found then found else joiningFrom(rows, more)
 }
 
 fn setOfPlaces(xs: Seq[names.Place]): Set[names.Place]
@@ -182,12 +221,11 @@ fn setOfPlaces(xs: Seq[names.Place]): Set[names.Place]
 
 fn failingFrom(rows: Seq[Meeting], found: Set[names.Place]): Set[names.Place]
 {
-    let more: Set[names.Place] ≔ fold (out: Set[names.Place] ≔ found) (i ∈ indices(rows)) {
-        let r: Meeting ≔ rows[i]
+    let more: Set[names.Place] ≔ seqs.reduce(rows, found, (out, r) ↦
         if r.own ⊆ out then out
         else if r.fails ∨ seqs.any(r.calls, x ↦ x ∈ out) then out ∪ r.own
         else out
-    }
+    )
     if more = found then found else failingFrom(rows, more)
 }
 

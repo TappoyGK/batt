@@ -97,13 +97,14 @@ fn sameCount(xs: Seq[tree.Tree], ys: Seq[names.Term]): Bool
 // それぞれの位置の型で受け取る式の並び
 fn eachOf(c: Context, xs: Seq[tree.Tree], types: Seq[names.Term], own: Seq[names.Term], l: Locals, st: State, out: Seq[typed.Expr]): Step
 {
-    let (st: State, out: Seq[typed.Expr]) ≔ fold (st: State ≔ st, out: Seq[typed.Expr] ≔ out) (i ∈ indices(xs)) {
-        if i ∉ indices(types) then ret Many(out, st)
+    fn go(i: ℕ, st: State, out: Seq[typed.Expr]): Step
+    {
+        if i ∉ indices(xs) ∨ i ∉ indices(types) then Many(out, st)
         else
             let One(x, more) ≔ given(awaiting(c, typeAt(own, i)), xs[i], l, st, types[i], false)?
-            (more, out ++ [x])
+            go(i + 1, more, out ++ [x])
     }
-    Many(out, st)
+    go(0, st, out)
 }
 
 fn passedOn(c: Context, x: tree.Tree, l: Locals, st: State, want: names.Term, omit: Bool): Step
@@ -179,13 +180,15 @@ fn functionNamed(c: Context, at: source.Pos, module: Text, name: Text, want: Seq
 // 作用変数は、値の型から決まらない。代わりに、どの作用かを決めない印を置く。
 fn limitsFree(c: Context, st: State, x: scope.Signature, vars: Seq[names.Term], at: source.Pos): Step
 {
-    let st: State ≔ fold (st: State ≔ st) (i ∈ indices(vars)) {
-        if ¬shape.isLimit(x, i) then st
+    fn go(i: ℕ, st: State): Step
+    {
+        if i ∉ indices(vars) then Next(st)
+        else if ¬shape.isLimit(x, i) then go(i + 1, st)
         else
             let Next(more) ≔ meet(c, st, vars[i], word("!"), at)?
-            more
+            go(i + 1, more)
     }
-    Next(st)
+    go(0, st)
 }
 
 // 匿名関数。仮引数の型は、受け取る関数の型から決まる。実体は捕捉できない。
@@ -204,7 +207,7 @@ fn lambda(c: Context, at: source.Pos, xs: Seq[tree.Tree], y: tree.Tree, l: Local
             let outer: Locals ≔ Locals { env ≔ l.env, shapes ≔ [if isEffect(c, l.shapes[i]) then names.Untyped else l.shapes[i] | i ∈ indices(l.shapes)] }
             let inner: Context ≔ c with { returned ≔ [parts[2]], optional ≔ true, clause ≔ "", judged ≔ if c.clause = "post" then c.returned else c.judged, judging ≔ if c.clause ≠ "" ∧ 0 ∈ indices(c.returned) then c.clause else c.judging, awaits ≔ present(typeAt(gives, 0)) }
             let One(z, more) ≔ body(inner, y, introduceNames(outer, xs, types, shape.partsOf(typeAt(own, 1))), st, parts[2], true)?
-            let Needed(needs) ≔ needsIn(inner, [settled(more.solved, z)], [])?
+            let Needed(needs) ≔ neededIn(inner, [settled(more.solved, z)])?
             One(expr(at, typed.Lambda([limitFor(needs[i]) | i ∈ indices(needs)]), want, [z]), more)
 }
 
@@ -217,9 +220,12 @@ fn hasFunction(xs: Seq[names.Term]): Bool
 
 fn introduceNames(l: Locals, xs: Seq[tree.Tree], types: Seq[names.Term], own: Seq[names.Term]): Locals
 {
-    fold (l: Locals ≔ l) (i ∈ indices(xs)) {
-        if i ∉ indices(types) then ret l else introduce(l, boundName(xs[i]), [types[i]], declaredFunction(types[i], typeAt(own, i)))
+    fn go(i: ℕ, l: Locals): Locals
+    {
+        if i ∉ indices(xs) ∨ i ∉ indices(types) then l
+        else go(i + 1, introduce(l, boundName(xs[i]), [types[i]], declaredFunction(types[i], typeAt(own, i))))
     }
+    go(0, l)
 }
 
 fn value(c: Context, x: tree.Tree, l: Locals, st: State): Step
@@ -229,11 +235,14 @@ fn value(c: Context, x: tree.Tree, l: Locals, st: State): Step
 
 fn values(c: Context, xs: Seq[tree.Tree], l: Locals, st: State, out: Seq[typed.Expr]): Step
 {
-    let (st: State, out: Seq[typed.Expr]) ≔ fold (st: State ≔ st, out: Seq[typed.Expr] ≔ out) (i ∈ indices(xs)) {
-        let One(x, more) ≔ value(c, xs[i], l, st)?
-        (more, out ++ [x])
+    fn go(i: ℕ, st: State, out: Seq[typed.Expr]): Step
+    {
+        if i ∉ indices(xs) then Many(out, st)
+        else
+            let One(x, more) ≔ value(c, xs[i], l, st)?
+            go(i + 1, more, out ++ [x])
     }
-    Many(out, st)
+    go(0, st, out)
 }
 
 fn infer(c: Context, x: tree.Tree, l: Locals, st: State, omit: Bool): Step
@@ -292,7 +301,7 @@ fn transaction(c: Context, at: source.Pos, owner: tree.Tree, name: tree.Tree, y:
             let kind: typed.Kind ≔ typed.Transacts(given[0], l.env.next)
             let inner: Context ≔ c with { returned ≔ [want], optional ≔ true }
             let One(z, more) ≔ body(inner, y, introduce(l, boundName(name), [session], [session]), st, want, true)?
-            let Needed(_) ≔ needsIn(inner, [expr(at, kind, want, [z])], [])?
+            let Needed(_) ≔ neededIn(inner, [expr(at, kind, want, [z])])?
             if z.absent ∧ ¬omit then wrong(c, names.NeedValue, "tx", at)
             else
                 let gone: Bool ≔ z.absent ∨ endsAbsent(z.parts)
@@ -314,17 +323,20 @@ fn endsAbsent(xs: Seq[typed.Expr]): Bool
 // 本体の作用を、開始前の実体の一つの組にまとめる。生成した個体は、外側の上限にも要求する。
 fn grouped(c: Context, xs: Seq[Access], owner: ℕ, session: ℕ, at: source.Pos, joint: Seq[Text], out: Seq[Access]): Step
 {
-    let (joint: Seq[Text], out: Seq[Access]) ≔ fold (joint: Seq[Text] ≔ joint, out: Seq[Access] ≔ out) (i ∈ indices(xs)) {
-        match xs[i].want {
+    fn go(i: ℕ, joint: Seq[Text], out: Seq[Access]): Step
+    {
+        if i ∉ indices(xs) then
+            if 0 ∉ indices(joint) then wrong(c, names.Effects, "tx", at)
+            else Needed(withNeed(out, Access { want ≔ Starts(owner, joint), at ≔ at }))
+        else match xs[i].want {
             // 決まっていない上限は、この取引の操作だけに収まるとは言えない。
-            Follows(_, _, _) ↦ ret wrong(c, names.Effects, "tx", xs[i].at)
-            Starts(_, _) ↦ ret wrong(c, names.Effects, "tx", xs[i].at)
-            Bears(_) ↦ (joint, withNeed(out, xs[i]))
-            Runs(k, name) ↦ if k = session then (joint ++ [name], out) else ret wrong(c, names.Effects, name, xs[i].at)
+            Follows(_, _, _) ↦ wrong(c, names.Effects, "tx", xs[i].at)
+            Starts(_, _) ↦ wrong(c, names.Effects, "tx", xs[i].at)
+            Bears(_) ↦ go(i + 1, joint, withNeed(out, xs[i]))
+            Runs(k, name) ↦ if k = session then go(i + 1, joint ++ [name], out) else wrong(c, names.Effects, name, xs[i].at)
         }
     }
-    if 0 ∉ indices(joint) then wrong(c, names.Effects, "tx", at)
-    else Needed(withNeed(out, Access { want ≔ Starts(owner, joint), at ≔ at }))
+    go(0, joint, out)
 }
 
 // fresh T。呼び出しと同じく、契約と証明の中には書けない。
@@ -550,11 +562,14 @@ fn collection(c: Context, at: source.Pos, name: Text, kind: typed.Kind, xs: Seq[
 
 fn alike(c: Context, xs: Seq[tree.Tree], l: Locals, st: State, item: names.Term, out: Seq[typed.Expr]): Step
 {
-    let (st: State, out: Seq[typed.Expr]) ≔ fold (st: State ≔ st, out: Seq[typed.Expr] ≔ out) (i ∈ indices(xs)) {
-        let One(x, more) ≔ given(c, xs[i], l, st, item, false)?
-        (more, out ++ [x])
+    fn go(i: ℕ, st: State, out: Seq[typed.Expr]): Step
+    {
+        if i ∉ indices(xs) then Many(out, st)
+        else
+            let One(x, more) ≔ given(c, xs[i], l, st, item, false)?
+            go(i + 1, more, out ++ [x])
     }
-    Many(out, st)
+    go(0, st, out)
 }
 
 fn mapping(c: Context, at: source.Pos, xs: Seq[tree.Tree], l: Locals, st: State): Step
@@ -567,11 +582,14 @@ fn mapping(c: Context, at: source.Pos, xs: Seq[tree.Tree], l: Locals, st: State)
 
 fn pairs(c: Context, xs: Seq[tree.Tree], l: Locals, st: State, key: names.Term, item: names.Term, out: Seq[typed.Expr]): Step
 {
-    let (st: State, out: Seq[typed.Expr]) ≔ fold (st: State ≔ st, out: Seq[typed.Expr] ≔ out) (i ∈ indices(xs)) {
-        let Many(ys, more) ≔ pair(c, xs[i], l, st, key, item)?
-        (more, out ++ ys)
+    fn go(i: ℕ, st: State, out: Seq[typed.Expr]): Step
+    {
+        if i ∉ indices(xs) then Many(out, st)
+        else
+            let Many(ys, more) ≔ pair(c, xs[i], l, st, key, item)?
+            go(i + 1, more, out ++ ys)
     }
-    Many(out, st)
+    go(0, st, out)
 }
 
 fn pair(c: Context, x: tree.Tree, l: Locals, st: State, key: names.Term, item: names.Term): Step
@@ -668,22 +686,26 @@ fn conversions(c: Context, x: typed.Expr, ty: names.Term, arms: Seq[tree.Tree], 
             else passing(out with { patterns ≔ out.patterns ++ [typed.Excluded(p)], bodies ≔ out.bodies ++ [failing(x)] })
         else out
     }
-    let (st: State, out: Conversions) ≔ fold (st: State ≔ st, out: Conversions ≔ out) (i ∈ indices(arms)) {
-        let p: tree.Tree ≔ armPattern(arms[i])
-        if isNone(p) then
-            if ¬x.absent ∨ 0 ∈ indices(out.gone) then ret wrong(c, names.BadPattern, "none", place(c, p))
-            else
-                let One(y, more) ≔ conversion(c, armBody(arms[i]), l, st)?
-                (more, out with { gone ≔ [typed.NoValue], last ≔ [y] })
+    fn go(i: ℕ, st: State, out: Conversions): Step
+    {
+        if i ∉ indices(arms) then
+            let all: Conversions ≔ withAbsence(c, x, passing(out))
+                Converted(all.patterns, all.gone, all.bodies ++ all.last, st)
         else
-            let Taken(q, local) ≔ patternIn(c, p, ty, writtenOf(c, l, x), l)?
-            if isCovered(c, out.patterns, q, ty) then ret wrong(c, names.BadPattern, patternText(q), place(c, p))
+            let p: tree.Tree ≔ armPattern(arms[i])
+            if isNone(p) then
+                if ¬x.absent ∨ 0 ∈ indices(out.gone) then wrong(c, names.BadPattern, "none", place(c, p))
+                else
+                    let One(y, more) ≔ conversion(c, armBody(arms[i]), l, st)?
+                    go(i + 1, more, out with { gone ≔ [typed.NoValue], last ≔ [y] })
             else
-                let One(y, more) ≔ conversion(c, armBody(arms[i]), local, st)?
-                (more, out with { patterns ≔ out.patterns ++ [q], bodies ≔ out.bodies ++ [y] })
+                let Taken(q, local) ≔ patternIn(c, p, ty, writtenOf(c, l, x), l)?
+                if isCovered(c, out.patterns, q, ty) then wrong(c, names.BadPattern, patternText(q), place(c, p))
+                else
+                    let One(y, more) ≔ conversion(c, armBody(arms[i]), local, st)?
+                    go(i + 1, more, out with { patterns ≔ out.patterns ++ [q], bodies ≔ out.bodies ++ [y] })
     }
-    let all: Conversions ≔ withAbsence(c, x, passing(out))
-        Converted(all.patterns, all.gone, all.bodies ++ all.last, st)
+    go(0, st, out)
 }
 
 // 詰め替えの右辺。返すものを fail で渡す出口にする。

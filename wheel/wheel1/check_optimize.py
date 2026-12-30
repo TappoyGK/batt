@@ -47,6 +47,12 @@ def hp(new, kind="max(0, w.hp[p] − {})"):
     return "w with { hp[p ∈ { target[b] | b ∈ hits }] ≔ " + kind.format(new) + " }"
 
 
+def steps(returns, states, start, end, new, more=""):
+    """w から始めて、new を三度くり返す再帰。v は前の段の結果。"""
+    return (f"{{\n    fn go(i: ℕ, v: {{ x ∈ World | x.players = w.players }}{states}): {returns}\n    {{\n        if i ∉ indices([1, 2, 3]) then {end}\n"
+            f"        else\n            let x: World ≔ {new.replace('w with', 'v with')}\n            go(i + 1, x{more})\n    }}\n    go(0, {start})\n}}")
+
+
 def each(f):
     """相手ごとの威力の合計を f に渡す。"""
     def answer(h, hits, n):
@@ -146,13 +152,10 @@ CASES = {
         "| b ∈ hits }", "| b ∈ hits ∧ power[b] ∈ dom(some) }") + "\n}", ROW, 0,
                 lambda h, hits, n: each(floor)(h, [(q, 1) for q, x in hits if n < x <= 2], n)),
     # 反復の中でも同じ手順を選ぶ。一段の初めの状態は、前の段の外でも使えるので、段ごとに一度写す。
-    "folded": (W, "fold (v: { x ∈ World | x.players = w.players } ≔ w) (i ∈ indices([1, 2, 3])) { " + hp(SUM, "max(0, v.hp[p] − {})").replace("w with", "v with") + " }", ROW, 3,
-               lambda h, hits, n: repeated(h, hits, n, 3)),
-    "foldedTotal": (f"({W}, ℤ)", "fold (v: { x ∈ World | x.players = w.players } ≔ w, t: ℤ ≔ 0) (i ∈ indices([1, 2, 3])) {\n    let x: World ≔ "
-                    + hp(SUM, "max(0, v.hp[p] − {})").replace("w with", "v with") + "\n    (x, t + ∑(p ∈ x.players) x.hp[p])\n}", ROW, 3,
+    "folded": (W, steps(W, "", "w", "v", hp(SUM, "max(0, v.hp[p] − {})")), ROW, 3, lambda h, hits, n: repeated(h, hits, n, 3)),
+    "foldedTotal": (f"({W}, ℤ)", steps(f"({W}, ℤ)", ", t: ℤ", "w, 0", "(v, t)", hp(SUM, "max(0, v.hp[p] − {})"), ", t + ∑(p ∈ x.players) x.hp[p]"), ROW, 3,
                     lambda h, hits, n: totalled(h, hits, n, 3)),
-    "foldedTwice": (W, "fold (v: { x ∈ World | x.players = w.players } ≔ w) (i ∈ indices([1, 2, 3])) { " + hp(SUM, "max(0, v.hp[p] − {0} − {0})").replace("w with", "v with") + " }", SUMS, 3,
-                    lambda h, hits, n: repeated(h, [(q, 2 * x) for q, x in hits], n, 3)),
+    "foldedTwice": (W, steps(W, "", "w", "v", hp(SUM, "max(0, v.hp[p] − {0} − {0})")), SUMS, 3, lambda h, hits, n: repeated(h, [(q, 2 * x) for q, x in hits], n, 3)),
     # 二周目からは、前の周の結果を seen も持つ。
     "again": (f"({W}, ℤ)", "turns([], w, hits, target, power, n)", None, 3, lambda h, hits, n: turns(h, hits, n)),
     # 一度目の結果が w と領域を分け合わないことは、呼び出し側からは分からない。

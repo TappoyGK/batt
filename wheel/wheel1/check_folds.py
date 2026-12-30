@@ -1,19 +1,19 @@
-"""反復 fold を提案の書き方のまま処理系に渡し、作用と取引の出口を設計側の期待値と比べる。
+"""列を順にたどる再帰を処理系に渡し、作用と取引の出口を設計側の期待値と比べる。
 
     python3 -B wheel/wheel1/check_folds.py <wheel1 の実行ファイル>
 
-例と期待値は design/proposals の fold-effects.md と fold-tx.md、同じ場所の実験スクリプトから読む。
+期待値は design/proposals の fold-effects.md と fold-tx.md の実験スクリプトから読む。例は、同じ処理を局所関数の再帰で書いた fold-choice.md のものを使う。
 取引の中で呼んだ純粋な関数の失敗と、trace に反する実装の拒否も調べる。
 """
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
-import re
 import subprocess
 import sys
 from tempfile import TemporaryDirectory
 
 HERE = Path(__file__).resolve().parent
 sys.path[:0] = [str(HERE.parent / "design" / "proposals"), str(HERE.parent / "design")]
+import check_fold_choice as choice  # noqa: E402
 import check_fold_effects as effects  # noqa: E402
 import check_fold_tx as transactions  # noqa: E402
 
@@ -40,8 +40,8 @@ PURE = {
     "二段の内側": (within('outer("A")', "\nfn outer(k: Text): Text\n    may fail\n{\n    let y: Text ≔ catch(k)\n    y\n}\n" + CATCH), "begin # rollback fail A -"),
     "失敗しない": (within('catch("B")', CATCH), "begin # commit ret B! #"),
     "取引の外": (HEAD + '    let z: Text ≔ catch("A")\n    tx db as s {\n        let _: Text ≔ s!seal()\n        z\n    }\n}\n' + CATCH, "begin # commit ret A! #"),
-    "反復の中": (within('catch(["B", "A", "C"])', '\nfn catch(ks: Seq[Text]): Text\n    may fail\n{\n    fold (out: Text ≔ "") (i ∈ indices(ks)) {\n'
-                 "        let x: Text ≔ split(ks[i])\n        out ++ x\n    }\n}\n" + SPLIT), "begin # rollback fail A -"),
+    "反復の中": (within('catch(["B", "A", "C"])', '\nfn catch(ks: Seq[Text]): Text\n    may fail\n{\n    fn go(i: ℕ, out: Text): Text\n        may fail\n    {\n'
+                 "        if i ∉ indices(ks) then out\n        else\n            let x: Text ≔ split(ks[i])\n            go(i + 1, out ++ x)\n    }\n    go(0, \"\")\n}\n" + SPLIT), "begin # rollback fail A -"),
     "型が違う": (within('let n: ℕ ≔ size("A") fail { _ ↦ "bad" }\n        if n = 0 then "z" else "B"',
                  '\nfn size(k: Text): ℕ\n    may fail\n{\n    let x: Text ≔ split(k)\n    if x = "" then 0 else 1\n}\n' + SPLIT), None),
     # 関数の値は、作った場所によらず、呼んだ場所で失敗の伝え方が決まる。
@@ -60,7 +60,7 @@ PLACED = [("keys[i]", "keys[i]", True), ('"x"', '"x"', True), ('"x" ++ keys[i]',
           ("name(keys[i])", "name(keys[i])", True), ("name(i)", "name(i)", True), ("name(i + 1)", "name(i + 1)", True), ("name(i + 1)", "name(i)", False), ("name(2 × i)", "name(i + i)", True)]
 NAME = {"Text": 'fn name(k: Text): Text\n    failed ⇔ false\n≔ k ++ "z"\n', "ℤ": 'fn name(k: ℤ): Text\n    failed ⇔ false\n≔ if k > 1 then "a" else "b"\n'}
 WRONG = [("out ++ [value]", "[value] ++ out"), ("out ++ [value]", "out"), ("read!(src; keys[i])", 'read!(src; "x")'),
-         ("read!(src; keys[i])", "src!get(keys[i])"), ("out ++ [value]", 'if value = "x" then ret out else out ++ [value]'),
+         ("read!(src; keys[i])", "src!get(keys[i])"), ("each!(src; keys, read, i + 1", 'if value = "x" then out else each!(src; keys, read, i + 1'),
          ("let value: Text ≔ read!", "let _: Text ≔ read!(src; keys[i])\n        let value: Text ≔ read!")]
 
 
@@ -112,9 +112,10 @@ def placed(files, body, clause):
 def main():
     wheel = Path(sys.argv[1]).resolve()
     effects.support = support
-    text = (effects.HERE / "fold-effects.md").read_text(encoding="utf-8")
-    source = dict(re.findall(r"^### (\S+\.wh)\n\n```wheel\n(.*?)^```$", text, re.M | re.S))
+    test = choice.examples()
+    source = choice.recursion(test)
     files, small, _, body = transactions.examples()
+    files = {**files, "scan.wh": test["localBatch"]}
     first = {"V": "begin A rollback fail A -", "v": "begin A # commit ret sealed A#", "n": "begin A commit ret none A", "N": "begin A rollback fail none -"}
     with TemporaryDirectory() as folder, ThreadPoolExecutor(4) as pool:
         root = Path(folder)

@@ -168,22 +168,25 @@ fn withConsequences(c: Context, guard: typed.Expr, p: Path): Step
     else
         let t: ℕ ≔ locals[n − 1].value
         let here: Seq[Meant] ≔ [Settled(locals[j].value) | j ∈ indices(locals)]
-        let p: Path ≔ fold (p: Path ≔ p) (i ∈ indices(all)) {
-            let d: Described ≔ all[i]
-            if d.loose ∨ d.kind ≠ "∀" ∨ ¬isTrue(p, d.value) ∨ 0 ∉ indices(d.exprs) ∨ ¬boundedGuard(d) then p
-            else if let xs: Seq[ℕ] ≔ facts.partsOf(p.known, d.range, facts.SubsetsOf) then
-                let goal: typed.Expr ≔ part(d.exprs[0], 1)
-                let there: Seq[Meant] ≔ [Settled(d.inner.locals[j].value) | j ∈ indices(d.inner.locals)] ++ [Settled(t)]
-                if goal.kind ≠ typed.Operator("⊆") ∨ part(goal, 1).kind ≠ typed.LocalValue(countGots(d.inner.locals)) then p
-                else if ¬expands(c, p, t, xs[0], 0) ∨ ¬agrees(c, p, Formed(guard, here, []), Formed(part(d.exprs[0], 0), there, []), 0) then p
-                else if ¬plainLocal(part(goal, 0)) ∧ part(goal, 0).kind ≠ typed.Literal("result") then p
-                else
-                    let One(a, q) ≔ eval(withLocals(d.inner, [locals[n − 1]]), part(goal, 0), p)?
-                    let v: facts.Valued ≔ facts.build(q.known, facts.SetJoin("⊆"), [a.value, t])
-                    holding(knowing(q, v.facts), v.value)
-            else p
+        fn go(i: ℕ, p: Path): Step
+        {
+            if i ∉ indices(all) then Next(p)
+            else
+                let d: Described ≔ all[i]
+                if d.loose ∨ d.kind ≠ "∀" ∨ ¬isTrue(p, d.value) ∨ 0 ∉ indices(d.exprs) ∨ ¬boundedGuard(d) then go(i + 1, p)
+                else if let xs: Seq[ℕ] ≔ facts.partsOf(p.known, d.range, facts.SubsetsOf) then
+                    let goal: typed.Expr ≔ part(d.exprs[0], 1)
+                    let there: Seq[Meant] ≔ [Settled(d.inner.locals[j].value) | j ∈ indices(d.inner.locals)] ++ [Settled(t)]
+                    if goal.kind ≠ typed.Operator("⊆") ∨ part(goal, 1).kind ≠ typed.LocalValue(countGots(d.inner.locals)) then go(i + 1, p)
+                    else if ¬expands(c, p, t, xs[0], 0) ∨ ¬agrees(c, p, Formed(guard, here, []), Formed(part(d.exprs[0], 0), there, []), 0) then go(i + 1, p)
+                    else if ¬plainLocal(part(goal, 0)) ∧ part(goal, 0).kind ≠ typed.Literal("result") then go(i + 1, p)
+                    else
+                        let One(a, q) ≔ eval(withLocals(d.inner, [locals[n − 1]]), part(goal, 0), p)?
+                        let v: facts.Valued ≔ facts.build(q.known, facts.SetJoin("⊆"), [a.value, t])
+                        go(i + 1, holding(knowing(q, v.facts), v.value))
+                else go(i + 1, p)
         }
-        Next(p)
+        go(0, p)
 }
 
 // 契約を実行時に残す直前に、その節で追加した命令だけを調べる。

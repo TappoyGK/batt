@@ -150,14 +150,16 @@ fn allOpened(c: Context, x: typed.Expr, items: Seq[Got], p: Path): Step
 fn recall(c: Context, args: Seq[ℕ], p: Path): Step
 {
     let all: Seq[Pledge] ≔ p.pledges
-    let p: Path ≔ fold (p: Path ≔ p) (i ∈ indices(all)) {
-        if hasEnded(p, walk.applied(), args) ∨ isTooDeep(c) then ret Next(p)
+    fn go(i: ℕ, p: Path): Step
+    {
+        if i ∉ indices(all) then Next(p)
+        else if hasEnded(p, walk.applied(), args) ∨ isTooDeep(c) then Next(p)
         else match recalled(atDepth(all[i].within with { mode ≔ Assuming }, c.depth + 1), all[i].of, args, enter(p, facts.Always(true))) {
-            Proven(yes, q) ↦ if yes then quiet(p, q) else p
-            _ ↦ p
+            Proven(yes, q) ↦ if yes then go(i + 1, quiet(p, q)) else go(i + 1, p)
+            _ ↦ go(i + 1, p)
         }
     }
-    Next(p)
+    go(0, p)
 }
 
 // 全称の i 番の変数に選ぶ値。条件の中の f(x)↓ で、変数がそのまま実引数になっている位置から決める。
@@ -170,14 +172,13 @@ fn chosenFor(asked: Seq[Seq[typed.Expr]], v: ℕ, args: Seq[ℕ]): ℕ or none
 
 // 条件の中で停止を問う、関数の値の呼び出しの部分
 fn askedIn(xs: Seq[typed.Expr]): Seq[Seq[typed.Expr]]
-≔ fold (out: Seq[Seq[typed.Expr]] ≔ []) (i ∈ indices(xs)) {
-    let x: typed.Expr ≔ xs[i]
+≔ seqs.reduce(xs, [], (out, x) ↦
     if x.kind ≠ typed.Returns then out ++ askedIn(x.parts)
     else match part(x, 0).kind {
         typed.Invokes(_, _) ↦ out ++ [part(x, 0).parts]
         _ ↦ out
     }
-}
+)
 
 // 選んだ値が範囲に属すると示せれば、約束した条件をその値で使う。
 fn recalled(c: Context, x: typed.Expr, args: Seq[ℕ], p: Path): Step
@@ -271,7 +272,7 @@ fn endsIn(c: Context, x: typed.Expr, p: Path): Step
                 One(_, q) ↦ q
                 _ ↦ p
             }
-            typed.Operator(w) ↦ if w ∈ {"∧", "∨", "⇒"} then p else fold (p: Path ≔ p) (i ∈ indices(x.parts)) { endedWithin(x.parts[i], p) }
+            typed.Operator(w) ↦ if w ∈ {"∧", "∨", "⇒"} then p else seqs.reduce(x.parts, p, (p, y) ↦ endedWithin(y, p))
             _ ↦ p
         }
     }
@@ -462,40 +463,44 @@ fn bodyValue(c: Context, xs: Seq[typed.Expr], i: ℕ, at: source.Pos, p: Path): 
 
 fn keepsAll(c: Context, clauses: Seq[typed.Clause], at: source.Pos, p: Path): Step
 {
-    let p: Path ≔ fold (p: Path ≔ p) (i ∈ indices(clauses)) {
-        let k: typed.Clause ≔ clauses[i]
-        let One(y, q) ≔ eval(c, k.condition, p)?
-        // 値を正常に渡したので、failed の条件は偽、pre を含むほかの条件は真でなければならない。
-        if shows(q, if k.kind = "failed" then facts.negation(y.formula) else y.formula) then q
-        else ret unsupported(c, "a call in a proof of a function whose contract is not shown", at)
+    fn go(i: ℕ, p: Path): Step
+    {
+        if i ∉ indices(clauses) then Next(p)
+        else
+            let k: typed.Clause ≔ clauses[i]
+            let One(y, q) ≔ eval(c, k.condition, p)?
+            // 値を正常に渡したので、failed の条件は偽、pre を含むほかの条件は真でなければならない。
+            if shows(q, if k.kind = "failed" then facts.negation(y.formula) else y.formula) then go(i + 1, q)
+            else unsupported(c, "a call in a proof of a function whose contract is not shown", at)
     }
-    Next(p)
+    go(0, p)
 }
 
 // 呼び出し先と同じ公開仕様にあり、結論 f(x)↓ が全仮引数を順に取る証明。前提を示せるものだけを使う。
 fn direct(c: Context, x: typed.Expr, r: typing.Routine, xs: Seq[Got], p: Path): Step
 {
-    let p: Path ≔ fold (p: Path ≔ p) (i ∈ indices(c.whole.routines)) {
-        if i ∉ indices(c.whole.linked.routines) then ret Next(p)
+    fn go(i: ℕ, p: Path): Step
+    {
+        if i ∉ indices(c.whole.routines) ∨ i ∉ indices(c.whole.linked.routines) then Next(p)
         else
             let d: pairing.Routine ≔ c.whole.linked.routines[i]
-            if ¬d.proves ∨ d.way ≠ pairing.Declaration ∨ d.about.module ≠ r.about.module then p
-            else if ¬endsWith(c.whole.routines[i], r.about.at) then p
+            if ¬d.proves ∨ d.way ≠ pairing.Declaration ∨ d.about.module ≠ r.about.module then go(i + 1, p)
+            else if ¬endsWith(c.whole.routines[i], r.about.at) then go(i + 1, p)
             else if let args: Seq[names.Term] ≔ generic.argumentsOf(d.about, typesOf(x.parts), names.Untyped) then
                 let s: typing.Routine ≔ generic.routineWith(c.whole.routines[i], args)
                 match suits(c, s, xs, p) {
                     Proven(yes, q) ↦
-                        if ¬yes then q
+                        if ¬yes then go(i + 1, q)
                         else
                             let Next(t) ≔ relying(c, d.about.at, [], x.at, ending(q, r.about.at, valuesOf(xs)))?
                             let Next(u) ≔ equations(c, s, r.about.at, xs, t)?
-                            u
+                            go(i + 1, u)
                     // 前提を調べられない証明からは何も導かない。
-                    _ ↦ p
+                    _ ↦ go(i + 1, p)
                 }
-            else p
+            else go(i + 1, p)
     }
-    Next(p)
+    go(0, p)
 }
 
 fn endsWith(r: typing.Routine, target: names.Place): Bool
@@ -527,38 +532,44 @@ fn suits(c: Context, r: typing.Routine, xs: Seq[Got], p: Path): Step
 
 fn belongAll(c: Context, types: Seq[names.Term], xs: Seq[Got], p: Path): Step
 {
-    let p: Path ≔ fold (p: Path ≔ p) (i ∈ indices(types)) {
-        if i ∉ indices(xs) then ret Proven(true, p)
+    fn go(i: ℕ, p: Path): Step
+    {
+        if i ∉ indices(types) ∨ i ∉ indices(xs) then Proven(true, p)
         else
             let Typed(t, q) ≔ settle(c, types[i], xs, [], p)?
             let Holds(y, r) ≔ membership(c, xs[i], t, q)?
-            if shows(r, y) then r else ret Proven(false, r)
+            if shows(r, y) then go(i + 1, r) else Proven(false, r)
     }
-    Proven(true, p)
+    go(0, p)
 }
 
 fn premisesHold(c: Context, r: typing.Routine, xs: Seq[Got], p: Path): Step
 {
-    let p: Path ≔ fold (p: Path ≔ p) (i ∈ indices(r.clauses)) {
-        if r.clauses[i].kind ≠ "pre" then p
+    fn go(i: ℕ, p: Path): Step
+    {
+        if i ∉ indices(r.clauses) then Proven(true, p)
+        else if r.clauses[i].kind ≠ "pre" then go(i + 1, p)
         else
             let One(y, q) ≔ eval(inMode(inside(c, r.about.at.file, xs, []), Running), r.clauses[i].condition, p)?
-            if shows(q, y.formula) then q else ret Proven(false, q)
+            if shows(q, y.formula) then go(i + 1, q) else Proven(false, q)
     }
-    Proven(true, p)
+    go(0, p)
 }
 
 // 同じ呼び出しを左辺とする等式
 fn equations(c: Context, r: typing.Routine, target: names.Place, xs: Seq[Got], p: Path): Step
 {
-    let p: Path ≔ fold (p: Path ≔ p) (i ∈ indices(r.clauses)) {
-        let y: typed.Expr ≔ r.clauses[i].condition
-        if r.clauses[i].kind ≠ "post" ∨ y.kind ≠ typed.Operator("=") ∨ ¬isWholeCall(part(y, 0), target, r.about.signature.values) then
-            p
+    fn go(i: ℕ, p: Path): Step
+    {
+        if i ∉ indices(r.clauses) then Next(p)
         else
-            let One(z, q) ≔ eval(inMode(inside(c, r.about.at.file, xs, []), Assuming), y, p)?
-            let Next(s) ≔ noting(c, z.formula, q)?
-            s
+            let y: typed.Expr ≔ r.clauses[i].condition
+            if r.clauses[i].kind ≠ "post" ∨ y.kind ≠ typed.Operator("=") ∨ ¬isWholeCall(part(y, 0), target, r.about.signature.values) then
+                go(i + 1, p)
+            else
+                let One(z, q) ≔ eval(inMode(inside(c, r.about.at.file, xs, []), Assuming), y, p)?
+                let Next(s) ≔ noting(c, z.formula, q)?
+                go(i + 1, s)
     }
-    Next(p)
+    go(0, p)
 }

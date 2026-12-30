@@ -1,5 +1,6 @@
 use lexer
 use phrase
+use seqs
 use source
 use tree
 
@@ -23,9 +24,7 @@ fn arranged(role: Role, tokens: Seq[lexer.Token]): Parsed
 
 fn lastFrom(tokens: Seq[lexer.Token], last: lexer.Token): lexer.Token
 {
-    fold (last: lexer.Token ≔ last) (i ∈ indices(tokens)) {
-        tokens[i]
-    }
+    seqs.reduce(tokens, last, (last, x) ↦ x)
 }
 
 // 選択の点は左の対象に接し、区切りの点の後には空白を置く。違反がなければ End の添字を越える。
@@ -43,10 +42,10 @@ fn badDot(p: phrase.Input, i: ℕ): ℕ
 // 仕様 02 第1節。式が続く改行を除く。
 fn joinLines(tokens: Seq[lexer.Token], out: Seq[lexer.Token]): Seq[lexer.Token]
 {
-    fold (out: Seq[lexer.Token] ≔ out) (i ∈ indices(tokens)) {
-        if tokens[i].kind = lexer.Newline ∧ goesOn(tokens, i) then out
-        else out ++ [tokens[i]]
-    }
+    seqs.reduceAt(tokens, out, (out, i, x) ↦
+        if x.kind = lexer.Newline ∧ goesOn(tokens, i) then out
+        else out ++ [x]
+    )
 }
 
 fn goesOn(tokens: Seq[lexer.Token], i: ℕ): Bool

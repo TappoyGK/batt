@@ -63,34 +63,36 @@ fn linked(p: package.Package, all: Bool): Stage
 
 fn openedFrom(p: package.Package, definitions: Seq[scope.Definition], out: Seq[Routine]): Stage
 {
-    let out: Seq[Routine] ≔ fold (out: Seq[Routine] ≔ out) (i ∈ indices(p.files)) {
-        if p.files[i].role ≠ parser.Platform then out
+    fn go(i: ℕ, out: Seq[Routine]): Stage
+    {
+        if i ∉ indices(p.files) then Routines(out)
+        else if p.files[i].role ≠ parser.Platform then go(i + 1, out)
         else
             let f: package.Loaded ≔ p.files[i]
             let Bindings(names) ≔ sharedFrom(f, f.unit.shared, false, [], [])?
             let Routines(more) ≔ routinesIn(scope.Scope { whole ≔ p, file ≔ f, shared ≔ names, about ≔ source.start() }, definitions, out)?
-            more
+            go(i + 1, more)
     }
-    Routines(out)
+    go(0, out)
 }
 
 fn sharedNames(p: package.Package, choices: Seq[Choice], out: Seq[Shared]): Seq[Shared]
 {
-    fold (out: Seq[Shared] ≔ out) (i ∈ indices(p.files)) {
-        if p.files[i].role ≠ parser.Platform then out
+    seqs.reduce(p.files, out, (out, x) ↦
+        if x.role ≠ parser.Platform then out
         else
-            let given: Seq[names.Term] ≔ if 0 ∈ indices(choices) ∧ hasEntry(p.files, p.files[i].module) then choices[0].terms else []
-            namesFrom(p.files[i], given, out)
-    }
+            let given: Seq[names.Term] ≔ if 0 ∈ indices(choices) ∧ hasEntry(p.files, x.module) then choices[0].terms else []
+            namesFrom(x, given, out)
+    )
 }
 
 fn namesFrom(f: package.Loaded, given: Seq[names.Term], out: Seq[Shared]): Seq[Shared]
 {
-    fold (out: Seq[Shared] ≔ out) (i ∈ indices(f.unit.shared)) {
+    seqs.reduceAt(f.unit.shared, out, (out, i, x) ↦
         out ++ [Shared {
-            module ≔ f.module, name ≔ nameOf(f.unit.shared[i]), chosen ≔ if i ∈ indices(given) then [given[i]] else []
+            module ≔ f.module, name ≔ nameOf(x), chosen ≔ if i ∈ indices(given) then [given[i]] else []
         }]
-    }
+    )
 }
 
 fn paths(files: Seq[package.File]): Seq[Text]
@@ -108,19 +110,22 @@ fn first(path: Text): names.Place
 
 fn choicesFrom(p: package.Package, out: Seq[Choice]): Stage
 {
-    let out: Seq[Choice] ≔ fold (out: Seq[Choice] ≔ out) (i ∈ indices(p.files)) {
-        let f: package.Loaded ≔ p.files[i]
-        if f.role ≠ parser.Entry then out
-        else if ¬onlyPlatform(p.files, f.module) then ret failure(names.PlatformMismatch, f.platform, first(f.path), [])
-        else if 0 ∉ indices(f.unit.shared) then out
-        else if 0 ∈ indices(out) then ret failure(names.Duplicate, "impl[…]", first(f.path), [out[0].at])
-        else match scope.types(scope.Scope { whole ≔ p, file ≔ f, shared ≔ [], about ≔ source.start() }, f.unit.shared) {
-            scope.Many(terms) ↦ out ++ [Choice { module ≔ f.module, at ≔ first(f.path), terms ≔ terms }]
-            scope.Wrong(x) ↦ ret Failed(x)
-            _ ↦ ret Done
-        }
+    fn go(i: ℕ, out: Seq[Choice]): Stage
+    {
+        if i ∉ indices(p.files) then Choices(out)
+        else
+            let f: package.Loaded ≔ p.files[i]
+            if f.role ≠ parser.Entry then go(i + 1, out)
+            else if ¬onlyPlatform(p.files, f.module) then failure(names.PlatformMismatch, f.platform, first(f.path), [])
+            else if 0 ∉ indices(f.unit.shared) then go(i + 1, out)
+            else if 0 ∈ indices(out) then failure(names.Duplicate, "impl[…]", first(f.path), [out[0].at])
+            else match scope.types(scope.Scope { whole ≔ p, file ≔ f, shared ≔ [], about ≔ source.start() }, f.unit.shared) {
+                scope.Many(terms) ↦ go(i + 1, out ++ [Choice { module ≔ f.module, at ≔ first(f.path), terms ≔ terms }])
+                scope.Wrong(x) ↦ Failed(x)
+                _ ↦ Done
+            }
     }
-    Choices(out)
+    go(0, out)
 }
 
 fn onlyPlatform(files: Seq[package.Loaded], module: Text): Bool
@@ -131,13 +136,16 @@ fn hasEntry(files: Seq[package.Loaded], module: Text): Bool
 
 fn scopesFrom(p: package.Package, choices: Seq[Choice], out: Seq[scope.Scope]): Stage
 {
-    let out: Seq[scope.Scope] ≔ fold (out: Seq[scope.Scope] ≔ out) (i ∈ indices(p.files)) {
-        let Bindings(shared) ≔ sharedIn(p, choices, p.files[i])?
-        out ++ [scope.Scope {
-            whole ≔ p, file ≔ p.files[i], shared ≔ shared, about ≔ source.start()
-        }]
+    fn go(i: ℕ, out: Seq[scope.Scope]): Stage
+    {
+        if i ∉ indices(p.files) then Scopes(out)
+        else
+            let Bindings(shared) ≔ sharedIn(p, choices, p.files[i])?
+            go(i + 1, out ++ [scope.Scope {
+                whole ≔ p, file ≔ p.files[i], shared ≔ shared, about ≔ source.start()
+            }])
     }
-    Scopes(out)
+    go(0, out)
 }
 
 // entry[…] の名前に、選んだ実体か、選ぶ前なら位置を対応させる。
@@ -152,13 +160,16 @@ fn sharedFrom(f: package.Loaded, xs: Seq[tree.Tree], used: Bool, given: Seq[name
 {
     if used ∧ indices(given) ≠ indices(xs) then failure(names.EntryArguments, f.platform, first(f.path), [])
     else
-        let out: Seq[scope.Binding] ≔ fold (out: Seq[scope.Binding] ≔ out) (i ∈ indices(xs)) {
-            let name: Text ≔ nameOf(xs[i])
-            let x: names.Term ≔ if used ∧ i ∈ indices(given) then given[i] else names.Shared(i)
-            if isShared(out, name) then ret failure(names.Duplicate, name, first(f.path), [])
-            else out ++ [scope.Binding { name ≔ name, value ≔ x, ty ≔ [] }]
+        fn go(i: ℕ, out: Seq[scope.Binding]): Stage
+        {
+            if i ∉ indices(xs) then Bindings(out)
+            else
+                let name: Text ≔ nameOf(xs[i])
+                let x: names.Term ≔ if used ∧ i ∈ indices(given) then given[i] else names.Shared(i)
+                if isShared(out, name) then failure(names.Duplicate, name, first(f.path), [])
+                else go(i + 1, out ++ [scope.Binding { name ≔ name, value ≔ x, ty ≔ [] }])
         }
-        Bindings(out)
+        go(0, out)
 }
 
 fn isShared(all: Seq[scope.Binding], name: Text): Bool
@@ -220,24 +231,30 @@ fn namesIn(t: names.Term): Set[names.Term]
 
 fn definitionsFrom(scopes: Seq[scope.Scope], out: Seq[scope.Definition]): Stage
 {
-    let out: Seq[scope.Definition] ≔ fold (out: Seq[scope.Definition] ≔ out) (i ∈ indices(scopes)) {
-        let Definitions(more) ≔ definitionsIn(scopes[i], out)?
-        more
+    fn go(i: ℕ, out: Seq[scope.Definition]): Stage
+    {
+        if i ∉ indices(scopes) then Definitions(out)
+        else
+            let Definitions(more) ≔ definitionsIn(scopes[i], out)?
+            go(i + 1, more)
     }
-    Definitions(out)
+    go(0, out)
 }
 
 fn definitionsIn(s: scope.Scope, out: Seq[scope.Definition]): Stage
 {
-    let out: Seq[scope.Definition] ≔ fold (out: Seq[scope.Definition] ≔ out) (i ∈ indices(s.file.unit.declarations)) {
-        let d: tree.Tree ≔ s.file.unit.declarations[i]
-        match scope.define(at(s, dataPos(d)), d) {
-            scope.Defined(xs) ↦ out ++ xs
-            scope.Wrong(x) ↦ ret Failed(x)
-            _ ↦ ret Done
-        }
+    fn go(i: ℕ, out: Seq[scope.Definition]): Stage
+    {
+        if i ∉ indices(s.file.unit.declarations) then Definitions(out)
+        else
+            let d: tree.Tree ≔ s.file.unit.declarations[i]
+            match scope.define(at(s, dataPos(d)), d) {
+                scope.Defined(xs) ↦ go(i + 1, out ++ xs)
+                scope.Wrong(x) ↦ Failed(x)
+                _ ↦ Done
+            }
     }
-    Definitions(out)
+    go(0, out)
 }
 
 fn methodPos(x: tree.Tree): source.Pos
@@ -268,20 +285,26 @@ fn at(s: scope.Scope, about: source.Pos): scope.Scope
 
 fn routinesFrom(scopes: Seq[scope.Scope], definitions: Seq[scope.Definition], out: Seq[Routine]): Stage
 {
-    let out: Seq[Routine] ≔ fold (out: Seq[Routine] ≔ out) (i ∈ indices(scopes)) {
-        let Routines(more) ≔ routinesIn(scopes[i], definitions, out)?
-        more
+    fn go(i: ℕ, out: Seq[Routine]): Stage
+    {
+        if i ∉ indices(scopes) then Routines(out)
+        else
+            let Routines(more) ≔ routinesIn(scopes[i], definitions, out)?
+            go(i + 1, more)
     }
-    Routines(out)
+    go(0, out)
 }
 
 fn routinesIn(s: scope.Scope, definitions: Seq[scope.Definition], out: Seq[Routine]): Stage
 {
-    let out: Seq[Routine] ≔ fold (out: Seq[Routine] ≔ out) (i ∈ indices(s.file.unit.declarations)) {
-        let Routines(more) ≔ routine(s, definitions, s.file.unit.declarations[i], out)?
-        more
+    fn go(i: ℕ, out: Seq[Routine]): Stage
+    {
+        if i ∉ indices(s.file.unit.declarations) then Routines(out)
+        else
+            let Routines(more) ≔ routine(s, definitions, s.file.unit.declarations[i], out)?
+            go(i + 1, more)
     }
-    Routines(out)
+    go(0, out)
 }
 
 fn routine(s: scope.Scope, definitions: Seq[scope.Definition], d: tree.Tree, out: Seq[Routine]): Stage
@@ -409,13 +432,15 @@ fn paired(p: package.Package, all: Bool, routines: Seq[Routine]): Stage
 
 fn pairsFrom(p: package.Package, all: Bool, routines: Seq[Routine], out: Seq[Pair]): Stage
 {
-    let out: Seq[Pair] ≔ fold (out: Seq[Pair] ≔ out) (i ∈ indices(routines)) {
-        if routines[i].way ≠ Declaration then out
+    fn go(i: ℕ, out: Seq[Pair]): Stage
+    {
+        if i ∉ indices(routines) then Pairs(out)
+        else if routines[i].way ≠ Declaration then go(i + 1, out)
         else
             let Pairs(more) ≔ pairOf(p, all, routines, routines[i], out)?
-            more
+            go(i + 1, more)
     }
-    Pairs(out)
+    go(0, out)
 }
 
 fn pairOf(p: package.Package, all: Bool, routines: Seq[Routine], r: Routine, out: Seq[Pair]): Stage

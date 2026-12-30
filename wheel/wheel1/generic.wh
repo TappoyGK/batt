@@ -35,12 +35,16 @@ fn count(xs: Seq[Bool]): ℕ
 
 fn solved(s: solve.Solved, x: scope.Signature, vars: Seq[names.Term], out: Seq[names.Term]): Seq[names.Term] or none
 {
-    fold (out: Seq[names.Term] ≔ out) (i ∈ indices(vars)) {
-        let t: names.Term ≔ solve.known(s, vars[i])
-        if ¬solve.isOpen(t) then out ++ [t]
-        else if shape.isLimit(x, i) then out ++ [names.Word("!")]
-        else ret none
+    fn go(i: ℕ, out: Seq[names.Term]): Seq[names.Term] or none
+    {
+        if i ∉ indices(vars) then out
+        else
+            let t: names.Term ≔ solve.known(s, vars[i])
+            if ¬solve.isOpen(t) then go(i + 1, out ++ [t])
+            else if shape.isLimit(x, i) then go(i + 1, out ++ [names.Word("!")])
+            else none
     }
+    go(0, out)
 }
 
 impl fn routineWith(r: typing.Routine, args: Seq[names.Term]): typing.Routine {
@@ -68,21 +72,21 @@ impl fn matched(ty: names.Term, t: names.Term): Seq[names.Term] or none {
 // 使っていない型引数には、使われない型を置く。
 fn matchedFrom(s: solve.Solved, vars: Seq[names.Term], out: Seq[names.Term]): Seq[names.Term]
 {
-    fold (out: Seq[names.Term] ≔ out) (i ∈ indices(vars)) {
-        let t: names.Term ≔ solve.known(s, vars[i])
+    seqs.reduce(vars, out, (out, x) ↦
+        let t: names.Term ≔ solve.known(s, x)
         out ++ [if solve.isOpen(t) then names.Word("!") else t]
-    }
+    )
 }
 
 // 型の中の型引数の番号の限り
 fn genericsIn(xs: Seq[names.Term], most: ℕ): ℕ
 {
-    fold (most: ℕ ≔ most) (i ∈ indices(xs)) {
-        match xs[i] {
+    seqs.reduce(xs, most, (most, x) ↦
+        match x {
             names.Generic(k) ↦ if k ≥ most then k + 1 else most
-            _ ↦ genericsIn(shape.partsOf(xs[i]), most)
+            _ ↦ genericsIn(shape.partsOf(x), most)
         }
-    }
+    )
 }
 
 impl fn promised(xs: Seq[typed.Clause], args: Seq[names.Term]): Seq[typed.Clause] {

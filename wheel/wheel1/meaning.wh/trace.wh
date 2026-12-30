@@ -63,7 +63,7 @@ fn holdsFunction(c: Context, types: Seq[names.Term], i: ℕ): Bool
     else
         let own: Seq[scope.Definition] ≔ seqs.keep(c.definitions, d ↦ d.name = nameOf(types[i]) ∧ d.module = moduleOf(types[i]) ∧ d.meaning ∈ {scope.Alias, scope.Stored, scope.CaseOf})
         if seqs.any(own, d ↦ hasArrow(d.body)) then true
-        else holdsFunction(c, fold (out: Seq[names.Term] ≔ types) (k ∈ indices(own)) { namedIn(own[k].body, out) }, i + 1)
+        else holdsFunction(c, seqs.reduce(own, types, (out, x) ↦ namedIn(x.body, out)), i + 1)
 }
 
 fn hasArrow(t: names.Term): Bool
@@ -80,8 +80,8 @@ fn namedIn(t: names.Term, out: Seq[names.Term]): Seq[names.Term]
 {
     match t {
         names.Named(_, _, _) ↦ if seqs.any(out, x ↦ x = t) then out else out ++ [t]
-        names.Node(_, xs) ↦ fold (out: Seq[names.Term] ≔ out) (k ∈ indices(xs)) { namedIn(xs[k], out) }
-        names.Unordered(_, xs) ↦ fold (out: Seq[names.Term] ≔ out) (i ∈ indices(xs)) { namedIn(xs[i], out) }
+        names.Node(_, xs) ↦ seqs.reduce(xs, out, (out, x) ↦ namedIn(x, out))
+        names.Unordered(_, xs) ↦ seqs.reduce(xs, out, (out, x) ↦ namedIn(x, out))
         _ ↦ out
     }
 }
@@ -123,11 +123,14 @@ fn lentAt(xs: Seq[Lent], i: ℕ): Lent
 
 fn pieceArguments(c: Context, xs: Seq[typed.Expr], p: Path): Step
 {
-    let (p: Path, out: Seq[Argument]) ≔ fold (p: Path ≔ p, out: Seq[Argument] ≔ []) (i ∈ indices(xs)) {
-        let One(y, q) ≔ eval(c, xs[i], p)?
-        (withSteps(q, p.steps), out ++ [Held(y.value)])
+    fn go(i: ℕ, p: Path, out: Seq[Argument]): Step
+    {
+        if i ∉ indices(xs) then Pieces([Piece { each ≔ false, over ≔ 0, args ≔ out, entities ≔ [] }], p)
+        else
+            let One(y, q) ≔ eval(c, xs[i], p)?
+            go(i + 1, withSteps(q, p.steps), out ++ [Held(y.value)])
     }
-    Pieces([Piece { each ≔ false, over ≔ 0, args ≔ out, entities ≔ [] }], p)
+    go(0, p, [])
 }
 
 // 列の要素ごとの呼び出しの引数。任意の添字について計算し、要素と添字からの作り方にする。
@@ -140,13 +143,17 @@ fn eachArguments(c: Context, xs: Seq[typed.Expr], row: Got, p: Path): Step
     let item: facts.Valued ≔ facts.build(q1.known, facts.ItemAt, [row.value, v.value])
     let index: Got ≔ plainGot(names.Word("ℤ"), v.value, code.Truth(false)) with { limits ≔ drawnFrom(range.value, names.Word("ℤ")) }
     let inner: Context ≔ withLocals(c, [index])
-    let (_: Path, out: Seq[Argument]) ≔ fold (q: Path ≔ knowing(q1, item.facts), out: Seq[Argument] ≔ []) (i ∈ indices(xs)) {
-        let One(y, r) ≔ eval(inner, xs[i], q)?
-        if let a: Argument ≔ describedAs(r.known, y.value, item.value, v.value, p.known.count, 0) then (r, out ++ [a])
-        else ret unsupported(c, "this trace", xs[i].at)
+    fn go(i: ℕ, q: Path, out: Seq[Argument]): Step
+    {
+        if i ∉ indices(xs) then
+            // 添字について仮定したことは、ここだけで使う。
+            Pieces([Piece { each ≔ true, over ≔ row.value, args ≔ out, entities ≔ [] }], p)
+        else
+            let One(y, r) ≔ eval(inner, xs[i], q)?
+            if let a: Argument ≔ describedAs(r.known, y.value, item.value, v.value, p.known.count, 0) then go(i + 1, r, out ++ [a])
+            else unsupported(c, "this trace", xs[i].at)
     }
-    // 添字について仮定したことは、ここだけで使う。
-    Pieces([Piece { each ≔ true, over ≔ row.value, args ≔ out, entities ≔ [] }], p)
+    go(0, knowing(q1, item.facts), [])
 }
 
 // 値 v を、since より前からある値、要素 item、添字 place からの作り方で表す。
@@ -174,12 +181,15 @@ fn describedForm(f: facts.Facts, v: ℕ, item: ℕ, place: ℕ, since: ℕ, dept
 {
     let x: facts.Linear ≔ facts.formIn(f, v)?
     let plus: ℤ ≔ facts.integerIn(facts.Number(x.plus))?
-    let (parts: Seq[Argument], times: Seq[ℤ]) ≔ fold (parts: Seq[Argument] ≔ [], times: Seq[ℤ] ≔ []) (i ∈ indices(x.parts)) {
-        let one: Argument ≔ describedAs(f, x.parts[i].value, item, place, since, depth + 1)?
-        let n: ℤ ≔ facts.integerIn(facts.Number(x.parts[i].times))?
-        (parts ++ [one], times ++ [n])
+    fn go(i: ℕ, parts: Seq[Argument], times: Seq[ℤ]): Argument or none
+    {
+        if i ∉ indices(x.parts) then Total(parts, times, plus)
+        else
+            let one: Argument ≔ describedAs(f, x.parts[i].value, item, place, since, depth + 1)?
+            let n: ℤ ≔ facts.integerIn(facts.Number(x.parts[i].times))?
+            go(i + 1, parts ++ [one], times ++ [n])
     }
-    Total(parts, times, plus)
+    go(0, [], [])
 }
 
 // 同じ部分からいつも同じ値になる作り方のうち、最初に表せるもの
@@ -201,10 +211,14 @@ fn describedMaking(f: facts.Facts, all: Seq[facts.Made], item: ℕ, place: ℕ, 
 
 fn describedAll(f: facts.Facts, xs: Seq[ℕ], item: ℕ, place: ℕ, since: ℕ, depth: ℕ): Seq[Argument] or none
 {
-    fold (out: Seq[Argument] ≔ []) (i ∈ indices(xs)) {
-        let one: Argument ≔ describedAs(f, xs[i], item, place, since, depth)?
-        out ++ [one]
+    fn go(i: ℕ, out: Seq[Argument]): Seq[Argument] or none
+    {
+        if i ∉ indices(xs) then out
+        else
+            let one: Argument ≔ describedAs(f, xs[i], item, place, since, depth)?
+            go(i + 1, out ++ [one])
     }
+    go(0, [])
 }
 
 // 要素と添字を決めた、引数の値
@@ -221,9 +235,7 @@ fn argumentAt(f: facts.Facts, x: Argument, item: ℕ, place: ℕ): facts.Valued
         Total(xs, times, plus) ↦
             let all: Assigned ≔ argumentsAt(f, xs, item, place)
             let start: facts.Valued ≔ facts.constant(all.known, facts.integer(plus))
-            fold (out: facts.Valued ≔ start) (i ∈ indices(all.values)) {
-                if i ∈ indices(times) then facts.sum(out.facts, out.value, all.values[i], times[i]) else out
-            }
+            seqs.reduceAt(all.values, start, (out, i, x) ↦ if i ∈ indices(times) then facts.sum(out.facts, out.value, x, times[i]) else out)
     }
 }
 
@@ -234,10 +246,10 @@ record Assigned {
 
 fn argumentsAt(f: facts.Facts, xs: Seq[Argument], item: ℕ, place: ℕ): Assigned
 {
-    fold (out: Assigned ≔ Assigned { values ≔ [], known ≔ f }) (i ∈ indices(xs)) {
-        let v: facts.Valued ≔ argumentAt(out.known, xs[i], item, place)
+    seqs.reduce(xs, Assigned { values ≔ [], known ≔ f }, (out, x) ↦
+        let v: facts.Valued ≔ argumentAt(out.known, x, item, place)
         Assigned { values ≔ out.values ++ [v.value], known ≔ v.facts }
-    }
+    )
 }
 
 // 要素の位置で値が変わる引数か。列の残りだけの呼び出しとは、同じ項にならない。
@@ -476,11 +488,14 @@ fn anyState(c: Context, ty: names.Term, p: Path): Step
 
 fn fieldsLearned(c: Context, x: Got, fields: Seq[Text], p: Path): Step
 {
-    let p: Path ≔ fold (p: Path ≔ p) (i ∈ indices(fields)) {
-        let One(_, q) ≔ field(c, x.ty, x, fields[i], p)?
-        q
+    fn go(i: ℕ, p: Path): Step
+    {
+        if i ∉ indices(fields) then Next(p)
+        else
+            let One(_, q) ≔ field(c, x.ty, x, fields[i], p)?
+            go(i + 1, q)
     }
-    Next(p)
+    go(0, p)
 }
 
 fn left(p: Path, inner: Path): Path

@@ -20,8 +20,7 @@ impl fn improve(p: meaning.Program): Improved {
 fn entered(p: meaning.Program, x: Rewriting): Rewriting
 {
     let all: Seq[code.Function] ≔ x.functions
-    fold (x: Rewriting ≔ x) (i ∈ indices(all)) {
-        let f: code.Function ≔ all[i]
+    seqs.reduceAt(all, x, (x, i, f) ↦
         if 0 ∉ indices(f.accepts) ∨ 0 ∉ indices(f.public) then x
         else if let b: code.Block ≔ outset.joined(p.definitions, x.functions, f) then
             let g: code.Function ≔ f with { outset ≔ [b] }
@@ -33,7 +32,7 @@ fn entered(p: meaning.Program, x: Rewriting): Rewriting
                 }]
             }
         else x
-    }
+    )
 }
 
 fn replacedFunction(xs: Seq[code.Function], n: ℕ, f: code.Function): Seq[code.Function]
@@ -51,8 +50,7 @@ fn withFunctions(p: meaning.Program, xs: Seq[code.Function]): meaning.Program
 
 fn functionsFrom(p: meaning.Program, out: Rewriting): Rewriting
 {
-    fold (out: Rewriting ≔ out) (i ∈ indices(p.functions)) {
-        let f: code.Function ≔ p.functions[i]
+    seqs.reduceAt(p.functions, out, (out, i, f) ↦
         let accepts: Seq[code.Side] ≔ if 0 ∈ indices(f.accepts) then [hoistedSide(p, f.params, f.accepts[0])] else []
         if ¬gathers(f.body) then
             Rewriting { functions ≔ out.functions ++ [withBody(f, accepts, f.body, [])], notes ≔ out.notes ++ acceptNotes(p, f, i) }
@@ -67,7 +65,7 @@ fn functionsFrom(p: meaning.Program, out: Rewriting): Rewriting
             Rewriting {
                 functions ≔ out.functions ++ [withBody(f, accepts, b, [])], notes ≔ out.notes ++ acceptNotes(p, f, i) ++ x.work.notes
             }
-    }
+    )
 }
 
 // 外から受け取った引数の所属を、呼び出しの前に一度だけ調べる条件
@@ -161,7 +159,7 @@ fn ended(x: Worked, env: algebra.Env): Worked
 }
 
 fn envFrom(b: algebra.Base, env: algebra.Env, xs: Seq[code.Step]): algebra.Env
-≔ fold (env: algebra.Env ≔ env) (k ∈ indices(xs)) { algebra.following(b, env, xs[k]) }
+≔ seqs.reduce(xs, env, (env, x) ↦ algebra.following(b, env, x))
 
 fn stepCount(xs: Seq[code.Step]): ℕ
 {
@@ -262,17 +260,14 @@ fn isCheaper(a: Candidate, b: Candidate): Bool
 }
 
 fn cheapest(xs: seqs.Full[Candidate]): Candidate
-≔ fold (best: Candidate ≔ xs[0]) (k ∈ indices(xs)) {
-    let x: Candidate ≔ xs[k]
-    if x.refused = "" ∧ isCheaper(x, best) then x else best
-}
+≔ seqs.reduce(xs, xs[0], (best, x) ↦ if x.refused = "" ∧ isCheaper(x, best) then x else best)
 
 fn candidatesNoted(w: Work, at: names.Place, xs: Seq[Candidate], best: Text): Work
 {
-    fold (w: Work ≔ w) (i ∈ indices(xs)) {
-        let tail: Text ≔ if xs[i].refused ≠ "" then "not possible: " ++ xs[i].refused else if xs[i].name = best then "chosen" else "costs more"
-        noted(w, Plan, at, costOf(xs[i]) ++ " — " ++ tail)
-    }
+    seqs.reduce(xs, w, (w, x) ↦
+        let tail: Text ≔ if x.refused ≠ "" then "not possible: " ++ x.refused else if x.name = best then "chosen" else "costs more"
+        noted(w, Plan, at, costOf(x) ++ " — " ++ tail)
+    )
 }
 
 // { p ↦ v | p ∈ image } を作る命令と、その式
@@ -330,13 +325,10 @@ fn chosen(w: Work, start: algebra.Env, env: algebra.Env, b: code.Block, i: ℕ, 
 }
 
 fn countedFrom(xs: Seq[algebra.Term], out: Text): Text
-≔ fold (out: Text ≔ out) (k ∈ indices(xs)) { out ++ (if out = "" then "" else "; ") ++ "every value of " ++ algebra.shown(xs[k]) ++ " is at least 0" }
+≔ seqs.reduce(xs, out, (out, x) ↦ out ++ (if out = "" then "" else "; ") ++ "every value of " ++ algebra.shown(x) ++ " is at least 0")
 
 fn keyedFrom(xs: Seq[algebra.Domain], out: Text): Text
-≔ fold (out: Text ≔ out) (i ∈ indices(xs)) {
-    let x: algebra.Domain ≔ xs[i]
-    out ++ (if out = "" then "" else "; ") ++ "dom(" ++ algebra.shown(x.map) ++ ") = " ++ algebra.shown(x.keys)
-}
+≔ seqs.reduce(xs, out, (out, x) ↦ out ++ (if out = "" then "" else "; ") ++ "dom(" ++ algebra.shown(x.map) ++ ") = " ++ algebra.shown(x.keys))
 
 fn whyNot(x: Attempt): Text
 {
@@ -391,22 +383,30 @@ fn tallying(w: Work, start: algebra.Env, b: code.Block, i: ℕ, e: Entries, x: a
 
 fn hasSum(b: algebra.Base, env: algebra.Env, xs: Seq[code.Step], sum: algebra.Term): Bool
 {
-    let (_: algebra.Env, found: Bool) ≔ fold (env: algebra.Env ≔ env, found: Bool ≔ false) (i ∈ indices(xs)) {
-        let more: algebra.Env ≔ algebra.following(b, env, xs[i])
-        (more, found ∨ (isLoop(xs[i]) ∧ isKnownAs(more, walk.definedBy(xs[i]), sum)))
+    fn go(i: ℕ, env: algebra.Env, found: Bool): (algebra.Env, Bool)
+    {
+        if i ∉ indices(xs) then (env, found)
+        else
+            let more: algebra.Env ≔ algebra.following(b, env, xs[i])
+            go(i + 1, more, found ∨ (isLoop(xs[i]) ∧ isKnownAs(more, walk.definedBy(xs[i]), sum)))
     }
+    let (_: algebra.Env, found: Bool) ≔ go(0, env, false)
     found
 }
 
 // 同じ総和を求める命令を、どれも new に置き換える。
 fn readFrom(b: algebra.Base, env: algebra.Env, xs: Seq[code.Step], sum: algebra.Term, new: code.Value, out: Seq[code.Step]): Seq[code.Step]
 {
-    let (_: algebra.Env, out: Seq[code.Step]) ≔ fold (env: algebra.Env ≔ env, out: Seq[code.Step] ≔ out) (i ∈ indices(xs)) {
-        let more: algebra.Env ≔ algebra.following(b, env, xs[i])
-        let id: ℕ ≔ walk.definedBy(xs[i])
-        let isSum: Bool ≔ isLoop(xs[i]) ∧ isKnownAs(more, id, sum)
-        (more, out ++ [if isSum then code.Set(code.Slot { id ≔ id, ty ≔ names.Word("ℤ") }, new) else xs[i]])
+    fn go(i: ℕ, env: algebra.Env, out: Seq[code.Step]): (algebra.Env, Seq[code.Step])
+    {
+        if i ∉ indices(xs) then (env, out)
+        else
+            let more: algebra.Env ≔ algebra.following(b, env, xs[i])
+            let id: ℕ ≔ walk.definedBy(xs[i])
+            let isSum: Bool ≔ isLoop(xs[i]) ∧ isKnownAs(more, id, sum)
+            go(i + 1, more, out ++ [if isSum then code.Set(code.Slot { id ≔ id, ty ≔ names.Word("ℤ") }, new) else xs[i]])
     }
+    let (_: algebra.Env, out: Seq[code.Step]) ≔ go(0, env, out)
     out
 }
 

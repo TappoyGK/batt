@@ -19,15 +19,17 @@ fn proofOf(c: Context, x: tree.Tree, l: Locals): Step
 
 fn proofFrom(c: Context, at: source.Pos, xs: Seq[tree.Tree], l: Locals, out: Seq[typed.Expr]): Step
 {
-    let (_: Locals, out: Seq[typed.Expr]) ≔ fold (l: Locals ≔ l, out: Seq[typed.Expr] ≔ out) (i ∈ indices(xs)) {
-        if isLet(xs[i]) then
+    fn go(i: ℕ, l: Locals, out: Seq[typed.Expr]): Step
+    {
+        if i ∉ indices(xs) then One(expr(at, typed.StepsOf, names.Untyped, out), begin())
+        else if isLet(xs[i]) then
             let Bound(y, local, _) ≔ binding(c, xs[i], l, begin())?
-            (local, out ++ [y])
+            go(i + 1, local, out ++ [y])
         else
             let Finished(y) ≔ proofStep(c, xs[i], l)?
-            (l, out ++ [y])
+            go(i + 1, l, out ++ [y])
     }
-    One(expr(at, typed.StepsOf, names.Untyped, out), begin())
+    go(0, l, out)
 }
 
 fn isLet(x: tree.Tree): Bool
@@ -137,13 +139,17 @@ fn headedIn(c: Context, xs: Seq[tree.Tree], l: Locals, n: ℕ): Step
 
 fn proofArms(c: Context, at: source.Pos, x: typed.Expr, arms: Seq[tree.Tree], l: Locals, patterns: Seq[typed.Pattern], out: Seq[typed.Expr]): Step
 {
-    let (patterns: Seq[typed.Pattern], out: Seq[typed.Expr]) ≔ fold (patterns: Seq[typed.Pattern] ≔ patterns, out: Seq[typed.Expr] ≔ out) (i ∈ indices(arms)) {
-        let Taken(p, local) ≔ arm(c, arms[i], x.ty, writtenOf(c, l, x), l, patterns)?
-        let Finished(y) ≔ proofStep(c, armBody(arms[i]), local)?
-        (patterns ++ [p], out ++ [y])
+    fn go(i: ℕ, patterns: Seq[typed.Pattern], out: Seq[typed.Expr]): Step
+    {
+        if i ∉ indices(arms) then
+            if let p: typed.Pattern ≔ uncovered(c, patterns, x.ty) then wrong(c, names.LeavesOut, patternText(p), at)
+                else Finished(expr(at, typed.MatchOf(patterns), names.Untyped, [x] ++ out))
+        else
+            let Taken(p, local) ≔ arm(c, arms[i], x.ty, writtenOf(c, l, x), l, patterns)?
+            let Finished(y) ≔ proofStep(c, armBody(arms[i]), local)?
+            go(i + 1, patterns ++ [p], out ++ [y])
     }
-    if let p: typed.Pattern ≔ uncovered(c, patterns, x.ty) then wrong(c, names.LeavesOut, patternText(p), at)
-        else Finished(expr(at, typed.MatchOf(patterns), names.Untyped, [x] ++ out))
+    go(0, patterns, out)
 }
 
 fn signatureConditions(c: Context, x: tree.Tree, l: Locals): Step
@@ -160,13 +166,16 @@ fn signatureConditions(c: Context, x: tree.Tree, l: Locals): Step
 // l はすべての仮引数を持つ。それぞれの型からは、それより前の仮引数だけが見える。
 fn inputConditions(c: Context, xs: Seq[tree.Tree], l: Locals, out: Seq[typed.Promise]): Step
 {
-    let out: Seq[typed.Promise] ≔ fold (out: Seq[typed.Promise] ≔ out) (i ∈ indices(xs)) {
-        let all: ℕ ≔ ∑(k ∈ indices(xs)) 1
-        let later: ℕ ≔ if all ≥ i then all − i else 0
-        let Conditions(more) ≔ conditionsIn(c, xs[i], earlier(l, later), out)?
-        more
+    fn go(i: ℕ, out: Seq[typed.Promise]): Step
+    {
+        if i ∉ indices(xs) then Conditions(out)
+        else
+            let all: ℕ ≔ ∑(k ∈ indices(xs)) 1
+            let later: ℕ ≔ if all ≥ i then all − i else 0
+            let Conditions(more) ≔ conditionsIn(c, xs[i], earlier(l, later), out)?
+            go(i + 1, more)
     }
-    Conditions(out)
+    go(0, out)
 }
 
 fn earlier(l: Locals, n: ℕ): Locals
@@ -194,10 +203,13 @@ fn typeIn(x: tree.Tree): tree.Tree
 // 操作の名前 Io!put の、! より前
 fn receiverName(name: Text, out: Text): Text
 {
-    fold (out: Text ≔ out) (i ∈ indices(name)) {
-        if name[i] = "!"[0] then ret out
-        else out ++ [name[i]]
+    fn go(i: ℕ, out: Text): Text
+    {
+        if i ∉ indices(name) then out
+        else if name[i] = "!"[0] then out
+        else go(i + 1, out ++ [name[i]])
     }
+    go(0, out)
 }
 
 fn inClause(c: Context, clause: Text): Context
@@ -207,11 +219,14 @@ fn inClause(c: Context, clause: Text): Context
 
 fn clausesFrom(c: Context, xs: Seq[tree.Tree], l: Locals, out: Seq[typed.Clause]): Step
 {
-    let out: Seq[typed.Clause] ≔ fold (out: Seq[typed.Clause] ≔ out) (i ∈ indices(xs)) {
-        let Clauses(more) ≔ clause(c, xs[i], l, out)?
-        more
+    fn go(i: ℕ, out: Seq[typed.Clause]): Step
+    {
+        if i ∉ indices(xs) then Clauses(out)
+        else
+            let Clauses(more) ≔ clause(c, xs[i], l, out)?
+            go(i + 1, more)
     }
-    Clauses(out)
+    go(0, out)
 }
 
 fn clause(c: Context, x: tree.Tree, l: Locals, out: Seq[typed.Clause]): Step
@@ -235,12 +250,11 @@ fn clause(c: Context, x: tree.Tree, l: Locals, out: Seq[typed.Clause]): Step
 
 fn selections(routines: Seq[Routine], out: Seq[Selection]): Seq[Selection]
 {
-    fold (out: Seq[Selection] ≔ out) (i ∈ indices(routines)) {
-        let x: Routine ≔ routines[i]
+    seqs.reduce(routines, out, (out, x) ↦
         let file: Text ≔ x.about.at.file
         let more: Seq[Selection] ≔ selectionsIn(file, conditionsOf(x.clauses), out)
         selectionsIn(file, x.body, more)
-    }
+    )
 }
 
 fn conditionsOf(xs: Seq[typed.Clause]): Seq[typed.Expr]
@@ -248,9 +262,7 @@ fn conditionsOf(xs: Seq[typed.Clause]): Seq[typed.Expr]
 
 fn selectionsIn(file: Text, xs: Seq[typed.Expr], out: Seq[Selection]): Seq[Selection]
 {
-    fold (out: Seq[Selection] ≔ out) (i ∈ indices(xs)) {
-        selection(file, xs[i], selectionsIn(file, xs[i].evidence, selectionsIn(file, xs[i].parts, out)))
-    }
+    seqs.reduce(xs, out, (out, x) ↦ selection(file, x, selectionsIn(file, x.evidence, selectionsIn(file, x.parts, out))))
 }
 
 fn selection(file: Text, x: typed.Expr, out: Seq[Selection]): Seq[Selection]

@@ -23,10 +23,7 @@ impl fn isDescending(all: Seq[Call]): Bool {
 }
 
 fn nodesOf(all: Seq[Call]): Seq[names.Place]
-≔ fold (out: Seq[names.Place] ≔ []) (i ∈ indices(all)) {
-    let x: Call ≔ all[i]
-    if seqs.any(out, y ↦ y = x.from) then out else out ++ [x.from]
-}
+≔ seqs.reduce(all, [], (out, x) ↦ if seqs.any(out, y ↦ y = x.from) then out else out ++ [x.from])
 
 // 関数と、その中で選んだ引数の組
 record Choice {

@@ -45,10 +45,10 @@ impl fn quoted(s: Text): Text {
 
 fn quotedFrom(s: Text, out: Text): Text
 {
-    let out: Text ≔ fold (out: Text ≔ out) (i ∈ indices(s)) {
-        if s[i] = "\""[0] ∨ s[i] = "\\"[0] then out ++ "\\" ++ [s[i]]
-        else out ++ [s[i]]
-    }
+    let out: Text ≔ seqs.reduce(s, out, (out, x) ↦
+        if x = "\""[0] ∨ x = "\\"[0] then out ++ "\\" ++ [x]
+        else out ++ [x]
+    )
     out ++ "\""
 }
 
@@ -58,10 +58,13 @@ impl fn moduleOf(path: Text): Text {
 
 fn stemFrom(path: Text, out: Text): Text
 {
-    fold (out: Text ≔ out) (i ∈ indices(path)) {
-        if path[i] = "."[0] then ret out
-        else out ++ [path[i]]
+    fn go(i: ℕ, out: Text): Text
+    {
+        if i ∉ indices(path) then out
+        else if path[i] = "."[0] then out
+        else go(i + 1, out ++ [path[i]])
     }
+    go(0, out)
 }
 
 impl fn isPlain(s: Text): Bool {
@@ -96,3 +99,6 @@ impl fn bodyOf(module: Text, file: Text): Text {
 fn isEntry(path: Text): Bool
 ≔ ends(path, ".entry.wh")
 
+impl fn joined(xs: Seq[Text], between: Text): Text {
+    seqs.reduceAt(xs, "", (out, i, x) ↦ out ++ (if i = 0 then "" else between) ++ x)
+}

@@ -19,20 +19,22 @@ fn block(c: Context, x: typed.Expr, p: Path): Step
 
 fn blockFrom(c: Context, xs: Seq[typed.Expr], p: Path): Step
 {
-    let (c: Context, _: Path) ≔ fold (c: Context ≔ c, p: Path ≔ p) (i ∈ indices(xs)) {
-        match xs[i].kind {
+    fn go(i: ℕ, c: Context, p: Path): Step
+    {
+        if i ∉ indices(xs) then unsupported(c, "this body", c.routine.about.at.at)
+        else match xs[i].kind {
             typed.LetOf(pattern, passes) ↦
                 let d: Context ≔ if passes ∨ 0 ∈ indices(c.folding) ∨ ¬isFolding(part(xs[i], 0)) then c else c with { goal ≔ [Through(c, xs, i)] }
                 let Opened(more, q) ≔ binding(d, xs[i], pattern, passes, Receiving, p)?
-                (withLocals(c, more), q)
+                go(i + 1, withLocals(c, more), q)
             typed.Declares(ys) ↦
                 let Entered(d, q) ≔ declaring(c, ys, p)?
-                (d, q)
-            typed.ExitOf(way) ↦ ret leaving(c, xs[i], way, p)
-            _ ↦ ret unsupported(c, "this body", xs[i].at)
+                go(i + 1, d, q)
+            typed.ExitOf(way) ↦ leaving(c, xs[i], way, p)
+            _ ↦ unsupported(c, "this body", xs[i].at)
         }
     }
-    unsupported(c, "this body", c.routine.about.at.at)
+    go(0, c, p)
 }
 
 // 値を受け取る。呼び出しなら、その出口も返す。
@@ -87,7 +89,7 @@ fn mayFail(c: Context, x: typed.Expr): Bool
 
 fn lastPart(x: typed.Expr): typed.Expr
 {
-    fold (last: typed.Expr ≔ part(x, 0)) (i ∈ indices(x.parts)) { x.parts[i] }
+    seqs.last(x.parts) or part(x, 0)
 }
 
 fn anyMayFail(c: Context, xs: Seq[typed.Expr], from: ℕ): Bool
@@ -184,9 +186,12 @@ fn fits(c: Context, ty: names.Term, x: code.Value, pattern: typed.Pattern): code
 // 中身は、外側のケースに合うと分かってから読む。
 fn fitsParts(c: Context, ty: names.Term, x: code.Value, one: Text, types: Seq[names.Term], ps: Seq[typed.Pattern], out: code.Value): code.Value
 {
-    fold (out: code.Value ≔ out) (i ∈ indices(ps)) {
-        if i ∉ indices(types) then ret out else bothOf(out, fits(c, shapeOf(c, types[i]), partAt(ty, x, one, i), ps[i]))
+    fn go(i: ℕ, out: code.Value): code.Value
+    {
+        if i ∉ indices(ps) ∨ i ∉ indices(types) then out
+        else go(i + 1, bothOf(out, fits(c, shapeOf(c, types[i]), partAt(ty, x, one, i), ps[i])))
     }
+    go(0, out)
 }
 
 // 組なら one は空
@@ -243,11 +248,14 @@ fn otherThan(x: Got, pattern: typed.Pattern, p: Path): Path
 
 fn othersPassed(c: Context, x: Got, returned: names.Term, cases: Seq[scope.Definition], asked: Seq[Asked], at: source.Pos, p: Path): Step
 {
-    let p: Path ≔ fold (p: Path ≔ p) (i ∈ indices(cases)) {
-        let Next(q) ≔ casePassed(c, x, returned, cases[i].field, code.Not(code.IsCase(x.ty, x.term, cases[i].field)), asked, at, p)?
-        q
+    fn go(i: ℕ, p: Path): Step
+    {
+        if i ∉ indices(cases) then Next(p)
+        else
+            let Next(q) ≔ casePassed(c, x, returned, cases[i].field, code.Not(code.IsCase(x.ty, x.term, cases[i].field)), asked, at, p)?
+            go(i + 1, q)
     }
-    Next(p)
+    go(0, p)
 }
 
 fn casePassed(c: Context, x: Got, returned: names.Term, name: Text, stays: code.Value, asked: Seq[Asked], at: source.Pos, p: Path): Step
@@ -264,13 +272,14 @@ fn casePassed(c: Context, x: Got, returned: names.Term, name: Text, stays: code.
 
 fn allLearned(c: Context, xs: Seq[Got], types: Seq[names.Term], p: Path): Step
 {
-    let p: Path ≔ fold (p: Path ≔ p) (i ∈ indices(xs)) {
-        if i ∉ indices(types) then ret Next(p)
+    fn go(i: ℕ, p: Path): Step
+    {
+        if i ∉ indices(xs) ∨ i ∉ indices(types) then Next(p)
         else
             let Next(q) ≔ learn(c, xs[i].value, types[i], p)?
-            q
+            go(i + 1, q)
     }
-    Next(p)
+    go(0, p)
 }
 
 // 別のケースなら、その値を持って、呼び出しが終わったのと同じ仕方でここから出る。stays は、出ずに続ける条件。
@@ -334,57 +343,62 @@ fn opened(c: Context, x: Got, pattern: typed.Pattern, at: source.Pos, p: Path): 
 fn functionsLearnt(c: Context, x: Got, xs: Seq[Got], one: Text, p: Path): Step
 {
     let all: Seq[names.Term] ≔ if hasArrow(x.ty) then typesKnown(p, x.value) else []
-    let p: Path ≔ fold (p: Path ≔ p) (i ∈ indices(all)) {
-        let t: names.Term ≔ all[i]
-        let own: Seq[names.Term] ≔ if one = "" then (if isNode(t, "tuple") then shape.partsOf(t) else [])
-            else if moduleOf(t) = moduleOf(x.ty) ∧ nameOf(t) = nameOf(x.ty) then payload(c, t, moduleOf(t), nameOf(t), one) else []
-        let Next(q) ≔ eachLearnt(c, xs, own, p)?
-        q
+    fn go(i: ℕ, p: Path): Step
+    {
+        if i ∉ indices(all) then Next(p)
+        else
+            let t: names.Term ≔ all[i]
+            let own: Seq[names.Term] ≔ if one = "" then (if isNode(t, "tuple") then shape.partsOf(t) else [])
+                else if moduleOf(t) = moduleOf(x.ty) ∧ nameOf(t) = nameOf(x.ty) then payload(c, t, moduleOf(t), nameOf(t), one) else []
+            let Next(q) ≔ eachLearnt(c, xs, own, p)?
+            go(i + 1, q)
     }
-    Next(p)
+    go(0, p)
 }
 
 fn eachLearnt(c: Context, xs: Seq[Got], types: Seq[names.Term], p: Path): Step
 {
-    let p: Path ≔ fold (p: Path ≔ p) (i ∈ indices(xs)) {
-        if i ∉ indices(types) then ret Next(p)
+    fn go(i: ℕ, p: Path): Step
+    {
+        if i ∉ indices(xs) ∨ i ∉ indices(types) then Next(p)
         else
             let Next(q) ≔ learn(c, xs[i].value, types[i], p)?
-            q
+            go(i + 1, q)
     }
-    Next(p)
+    go(0, p)
 }
 
 fn openedAll(c: Context, xs: Seq[Got], types: Seq[names.Term], ps: Seq[typed.Pattern], at: source.Pos, p: Path, out: Seq[Got]): Step
 {
-    let (p: Path, out: Seq[Got]) ≔ fold (p: Path ≔ p, out: Seq[Got] ≔ out) (i ∈ indices(xs)) {
-        if i ∉ indices(types) ∨ i ∉ indices(ps) then ret Opened(out, p)
+    fn go(i: ℕ, p: Path, out: Seq[Got]): Step
+    {
+        if i ∉ indices(xs) then Opened(out, p)
+        else if i ∉ indices(types) ∨ i ∉ indices(ps) then Opened(out, p)
         else
             let Next(q) ≔ learn(c, xs[i].value, types[i], p)?
             let Opened(more, r) ≔ opened(c, xs[i], ps[i], at, q)?
-            (r, out ++ more)
+            go(i + 1, r, out ++ more)
     }
-    Opened(out, p)
+    go(0, p, out)
 }
 
 // 組のすべての位置を調べてから、一緒に束縛する。
 fn allReceived(c: Context, xs: Seq[Got], types: Seq[names.Term], at: source.Pos, p: Path): Step
 {
-    let p: Path ≔ fold (p: Path ≔ p) (i ∈ indices(xs)) {
-        if i ∉ indices(types) then ret Next(p)
+    fn go(i: ℕ, p: Path): Step
+    {
+        if i ∉ indices(xs) ∨ i ∉ indices(types) then Next(p)
         else
             let Typed(t, q) ≔ settle(c, types[i], c.locals, [], p)?
             let Next(r) ≔ receive(c, xs[i], t, "let", at, [], q)?
-            r
+            go(i + 1, r)
     }
-    Next(p)
+    go(0, p)
 }
 
 fn named(xs: Seq[Got], flags: Seq[Bool], out: Seq[Got]): Seq[Got]
 {
-    fold (out: Seq[Got] ≔ out) (i ∈ indices(xs)) {
-        if i ∉ indices(flags) then ret out else if flags[i] then out ++ [xs[i]] else out
-    }
+    out ++ [xs[i] | i ∈ indices(xs) ∧ i ∈ indices(flags) ∧ flags[i]]
 }
 
 // how で作った値の部分
@@ -399,9 +413,7 @@ fn partsOf(c: Context, x: Got, how: facts.How, one: Text, types: Seq[names.Term]
 
 fn partGots(c: Context, x: Got, one: Text, types: Seq[names.Term], vs: Seq[ℕ], out: Seq[Got]): Seq[Got]
 {
-    fold (out: Seq[Got] ≔ out) (i ∈ indices(vs)) {
-        if i ∉ indices(types) then ret out else out ++ [plainGot(shapeOf(c, types[i]), vs[i], partAt(x.ty, x.term, one, i))]
-    }
+    out ++ [plainGot(shapeOf(c, types[i]), vs[i], partAt(x.ty, x.term, one, i)) | i ∈ indices(vs) ∧ i ∈ indices(types)]
 }
 
 record Fresh {
@@ -411,10 +423,10 @@ record Fresh {
 
 fn freshFrom(types: Seq[names.Term], x: Fresh): Fresh
 {
-    fold (x: Fresh ≔ x) (i ∈ indices(types)) {
+    seqs.reduce(types, x, (x, t) ↦
         let v: facts.Valued ≔ facts.any(x.known)
         Fresh { values ≔ x.values ++ [v.value], known ≔ v.facts }
-    }
+    )
 }
 
 fn done(p: Path, end: code.End): Step
@@ -520,9 +532,7 @@ fn steps(xs: Seq[code.Step]): ℕ
 
 fn dropped(xs: Seq[code.Step], out: Seq[code.Step]): Seq[code.Step]
 {
-    fold (out: Seq[code.Step] ≔ out) (i ∈ indices(xs)) {
-        if i + 1 ∈ indices(xs) then out ++ [xs[i]] else ret out
-    }
+    out ++ [xs[i] | i ∈ indices(xs) ∧ i + 1 ∈ indices(xs)]
 }
 
 // 末尾の呼び出し。関数も、呼び出しが終わったのと同じ仕方で終わる。
@@ -565,17 +575,20 @@ fn chooseValue(c: Context, x: typed.Expr, pattern: typed.Pattern, p: Path): Step
 
 fn arms(c: Context, x: Got, patterns: Seq[typed.Pattern], whole: typed.Expr, p: Path, out: Seq[code.Block]): Step
 {
-    let (p: Path, out: Seq[code.Block]) ≔ fold (p: Path ≔ p, out: Seq[code.Block] ≔ out) (i ∈ indices(patterns)) {
-        let Opened(more, q) ≔ opened(c, x, patterns[i], whole.at, marked(passedBy(x, patterns, i, withSteps(p, [])), p.reached ∧ isKnownCase(p.known, x.value, patterns[i]), p.asked))?
-        let Done(b, r) ≔ block(withLocals(c, more), part(whole, i + 1), q)?
-        (resumed(p, r), out ++ [b])
+    fn go(i: ℕ, p: Path, out: Seq[code.Block]): Step
+    {
+        if i ∉ indices(patterns) then Blocks(out, p)
+        else
+            let Opened(more, q) ≔ opened(c, x, patterns[i], whole.at, marked(passedBy(x, patterns, i, withSteps(p, [])), p.reached ∧ isKnownCase(p.known, x.value, patterns[i]), p.asked))?
+            let Done(b, r) ≔ block(withLocals(c, more), part(whole, i + 1), q)?
+            go(i + 1, resumed(p, r), out ++ [b])
     }
-    Blocks(out, p)
+    go(0, p, out)
 }
 
 fn last(xs: Seq[code.Block]): ℕ
 {
-    fold (last: ℕ ≔ 0) (i ∈ indices(xs)) { i }
+    less(∑(i ∈ indices(xs)) 1, 1)
 }
 
 fn caseIn(pattern: typed.Pattern): Text

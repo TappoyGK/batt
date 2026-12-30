@@ -60,8 +60,7 @@ fn unknown(p: Path, y: code.Value): Step
 
 fn valuesOf(xs: Seq[Got]): Seq[ℕ]
 {
-    let start: Seq[ℕ] ≔ []
-    fold (out: Seq[ℕ] ≔ start) (i ∈ indices(xs)) { out ++ [xs[i].value] }
+    [xs[i].value | i ∈ indices(xs)]
 }
 
 fn codesOf(xs: Seq[Got]): Seq[code.Value]
@@ -425,15 +424,17 @@ fn itemsMembership(c: Context, x: Got, t: names.Term, item: names.Term, p: Path)
 // 列の要素の型がどれも t に属すると分かっているか。types は列の属する型。
 fn allTyped(c: Context, types: Seq[names.Term], t: names.Term, p: Path): Step
 {
-    let p: Path ≔ fold (p: Path ≔ p) (i ∈ indices(types)) {
-        if let item: names.Term ≔ itemOf(types[i]) then
+    fn go(i: ℕ, p: Path): Step
+    {
+        if i ∉ indices(types) then Proven(false, p)
+        else if let item: names.Term ≔ itemOf(types[i]) then
             let v: facts.Valued ≔ facts.any(p.known)
             let Next(q) ≔ learn(c, v.value, item, knowing(p, v.facts))?
             let Proven(yes, r) ≔ proveMember(c, v.value, t, q)?
-            if yes then ret Proven(true, apart(p, r)) else apart(p, r)
-        else p
+            if yes then Proven(true, apart(p, r)) else go(i + 1, apart(p, r))
+        else go(i + 1, p)
     }
-    Proven(false, p)
+    go(0, p)
 }
 
 fn itemsMade(c: Context, x: Got, item: names.Term, v: facts.Valued, p: Path): Step
@@ -444,11 +445,14 @@ fn itemsMade(c: Context, x: Got, item: names.Term, v: facts.Valued, p: Path): St
 
 fn allMembers(c: Context, xs: Seq[ℕ], ty: names.Term, t: names.Term, out: facts.Formula, p: Path): Step
 {
-    let (out: facts.Formula, p: Path) ≔ fold (out: facts.Formula ≔ out, p: Path ≔ p) (i ∈ indices(xs)) {
-        let Holds(x, q) ≔ membership(c, plainGot(ty, xs[i], code.Truth(false)), t, p)?
-        (facts.both(out, x), q)
+    fn go(i: ℕ, out: facts.Formula, p: Path): Step
+    {
+        if i ∉ indices(xs) then Holds(out, p)
+        else
+            let Holds(x, q) ≔ membership(c, plainGot(ty, xs[i], code.Truth(false)), t, p)?
+            go(i + 1, facts.both(out, x), q)
     }
-    Holds(out, p)
+    go(0, out, p)
 }
 
 // 値を型 t の場所で受け取る。示せなければ検査を残す。exit は値が属する出口。
@@ -492,13 +496,14 @@ fn functionsTaken(c: Context, v: ℕ, t: names.Term, at: source.Pos, p: Path): S
 
 fn eachTaken(c: Context, xs: Seq[ℕ], types: Seq[names.Term], at: source.Pos, p: Path): Step
 {
-    let p: Path ≔ fold (p: Path ≔ p) (i ∈ indices(xs)) {
-        if i ∉ indices(types) then ret Next(p)
+    fn go(i: ℕ, p: Path): Step
+    {
+        if i ∉ indices(xs) ∨ i ∉ indices(types) then Next(p)
         else
             let Next(q) ≔ functionsTaken(c, xs[i], types[i], at, p)?
-            q
+            go(i + 1, q)
     }
-    Next(p)
+    go(0, p)
 }
 
 fn everySecond(xs: Seq[ℕ], i: ℕ, out: Seq[ℕ]): Seq[ℕ]

@@ -166,8 +166,7 @@ impl fn leave(f: Facts, path: Facts): Facts {
 
 fn leaveMade(f: Facts, path: Facts, count: ℕ): Facts
 {
-    fold (f: Facts ≔ f) (i ∈ indices(path.made)) {
-        let y: Made ≔ path.made[i]
+    seqs.reduce(path.made, f, (f, y) ↦
         let x: Made ≔ y
         // 枝の中で作った写像の定義域は、前からある値のことがある。
         if (x.value ≥ count ∨ (x.how = DomainOf ∧ seqs.any(x.args, y ↦ y ≥ count))) ∧ ¬isCall(x.how) then remember(f, x.how, x.args, x.value)
@@ -176,7 +175,7 @@ fn leaveMade(f: Facts, path: Facts, count: ℕ): Facts
             Called(target) ↦ if x.value ≥ count ∧ ¬isKnown(f, Echo(target), x.args) then remember(f, Echo(target), x.args, x.value) else f
             _ ↦ f
         }
-    }
+    )
 }
 
 fn isKnown(f: Facts, how: How, args: Seq[ℕ]): Bool

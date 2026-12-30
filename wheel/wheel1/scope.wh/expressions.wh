@@ -90,11 +90,14 @@ fn fieldsOf(s: Scope, tag: Text, x: tree.Tree, fields: Seq[tree.Tree], e: Env, s
 
 fn fieldsFrom(s: Scope, fields: Seq[tree.Tree], e: Env, out: Seq[names.Term]): Found
 {
-    let out: Seq[names.Term] ≔ fold (out: Seq[names.Term] ≔ out) (i ∈ indices(fields)) {
-        let One(x) ≔ field(s, fields[i], e)?
-        out ++ [x]
+    fn go(i: ℕ, out: Seq[names.Term]): Found
+    {
+        if i ∉ indices(fields) then Many(out)
+        else
+            let One(x) ≔ field(s, fields[i], e)?
+            go(i + 1, out ++ [x])
     }
-    Many(out)
+    go(0, out)
 }
 
 fn field(s: Scope, x: tree.Tree, e: Env): Found
@@ -147,16 +150,18 @@ fn stateName(x: tree.Tree): Text
 
 fn initials(s: Scope, states: Seq[tree.Tree], e: Env, out: Seq[names.Term]): Found
 {
-    let out: Seq[names.Term] ≔ fold (out: Seq[names.Term] ≔ out) (i ∈ indices(states)) {
-        match states[i] {
+    fn go(i: ℕ, out: Seq[names.Term]): Found
+    {
+        if i ∉ indices(states) then Many(out)
+        else match states[i] {
             tree.Let(_, tree.Typed(_, ty), y, _) ↦
                 let One(t) ≔ annotation(s, ty, e)?
                 let One(z) ≔ value(s, y, e)?
-                out ++ [t, z]
-            _ ↦ ret vague(s, names.WrongKind, "fold")
+                go(i + 1, out ++ [t, z])
+            _ ↦ vague(s, names.WrongKind, "fold")
         }
     }
-    Many(out)
+    go(0, out)
 }
 
 // 枝とパターン
@@ -170,11 +175,14 @@ fn cases(s: Scope, tag: Text, x: tree.Tree, arms: Seq[tree.Tree], e: Env, proves
 
 fn armsFrom(s: Scope, arms: Seq[tree.Tree], e: Env, proves: Bool, out: Seq[names.Term]): Found
 {
-    let out: Seq[names.Term] ≔ fold (out: Seq[names.Term] ≔ out) (i ∈ indices(arms)) {
-        let One(x) ≔ arm(s, arms[i], e, proves)?
-        out ++ [x]
+    fn go(i: ℕ, out: Seq[names.Term]): Found
+    {
+        if i ∉ indices(arms) then Many(out)
+        else
+            let One(x) ≔ arm(s, arms[i], e, proves)?
+            go(i + 1, out ++ [x])
     }
-    Many(out)
+    go(0, out)
 }
 
 fn arm(s: Scope, x: tree.Tree, e: Env, proves: Bool): Found
@@ -235,11 +243,14 @@ fn length(xs: Seq[Text]): ℕ
 
 fn patterns(s: Scope, ps: Seq[tree.Tree], e: Env, out: Seq[names.Term], xs: Seq[Text]): Found
 {
-    let (out: Seq[names.Term], xs: Seq[Text]) ≔ fold (out: Seq[names.Term] ≔ out, xs: Seq[Text] ≔ xs) (i ∈ indices(ps)) {
-        let Pattern(q, ys) ≔ pattern(s, ps[i], e, xs)?
-        (out ++ [q], ys)
+    fn go(i: ℕ, out: Seq[names.Term], xs: Seq[Text]): Found
+    {
+        if i ∉ indices(ps) then Patterns(out, xs)
+        else
+            let Pattern(q, ys) ≔ pattern(s, ps[i], e, xs)?
+            go(i + 1, out ++ [q], ys)
     }
-    Patterns(out, xs)
+    go(0, out, xs)
 }
 
 // Let で束縛する変数を、terms の from 番から先で使うこと。e は束縛する前の Env。型を書いた変数は調べない。
@@ -267,8 +278,8 @@ fn variables(p: tree.Tree, out: Seq[lexer.Token]): Seq[lexer.Token]
 {
     match p {
         tree.Leaf(t) ↦ if t.kind = lexer.Name ∧ ¬lexer.isCaseName(t.spelling) then out ++ [t] else out
-        tree.Case(_, parts) ↦ fold (out: Seq[lexer.Token] ≔ out) (k ∈ indices(parts)) { variables(parts[k], out) }
-        tree.Tuple(parts) ↦ fold (out: Seq[lexer.Token] ≔ out) (i ∈ indices(parts)) { variables(parts[i], out) }
+        tree.Case(_, parts) ↦ seqs.reduce(parts, out, (out, x) ↦ variables(x, out))
+        tree.Tuple(parts) ↦ seqs.reduce(parts, out, (out, x) ↦ variables(x, out))
         _ ↦ out
     }
 }
@@ -355,25 +366,35 @@ fn entered(e: Env, name: Text, k: ℕ): Env
 ≔ e with { bindings ≔ e.bindings ++ [Binding { name ≔ name, value ≔ names.Node("inner", [names.Count(k)]), ty ≔ [] }] }
 
 impl fn together(s: Scope, xs: Seq[tree.Tree], e: Env, from: ℕ): Found {
-    let (local: Env, _: Seq[Text], _: ℕ) ≔ fold (local: Env ≔ e, seen: Seq[Text] ≔ [], k: ℕ ≔ from) (i ∈ indices(xs)) {
-        match xs[i] {
+    // 組の中では、どの関数からもほかの関数を呼べる。
+    fn enteredAll(i: ℕ, local: Env, seen: Seq[Text]): Found
+    {
+        if i ∉ indices(xs) then readTogether(s, xs, local)
+        else match xs[i] {
             tree.Routine(_, tree.Leaf(t), _, _, _) ↦
-                if has(seen, t.spelling) then ret wrong(s, names.Duplicate, t)
-                else (entered(local, t.spelling, k), seen ++ [t.spelling], k + 1)
-            _ ↦ ret vague(s, names.WrongKind, "fn")
+                if has(seen, t.spelling) then wrong(s, names.Duplicate, t)
+                else enteredAll(i + 1, entered(local, t.spelling, from + i), seen ++ [t.spelling])
+            _ ↦ vague(s, names.WrongKind, "fn")
         }
     }
-    let out: Seq[names.Term] ≔ fold (out: Seq[names.Term] ≔ []) (i ∈ indices(xs)) {
-        match xs[i] {
+    enteredAll(0, e, [])
+}
+
+fn readTogether(s: Scope, xs: Seq[tree.Tree], local: Env): Found
+{
+    fn go(i: ℕ, out: Seq[names.Term]): Found
+    {
+        if i ∉ indices(xs) then Scoped(names.Node("fns", out), local)
+        else match xs[i] {
             tree.Routine(_, tree.Leaf(t), signature, clauses, bodies) ↦
                 let here: Scope ≔ s with { about ≔ t.start }
                 let Signed(x, inner) ≔ header(here, signature, local)?
                 let Many(rest) ≔ many(here, clauses ++ bodies, inner, names.ValueName, [])?
-                out ++ [names.Node("fn", x.effects ++ x.values ++ x.returned ++ rest)]
-            _ ↦ ret vague(s, names.WrongKind, "fn")
+                go(i + 1, out ++ [names.Node("fn", x.effects ++ x.values ++ x.returned ++ rest)])
+            _ ↦ vague(s, names.WrongKind, "fn")
         }
     }
-    Scoped(names.Node("fns", out), local)
+    go(0, [])
 }
 
 impl fn inside(s: Scope, body: tree.Tree, e: Env): Found {

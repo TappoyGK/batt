@@ -204,28 +204,31 @@ fn performed(c: Context, at: source.Pos, f: tree.Tree, effects: Seq[tree.Tree], 
 // 実引数。型が決まらないと調べられない関数は、後で調べ直す。
 fn arguments(c: Context, xs: Seq[tree.Tree], l: Locals, st: State, out: Seq[typed.Expr]): Step
 {
-    let (st: State, out: Seq[typed.Expr]) ≔ fold (st: State ≔ st, out: Seq[typed.Expr] ≔ out) (i ∈ indices(xs)) {
-        let at: source.Pos ≔ place(c, xs[i])
-        let One(x, more) ≔ (match xs[i] {
-            tree.Lambda(ys, _) ↦
-                let n: ℕ ≔ ∑(k ∈ indices(ys)) 1
-                let vars: Seq[names.Term] ≔ solve.variables(st.solved, n + 1)
-                let ty: names.Term ≔ names.Node("fn", [
-                    names.Node("", []), names.Node("", [vars[k] | k ∈ indices(vars) ∧ k < n]), names.Var(st.solved.next + n)
-                ])
-                One(expr(at, typed.Deferred, ty, []), unknowns(st, n + 1, at))
-            _ ↦ match value(c, xs[i], l, st) {
-                Wrong(problem) ↦
-                    if problem.reason ≠ names.NeedType then ret Wrong(problem)
-                    else if choosesFunction(c, xs[i], l) then One(expr(at, typed.Deferred, names.Var(st.solved.next), []), unknowns(st, 1, at))
-                    else Wrong(problem)
-                One(x, more) ↦ One(x, more)
-                _ ↦ wrong(c, names.WrongKind, "", at)
-            }
-        })?
-        (more, out ++ [x])
+    fn go(i: ℕ, st: State, out: Seq[typed.Expr]): Step
+    {
+        if i ∉ indices(xs) then Many(out, st)
+        else
+            let at: source.Pos ≔ place(c, xs[i])
+            let One(x, more) ≔ (match xs[i] {
+                tree.Lambda(ys, _) ↦
+                    let n: ℕ ≔ ∑(k ∈ indices(ys)) 1
+                    let vars: Seq[names.Term] ≔ solve.variables(st.solved, n + 1)
+                    let ty: names.Term ≔ names.Node("fn", [
+                        names.Node("", []), names.Node("", [vars[k] | k ∈ indices(vars) ∧ k < n]), names.Var(st.solved.next + n)
+                    ])
+                    One(expr(at, typed.Deferred, ty, []), unknowns(st, n + 1, at))
+                _ ↦ match value(c, xs[i], l, st) {
+                    Wrong(problem) ↦
+                        if problem.reason ≠ names.NeedType then ret Wrong(problem)
+                        else if choosesFunction(c, xs[i], l) then One(expr(at, typed.Deferred, names.Var(st.solved.next), []), unknowns(st, 1, at))
+                        else Wrong(problem)
+                    One(x, more) ↦ One(x, more)
+                    _ ↦ wrong(c, names.WrongKind, "", at)
+                }
+            })?
+            go(i + 1, more, out ++ [x])
     }
-    Many(out, st)
+    go(0, st, out)
 }
 
 // 選んだ宣言から型が決まった実引数を調べ直し、作用変数を決める実引数に上限を付ける。
@@ -273,20 +276,21 @@ fn declaredArguments(c: Context, d: pairing.Declared, xs: Seq[typed.Expr], l: Lo
 
 fn refilled(c: Context, d: pairing.Declared, args: Seq[tree.Tree], xs: Seq[typed.Expr], l: Locals, st: State, out: Seq[typed.Expr]): Step
 {
-    let (st: State, out: Seq[typed.Expr]) ≔ fold (st: State ≔ st, out: Seq[typed.Expr] ≔ out) (i ∈ indices(xs)) {
-        if i ∉ indices(args) then ret Many(out, st)
+    fn go(i: ℕ, st: State, out: Seq[typed.Expr]): Step
+    {
+        if i ∉ indices(xs) ∨ i ∉ indices(args) then Many(out, st)
         else
             let One(x, more) ≔ (if xs[i].kind = typed.Deferred then given(awaiting(c, solve.instantiate(typeAt(d.signature.values, i), declaredArguments(c, d, xs, l))), args[i], l, st, known(st, xs[i].ty), false) else One(xs[i], st))?
-            if i ∉ indices(d.signature.values) then (more, out ++ [x])
+            if i ∉ indices(d.signature.values) then go(i + 1, more, out ++ [x])
             else if ¬setsLimit(d.signature.values[i]) then
                 let t: names.Term ≔ if 0 ∈ indices(d.signature.generics) then writtenOf(c, l, x) else names.Untyped
                 let y: typed.Expr ≔ if t = names.Untyped ∨ names.same(t, known(more, x.ty)) then x else expr(x.at, typed.Written(t), x.ty, [x])
-                (more, out ++ [y])
+                go(i + 1, more, out ++ [y])
             else
                 let Limits(limit) ≔ limitOfValue(c, l, x)?
-                (more, out ++ [expr(x.at, typed.Limited(limit), x.ty, [x])])
+                go(i + 1, more, out ++ [expr(x.at, typed.Limited(limit), x.ty, [x])])
     }
-    Many(out, st)
+    go(0, st, out)
 }
 
 // 仮引数の関数型の作用の上限が、変数であること
@@ -341,10 +345,10 @@ fn baseOf(x: typed.Expr): ℕ
 
 fn placed(xs: Seq[names.Term], base: ℕ, out: Seq[names.Term]): Seq[names.Term]
 {
-    fold (out: Seq[names.Term] ≔ out) (i ∈ indices(xs)) {
-        let k: ℕ ≔ entityIn(xs[i])
-        out ++ [if operationIn(xs[i]) ≠ "" ∧ k ≥ base then names.Node("!", [names.Local(k − base), word(operationIn(xs[i]))]) else xs[i]]
-    }
+    seqs.reduce(xs, out, (out, x) ↦
+        let k: ℕ ≔ entityIn(x)
+        out ++ [if operationIn(x) ≠ "" ∧ k ≥ base then names.Node("!", [names.Local(k − base), word(operationIn(x))]) else x]
+    )
 }
 
 // 関数の値を渡す式に書いてある型。別名は中身に置き換える。分からなければ Untyped。
@@ -463,7 +467,7 @@ fn chosenAmong(x: typed.Expr): Seq[names.Place]
 fn allAmong(xs: Seq[typed.Expr]): Seq[names.Place]
 {
     let every: Seq[Seq[names.Place]] ≔ seqs.map(xs, x ↦ chosenAmong(x))
-    if seqs.any(every, x ↦ 0 ∉ indices(x)) then [] else fold (out: Seq[names.Place] ≔ []) (i ∈ indices(every)) { out ++ every[i] }
+    if seqs.any(every, x ↦ 0 ∉ indices(x)) then [] else seqs.flat(every, x ↦ x)
 }
 
 // 同じ型で宣言した関数の、その型と契約
@@ -499,17 +503,20 @@ fn operated(c: Context, at: source.Pos, owner: names.Term, name: Text, given: Se
 // 渡す実体。今の関数の仮引数の名前だけを書ける。
 fn entities(c: Context, xs: Seq[tree.Tree], l: Locals, out: Seq[ℕ], types: Seq[names.Term]): Step
 {
-    let (out: Seq[ℕ], types: Seq[names.Term]) ≔ fold (out: Seq[ℕ] ≔ out, types: Seq[names.Term] ≔ types) (i ∈ indices(xs)) {
-        let Shape(t) ≔ resolved(c, scope.term(c.within, xs[i], l.env, names.ValueName))?
-        let k: ℕ ≔ match t {
-            names.Local(n) ↦ n
-            _ ↦ ret wrong(c, names.Effects, "", place(c, xs[i]))
-        }
-        if k ∉ indices(l.shapes) then ret wrong(c, names.Effects, "", place(c, xs[i]))
-        else if ¬isEffect(c, l.shapes[k]) then ret wrong(c, names.Effects, "", place(c, xs[i]))
-        else (out ++ [k], types ++ [l.shapes[k]])
+    fn go(i: ℕ, out: Seq[ℕ], types: Seq[names.Term]): Step
+    {
+        if i ∉ indices(xs) then Entities(out, types)
+        else
+            let Shape(t) ≔ resolved(c, scope.term(c.within, xs[i], l.env, names.ValueName))?
+            let k: ℕ ≔ match t {
+                names.Local(n) ↦ n
+                _ ↦ ret wrong(c, names.Effects, "", place(c, xs[i]))
+            }
+            if k ∉ indices(l.shapes) then wrong(c, names.Effects, "", place(c, xs[i]))
+            else if ¬isEffect(c, l.shapes[k]) then wrong(c, names.Effects, "", place(c, xs[i]))
+            else go(i + 1, out ++ [k], types ++ [l.shapes[k]])
     }
-    Entities(out, types)
+    go(0, out, types)
 }
 
 fn localIn(t: names.Term): ℕ
@@ -646,10 +653,10 @@ fn called(c: Context, at: source.Pos, d: pairing.Declared, kind: typed.Kind, xs:
 // 書いた Eq に、集合の要素と写像のキーに使った型引数を加える。
 fn required(c: Context, generics: Seq[Bool], inputs: names.Term, returned: names.Term, out: Seq[Bool]): Seq[Bool]
 {
-    fold (out: Seq[Bool] ≔ out) (i ∈ indices(generics)) {
-        let needed: Bool ≔ generics[i] ∨ requires(c, inputs, i, []) ∨ requires(c, returned, i, [])
+    seqs.reduceAt(generics, out, (out, i, x) ↦
+        let needed: Bool ≔ x ∨ requires(c, inputs, i, []) ∨ requires(c, returned, i, [])
         out ++ [needed]
-    }
+    )
 }
 
 fn requires(c: Context, t: names.Term, i: ℕ, seen: Seq[names.Term]): Bool
@@ -686,9 +693,12 @@ fn anyMentions(xs: Seq[names.Term], i: ℕ): Bool
 
 fn comparing(st: State, generics: Seq[Bool], vars: Seq[names.Term], at: source.Pos): State
 {
-    fold (st: State ≔ st) (i ∈ indices(generics)) {
-        if i ∉ indices(vars) then ret st else if generics[i] then waiting(st, vars[i], Comparable, at) else st
+    fn go(i: ℕ, st: State): State
+    {
+        if i ∉ indices(generics) ∨ i ∉ indices(vars) then st
+        else if generics[i] then go(i + 1, waiting(st, vars[i], Comparable, at)) else go(i + 1, st)
     }
+    go(0, st)
 }
 
 fn isOptional(t: names.Term): Bool
