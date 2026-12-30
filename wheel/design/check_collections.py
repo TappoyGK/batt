@@ -1,8 +1,13 @@
-"""列の区間、重複した呼び出しの削除、空の添字を含む有限例を照合する。"""
+"""列の内包表記と区間、重複した呼び出しの削除、空の添字を含む例を照合する。"""
 
+import argparse
 from collections import Counter
-from itertools import product
+from itertools import combinations_with_replacement, product
+from pathlib import Path
+import subprocess
+from tempfile import TemporaryDirectory
 
+from check_arithmetic import witness
 from check_control import lex
 from check_fixed_points import closure, edit, reachable, subsets
 from check_modules import check_module
@@ -39,6 +44,7 @@ def index_types():
     for n, m in product(range(9), repeat=2):
         old, new = set(range(n)), set(range(m))
         assert (old <= new) == (n <= m)
+        assert (old == new) == (n == m)
         for i in range(-1, n + 2):
             assert (i in old) == (0 <= i < n)
             if i in old:
@@ -46,6 +52,93 @@ def index_types():
     xs, i = [10, 20], 1
     assert xs[i] == 20 and ([30] + xs)[i] == 10 and i not in range(len(xs[1:]))
     print("indices: declarations, renamed and mismatched sources, 81 length pairs OK")
+
+
+def filtered_positions():
+    # 実際に選べる元の位置の組と、除いた個数の不等式が許す組を両方向に照合する。
+    choices = pairs = 0
+    for n in range(9):
+        actual = set()
+        for kept in subsets(range(n)):
+            positions = sorted(kept)
+            m = len(positions)
+            assert m <= n and (m != n or positions == list(range(n)))
+            actual.update((m, k, l, positions[k], positions[l])
+                          for k, l in combinations_with_replacement(range(m), 2))
+            choices += 1
+        allowed = {(m, k, l, i, j) for m in range(n + 1)
+                   for k, l in combinations_with_replacement(range(m), 2)
+                   for i, j in product(range(n), repeat=2)
+                   if 0 <= i - k <= j - l <= n - m and (k != l or i == j)}
+        assert actual == allowed, actual ^ allowed
+        pairs += len(actual)
+
+    # 長さに上限を置かず、k < l かつ除いた個数が減らないのに i ≥ j になるか。
+    # 各行は 定数 + a k + b l + c i + d j ≥ 0。i, j は二つの元の位置。
+    before = (-1, -1, 1, 0, 0)
+    skipped = (0, 1, -1, -1, 1)
+    reversed_order = (0, 0, 0, 1, -1)
+    assert witness([before, skipped, reversed_order]) is None
+    assert witness([before, reversed_order]) is not None
+    print(f"filtered positions: {choices} selections, {pairs} possible pairs, strict order OK")
+
+
+def compare_positions(compiler):
+    example, = (s for s in BLOCK.findall(document("13-proofs")) if s.startswith("fn nonzero("))
+    kept = "[i | i ∈ indices(xs) ∧ xs[i] ≠ 0]"
+    k, l = f"{kept}[k]", f"{kept}[l]"
+    n = "(∑(i ∈ indices(xs)) 1)"
+    m = f"(∑(i ∈ indices({kept})) 1)"
+    valid = f"k ∈ indices({kept})"
+    pair = [valid, f"l ∈ indices({kept})", "k < l"]
+
+    def proof(premises, claim, inputs="xs: Seq[ℤ], k: ℕ, l: ℕ"):
+        pre = "".join(f"    pre {p}\n" for p in premises)
+        return f"proof t({inputs})\n{pre}    post {claim}\n{{ auto }}\n"
+
+    rows = "xs: Seq[ℤ], ys: Seq[Bool]"
+    same_length = f"{n} = (∑(j ∈ indices(ys)) 1)"
+    same_indices = "indices(xs) = indices(ys)"
+    first = "[xs[i] | i ∈ indices(xs) ∧ i = 0]"
+    third = "[xs[i] | i ∈ indices(xs) ∧ i = 2]"
+    cases = [
+        ("length to indices", proof([same_length], same_indices, rows), True),
+        ("indices to length", proof([same_indices], same_length, rows), True),
+        ("unfiltered", proof(["k ∈ indices(xs)"], "[xs[i] + 1 | i ∈ indices(xs)][k] = xs[k] + 1"), True),
+        ("count", proof([], f"{m} = (∑(i ∈ indices(xs) | xs[i] ≠ 0) 1)"), True),
+        ("lower", proof([valid], f"k ≤ {k}"), True),
+        ("upper", proof([valid], f"{k} − k ≤ {n} − {m}"), True),
+        ("order", proof(pair, f"{k} < {l}"), True),
+        ("gap", proof(pair, f"{l} − {k} ≥ l − k"), True),
+        ("sorted", example, True),
+        ("same index", proof([valid], f"k = {k}"), False),
+        ("adjacent", proof([*pair, "l = k + 1"], f"{l} = {k} + 1"), False),
+        # [7, 1, 7] の先頭と三番目は、値が一致しても元の位置は異なる。
+        ("separate filters", proof(["2 ∈ indices(xs)", f"{first} = {third}",
+                                    f"0 ∈ indices({first})"], f"{first}[0] ≠ {third}[0]"), False),
+        ("duplicates", example.replace("result[k] ≤", "result[k] <"), False),
+        ("negated", example.replace("[xs[i] |", "[−xs[i] |"), False),
+    ]
+    failed = 0
+    with TemporaryDirectory() as folder:
+        Path(folder, "m.spec.wh").write_text("")
+        for name, source, required in cases:
+            Path(folder, "m.wh").write_text(source)
+            run = subprocess.run([compiler, "check", folder], capture_output=True, text=True, timeout=30)
+            lines = run.stdout.splitlines()
+            accepted = run.returncode == 0 and lines[:1] == ["accept"]
+            if source.startswith("proof "):
+                shown = accepted and len(lines) == 2 and lines[1].startswith("proof m.t ")
+            else:
+                shown = accepted and len(lines) == 1
+            rejected = run.returncode == 1 and run.stdout.startswith(("reject unproven ", "reject contract "))
+            checked = accepted and any(x.startswith("contract m.nonzero post ") for x in lines[1:])
+            matches = shown if required else rejected or checked
+            if not matches:
+                print(name, "expected", "proved" if required else "not proved", "got", *lines, run.stderr.strip())
+                failed += 1
+    print(f"comprehensions: {len(cases) - failed}/{len(cases)} matched, {failed} differences")
+    return bool(failed)
 
 
 def token_sequences():
@@ -156,8 +249,14 @@ def intersections():
 if __name__ == "__main__":
     if not __debug__:
         raise SystemExit("Run without -O so that assertions are checked.")
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--compiler", type=Path, help="列の内包表記の証明を処理系と照合する")
+    args = parser.parse_args()
     index_types()
+    filtered_positions()
     token_sequences()
     branching()
     delete_call()
     intersections()
+    if args.compiler:
+        raise SystemExit(compare_positions(args.compiler.resolve()))

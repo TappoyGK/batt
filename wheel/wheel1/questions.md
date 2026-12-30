@@ -4,7 +4,7 @@
 
 ## 回答待ち
 
-現在、設計側の回答待ちはない。質問 10 の処理系との違いは[照合結果](#wheel1-との照合)に残す。
+現在、設計側の回答待ちはない。質問 14 の処理系との違いは[照合結果](#wheel1-との照合)に残す。
 
 ## 回答の参照先
 
@@ -21,6 +21,7 @@
 | 11 | [check_least.py](../design/proposals/check_least.py) の `client.rounds` は検査0件を要求する。到着点が辺の先にあるという前提を外した対照例では、引数の検査が1件残る。 |
 | 12 | 入力を除外せず [names.py](../design/names.py) を修正した。[`Full[Candidate]` の型引数](../design/spec/04-names.md#候補を区別するもの)を代入し、候補の選択に `Seq[Candidate]` を使う。公開宣言との照合では `Full` を保つ。 |
 | 13 | [計算項目の依存](../design/spec/05-types.md#計算項目の依存)は現状の判定を採用する。`ok` は `∧` の結果から `Bool` と決まる。`total` は整数と有理数のどちらを仮定しても式が成立するため `cycle` で拒否し、戻り型を宣言した通常関数で書く。 |
+| 14 | [列の内包表記](../design/spec/06-operations.md#内包表記)の長さ、要素、長さと添字集合の等しさの相互導出を採用する。絞り込み後の位置が増えれば元の位置も必ず増えることを、[契約と証明の両方](../design/spec/08-contracts.md#5静的に要求する範囲)で使う。 |
 
 ### 8　自動証明の実装
 
@@ -46,6 +47,17 @@ impl proof leastStops[T](u: Set[T], rule: fn(Set[u]): Set[u]) {
 
 この写しも受理する。示すときの根拠は次のとおり。戻り型から `p ∈ result ⇒ p ∈ dom(r.decls)`。その p の本文の参照 u は、p を証拠として `r.uses` の和集合に入る。`pre` の `r.uses = dom(r.bound)` でキーの存在が分かる。この判定には `grow` の最小性を使わない。
 
+### 14　絞り込みで元の順序を保つことの証明
+
+[第13章の `nonzero`](../design/13-proofs.md#列の内包表記から得る長さと位置) は、昇順の列から 0 を除いても昇順であることを保証する。二つの結果がそれぞれ条件を満たすどれかの位置から来たと分かるだけでは、その二位置に入力の昇順の前提を適用できない。
+
+[`itemMade`](meaning.wh/numbers.wh) で絞り込み後の位置 k を読むときに置く元の位置を j(k) とする。元の長さ n、結果の長さ m について、次の条件を現在の枝で使う。
+
+- `0 ≤ j(k) − k ∧ j(k) − k ≤ n − m`。差は k より前までに除いた個数。
+- 同じ絞り込みについて `k ≤ l ⇒ j(k) − k ≤ j(l) − l`。従って `k < l` なら `j(k) < j(l)`。この二位置で元の列の全称を具体化する。
+
+元の位置は、絞り込みを作った式と入力・捕捉値、結果の添字に対応させる。添字が後から等しいと分かっても同じ元の位置を使う。結果の列や要素の値が等しいだけで別の絞り込みの位置をまとめない。扱うのは証明中に読んだ位置の組だけで、入力列の全組を走査する必要はない。
+
 ## wheel1 との照合
 
 リポジトリのルートで次を実行する。
@@ -59,6 +71,8 @@ python3 -B wheel/design/check_compiler.py --compiler tmp/wheel/wheel
 tmp/wheel/wheel check wheel/design/examples/compiler
 python3 -B wheel/design/proposals/check_least.py --wheel tmp/wheel/wheel
 python3 -B wheel/wheel1/check_pairing.py tmp/wheel/wheel
+python3 -B wheel/wheel1/check_rows.py tmp/wheel/wheel
+python3 -B wheel/design/check_collections.py --compiler tmp/wheel/wheel
 ```
 
 - 2・9　`syntax` の公開証明3件を受理し、実行時検査は0件。全称の肯定13件、否定11件も一致する。
@@ -68,3 +82,4 @@ python3 -B wheel/wheel1/check_pairing.py tmp/wheel/wheel
 - 11　元の前提と、前提を弱めた対照例の両方が一致する。
 - 12　長い照合に wheel1 自身を含め、3,137件中モデルの停止による除外は0件。後の段階で扱う8件、複数の誤りのうち先に報告する理由が異なる20件がある。
 - 13　仕様05の `ok` と関数版 `total` は受理する。計算項目版 `total` は `cycle`、`ok` の左辺を整数にすると `type` で拒否する。
+- 14　[check_rows.py](check_rows.py) の固定例34件と無作為な命題3,000件では差なし。[check_collections.py](../design/check_collections.py) の処理系との照合は14件中9件が一致。`lower`、`upper`、`order`、`gap` は `unproven`、`sorted` は `nonzero` の `post` に実行時検査が残る。5件とも静的に示せることを要求する。
