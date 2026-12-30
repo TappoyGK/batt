@@ -314,32 +314,37 @@ fn partedFrom(c: Context, x: typed.Expr, d: Got, first: Step, one: Path, other: 
             let s: Path ≔ heldByBoth(c, v, a, one, b, two, fromBranches(v, a, b, s0))
             // 真偽値は、どちらの枝でも真と分かれば真。枝の中で分かったことは、合流した後には残らない。
             if c.plain ∧ x.ty = names.Word("Bool") ∧ shows(one, a.formula) ∧ shows(two, b.formula) then truth(s, true, v.term)
-            // 取引の状態の契約と停止の検査では、match の枝も覚える。呼び出しの契約を仮定するときは、ケースが分かった所で枝を調べ直すので要らない。
-            else if ¬isBody(other) ∧ (c.plain ∨ x.ty ≠ names.Word("Bool")) ∧ (c.routine.stopping = ∅ ∨ c.mode = Assuming) ∧ ¬(c.plain ∧ s.known.thorough) then One(v, s)
+            // 取引の状態の契約、停止、trace の検査では、match の枝も覚える。呼び出しの契約を仮定するときは、ケースが分かった所で枝を調べ直すので要らない。
+            else if ¬isBody(other) ∧ (c.plain ∨ x.ty ≠ names.Word("Bool")) ∧ (c.routine.stopping = ∅ ∨ c.mode = Assuming) ∧ ¬(c.plain ∧ s.known.thorough) ∧ 0 ∉ indices(c.routine.traces) then One(v, s)
             else
-                let Holds(here, u) ≔ takenAs(other, d.formula, one, s)?
-                let Next(t) ≔ oneOfBranches(c, v, Side { given ≔ a, here ≔ here, path ≔ one }, Side { given ≔ b, here ≔ not, path ≔ two }, r, u)?
+                let Parted(here, there, u) ≔ takenAs(other, d.formula, not, one, s)?
+                let Next(t) ≔ oneOfBranches(c, v, Side { given ≔ a, here ≔ here, path ≔ one }, Side { given ≔ b, here ≔ there, path ≔ two }, r, u)?
                 One(v, t)
         (Called(a, _), Called(b, two)) ↦ pickedExit(c, x.ty, d.term, d.formula, not, a, one, b, two, r)
         _ ↦ second
     }
 }
 
-// other の手前の枝に進む条件。match の枝なら、分けた値がその枝のケースの値であること。one は、その枝の終わり
-fn takenAs(other: Other, test: facts.Formula, one: Path, p: Path): Step
+// other の手前の枝に進む条件と、進まない条件。match の枝なら、分けた値がその枝のケースの値であること。one は、その枝の終わり
+fn takenAs(other: Other, test: facts.Formula, not: facts.Formula, one: Path, p: Path): Step
 ≔ match other {
     Cases(z, patterns, i) ↦
-        if i − 1 ∉ indices(patterns) then Holds(test, p)
+        if i − 1 ∉ indices(patterns) then Parted(test, not, p)
         else match patterns[i − 1] {
-            typed.OfCase(module, ty, name, _) ↦
+            typed.OfCase(module, ty, name, ps) ↦
                 let how: facts.How ≔ facts.CaseOf(module, ty, name)
                 if let xs: Seq[ℕ] ≔ facts.partsOf(one.known, z.value, how) then
                     let w: facts.Valued ≔ facts.build(p.known, how, xs)
-                    Holds(facts.Same(z.value, w.value, true, false), knowing(p, w.facts))
-                else Holds(test, p)
-            _ ↦ Holds(test, p)
+                    let own: facts.Formula ≔ facts.Same(z.value, w.value, true, false)
+                    // 中身も調べるパターンなら、進まなくても、このケースの値かもしれない。
+                    if ¬areOpen(ps) then Parted(own, not, knowing(p, w.facts))
+                    else
+                        let t: facts.Valued ≔ facts.build(w.facts, facts.IsCase(name), [z.value])
+                        Parted(facts.both(facts.Is(t.value, true), own), facts.Is(t.value, false), knowing(p, t.facts))
+                else Parted(test, not, p)
+            _ ↦ Parted(test, not, p)
         }
-    _ ↦ Holds(test, p)
+    _ ↦ Parted(test, not, p)
 }
 
 // 合流する枝の値と、枝に進む条件、枝の終わりで分かっていること
@@ -647,10 +652,14 @@ fn partedCase(c: Context, x: typed.Expr, d: Got, first: Step, rest: Other, whole
 fn passedBy(x: Got, patterns: Seq[typed.Pattern], i: ℕ, p: Path): Path
 ≔ seqs.reduce([patterns[j] | j ∈ indices(patterns) ∧ j < i], p, (q, y) ↦ passing(x, y, q))
 
+// どの値にも合うパターンだけか
+fn areOpen(ps: Seq[typed.Pattern]): Bool
+≔ seqs.all(ps, z ↦ z = typed.Anything ∨ z = typed.Named)
+
 fn passing(x: Got, pattern: typed.Pattern, p: Path): Path
 {
     match pattern {
-        typed.OfCase(_, _, name, ps) ↦ if seqs.all(ps, z ↦ z = typed.Anything ∨ z = typed.Named) then knowing(p, facts.outside(p.known, x.value, name)) else p
+        typed.OfCase(_, _, name, ps) ↦ if areOpen(ps) then knowing(p, facts.outside(p.known, x.value, name)) else p
         _ ↦ p
     }
 }

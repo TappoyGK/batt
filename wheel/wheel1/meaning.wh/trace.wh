@@ -86,10 +86,9 @@ fn namedIn(t: names.Term, out: Seq[names.Term]): Seq[names.Term]
     }
 }
 
-// 式の trace を、引数の値についての項の並びにする。entities は、呼び出し側から渡した実体。空なら自分の実体。
+// 式の trace を、項の並びにする。inputs は仮引数の値。entities は、呼び出し側から渡した実体。空なら自分の実体。
 fn pieces(c: Context, file: Text, x: typed.Expr, inputs: Seq[Got], entities: Seq[Lent], p: Path): Step
 {
-    let plain: Context ≔ inside(c, file, inputs, [])
     match x.kind {
         typed.Operator(w) ↦
             if w ≠ "++" then unsupported(c, "this trace", x.at)
@@ -97,183 +96,62 @@ fn pieces(c: Context, file: Text, x: typed.Expr, inputs: Seq[Got], entities: Seq
                 let Pieces(a, q) ≔ pieces(c, file, part(x, 0), inputs, entities, p)?
                 let Pieces(b, r) ≔ pieces(c, file, part(x, 1), inputs, entities, q)?
                 Pieces(a ++ b, r)
-        typed.SequenceOf ↦ if 0 ∉ indices(x.parts) then Pieces([], p) else piece(plain, x.parts[0], [], entities, p)
-        typed.Build(_, more) ↦
+        typed.SequenceOf ↦
+            Pieces(seqs.map(x.parts, y ↦ pieceOf(file, y, [], inputs, entities)), p)
+        typed.Build(_, _) ↦
             let range: typed.Expr ≔ part(x, 0)
-            if more ∨ range.kind ≠ typed.BuiltIn("indices") then unsupported(c, "this trace", x.at)
-            else
-                let One(xs, q) ≔ eval(plain, part(range, 0), p)?
-                piece(plain, part(x, 1), [xs], entities, q)
+            match range.kind {
+                typed.BuiltIn(_) ↦
+                    let One(xs, q) ≔ eval(inside(c, file, inputs, []), part(range, 0), p)?
+                    Pieces([pieceOf(file, part(x, 1), [xs.value], inputs, entities)], q)
+                _ ↦ unsupported(c, "this trace", x.at)
+            }
         _ ↦ unsupported(c, "this trace", x.at)
     }
 }
 
-// row は、要素ごとに呼ぶ項なら、その列
-fn piece(c: Context, x: typed.Expr, row: Seq[Got], entities: Seq[Lent], p: Path): Step
+// 呼び出し x の項。every は、添字がたどる列の値。一件の呼び出しなら空。
+fn pieceOf(file: Text, x: typed.Expr, every: Seq[ℕ], inputs: Seq[Got], entities: Seq[Lent]): Piece
 {
-    match x.kind {
-        typed.Invokes(given, _) ↦
-            let Pieces(xs, q) ≔ (if 0 ∈ indices(row) then eachArguments(c, x.parts, row[0], p) else pieceArguments(c, x.parts, p))?
-            let one: Piece ≔ if 0 ∈ indices(xs) then xs[0] else Piece { each ≔ false, over ≔ 0, args ≔ [], entities ≔ [] }
-            Pieces([one with { entities ≔ if 0 ∈ indices(entities) then [lentAt(entities, given[i]) | i ∈ indices(given)] else seqs.map(given, x ↦ Passed(x)) }], q)
-        _ ↦ unsupported(c, "this trace", x.at)
+    let given: Seq[ℕ] ≔ match x.kind {
+        typed.Invokes(some, _) ↦ some
+        _ ↦ []
+    }
+    let row: ℕ ≔ if 0 ∈ indices(every) then every[0] else 0
+    Piece {
+        each ≔ 0 ∈ indices(every), base ≔ row, over ≔ row, from ≔ 0, file ≔ file, inputs ≔ inputs, call ≔ x.parts
+        entities ≔ if 0 ∈ indices(entities) then [lentAt(entities, given[i]) | i ∈ indices(given)] else seqs.map(given, x ↦ Passed(x))
     }
 }
 
 fn lentAt(xs: Seq[Lent], i: ℕ): Lent
 ≔ if i ∈ indices(xs) then xs[i] else Captured
 
-fn pieceArguments(c: Context, xs: Seq[typed.Expr], p: Path): Step
+// 項 x の、関数と引数の値。each なら、over の要素 item についての呼び出しで、place はその位置。
+fn callAt(c: Context, x: Piece, item: ℕ, place: ℕ, p: Path): Step
 {
-    fn go(i: ℕ, p: Path, out: Seq[Argument]): Step
-    {
-        if i ∉ indices(xs) then Pieces([Piece { each ≔ false, over ≔ 0, args ≔ out, entities ≔ [] }], p)
-        else
-            let One(y, q) ≔ eval(c, xs[i], p)?
-            go(i + 1, withSteps(q, p.steps), out ++ [Held(y.value)])
-    }
-    go(0, p, [])
-}
-
-// 列の要素ごとの呼び出しの引数。任意の添字について計算し、要素と添字からの作り方にする。
-fn eachArguments(c: Context, xs: Seq[typed.Expr], row: Got, p: Path): Step
-{
-    let v: facts.Valued ≔ facts.any(p.known)
-    let q0: Path ≔ knowing(p, v.facts)
-    let range: Got ≔ indicesOf(row, q0)
-    let Next(q1) ≔ enters(c, v.value, range.value, collected(row, "indices", q0))?
-    let item: facts.Valued ≔ facts.build(q1.known, facts.ItemAt, [row.value, v.value])
-    let index: Got ≔ plainGot(names.Word("ℤ"), v.value, code.Truth(false)) with { limits ≔ drawnFrom(range.value, names.Word("ℤ")) }
-    let inner: Context ≔ withLocals(c, [index])
-    fn go(i: ℕ, q: Path, out: Seq[Argument]): Step
-    {
-        if i ∉ indices(xs) then
-            // 添字について仮定したことは、ここだけで使う。
-            Pieces([Piece { each ≔ true, over ≔ row.value, args ≔ out, entities ≔ [] }], p)
-        else
-            let One(y, r) ≔ eval(inner, xs[i], q)?
-            if let a: Argument ≔ describedAs(r.known, y.value, item.value, v.value, p.known.count, 0) then go(i + 1, r, out ++ [a])
-            else unsupported(c, "this trace", xs[i].at)
-    }
-    go(0, knowing(q1, item.facts), [])
-}
-
-// 値 v を、since より前からある値、要素 item、添字 place からの作り方で表す。
-// 等しい値の組を通ると、作り方が自分自身に戻ることがあるので、8 段で止める。
-fn describedAs(f: facts.Facts, v: ℕ, item: ℕ, place: ℕ, since: ℕ, depth: ℕ): Argument or none
-{
-    if facts.compare(f, v, item) = facts.Equal then ItemOf
-    else if facts.compare(f, v, place) = facts.Equal then PlaceOf
-    else if v < since then Held(v)
-    else if depth > 8 then none
+    let plain: Context ≔ inside(c, x.file, x.inputs, [])
+    if ¬x.each then evals(plain, x.call, p, [])
     else
-        let x: facts.Constant ≔ facts.classOf(f, v).constant
-        if x ≠ facts.Unknown then Fixed(x)
-        else 
-            // 呼び出しの値なら、本体から分かることより、呼び出しそのもので表す。
-            let all: Seq[facts.Made] ≔ facts.makingsOf(f, v)
-            let calls: Seq[facts.Made] ≔ seqs.keep(all, m ↦ match m.how {
-                facts.Called(_) ↦ true
-                _ ↦ false
-            })
-            describedMaking(f, calls, item, place, since, depth) or describedForm(f, v, item, place, since, depth) or describedMaking(f, all, item, place, since, depth)
+        // たどる列が契約の列の一部なら、契約の列での位置は分からない。
+        let index: facts.Valued ≔ if isSame(p, x.base, x.over) then facts.Valued { value ≔ place, facts ≔ p.known } else facts.any(p.known)
+        let range: facts.Valued ≔ facts.build(index.facts, facts.IndicesOf, [x.base])
+        let Next(q) ≔ enters(c, index.value, range.value, knowing(p, range.facts))?
+        let own: facts.Valued ≔ facts.build(q.known, facts.ItemAt, [x.base, index.value])
+        let given: Got ≔ plainGot(names.Word("ℤ"), index.value, code.Truth(false)) with { limits ≔ drawnFrom(range.value, names.Word("ℤ")) }
+        evals(withLocals(plain, [given]), x.call, knowing(q, facts.unite(own.facts, own.value, item)), [])
 }
 
-fn describedForm(f: facts.Facts, v: ℕ, item: ℕ, place: ℕ, since: ℕ, depth: ℕ): Argument or none
+// 項 x の、要素 item と位置 place についての呼び出しが、関数と引数 given の呼び出しと同じこと
+fn isCallAt(c: Context, x: Piece, given: Seq[Got], item: ℕ, place: ℕ, p: Path): Step
 {
-    let x: facts.Linear ≔ facts.formIn(f, v)?
-    let plus: ℤ ≔ facts.integerIn(facts.Number(x.plus))?
-    fn go(i: ℕ, parts: Seq[Argument], times: Seq[ℤ]): Argument or none
-    {
-        if i ∉ indices(x.parts) then Total(parts, times, plus)
-        else
-            let one: Argument ≔ describedAs(f, x.parts[i].value, item, place, since, depth + 1)?
-            let n: ℤ ≔ facts.integerIn(facts.Number(x.parts[i].times))?
-            go(i + 1, parts ++ [one], times ++ [n])
-    }
-    go(0, [], [])
+    let Many(xs, q) ≔ callAt(c, x, item, place, p)?
+    Proven(areSameGots(q, xs, given), p)
 }
 
-// 同じ部分からいつも同じ値になる作り方のうち、最初に表せるもの
-fn describedMaking(f: facts.Facts, all: Seq[facts.Made], item: ℕ, place: ℕ, since: ℕ, depth: ℕ): Argument or none
-{
-    seqs.firstOf(all, x ↦
-        let steady: Bool ≔ match x.how {
-            facts.Echo(_) ↦ false
-            facts.Gathered(_) ↦ false
-            facts.WitnessOf(_) ↦ false
-            facts.OneOf(_) ↦ false
-            facts.BornIn(_, _) ↦ false
-            _ ↦ true
-        }
-        if ¬steady then none
-        else
-            let xs: Seq[Argument] ≔ describedAll(f, x.args, item, place, since, depth + 1)?
-            Built(Making { from ≔ x, parts ≔ xs })
-    )
-}
-
-fn describedAll(f: facts.Facts, xs: Seq[ℕ], item: ℕ, place: ℕ, since: ℕ, depth: ℕ): Seq[Argument] or none
-    post indices(result) = indices(xs)
-{
-    fn go(i: ℕ, out: Seq[Argument]): Seq[Argument] or none
-        pre i = (∑(k ∈ indices(out)) 1) ∧ i ≤ (∑(k ∈ indices(xs)) 1)
-        post indices(result) = indices(xs)
-    {
-        if i ∉ indices(xs) then out
-        else
-            let one: Argument ≔ describedAs(f, xs[i], item, place, since, depth)?
-            go(i + 1, out ++ [one])
-    }
-    go(0, [])
-}
-
-// 要素と添字を決めた、引数の値
-fn argumentAt(f: facts.Facts, x: Argument, item: ℕ, place: ℕ): facts.Valued
-{
-    match x {
-        Held(v) ↦ facts.Valued { value ≔ v, facts ≔ f }
-        ItemOf ↦ facts.Valued { value ≔ item, facts ≔ f }
-        PlaceOf ↦ facts.Valued { value ≔ place, facts ≔ f }
-        Fixed(a) ↦ facts.constant(f, a)
-        Built(x) ↦
-            let all: Assigned ≔ argumentsAt(f, x.parts, item, place)
-            facts.build(all.known, x.from.how, all.values)
-        Total(xs, times, plus) ↦
-            let all: Assigned ≔ argumentsAt(f, xs, item, place)
-            let start: facts.Valued ≔ facts.constant(all.known, facts.integer(plus))
-            seqs.reduceAt(all.values, start, (out, i, x) ↦ if i ∈ indices(times) then facts.sum(out.facts, out.value, x, times[i]) else out)
-    }
-}
-
-record Assigned {
-    values: Seq[ℕ]
-    known: facts.Facts
-}
-
-fn argumentsAt(f: facts.Facts, xs: Seq[Argument], item: ℕ, place: ℕ): Assigned
-    post indices(result.values) = indices(xs)
-{
-    fn go(i: ℕ, out: Assigned): Assigned
-        pre i = (∑(k ∈ indices(out.values)) 1) ∧ i ≤ (∑(k ∈ indices(xs)) 1)
-        post indices(result.values) = indices(xs)
-    {
-        if i ∉ indices(xs) then out
-        else
-            let v: facts.Valued ≔ argumentAt(out.known, xs[i], item, place)
-            go(i + 1, Assigned { values ≔ out.values ++ [v.value], known ≔ v.facts })
-    }
-    go(0, Assigned { values ≔ [], known ≔ f })
-}
-
-// 要素の位置で値が変わる引数か。列の残りだけの呼び出しとは、同じ項にならない。
-fn asksPlace(xs: Seq[Argument]): Bool
-≔ seqs.any(xs, x ↦ match x {
-    PlaceOf ↦ true
-    Built(y) ↦ asksPlace(y.parts)
-    Total(ys, _, _) ↦ asksPlace(ys)
-    _ ↦ false
-})
+fn areSameGots(p: Path, xs: Seq[Got], ys: Seq[Got]): Bool
+≔ seqs.agree(xs, ys, (x, y) ↦ isSame(p, x.value, y.value)
+    ∨ shows(p, if x.ty = names.Word("Bool") then facts.iff(x.formula, y.formula) else facts.Same(x.value, y.value, true, isNumber(x.ty))))
 
 // 残りの項 todo と呼び出しを先頭から合わせる。k は、先頭の項で済んだ回数。
 fn matchedCalls(c: Context, todo: Seq[Piece], k: ℕ, all: Seq[Piece], i: ℕ, at: source.Pos, p: Path, out: Seq[Token]): Step
@@ -289,19 +167,20 @@ fn matchedCalls(c: Context, todo: Seq[Piece], k: ℕ, all: Seq[Piece], i: ℕ, a
                 let v: facts.Valued ≔ facts.constant(p.known, facts.integer(k))
                 let item: facts.Valued ≔ facts.build(v.facts, facts.ItemAt, [todo[0].over, v.value])
                 let q: Path ≔ knowing(p, item.facts)
-                if todo[0].entities ≠ e.entities ∨ ¬areArguments(q, todo[0].args, e.args, item.value, v.value) then
-                    wrong(c, names.Contract, "trace", at)
-                else if ¬todo[0].each then matchedCalls(c, withoutFirst(todo), 0, all, i + 1, at, q, out ++ [Single(e.answer)])
-                else if isWithin(q, todo[0].over, k) then matchedCalls(c, todo, k + 1, all, i + 1, at, q, out ++ [Single(e.answer)])
-                else wrong(c, names.Contract, "trace", at)
+                if todo[0].entities ≠ e.entities ∨ (todo[0].each ∧ ¬isWithin(q, todo[0].over, k)) then wrong(c, names.Contract, "trace", at)
+                else
+                    let Proven(yes, r) ≔ isCallAt(c, todo[0], e.args, item.value, v.value, q)?
+                    if ¬yes then wrong(c, names.Contract, "trace", at)
+                    else if todo[0].each then matchedCalls(c, todo, k + 1, all, i + 1, at, r, out ++ [Single(e.answer)])
+                    else matchedCalls(c, withoutFirst(todo), 0, all, i + 1, at, r, out ++ [Single(e.answer)])
             OfSelf ↦
                 // 残りの列は、先頭を済ませた分だけ短い。その長さについては、trace のとおりだと仮定できる。
-                let inputs: Seq[Got] ≔ [plainGot(c.routine.inputs[j].ty, if j ∈ indices(e.args) then e.args[j] else 0, code.Truth(false)) | j ∈ indices(c.routine.inputs)]
-                let Pieces(some, q) ≔ pieces(c, c.routine.contract.file, traceOf(c.routine.traces, at), inputs, e.entities, p)?
-                if 1 ∈ indices(all) ∨ 0 ∉ indices(some) ∨ ¬todo[0].each ∨ k = 0 ∨ asksPlace(todo[0].args) then wrong(c, names.Contract, "trace", at)
+                let Pieces(some, q) ≔ pieces(c, c.routine.contract.file, traceOf(c.routine.traces, at), e.args, e.entities, p)?
+                if 1 ∈ indices(all) ∨ 0 ∉ indices(some) ∨ ¬todo[0].each ∨ k = 0 then wrong(c, names.Contract, "trace", at)
                 else if some[0].each then
-                    let Proven(yes, r) ≔ isRest(c, some[0].over, todo[0].over, k, q)?
-                    if yes ∧ some[0].entities = todo[0].entities ∧ areSamePieces(q, some[0].args, todo[0].args) then
+                    let Proven(rest, q1) ≔ isRest(c, some[0].over, todo[0].over, k, q)?
+                    let Proven(yes, r) ≔ (if rest then areSamePieces(c, some[0], todo[0], false, q1) else Proven(false, q1))?
+                    if yes ∧ some[0].entities = todo[0].entities then
                         matchedCalls(c, withoutFirst(todo), 0, all, i + 1, at, r, out ++ [Row(e.answer)])
                     else wrong(c, names.Contract, "trace", at)
                 else wrong(c, names.Contract, "trace", at)
@@ -325,46 +204,45 @@ fn consumed(c: Context, todo: Seq[Piece], k: ℕ, some: Seq[Piece], i: ℕ, at: 
 {
     if i ∉ indices(some) then Rests(todo, k, p)
     // 列が空だと分かる項は、一度も呼ばない。
-    else if some[i].each ∧ isPast(p, some[i].over, 0) then consumed(c, todo, k, some, i + 1, at, p)
+    else if some[i].each ∧ isPast(p, some[i].over, some[i].from) then consumed(c, todo, k, some, i + 1, at, p)
     else if 0 ∉ indices(todo) then wrong(c, names.Contract, "trace", at)
     else if todo[0].each ∧ isPast(p, todo[0].over, k) then consumed(c, withoutFirst(todo), 0, some, i, at, p)
     else if todo[0].entities ≠ some[i].entities then wrong(c, names.Contract, "trace", at)
     else if some[i].each then
-        if ¬todo[0].each ∨ ¬areSamePieces(p, some[i].args, todo[0].args) then wrong(c, names.Contract, "trace", at)
+        if ¬todo[0].each then wrong(c, names.Contract, "trace", at)
         else
-            let Proven(yes, q) ≔ (if k = 0 ∧ isSame(p, some[i].over, todo[0].over) then Proven(true, p) else if asksPlace(todo[0].args) then Proven(false, p) else isRest(c, some[i].over, todo[0].over, k, p))?
+            let whole: Bool ≔ k = some[i].from ∧ isSame(p, some[i].over, todo[0].over)
+            let Proven(rest, p1) ≔ (if whole ∨ some[i].from > 0 then Proven(whole, p) else isRest(c, some[i].over, todo[0].over, k, p))?
+            let Proven(yes, q) ≔ (if rest then areSamePieces(c, some[i], todo[0], whole, p1) else Proven(false, p1))?
             if yes then consumed(c, withoutFirst(todo), 0, some, i + 1, at, q) else wrong(c, names.Contract, "trace", at)
     else
         let v: facts.Valued ≔ facts.constant(p.known, facts.integer(k))
         let item: facts.Valued ≔ facts.build(v.facts, facts.ItemAt, [todo[0].over, v.value])
         let q: Path ≔ knowing(p, item.facts)
-        let args: Assigned ≔ argumentsAt(q.known, some[i].args, item.value, v.value)
-        if ¬areArguments(knowing(q, args.known), todo[0].args, args.values, item.value, v.value) then wrong(c, names.Contract, "trace", at)
-        else if ¬todo[0].each then consumed(c, withoutFirst(todo), 0, some, i + 1, at, q)
-        else if isWithin(q, todo[0].over, k) then consumed(c, todo, k + 1, some, i + 1, at, q)
-        else wrong(c, names.Contract, "trace", at)
+        if todo[0].each ∧ ¬isWithin(q, todo[0].over, k) then wrong(c, names.Contract, "trace", at)
+        else
+            let Many(args, r) ≔ callAt(c, some[i], item.value, v.value, q)?
+            let Proven(yes, t) ≔ isCallAt(c, todo[0], args, item.value, v.value, r)?
+            if ¬yes then wrong(c, names.Contract, "trace", at)
+            else if todo[0].each then consumed(c, todo, k + 1, some, i + 1, at, t)
+            else consumed(c, withoutFirst(todo), 0, some, i + 1, at, t)
 }
 
 fn withoutFirst(xs: Seq[Piece]): Seq[Piece]
 ≔ [xs[i] | i ∈ indices(xs) ∧ i > 0]
 
-fn areArguments(p: Path, xs: Seq[Argument], ys: Seq[ℕ], item: ℕ, place: ℕ): Bool
-{
-    let all: Assigned ≔ argumentsAt(p.known, xs, item, place)
-    areAllEqual(all.known, all.values, ys)
-}
-
-fn areAllEqual(f: facts.Facts, xs: Seq[ℕ], ys: Seq[ℕ]): Bool
-≔ (∀i ∈ indices(xs). i ∈ indices(ys)) ∧ (∀i ∈ indices(ys). i ∈ indices(xs) ∧ facts.compare(f, xs[i], ys[i]) = facts.Equal)
-
-// どの要素についても、同じ引数になること
-fn areSamePieces(p: Path, xs: Seq[Argument], ys: Seq[Argument]): Bool
+// 二つの項が、同じ要素については同じ呼び出しになること。aligned なら、位置も同じ。
+fn areSamePieces(c: Context, x: Piece, y: Piece, aligned: Bool, p: Path): Step
 {
     let item: facts.Valued ≔ facts.any(p.known)
     let place: facts.Valued ≔ facts.any(item.facts)
-    let a: Assigned ≔ argumentsAt(place.facts, xs, item.value, place.value)
-    let b: Assigned ≔ argumentsAt(a.known, ys, item.value, place.value)
-    areAllEqual(b.known, a.values, b.values)
+    let other: facts.Valued ≔ if aligned then place else facts.any(place.facts)
+    // 反復で見つけた、契約の列の一部をたどる呼び出しは、同じ列の項とだけ比べられる。
+    if ¬isSame(p, x.base, x.over) ∧ ¬isSame(p, x.base, y.base) then Proven(false, p)
+    else
+        let Many(xs, q) ≔ callAt(c, x, item.value, place.value, knowing(p, other.facts))?
+        let Proven(yes, _) ≔ isCallAt(c, y, xs, item.value, other.value, q)?
+        Proven(yes, p)
 }
 
 // 列の長さが k 以下だと分かること

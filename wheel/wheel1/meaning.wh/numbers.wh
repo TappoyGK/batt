@@ -949,7 +949,7 @@ fn quantify(c: Context, x: typed.Expr, op: Text, among: Text, n: ℕ, p: Path): 
     }
 }
 
-// 型のすべての値についての命題。列挙できないので、任意の値について示せるものだけを使う。
+// 型のすべての値についての命題。任意の値について示せなければ、値を一つずつ挙げられる型だけ、その全部を調べる。
 fn everyValue(c: Context, op: Text, t: names.Term, x: typed.Expr, at: source.Pos, p: Path): Step
 {
     let Typed(u, q0) ≔ settle(c, t, c.locals, [], p)?
@@ -957,11 +957,29 @@ fn everyValue(c: Context, op: Text, t: names.Term, x: typed.Expr, at: source.Pos
     let v: facts.Valued ≔ facts.any(q.known)
     let Next(r) ≔ learn(c, v.value, u, enter(knowing(q, v.facts), facts.Always(true)))?
     let item: Got ≔ plainGot(shapeOf(c, u), v.value, code.Variable(q.numbers)) with { limits ≔ [u] }
-    let One(y, s) ≔ eval(withLocals(c, [item]) with { plain ≔ true }, x, r)?
-    match quantified(s, op, [y], 0) {
-        facts.Always(b) ↦ truth(apart(p, s), b, code.Truth(b))
-        _ ↦ unsupported(c, undecided(), at)
+    let tried: Step ≔ eval(withLocals(c, [item]) with { plain ≔ true }, x, r)
+    match tried {
+        One(y, s) ↦ match quantified(s, op, [y], 0) {
+            facts.Always(b) ↦ truth(apart(p, s), b, code.Truth(b))
+            _ ↦ eachValue(c, op, u, x, unsupported(c, undecided(), at), q0)
+        }
+        _ ↦ if isUnsupported(tried) then eachValue(c, op, u, x, tried, q0) else tried
     }
+}
+
+// 型 t の値を一つずつ挙げて調べる。挙げられなければ other。契約の検査に残さないので、部分集合の全部は挙げない。
+fn eachValue(c: Context, op: Text, t: names.Term, x: typed.Expr, other: Step, p: Path): Step
+{
+    if let _: names.Term ≔ elementOf(t) then other
+    else
+        let Spanned(all, q) ≔ extentOf(c, t, [], p)?
+        match all {
+            EachOf(xs) ↦
+                let every: facts.Valued ≔ facts.build(q.known, facts.SetOf, valuesOf(xs))
+                let ty: names.Term ≔ setOf(shapeOf(c, t))
+                gather(c, op, plainGot(ty, every.value, code.Group(ty, seqs.map(xs, x ↦ x.term))), [x], names.Word("Bool"), knowing(q, every.facts))
+            _ ↦ other
+        }
 }
 
 // キーを計算する写像。違う要素からは違うキーができることを示すか、できた対応の数を調べる検査を残す。

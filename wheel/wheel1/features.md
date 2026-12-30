@@ -13,7 +13,7 @@ python3 -B wheel/wheel1/check_features.py tmp/wheel/wheel --write    # 表を書
 - 表の後には、処理系が未対応と答える理由のうち、例が触れていないものを並べる。推論で示せないだけのものと、通常は出ないものを含む。
 
 <!-- ここから check_features.py が書く -->
-規則 130 件のうち、通らない例がある未完成の規則は 0 件。残る 130 件は置いた例が通るだけで、完成とは限らない。例は 457 個のうち 457 個が通る。
+規則 136 件のうち、通らない例がある未完成の規則は 0 件。残る 136 件は置いた例が通るだけで、完成とは限らない。例は 485 個のうち 485 個が通る。
 
 | 仕様 | 規則 | 状態 | 通る例 | 足りないもの |
 | --- | --- | --- | --- | --- |
@@ -44,11 +44,14 @@ python3 -B wheel/wheel1/check_features.py tmp/wheel/wheel --write    # 表を書
 | [03§5](../design/spec/03-declarations.md) | 直和型、再帰する直和型 | 例は通る | 1/1 |  |
 | [03§5](../design/spec/03-declarations.md) | 型引数を持つデータ | 例は通る | 5/5 |  |
 | [03§5](../design/spec/03-declarations.md) | レコードの計算で決まる項目 | 例は通る | 7/7 |  |
+| [03§5](../design/spec/03-declarations.md) | 枝で選ぶ計算項目の型 | 例は通る | 4/4 |  |
+| [03§5](../design/spec/03-declarations.md) | 依存する項目を持つレコードの型引数を狭める | 例は通る | 2/2 |  |
 | [03§5](../design/spec/03-declarations.md) | 計算で決まる項目を型に使う | 例は通る | 2/2 |  |
 | [03§5](../design/spec/03-declarations.md) | 項目の型が前の項目に依存するレコード | 例は通る | 1/1 |  |
 | [03§5](../design/spec/03-declarations.md) | 項目の条件が前の項目を使うレコード | 例は通る | 10/10 |  |
 | [03§2](../design/spec/03-declarations.md) | entry[…] と impl[…] | 例は通る | 1/1 |  |
 | [04§4](../design/spec/04-names.md) | 引数の型で選ぶ同名の関数 | 例は通る | 1/1 |  |
+| [04§3](../design/spec/04-names.md) | 型引数と同じ名前のケースと関数 | 例は通る | 2/2 |  |
 | [04§4](../design/spec/04-names.md) | 同名の証明 | 例は通る | 1/1 |  |
 | [04§4](../design/spec/04-names.md) | 同名の関数を値として選ぶ | 例は通る | 1/1 |  |
 | [03§2](../design/spec/03-declarations.md) | 選んだ関数と、枝の値を使う匿名関数 | 例は通る | 5/5 |  |
@@ -73,6 +76,7 @@ python3 -B wheel/wheel1/check_features.py tmp/wheel/wheel --write    # 表を書
 | [06§2](../design/spec/06-operations.md) | ℤ の四則と比較 | 例は通る | 1/1 |  |
 | [06§2](../design/spec/06-operations.md) | ℚ の計算 | 例は通る | 15/15 |  |
 | [06§2](../design/spec/06-operations.md) | 値の等値 | 例は通る | 4/4 |  |
+| [06§3](../design/spec/06-operations.md) | 値を挙げられる型の全部についての量化 | 例は通る | 4/4 |  |
 | [06§3](../design/spec/06-operations.md) | 真偽の演算 | 例は通る | 1/1 |  |
 | [06§3](../design/spec/06-operations.md) | 量化 ∀ ∃ | 例は通る | 7/7 |  |
 | [06§3](../design/spec/06-operations.md) | 契約に書く無限の範囲の量化 | 例は通る | 3/3 |  |
@@ -113,6 +117,8 @@ python3 -B wheel/wheel1/check_features.py tmp/wheel/wheel --write    # 表を書
 | [08§4](../design/spec/08-contracts.md) | 項目、要素、組をたどる再帰の停止 | 例は通る | 4/4 |  |
 | [08§5](../design/spec/08-contracts.md) | 再帰関数の値についての等式の証明 | 例は通る | 2/2 |  |
 | [08§5](../design/spec/08-contracts.md) | 別の関数を通して呼び出す関数の trace | 例は通る | 7/7 |  |
+| [08§5](../design/spec/08-contracts.md) | 同じ作り方の値が等しければ、部分も等しい | 例は通る | 4/4 |  |
+| [08§5](../design/spec/08-contracts.md) | 反復で書いた trace の、引数の式 | 例は通る | 12/12 |  |
 | [08§5](../design/spec/08-contracts.md) | trace を持つ関数型への代入 | 例は通る | 2/2 |  |
 | [05§2](../design/spec/05-types.md) | 型引数が伸び続ける関数と型の C 出力 | 例は通る | 9/9 |  |
 | [08§3](../design/spec/08-contracts.md) | 停止の命題 f(x)↓ | 例は通る | 5/5 |  |

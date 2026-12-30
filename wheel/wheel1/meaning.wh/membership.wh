@@ -531,11 +531,13 @@ fn fieldsMembership(c: Context, x: Got, t: names.Term, fields: Seq[Text], out: f
     fn go(i: ℕ, out: facts.Formula, p: Path): Step
     {
         if i ∉ indices(fields) then Holds(out, p)
-        else if depends(fieldType(c, t, fields[i])) then unsupported(c, "a condition of this type", c.routine.about.at.at)
+        // 型引数で変わらない項目の型は、この型の値なら成り立っている。
+        else if fieldType(c, t, fields[i]) = fieldType(c, x.ty, fields[i]) then go(i + 1, out, p)
         else
-            let part: names.Term ≔ fieldType(c, t, fields[i])
-            let v: facts.Valued ≔ fieldValue(c, x, fields[i], p)
-            let Holds(y, q) ≔ membership(c, plainGot(shapeOf(c, part), v.value, code.Variable(0)), part, knowing(p, v.facts))?
+            // 前の項目に依存する型は、この値の項目で決める。
+            let Typed(part, p0) ≔ settle(c, fieldType(c, t, fields[i]), c.locals, [x], p)?
+            let v: facts.Valued ≔ fieldValue(c, x, fields[i], p0)
+            let Holds(y, q) ≔ membership(c, plainGot(shapeOf(c, part), v.value, code.Variable(0)), part, knowing(p0, v.facts))?
             go(i + 1, facts.both(out, y), q)
     }
     go(0, out, p)

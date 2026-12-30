@@ -39,16 +39,15 @@ record Folding {
     goal: Seq[Goal]
     // 一段を始めたときまでの、trace の呼び出しと値の数
     calls: ℕ
-    since: ℕ
 }
 
 // 次の段へ進む一つの経路。gains は組ごとの大きさの増え方で、決まった数でなければ空。broken は、示せなかった条件。
 record Turn {
     gains: Seq[Seq[ℤ]]
     broken: Set[ℕ]
-    // trace を調べる関数での、この段の呼び出し。pieces は、列の要素ごとに一回の呼び出しとして見たもの。rows は、応答を末尾に加えた状態
+    // trace を調べる関数での、この段の呼び出し。pieces は、列の要素ごとの一回の呼び出しとして同じになる、trace の項の番号。rows は、応答を末尾に加えた状態
     events: Seq[Event]
-    pieces: Seq[Piece]
+    pieces: Set[ℕ]
     rows: Set[ℕ]
 }
 
@@ -81,10 +80,17 @@ fn starting(given: Context, lines: Seq[typed.Expr], i: ℕ, x: typed.Expr, w: ty
         let r: Rounds ≔ Rounds { body ≔ body, lines ≔ lines, from ≔ i + 1, row ≔ s, value ≔ c.plain ∨ reach = Pure, reach ≔ reach, changes ≔ changesState([body]) }
         let f: Folding ≔ Folding {
             at ≔ x.at, walk ≔ w, begin ≔ begin, full ≔ w.pace = 1 ∧ (if let k: ℤ ≔ constantOf(q, begin) then k = 0 else false), types ≔ kinds, whole ≔ x.ty
-            firsts ≔ firsts, now ≔ firsts, index ≔ begin, groups ≔ groupsOf(atoms), conditions ≔ [], calls ≔ 0, since ≔ 0
+            firsts ≔ firsts, now ≔ firsts, index ≔ begin, groups ≔ groupsOf(atoms), conditions ≔ [], calls ≔ 0
             goal ≔ if c.plain ∨ 0 ∈ indices(given.folding) then [] else given.goal
         }
         Started(f, r, q)
+}
+
+// 列の何番から、一つずつ進むか
+fn firstPlace(f: Folding, p: Path): ℕ or none
+{
+    let k: ℤ ≔ constantOf(p, f.begin)?
+    if f.walk.pace = 1 ∧ k ≥ 0 then k else none
 }
 
 fn constantOf(p: Path, x: Got): ℤ or none
@@ -518,7 +524,7 @@ fn round(c: Context, f: Folding, r: Rounds, slots: Seq[code.Slot], item: code.Sl
     // 途中で出れば、残りの要素の呼び出しがない。
     let bar: Seq[Event] ≔ if 0 ∈ indices(c.routine.traces) ∧ asksCalls([r.body]) then [Event { caller ≔ OfEach([]), args ≔ [], entities ≔ [], answer ≔ 0 }] else []
     let calls: Seq[Event] ≔ p.calls ++ bar
-    let now: Folding ≔ f with { now ≔ xs, index ≔ index, conditions ≔ conditions, calls ≔ ∑(i ∈ indices(calls)) 1, since ≔ p.known.count }
+    let now: Folding ≔ f with { now ≔ xs, index ≔ index, conditions ≔ conditions, calls ≔ ∑(i ∈ indices(calls)) 1 }
     let inner: Context ≔ turningAt(c, f, xs, index)
     if ¬r.value then block(inner with { folding ≔ [now], turning ≔ true }, r.body, q with { calls ≔ calls })
     else
@@ -562,10 +568,11 @@ fn turned(c: Context, f: Folding, ys: Seq[Got], p: Path): Step
     let broken: Set[ℕ] ≔ brokenBy(c, f, ys, plainGot(names.Word("ℤ"), ahead.value, code.Truth(false)), r, ∅)
     let Many(olds, s) ≔ atomsOf(c, f.now, 0, r, [])?
     let Many(news, t) ≔ atomsOf(c, ys, 0, s, [])?
+    let own: Set[ℕ] ≔ if 0 ∈ indices(c.routine.traces) then piecesOf(c, f, q, f.calls) else ∅
     let turn: Turn ≔ Turn {
         gains ≔ [gained(t.known, olds, news, f.groups[i]) | i ∈ indices(f.groups)], broken ≔ broken
-        events ≔ [q.calls[i] | i ∈ indices(q.calls) ∧ i ≥ f.calls], pieces ≔ if f.full ∧ 0 ∈ indices(c.routine.traces) then piecesOf(f, q, f.calls) else []
-        rows ≔ if ¬f.full ∨ f.calls ∉ indices(q.calls) then ∅ else { i | i ∈ indices(ys) ∧ i ∈ indices(f.now) ∧ areSameTokens(q.known, tokensOf(q.known, ys[i].value), [Row(f.now[i].value), Single(q.calls[f.calls].answer)]) }
+        events ≔ [q.calls[i] | i ∈ indices(q.calls) ∧ i ≥ f.calls], pieces ≔ own
+        rows ≔ if f.calls ∉ indices(q.calls) then ∅ else { i | i ∈ indices(ys) ∧ i ∈ indices(f.now) ∧ areSameTokens(q.known, tokensOf(q.known, ys[i].value), [Row(f.now[i].value), Single(q.calls[f.calls].answer)]) }
     }
     done(q with { turns ≔ q.turns ++ [turn] }, code.Next(codesOf(ys)))
 }
@@ -685,20 +692,29 @@ fn settledCount(c: Context, f: Folding, x: Condition, xs: Seq[Got], index: Got, 
     }
 }
 
-// 一段の呼び出しを、列の要素ごとの一回の呼び出しとして見る。引数が、要素、添字、外の値から決まらなければ、空。
-fn piecesOf(f: Folding, p: Path, from: ℕ): Seq[Piece]
+// 一段の呼び出しと、どの要素でも同じ呼び出しになる、trace の項の番号。なければ空。
+fn piecesOf(c: Context, f: Folding, p: Path, from: ℕ): Set[ℕ]
 {
-    if from ∉ indices(p.calls) ∨ from + 1 ∈ indices(p.calls) ∨ 0 ∉ indices(f.index.limits) then []
+    if from ∉ indices(p.calls) ∨ from + 1 ∈ indices(p.calls) ∨ 0 ∉ indices(f.index.limits) then ∅
     else
         let e: Event ≔ p.calls[from]
         let row: Seq[ℕ] ≔ facts.partsOf(p.known, countedIn(f.index.limits[0]), facts.IndicesOf) or []
-        if e.caller ≠ OfValue ∨ 0 ∉ indices(row) then []
-        else
-            let item: facts.Valued ≔ facts.build(p.known, facts.ItemAt, [row[0], f.index.value])
-            if let args: Seq[Argument] ≔ describedAll(item.facts, e.args, item.value, f.index.value, f.since, 0) then
-                [Piece { each ≔ true, over ≔ row[0], args ≔ args, entities ≔ e.entities }]
-            else []
+        if e.caller ≠ OfValue ∨ 0 ∉ indices(row) then ∅
+        else match writtenPieces(c, p) {
+            Pieces(all, q) ↦
+                let item: facts.Valued ≔ facts.build(q.known, facts.ItemAt, [row[0], f.index.value])
+                { i | i ∈ indices(all) ∧ all[i].each ∧ all[i].entities = e.entities
+                    ∧ (match isCallAt(c, all[i] with { over ≔ row[0] }, e.args, item.value, f.index.value, knowing(q, item.facts)) {
+                        Proven(yes, _) ↦ yes
+                        _ ↦ false
+                    }) }
+            _ ↦ ∅
+        }
 }
+
+// この関数の trace の項
+fn writtenPieces(c: Context, p: Path): Step
+≔ pieces(c, c.routine.contract.file, traceOf(c.routine.traces, c.routine.about.at.at), c.routine.inputs, [], p)
 
 fn countedIn(t: names.Term): ℕ
 {
@@ -718,9 +734,10 @@ fn traced(c: Context, f: Folding, turns: Seq[Turn], row: Got, xs: Seq[Got], p: P
     else
         let v: facts.Valued ≔ facts.any(p.known)
         let n: facts.Valued ≔ length(v.facts, row.value)
-        let q: Path ≔ knowing(p, withLength(n.facts, v.value, n.value))
-        let first: Seq[Piece] ≔ turns[0].pieces
-        let one: Seq[Piece] ≔ if 0 ∈ indices(first) ∧ seqs.all(turns, t ↦ t.pieces = first) then first else []
+        let Pieces(all, q) ≔ writtenPieces(c, knowing(p, if f.full then withLength(n.facts, v.value, n.value) else n.facts))?
+        // どの段でも同じ項の呼び出しになること
+        let same: Seq[Piece] ≔ [all[k] | k ∈ indices(all) ∧ seqs.all(turns, t ↦ k ∈ t.pieces)]
+        let one: Seq[Piece] ≔ if let from: ℕ ≔ firstPlace(f, p) then [same[k] with { over ≔ row.value, from ≔ from } | k ∈ indices(same) ∧ k = 0] else []
         let some: Seq[Lent] ≔ if 0 ∈ indices(one) then one[0].entities else []
         let e: Event ≔ Event { caller ≔ OfEach(one), args ≔ [], entities ≔ some, answer ≔ v.value }
         gathered(f, xs, commonRows(turns, xs), v.value, q with { calls ≔ q.calls ++ [e] }, [])

@@ -217,8 +217,23 @@ fn equalForms(f: Facts, a: Linear, b: Linear): Facts
 }
 
 impl fn unite(f: Facts, a: ℕ, b: ℕ): Facts {
-    if find(f, a) = find(f, b) then f else closed(join(f, a, b), a)
+    if find(f, a) = find(f, b) then f else united(f, a, b)
 }
+
+// 違う値だった二つをまとめ、そこから分かる等しさも加える。同じケース、同じレコード、書いた列の値なら、部分も等しい。
+fn united(f: Facts, a: ℕ, b: ℕ): Facts
+≔ seqs.reduce(partsShared(f, a, b), closed(join(f, a, b), a), (g, z) ↦
+    let (x: ℕ, y: ℕ) ≔ z
+    unite(g, x, y)
+)
+
+// 値 a と b を、同じケース、同じレコード、同じ長さの書いた列として作ったなら、その部分の組
+fn partsShared(f: Facts, a: ℕ, b: ℕ): Seq[(ℕ, ℕ)]
+≔ if let i: ℕ ≔ madeOf(f, find(f, a), x ↦ isBuilt(x.how) ∨ x.how = ListOf) then
+    if i ∉ indices(f.made) then []
+    else if let j: ℕ ≔ madeOf(f, find(f, b), y ↦ y.how = f.made[i].how) then (if j ∈ indices(f.made) ∧ indices(f.made[i].args) = indices(f.made[j].args) then seqs.pairs(f.made[i].args, f.made[j].args) else [])
+    else []
+else []
 
 // 同じ部分から同じ作り方をした値も等しい。a の組が広がった後に、新しく分かる等しさを加える。
 fn closed(f: Facts, a: ℕ): Facts
@@ -235,7 +250,7 @@ fn closed(f: Facts, a: ℕ): Facts
                 if j ∉ indices(f.made) then f
                 else
                     let v: ℕ ≔ f.made[i].value
-                    let g: Facts ≔ closed(join(f, v, f.made[j].value), v)
+                    let g: Facts ≔ united(f, v, f.made[j].value)
                     if let next: ℕ ≔ seqs.position(linksOf(g, find(g, a)).used, x ↦ x ≥ i) then closedFrom(g, next) else g
             else closedFrom(f, k + 1)
     }
@@ -319,6 +334,7 @@ impl fn isFilled(how: How, xs: Seq[ℕ]): Bool
     CharOf ↦ 0 ∈ indices(xs)
     FieldOf(_) ↦ 0 ∈ indices(xs)
     OutsideCase(_) ↦ 0 ∈ indices(xs)
+    IsCase(_) ↦ 0 ∈ indices(xs)
     BornIn(_, _) ↦ 0 ∈ indices(xs)
     MultipleOf(_) ↦ 0 ∈ indices(xs)
     SizeOf ↦ 0 ∈ indices(xs)

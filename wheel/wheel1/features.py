@@ -139,6 +139,17 @@ def traced(body, want="accept", more={}):
     return {"m.spec.wh": EACH_SPEC, "m.wh": body, **more}, (), want
 
 
+PURE = "fn each[A, B](xs: Seq[A], f: fn(A): B\n        failed ⇔ false): Seq[B]"
+
+
+def turning(item, given, call, clause=None, want="accept", types="", ends="go!(0, [])"):
+    """列を反復でたどり、要素ごとに call で呼ぶ関数。契約には clause を書く。"""
+    head = f"fn each[A, B, E](xs: Seq[{item}], f: fn({given}): B !E\n        failed ⇔ false): Seq[B] !E"
+    body = (" {\n    fn go(i: ℕ, out: Seq[B]): Seq[B] !E\n    {\n        if i ∉ indices(xs) then out\n        else\n            let y: B ≔ " + call
+            + f"\n            go!(i + 1, out ++ [y])\n    }}\n    {ends}\n}}\n")
+    return {"m.spec.wh": f"{types}{head}\n    failed ⇔ false\n    trace result = [ {clause or call} | i ∈ indices(xs) ]\n", "m.wh": "impl " + head + body}, (), want
+
+
 def walk(returns, states, step, start, end, xs="xs"):
     """列 xs を順にたどる局所関数だけの本体"""
     return (f"{{\n    fn go(i: ℕ{', ' + states if states else ''}): {returns}\n    {{\n        if i ∉ indices({xs}) then {end}\n        else {step}\n    }}\n"
@@ -281,6 +292,14 @@ FEATURES = [
         f("n: ℤ", "ℤ", "n",want="reject",types="record W {\n    k: ℤ\n    a ≔ ¬b\n    b ≔ ¬a\n}\n"),
         f("n: ℤ", "W[ℤ]", "W { a ≔ n }", ("1", "ret W { a ≔ 1, b ≔ [1], c ≔ true }"),types="record W[T] {\n    a: T\n    b ≔ [a]\n    c ≔ 0 ∈ indices(b)\n}\n"),
         f("n: ℤ", "ℤ", "{\n    let w: W ≔ W { a ≔ n }\n    w.b\n}", ("1", "ret 2"),types="record W {\n    a: ℤ\n    b ≔ g(a)\n}\n",public="fn g(n: ℤ): ℤ\n    failed ⇔ false\nproof q(n: ℤ)\n    post g(n)↓\n",more="impl fn g(n: ℤ): ℤ ≔ n + 1\nimpl proof q(n: ℤ) {\n    assert n = n\n}\n")]),
+    ("03§5", "枝で選ぶ計算項目の型", [
+        f("n: ℕ", "ℕ", "{\n    let w: W ≔ W { t ≔ A(n) }\n    w.d\n}", ("4", "ret 4"), types="type T ≔ A(ℕ) | B\nrecord W {\n    t: T\n    d ≔ match t {\n        A(n) ↦ n\n        B ↦ 0\n    }\n}\n"),
+        f("n: ℕ", "ℕ", "{\n    let w: W ≔ W { n ≔ n }\n    w.d\n}", ("4", "ret 25"), types="record W {\n    n: ℕ\n    d ≔ if n > 3 then\n            let k: ℕ ≔ n + 1\n            k × k\n        else 0\n}\n"),
+        f("n: ℕ", "Seq[ℕ]", "{\n    let w: W ≔ W { n ≔ n }\n    w.d\n}", ("4", "ret [4]"), types="record W {\n    n: ℕ\n    d ≔ if n > 1 then [n] else []\n}\n"),
+        f("n: ℕ", "ℕ", "n", want="reject", types="record W {\n    n: ℕ\n    d ≔ if n > 1 then [] else []\n}\n")]),
+    ("03§5", "依存する項目を持つレコードの型引数を狭める", [
+        f("n: ℤ", "ℤ", "{\n    let r: R[ℤ] ≔ R { a ≔ n, k ≔ 5, b ≔ 2 }\n    if n > 0 then\n        let q: R[P] ≔ r\n        q.a + q.b\n    else 0\n}", ("4", "ret 6"), ("0", "ret 0"), types="type P ≔ {n ∈ ℕ | n > 0}\nrecord R[T] {\n    a: T\n    k: ℕ\n    b: {x ∈ ℕ | x < k}\n}\n"),
+        f("n: ℤ", "ℤ", "{\n    let r: R[ℤ] ≔ R { a ≔ n, k ≔ 5, b ≔ 2 }\n    let q: R[P] ≔ R { a ≔ 3, k ≔ r.k, b ≔ r.b }\n    q.a + q.b\n}", ("4", "ret 5"), types="type P ≔ {n ∈ ℕ | n > 0}\nrecord R[T] {\n    a: T\n    k: ℕ\n    b: {x ∈ ℕ | x < k}\n}\n")]),
     ("03§5", "計算で決まる項目を型に使う", [
         f("n: ℕ", "ℕ", "{\n    let w: W ≔ W { hp ≔ {1 ↦ n + 1}, low ≔ {1} }\n    ∑(p ∈ w.low) 1\n}", ("4", "ret 1"),
           types="record W {\n    hp: ℤ ⇀ ℕ\n    alive ≔ { p ∈ dom(hp) | hp[p] > 0 }\n    low: Set[alive]\n}\n"),
@@ -306,6 +325,9 @@ FEATURES = [
     # 04 名前解決と照合
     ("04§4", "引数の型で選ぶ同名の関数", [
         f("n: ℤ", "ℤ", "g(n) + g([n, n])", ("5", "ret 7"), more="fn g(n: ℤ): ℤ\n    failed ⇔ false\n≔ n\nfn g(xs: Seq[ℤ]): ℤ\n    failed ⇔ false\n≔ ∑(i ∈ indices(xs)) 1\n")]),
+    ("04§3", "型引数と同じ名前のケースと関数", [
+        f("n: ℕ", "ℕ", "h(A(n), n)", ("4", "ret 4"), types="type T ≔ A(ℕ) | N\n", more="fn h[A](x: T, y: A): ℕ ≔ match x {\n    A(k) ↦ k\n    N ↦ 0\n}\n"),
+        f("n: ℕ", "ℕ", "h(n)", ("4", "ret 5"), more="fn A(n: ℕ): ℕ ≔ n + 1\nfn h[A](y: A): ℕ ≔ A(4)\n")]),
     ("04§4", "同名の証明", [
         f("n: ℤ", "ℤ", "n", public="proof p(n: ℕ)\n    post n + 1 > 0\nproof p(b: Bool)\n    post b ∨ ¬b\n",
           more="impl proof p(n: ℕ) {\n    assert n ≥ 0\n}\nimpl proof p(b: Bool) {\n    assert b ∨ ¬b\n}\n")]),
@@ -433,6 +455,11 @@ FEATURES = [
         f("s: Set[ℤ]", "Bool", "s = {1, 2}", ("{2, 1}", "ret true")),
         f("m: ℤ ⇀ ℤ", "Bool", "m = {1 ↦ 2}", ("{1 ↦ 2}", "ret true")),
         f("n: ℤ", "Bool", "(n, 1) = (2, 1)", ("2", "ret true"))]),
+    ("06§3", "値を挙げられる型の全部についての量化", [
+        f("n: ℕ", "Bool", "{\n    let m: D → ℕ ≔ { N ↦ 1, E ↦ n, S ↦ 3 }\n    ∀d ∈ D. m[d] > 0\n}", ("0", "ret false"), types="type D ≔ N | E | S\n"),
+        f("n: ℕ", "Bool", "{\n    let m: D → ℕ ≔ { N ↦ 0, E ↦ n, S ↦ 0 }\n    ∃d ∈ D. m[d] > 0\n}", ("2", "ret true"), types="type D ≔ N | E | S\n"),
+        f("m: Bool → ℕ", "Bool", "∀b ∈ Bool. m[b] > 0", ("{true ↦ 1, false ↦ 0}", "ret false")),
+        f("n: ℕ", "Bool", "∃k ∈ ℕ. k = n + 1 ∧ k × k = 9", want="reject")]),
     ("06§3", "真偽の演算", [f("a: Bool, b: Bool", "Bool", "(a ⇒ b) ⇔ (¬a ∨ b)", ("true, false", "ret true"))]),
     ("06§3", "量化 ∀ ∃", [
         f("s: Set[ℤ]", "Bool", "∀x ∈ s. x > 0", ("{1, 2}", "ret true")),
@@ -637,6 +664,26 @@ FEATURES = [
         # 先頭でなく、二つ目から後ろを除いた列に進む
         traced(EACH_HEAD + " {\n    if 0 ∉ indices(xs) then []\n    else\n        let b: B ≔ f!(xs[0])\n        let rest: Seq[B] ≔ each!(tail(xs), f)\n        [b] ++ rest\n}\n"
                "fn tail[T](xs: Seq[T]): Seq[T]\n    failed ⇔ false\n≔ [ xs[i] | i ∈ indices(xs) ∧ i > 1 ]\n", want="reject")]),
+    ("08§5", "同じ作り方の値が等しければ、部分も等しい", [
+        f("n: ℤ", "ℤ", "n", types="type T ≔ A(ℕ) | N\n", public="proof p(a: ℕ, b: ℕ)\n    pre A(a) = A(b)\n    post a = b\n", more="impl proof p(a: ℕ, b: ℕ) { auto }\n"),
+        f("n: ℤ", "ℤ", "n", types="record R {\n    a: ℕ\n    b: ℕ\n}\n", public="proof p(a: ℕ, b: ℕ)\n    pre R { a ≔ a, b ≔ 1 } = R { a ≔ b, b ≔ 1 }\n    post a = b\n", more="impl proof p(a: ℕ, b: ℕ) { auto }\n"),
+        f("n: ℤ", "ℤ", "n", public="proof p(a: ℕ, b: ℕ)\n    pre [a, 1] = [b, 1]\n    post a = b\n", more="impl proof p(a: ℕ, b: ℕ) { auto }\n"),
+        f("n: ℤ", "ℤ", "n", public="proof p(a: ℕ, b: ℕ)\n    pre {a, 1} = {b, 1}\n    post a = b + 1\n", more="impl proof p(a: ℕ, b: ℕ) { auto }\n", want="reject")]),
+    ("08§5", "反復で書いた trace の、引数の式", [
+        turning("A", "A", "f!(xs[i])"),
+        turning("ℕ", "ℕ, ℕ", "f!(i, xs[i] × 2 + i)"),
+        turning("ℕ", "ℕ", "f!(if xs[i] > 3 then 3 else xs[i])"),
+        turning("ℕ", "ℕ", "f!(if xs[i] > 3 then 3 else xs[i])", "f!(if xs[i] > 4 then 3 else xs[i])", want="reject"),
+        turning("ℕ", "Bool", "f!(xs[i] > 3)"),
+        turning("ℕ", "Bool", "f!(xs[i] > 3)", "f!(xs[i] > 2)", want="reject"),
+        turning("ℕ", "(ℕ, Bool)", "f!((i, xs[i] ∈ {1, 2}))"),
+        turning("T", "ℕ", "f!(match xs[i] {\n                A(n) ↦ n\n                N ↦ 0\n            })", types="type T ≔ A(ℕ) | N\n"),
+        turning("T", "ℕ", "f!(match xs[i] {\n                A(n) ↦ n\n                N ↦ 0\n            })", "f!(match xs[i] {\n                A(n) ↦ n + 1\n                N ↦ 0\n            })", want="reject", types="type T ≔ A(ℕ) | N\n"),
+        # 先頭の一件を呼んでから、残りをたどる。
+        turning("A", "A", "f!(xs[i])", ends="if 0 ∉ indices(xs) then []\n    else\n        let y: B ≔ f!(xs[0])\n        go!(1, [y])"),
+        turning("A", "A", "f!(xs[i])", ends="if 0 ∉ indices(xs) then []\n    else\n        let y: B ≔ f!(xs[0])\n        go!(0, [y])", want="reject"),
+        # 内包表記の項を計算する順序は決まっていない。
+        ({"m.spec.wh": PURE + "\n    failed ⇔ false\n    trace result = [ f(xs[i]) | i ∈ indices(xs) ]\n", "m.wh": "impl " + PURE + " ≔ [ f(xs[i]) | i ∈ indices(xs) ]\n"}, (), "reject")]),
     ("08§5", "trace を持つ関数型への代入", [
         ({"m.spec.wh": EACH_SPEC + WALK_SPEC, "m.wh": EACH_BODY + "impl " + WALK_HEAD + " ≔ g(xs, x ↦ x + 1)\nfn run(xs: Seq[ℤ]): Seq[ℤ]\n    failed ⇔ false\n≔ walk(xs, each)\n"}, (), "accept"),
         ({"m.spec.wh": WALK_SPEC, "m.wh": "impl " + WALK_HEAD + " ≔ g(xs, x ↦ x + 1)\nfn run(xs: Seq[ℤ]): Seq[ℤ]\n    failed ⇔ false\n≔ walk(xs, none)\nfn none(xs: Seq[ℤ], f: fn(ℤ): ℤ\n        failed ⇔ false): Seq[ℤ]\n    failed ⇔ false\n≔ []\n".replace("none", "skip")}, (), "reject")]),

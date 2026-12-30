@@ -30,14 +30,16 @@ impl fn empty(): Env {
 }
 
 fn find(all: Seq[Binding], name: Text): names.Term or none
-{
-    findFrom(all, name, [])
-}
+≔ findAmong(all, x ↦ x.name = name)
+
+// 値の位置で参照する束縛。型引数は型の名前なので、同じ名前のケースや関数を隠さない。
+fn findValue(all: Seq[Binding], name: Text): names.Term or none
+≔ findAmong(all, x ↦ x.name = name ∧ ¬isGeneric(x.value))
 
 // 最後に見つけたものが一番内側の束縛
-fn findFrom(all: Seq[Binding], name: Text, last: Seq[names.Term]): names.Term or none
+fn findAmong(all: Seq[Binding], test: fn(x: Binding): Bool): names.Term or none
 {
-    let last: Seq[names.Term] ≔ seqs.reduce(all, last, (last, x) ↦ if x.name = name then [x.value] else last)
+    let last: Seq[names.Term] ≔ seqs.reduce(all, [], (last, x) ↦ if test(x) then [x.value] else last)
     if 0 ∈ indices(last) then last[0]
     else none
 }
@@ -101,7 +103,7 @@ fn spelling(x: tree.Tree): Text
 fn leaf(s: Scope, t: lexer.Token, e: Env, space: names.Space, arity: ℕ): Found
 {
     if t.kind ≠ lexer.Name then One(names.Word(t.spelling))
-    else if let x: names.Term ≔ find(e.bindings, t.spelling) then One(x)
+    else if let x: names.Term ≔ (if space = names.ValueName then findValue(e.bindings, t.spelling) else find(e.bindings, t.spelling)) then One(x)
     else if let x: names.Term ≔ find(s.shared, t.spelling) then
         if isLimit(x) then wrong(s, names.WrongKind, t) else One(x)
     else own(s, t, space, arity)

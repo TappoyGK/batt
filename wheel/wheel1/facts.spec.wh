@@ -44,6 +44,7 @@ type How ≔
     | RecordOf(Text, Text)
     | CaseOf(Text, Text, Text)
     | OutsideCase(Text)            // 引数が、この名前のケースではないこと。値は引数そのもの
+    | IsCase(Text)                 // 引数が、この名前のケースか。真偽値
     | Called(names.Place)
     | Echo(names.Place)            // 別の経路で終わった呼び出しの値。この経路でも終わることの根拠にはならない
     | Outcome(names.Place, Text)   // 純粋な呼び出しの出口の、値の有無、異常かどうか、値があるときの値
@@ -79,6 +80,7 @@ fn isFilled(how: How, xs: Seq[ℕ]): Bool
         CharOf ↦ 0 ∈ indices(xs)
         FieldOf(_) ↦ 0 ∈ indices(xs)
         OutsideCase(_) ↦ 0 ∈ indices(xs)
+        IsCase(_) ↦ 0 ∈ indices(xs)
         BornIn(_, _) ↦ 0 ∈ indices(xs)
         MultipleOf(_) ↦ 0 ∈ indices(xs)
         SizeOf ↦ 0 ∈ indices(xs)

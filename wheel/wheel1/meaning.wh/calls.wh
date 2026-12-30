@@ -345,7 +345,7 @@ fn calledWith(c: Context, ty: names.Term, at: source.Pos, f: Callee, xs: Seq[Got
     let e: Exit ≔ Exit { id ≔ q.numbers, period ≔ Period { id ≔ q.numbers, since ≔ mark.value }, has ≔ has.value, fails ≔ fails.value, given ≔ plainGot(ty, v.value, code.ExitValue(q.numbers)), states ≔ f.contract.states, terms ≔ [] }
     let caller: Caller ≔ if 0 ∈ indices(f.self) then OfValue else if f.at = c.routine.own then OfSelf else OfOther(f, xs)
     let noted: Path ≔ if c.plain ∨ f.silent ∨ 0 ∉ indices(c.routine.traces) then q else q with {
-        calls ≔ q.calls ++ [Event { caller ≔ caller, args ≔ args, entities ≔ seqs.map(f.entities, x ↦ Passed(x)), answer ≔ v.value }]
+        calls ≔ q.calls ++ [Event { caller ≔ caller, args ≔ if 0 ∈ indices(f.self) then arguments else xs, entities ≔ seqs.map(f.entities, x ↦ Passed(x)), answer ≔ v.value }]
     }
     let r: Path ≔ does(knowing(noted, fails.facts), code.Call(code.Slot { id ≔ q.numbers, ty ≔ ty }, f.at, f.types, f.entities, given))
     // 同じ引数の呼び出しが前にもあれば、契約から分かることはもう加えてある。

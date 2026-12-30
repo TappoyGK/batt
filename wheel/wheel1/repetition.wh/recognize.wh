@@ -186,11 +186,12 @@ fn localOf(x: typed.Expr): ℕ or none
     }
 }
 
-// 型引数を決めるために付けた型を外した式
+// 型引数か作用変数を決めるために付けた型と上限を外した式
 fn bare(x: typed.Expr): typed.Expr
 {
     match x.kind {
         typed.Written(_) ↦ if 0 ∈ indices(x.parts) then bare(x.parts[0]) else x
+        typed.Limited(_) ↦ if 0 ∈ indices(x.parts) then bare(x.parts[0]) else x
         _ ↦ x
     }
 }

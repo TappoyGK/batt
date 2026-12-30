@@ -185,7 +185,7 @@ record Callee {
     self: Seq[Got]
 }
 
-// trace を調べる関数での一回の呼び出し。args は値の番号で、関数の値を呼んだなら先頭がその関数。
+// trace を調べる関数での一回の呼び出し。args は、関数の値を呼んだなら先頭がその関数。
 // OfEach は、列の要素ごとに一回ずつの呼び出し。空なら trace の一項では表せない。
 type Caller ≔ OfValue | OfSelf | OfOther(Callee, Seq[Got]) | OfEach(Seq[Piece])
 
@@ -194,25 +194,21 @@ type Lent ≔ Passed(ℕ) | Captured
 
 record Event {
     caller: Caller
-    args: Seq[ℕ]
+    args: Seq[Got]
     entities: Seq[Lent]
     answer: ℕ
 }
 
-// trace の一項。each なら over の列の要素ごとに一回呼び、args の ItemOf がその要素に、PlaceOf がその添字になる。
-// Fixed は定数、Built と Total は、ほかの引数からの作り方と一次式
-type Argument ≔ Held(ℕ) | ItemOf | PlaceOf | Fixed(facts.Constant) | Built(Making) | Total(Seq[Argument], Seq[ℤ], ℤ)
-
-// from と同じ作り方。部分は、from の部分を一つずつ表したもの
-record Making {
-    from: facts.Made
-    parts: {xs ∈ Seq[Argument] | indices(xs) = indices(from.args)}
-}
-
+// trace の一項。call は、契約に書いた関数と引数の式で、inputs が契約の仮引数の値になる。
+// each なら over の列の from 番からの要素ごとに一回呼ぶ。契約の添字がたどる列は base で、反復で見つけた呼び出しでは over がその一部になる。
 record Piece {
     each: Bool
+    base: ℕ
     over: ℕ
-    args: Seq[Argument]
+    from: ℕ
+    file: Text
+    inputs: Seq[Got]
+    call: Seq[typed.Expr]
     entities: Seq[Lent]
 }
 
@@ -294,7 +290,7 @@ record Asked {
 
 type Step ≔ Entered(Context, Path) | One(Got, Path) | Many(Seq[Got], Path) | Next(Path) | Holds(facts.Formula, Path) | Called(Asked, Path)
     | Opened(Seq[Got], Path) | Done(code.Block, Path) | Blocks(Seq[code.Block], Path) | Took(Got, Seq[Asked], Path) | Pledged(Seq[Got], typed.Expr, Context, Path)
-    | Typed(names.Term, Path) | Kinds(Seq[names.Term], Path) | Pieces(Seq[Piece], Path) | Matched(Seq[Token], Path) | Proven(Bool, Path) | Paths(Seq[Path]) | Checked(Seq[Proof]) | Places(Seq[names.Place]) | Deriveds(Seq[code.Derived], Path) | Claimed(Seq[code.Claim], Path) | Assembled(Program) | Completed(Assembly)
+    | Typed(names.Term, Path) | Kinds(Seq[names.Term], Path) | Pieces(Seq[Piece], Path) | Matched(Seq[Token], Path) | Proven(Bool, Path) | Parted(facts.Formula, facts.Formula, Path) | Paths(Seq[Path]) | Checked(Seq[Proof]) | Places(Seq[names.Place]) | Deriveds(Seq[code.Derived], Path) | Claimed(Seq[code.Claim], Path) | Assembled(Program) | Completed(Assembly)
     | Subsets(Seq[code.Subset], Path) | Functions(Seq[code.Function], Seq[Check], Seq[Kept], Seq[Instance], Seq[Doubt], Seq[Site]) | Rests(Seq[Piece], ℕ, Path) | Surveyed(Seq[code.Function], Seq[Check], Seq[Kept], Seq[Instance], Seq[uniform.Edge]) | Extents(Seq[Extent], Path) | Spanned(Extent, Path) | Sized(Seq[descent.Shrink], Path) | Covered(Set[ℕ], Path) | Peeled(Seq[Got], Seq[typed.Expr], Path) | Folded(code.Block, Seq[Condition], Path) | Started(Folding, Rounds, Path) | Received(Seq[Got], names.Term, Path, Path) | Wrong(names.Problem)
 
 fn wrong(c: Context, reason: names.Reason, what: Text, at: source.Pos): Step

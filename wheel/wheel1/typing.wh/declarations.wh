@@ -330,9 +330,9 @@ fn derivedOne(linked: pairing.Linked, x: Computing): Step
             finish(c, z, st)
         shape.Unclear(what) ↦ wrong(c, names.Domain, what, at)
         shape.Undecided(_) ↦
-            // 期待型がないので、式だけから型を決める。
+            // 期待型がないので、式だけから型を決める。枝の条件を調べた後も、決めた型を忘れない。
             let start: State ≔ begin()
-            let One(z, st) ≔ given(c, x.value, l, start with { solved ≔ solve.advance(start.solved, 1) }, names.Var(start.solved.next), false)?
+            let One(z, st) ≔ given(c, x.value, l, start with { solved ≔ solve.advance(start.solved, 1), held ≔ true }, names.Var(start.solved.next), false)?
             if solve.isOpen(known(st, z.ty)) then wrong(c, names.NeedType, fieldName(x.target), at) else finish(c, z, st)
         shape.Many(_) ↦ wrong(c, names.Domain, "", at)
     }
