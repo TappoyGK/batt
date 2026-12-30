@@ -38,6 +38,9 @@ fn keep[A](xs: Seq[A], test: fn(x: A): Bool): Seq[A]
 // f が作る列を、順につなぐ。
 fn flat[A, B](xs: Seq[A], f: fn(x: A): Seq[B]): Seq[B]
 
+// key の値ごとに、要素を元の順に分ける。
+fn grouped[A](xs: Seq[A], key: fn(x: A): Text): Text ⇀ Seq[A]
+
 fn reduce[A, B](xs: Seq[A], start: B, f: fn(out: B, x: A): B): B
 
 // 要素の位置も渡す reduce

@@ -66,7 +66,8 @@ def module(compiler, flags):
                 old.unlink()
             source, made = folder / "wheel1.c", folder / "made"
             source.write_bytes(ready(compiler) or subprocess.run([compiler, "emit", HERE], stdout=subprocess.PIPE, check=True).stdout)
-            subprocess.run([os.environ.get("CC", "clang"), "-std=c23", "-Wall", "-Wextra", "-Werror", *flags, "-o", made, source], check=True)
+            subprocess.run([os.environ.get("CC", "clang"), "-std=c23", "-Wall", "-Wextra", "-Werror", *flags, "-o", made, source,
+                            "-Wl,-stack_size,0x10000000"], check=True)  # link.mk と同じ大きさのスタック
             made.rename(program)
     return program
 

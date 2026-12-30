@@ -34,7 +34,7 @@ impl fn resolve(files: Seq[package.File], roots: Seq[Text]): Resolution {
     match package.open(files, if all then paths(files) else roots) {
         package.Ready(p) ↦ resolved(linked(p, all))
         package.Wrong(x) ↦ Unresolved(x)
-        _ ↦ Resolved(Linked { scopes ≔ [], definitions ≔ scope.indexed([]), routines ≔ [], pairs ≔ [], shared ≔ [], opened ≔ [] })
+        _ ↦ Resolved(Linked { scopes ≔ [], definitions ≔ scope.indexed([]), routines ≔ [], named ≔ tableOf([]), pairs ≔ [], shared ≔ [], opened ≔ [] })
     }
 }
 
@@ -43,7 +43,7 @@ fn resolved(x: Stage): Resolution
     match x {
         Whole(y) ↦ Resolved(y)
         Failed(problem) ↦ Unresolved(problem)
-        _ ↦ Resolved(Linked { scopes ≔ [], definitions ≔ scope.indexed([]), routines ≔ [], pairs ≔ [], shared ≔ [], opened ≔ [] })
+        _ ↦ Resolved(Linked { scopes ≔ [], definitions ≔ scope.indexed([]), routines ≔ [], named ≔ tableOf([]), pairs ≔ [], shared ≔ [], opened ≔ [] })
     }
 }
 
@@ -58,9 +58,18 @@ fn linked(p: package.Package, all: Bool): Stage
     let Pairs(pairs) ≔ paired(p, all, routines)?
     let Routines(opened) ≔ openedFrom(p, definitions, [])?
     Whole(Linked {
-        scopes ≔ scopes, definitions ≔ definitions, routines ≔ routines, pairs ≔ pairs, shared ≔ sharedNames(p, choices, []), opened ≔ opened
+        scopes ≔ scopes, definitions ≔ definitions, routines ≔ routines, named ≔ tableOf(routines), pairs ≔ pairs, shared ≔ sharedNames(p, choices, []), opened ≔ opened
     })
 }
+
+fn tableOf(all: Seq[Routine]): Text ⇀ (Text ⇀ Seq[Routine])
+{
+    let modules: Text ⇀ Seq[Routine] ≔ seqs.grouped(all, r ↦ r.about.module)
+    { m ↦ seqs.grouped(modules[m], r ↦ r.about.name) | m ∈ dom(modules) }
+}
+
+impl fn routinesOf(x: Linked, module: Text, name: Text): Seq[Routine]
+≔ if module ∈ dom(x.named) ∧ name ∈ dom(x.named[module]) then x.named[module][name] else []
 
 fn openedFrom(p: package.Package, definitions: scope.Definitions, out: Seq[Routine]): Stage
 {

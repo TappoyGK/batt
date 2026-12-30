@@ -5,7 +5,7 @@ use table
 
 impl fn nothing(): Facts {
     Facts {
-        count ≔ 0, origins ≔ table.empty(), forms ≔ table.empty(), roots ≔ [], classes ≔ table.empty(), made ≔ [], written ≔ 0, bare ≔ [], links ≔ table.empty(), rows ≔ [], choices ≔ NoChoice
+        count ≔ 0, origins ≔ table.empty(), forms ≔ table.empty(), roots ≔ [], classes ≔ table.empty(), made ≔ [], written ≔ 0, bare ≔ [], structures ≔ [], links ≔ table.empty(), rows ≔ [], choices ≔ NoChoice
         apart ≔ [], impossible ≔ false, thorough ≔ false
     }
 }
@@ -281,6 +281,7 @@ impl fn remember(f: Facts, how: How, args: Seq[ℕ], v: ℕ): Facts {
     let g: Facts ≔ f with {
         made ≔ f.made ++ [Made { how ≔ how, args ≔ args, value ≔ v }], written ≔ n + 1
         bare ≔ if 0 ∈ indices(args) then f.bare else f.bare ++ [n]
+        structures ≔ if isStructure(how) then f.structures ++ [n] else f.structures
         links ≔ usedBy(f, table.set(f.links, root, own with { made ≔ own.made ++ [n] }), args, n)
     }
     match how {
@@ -336,6 +337,7 @@ impl fn isFilled(how: How, xs: Seq[ℕ]): Bool
     MemberOf ↦ 0 ∈ indices(xs) ∧ 1 ∈ indices(xs)
     ValueAt ↦ 0 ∈ indices(xs) ∧ 1 ∈ indices(xs)
     SetJoin(_) ↦ 0 ∈ indices(xs) ∧ 1 ∈ indices(xs)
+    OneOf(_) ↦ 0 ∈ indices(xs) ∧ 1 ∈ indices(xs)
     Replaced ↦ 0 ∈ indices(xs) ∧ 1 ∈ indices(xs)
     Selected ↦ 0 ∈ indices(xs) ∧ 1 ∈ indices(xs)
     _ ↦ true

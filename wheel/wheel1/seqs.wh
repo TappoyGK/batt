@@ -72,6 +72,11 @@ impl fn reduceAt[A, B](xs: Seq[A], start: B, f: fn(out: B, i: ℕ, x: A): B): B 
     from(0, start)
 }
 
+impl fn grouped[A](xs: Seq[A], key: fn(x: A): Text): Text ⇀ Seq[A] {
+    let keys: Set[Text] ≔ { key(xs[i]) | i ∈ indices(xs) }
+    { k ↦ keep(xs, x ↦ key(x) = k) | k ∈ keys }
+}
+
 // 満たすはずの性質。check_search.py が search で入力を順に入れて確かめる。
 
 fn findsRight[A: Eq](xs: Seq[A], x: A): Bool

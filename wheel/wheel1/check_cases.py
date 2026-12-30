@@ -548,8 +548,28 @@ WRONG = {
 """,
 }
 
+# 型の所属を、一つずつ実行時に調べずに示せる例。
+HELD = {
+    '枝で選んだ集合': "fn f(b: Bool, x: ℕ, y: ℕ): Set[ℕ] ≔ (if b then {x} else ∅) ∪ {y}\n",
+    '枝で選んだ列': "fn f(b: Bool, x: ℕ, y: ℕ): Seq[ℕ] ≔ (if b then [x] else []) ++ [y]\n",
+    '枝で選んだ列を受ける': """fn f(b: Bool, x: ℕ, y: ℕ): Seq[ℕ]
+{
+    let a: Seq[ℕ] ≔ if b then [x, y] else []
+    a
+}
+""",
+    '集めた集合': "fn f(xs: Seq[Seq[ℕ]]): Set[ℕ] ≔ ⋃(i ∈ indices(xs)) { xs[i][k] | k ∈ indices(xs[i]) }\n",
+    '枝で選んで集めた集合': "fn f(xs: Seq[ℕ]): Set[ℕ] ≔ ⋃(i ∈ indices(xs)) (if xs[i] > 3 then {xs[i]} else ∅)\n",
+}
 
-def left(spec, body):
+# 示せないので、所属の検査が残る例。
+LOOSE = {
+    '負になり得る枝': "fn f(b: Bool, x: ℤ, y: ℕ): Set[ℕ] ≔ (if b then {x} else ∅) ∪ {y}\n",
+    '負になり得る枝を集める': "fn f(xs: Seq[ℤ]): Set[ℕ] ≔ ⋃(i ∈ indices(xs)) (if xs[i] < 3 then {xs[i]} else ∅)\n",
+}
+
+
+def left(spec, body, kind="contract "):
     """残った検査の数。拒否されたら、その理由"""
     with tempfile.TemporaryDirectory() as folder:
         (Path(folder) / "m.spec.wh").write_text(spec)
@@ -558,14 +578,15 @@ def left(spec, body):
     if ran.returncode:
         return ran.stderr.strip() or "拒否"
     # isFormed 自身の契約は、ここでは調べない。
-    return sum(x.startswith("contract ") and not x.startswith("contract m.isFormed ") for x in ran.stdout.splitlines())
+    return sum(x.startswith(kind) and not x.startswith("contract m.isFormed ") for x in ran.stdout.splitlines())
 
 
 def main():
     good = [(k, SPEC, BODY + v) for k, v in TREES.items()] + [(k, "", KINDS + v) for k, v in SMALL.items()]
-    bad = [(k, SPEC, BODY + v) for k, v in WRONG.items()]
+    good += [(k, "", v, "check ") for k, v in HELD.items()]
+    bad = [(k, SPEC, BODY + v) for k, v in WRONG.items()] + [(k, "", v, "check ") for k, v in LOOSE.items()]
     with ThreadPoolExecutor(4) as pool:
-        found = list(pool.map(lambda x: left(x[1], x[2]), good + bad))
+        found = list(pool.map(lambda x: left(*x[1:]), good + bad))
     wrong = [f"{x[0]}: {n}" for x, n in zip(good, found) if n != 0]
     wrong += [f"{x[0]}: 示せたことになっている" for x, n in zip(bad, found[len(good):]) if n == 0]
     print("\n".join(wrong + [f"wheel1 cases: 例 {len(good)}、誤った例 {len(bad)}、違い {len(wrong)}"]))

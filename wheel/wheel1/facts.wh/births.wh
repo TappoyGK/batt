@@ -190,21 +190,23 @@ impl fn leave(f: Facts, path: Facts): Facts {
     {
         if let x: Class ≔ table.at(path.origins, i) then leaveValues(push(f, x, table.at(path.forms, i) or noForm()), i + 1) else f
     }
-    leaveMade(leaveValues(f, f.count), path, f.count)
+    leaveMade(leaveValues(f, f.count), path.made, f.count, f.written)
 }
 
-fn leaveMade(f: Facts, path: Facts, count: ℕ): Facts
+// path は f に足してできたものなので、f にない i 番から後だけを見る。
+fn leaveMade(f: Facts, made: Seq[Made], count: ℕ, i: ℕ): Facts
 {
-    seqs.reduce(path.made, f, (f, y) ↦
-        let x: Made ≔ y
+    if i ∉ indices(made) then f
+    else
+        let x: Made ≔ made[i]
         // 枝の中で作った写像の定義域は、前からある値のことがある。
-        if (x.value ≥ count ∨ (x.how = DomainOf ∧ seqs.any(x.args, y ↦ y ≥ count))) ∧ ¬isCall(x.how) then remember(f, x.how, x.args, x.value)
-        else match x.how {
-            // 枝の中の式と等しい値には、中身を決めない値を先に用意してある。
-            Called(target) ↦ if x.value ≥ count ∧ ¬isKnown(f, Echo(target), x.args) then remember(f, Echo(target), x.args, x.value) else f
-            _ ↦ f
-        }
-    )
+        let more: Facts ≔ if (x.value ≥ count ∨ (x.how = DomainOf ∧ seqs.any(x.args, y ↦ y ≥ count))) ∧ ¬isCall(x.how) then remember(f, x.how, x.args, x.value)
+            else match x.how {
+                // 枝の中の式と等しい値には、中身を決めない値を先に用意してある。
+                Called(target) ↦ if x.value ≥ count ∧ ¬isKnown(f, Echo(target), x.args) then remember(f, Echo(target), x.args, x.value) else f
+                _ ↦ f
+            }
+        leaveMade(more, made, count, i + 1)
 }
 
 fn isKnown(f: Facts, how: How, args: Seq[ℕ]): Bool

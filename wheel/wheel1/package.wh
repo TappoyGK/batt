@@ -35,7 +35,8 @@ impl fn open(files: Seq[File], roots: Seq[Text]): Opened {
     let Files(linked) ≔ link(found, [])?
     let Symbols(symbols) ≔ symbolsFrom(linked, [])?
     let Operations(operations) ≔ operationsFrom(linked, symbols, [])?
-    Ready(Package { files ≔ linked, symbols ≔ symbols, operations ≔ operations })
+    let modules: Text ⇀ Seq[Symbol] ≔ seqs.grouped(symbols, x ↦ x.module)
+    Ready(Package { files ≔ linked, symbols ≔ symbols, named ≔ { m ↦ seqs.grouped(modules[m], x ↦ x.name) | m ∈ dom(modules) }, operations ≔ operations })
 }
 
 // パス
@@ -345,20 +346,20 @@ impl fn hasOperation(p: Package, module: Text, receiver: Text, name: Text): Bool
 // 名前を探す
 
 impl fn search(p: Package, f: Loaded, space: names.Space, module: Text, name: Text, own: Bool): Hit {
-    searchFrom(p.symbols, f, space, module, name, own ∧ f.role = parser.Implementation)
+    searchFrom(symbolsOf(p, module, name), f, space, own ∧ f.role = parser.Implementation)
 }
 
-fn searchFrom(all: Seq[Symbol], f: Loaded, space: names.Space, module: Text, name: Text, hidden: Bool): Hit
+impl fn symbolsOf(p: Package, module: Text, name: Text): Seq[Symbol]
+≔ if module ∈ dom(p.named) ∧ name ∈ dom(p.named[module]) then p.named[module][name] else []
+
+fn searchFrom(all: Seq[Symbol], f: Loaded, space: names.Space, hidden: Bool): Hit
 {
-    let same: Seq[Symbol] ≔ seqs.keep(all, x ↦ x.name = name ∧ x.space = space ∧ x.module = module ∧ (x.public ∨ hidden))
+    let same: Seq[Symbol] ≔ seqs.keep(all, x ↦ x.space = space ∧ (x.public ∨ hidden))
     if seqs.any(same, x ↦ x.platform ∈ {Anywhere, f.platform} ∨ f.role = parser.Platform) then Visible
     else if 0 ∈ indices(same) then Elsewhere
     else Absent
 }
 
 impl fn declares(p: Package, space: names.Space, module: Text, name: Text): Bool {
-    declaresFrom(p.symbols, space, module, name)
+    seqs.any(symbolsOf(p, module, name), x ↦ x.space = space)
 }
-
-fn declaresFrom(all: Seq[Symbol], space: names.Space, module: Text, name: Text): Bool
-≔ seqs.any(all, x ↦ x.name = name ∧ x.space = space ∧ x.module = module)

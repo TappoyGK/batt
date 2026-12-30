@@ -360,11 +360,8 @@ fn newness(c: Context, at: source.Pos, x: tree.Tree, l: Locals, st: State): Step
 // entity で宣言した種類。中身の宣言を持たない。
 fn isEntity(c: Context, t: names.Term): Bool
 {
-    isDeclared(t) ∧ isPlainData(c.within.whole.symbols, moduleOf(t), nameOf(t)) ∧ ¬hasDefinition(c.linked.definitions, moduleOf(t), nameOf(t))
+    isDeclared(t) ∧ seqs.any(package.symbolsOf(c.within.whole, moduleOf(t), nameOf(t)), x ↦ x.category = package.Data) ∧ ¬hasDefinition(c.linked.definitions, moduleOf(t), nameOf(t))
 }
-
-fn isPlainData(all: Seq[package.Symbol], module: Text, name: Text): Bool
-≔ seqs.any(all, x ↦ x.name = name ∧ x.category = package.Data ∧ x.module = module)
 
 fn hasDefinition(all: scope.Definitions, module: Text, name: Text): Bool
 ≔ 0 ∈ indices(scope.ownOf(all, module, name))

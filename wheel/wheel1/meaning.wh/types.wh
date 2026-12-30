@@ -448,6 +448,8 @@ fn itemsMembership(c: Context, x: Got, t: names.Term, item: names.Term, p: Path)
         allMembers(c, xs, shapeOf(c, item), item, facts.Always(true), p)
     else if let xs: Seq[ℕ] ≔ facts.partsOf(p.known, x.value, facts.JoinOf) then
         allMembers(c, xs, x.ty, t, facts.Always(true), p)
+    else if let xs: Seq[ℕ] ≔ (if isTooDeep(c) then none else branchesOf(p, x.value)) then
+        allMembers(atDepth(c, c.depth + 1), xs, x.ty, t, facts.Always(true), p)
     else
         let zero: facts.Valued ≔ number(p, 0)
         let n: facts.Valued ≔ length(zero.facts, x.value)

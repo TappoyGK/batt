@@ -35,6 +35,9 @@ fn allIn(c: Context, s: ℕ, t: names.Term, p: Path): Step
     else if let xs: Seq[ℕ] ≔ facts.partsOf(p.known, s, facts.SetOf) then allListed(c, xs, 0, 1, t, p)
     else if let xs: Seq[ℕ] ≔ facts.partsOf(p.known, s, facts.SetJoin("∪")) then bothIn(c, xs, t, p)
     else if let xs: Seq[ℕ] ≔ facts.partsOf(p.known, s, facts.SetJoin("△")) then bothIn(c, xs, t, p)
+    else if let xs: Seq[ℕ] ≔ branchesOf(p, s) then bothIn(c, xs, t, p)
+    // 集めた集合の合併なら、どの要素から作った集合も t の値だけを持つか
+    else if let d: Described ≔ (if isTooDeep(c) then none else describedAt(p, s, "⋃")) then allApplied(atDepth(c, c.depth + 1), d, 0, setOf(t), p)
     else
         let v: facts.Valued ≔ facts.any(p.known)
         let Next(q) ≔ enters(c, v.value, s, knowing(p, v.facts))?
@@ -50,6 +53,13 @@ fn bothIn(c: Context, xs: Seq[ℕ], t: names.Term, p: Path): Step
         let Proven(yes, q) ≔ allIn(inner, xs[0], t, p)?
         if yes then allIn(inner, xs[1], t, q) else Proven(false, q)
 }
+
+// 二つの枝から合流した値なら、枝ごとの値
+fn branchesOf(p: Path, v: ℕ): Seq[ℕ] or none
+≔ seqs.firstOf(facts.makingsOf(p.known, v), m ↦ match m.how {
+    facts.OneOf(_) ↦ m.args
+    _ ↦ none
+})
 
 // 内包表記で作った列の、すべての要素が型 t に属すると示せるか
 fn allMade(c: Context, xs: ℕ, t: names.Term, p: Path): Step

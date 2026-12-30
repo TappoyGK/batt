@@ -67,6 +67,7 @@ type How ≔
     | FoldedAt(names.Place, Seq[names.Term])    // この場所の反復の結果。使う束縛、初期値、列
     | Gathered(ℕ)                  // 番号ごとに別の計算
     | Selected                     // 絞り込んだ添字の範囲と番号。小さい順に数えて、その番号に残った元の位置
+    | OneOf(ℕ)                     // 二つの枝から合流した値。部分は枝ごとの値で、どちらかに等しい。番号は合流した値
     | WitnessOf(ℕ)                 // 真と分かった存在の条件を満たす要素。番号は、その条件の値
 
 // 作り方 how に要る部分が、並び xs にあるか。部分を番号で読む所は、これを根拠にする。
@@ -96,6 +97,7 @@ fn isFilled(how: How, xs: Seq[ℕ]): Bool
         MemberOf ↦ 0 ∈ indices(xs) ∧ 1 ∈ indices(xs)
         ValueAt ↦ 0 ∈ indices(xs) ∧ 1 ∈ indices(xs)
         SetJoin(_) ↦ 0 ∈ indices(xs) ∧ 1 ∈ indices(xs)
+        OneOf(_) ↦ 0 ∈ indices(xs) ∧ 1 ∈ indices(xs)
         Replaced ↦ 0 ∈ indices(xs) ∧ 1 ∈ indices(xs)
         Selected ↦ 0 ∈ indices(xs) ∧ 1 ∈ indices(xs)
         _ ↦ true
@@ -153,6 +155,7 @@ record Facts {
     made: Seq[Made]
     written: ℕ                     // made の長さ
     bare: Seq[ℕ]                   // made のうち、部分のないものの番号
+    structures: Seq[ℕ]             // made のうち、ケースかレコードとして作ったものの番号
     links: table.Table[Links]
     rows: Seq[Linear]
     choices: Choices

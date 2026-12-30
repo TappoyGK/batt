@@ -235,14 +235,16 @@ fn refutes(f: Facts, x: Formula): Bool
     }
 }
 
-// 同じ値を、同じケースか同じレコードとして二通りに作ったなら、部分も等しい。
-fn opened(f: Facts, i: ℕ): Facts
+// 同じ値を、同じケースか同じレコードとして二通りに作ったなら、部分も等しい。k は、調べるケースかレコードの順番
+fn opened(f: Facts, k: ℕ): Facts
 {
-    if i ∉ indices(f.made) ∨ f.impossible then f
-    else if ¬isStructure(f.made[i].how) then opened(f, i + 1)
-    else if let j: ℕ ≔ samePlace(f, f.made[i], i) then
-        if j ∈ indices(f.made) then opened(unitedAll(f, f.made[i].args, f.made[j].args), 0) else f
-    else opened(f, i + 1)
+    if k ∉ indices(f.structures) ∨ f.impossible then f
+    else
+        let i: ℕ ≔ f.structures[k]
+        if i ∉ indices(f.made) then f
+        else if let j: ℕ ≔ samePlace(f, f.made[i], i) then
+            if j ∈ indices(f.made) then opened(unitedAll(f, f.made[i].args, f.made[j].args), 0) else f
+        else opened(f, k + 1)
 }
 
 fn isStructure(how: How): Bool

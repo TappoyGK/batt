@@ -612,11 +612,8 @@ fn startedFrom(t: names.Term): names.Term
 
 fn isOffered(c: Context, t: names.Term, category: package.Category): Bool
 {
-    isDeclared(t) ∧ isEffectIn(c.within.whole.symbols, moduleOf(t), nameOf(t), category)
+    isDeclared(t) ∧ seqs.any(package.symbolsOf(c.within.whole, moduleOf(t), nameOf(t)), x ↦ x.category = category)
 }
-
-fn isEffectIn(all: Seq[package.Symbol], module: Text, name: Text, category: package.Category): Bool
-≔ seqs.any(all, x ↦ x.name = name ∧ x.category = category ∧ x.module = module)
 
 // 実体は値ではないので、値の型の中に置けない。関数型の実体の引数は除く。
 fn holdsEffect(c: Context, t: names.Term): Bool
@@ -647,7 +644,7 @@ fn selected(c: Context, at: source.Pos, module: Text, name: Text, proves: Bool, 
 
 fn selectFrom(c: Context, at: source.Pos, module: Text, name: Text, proves: Bool, args: names.Term, st: State): Step
 {
-    let found: Seq[pairing.Routine] ≔ seqs.keep(c.linked.routines, r ↦ r.about.name = name ∧ r.about.module = module ∧ r.proves = proves
+    let found: Seq[pairing.Routine] ≔ seqs.keep(pairing.routinesOf(c.linked, module, name), r ↦ r.proves = proves
         ∧ (r.way ∈ {pairing.Declaration, pairing.OperationWay} ∨ (r.way = pairing.Helper ∧ isInside(c, module)))
         ∧ takes(r.about, args, st))
     if 0 ∉ indices(found) then wrong(c, names.NoMatch, name, at)

@@ -202,6 +202,7 @@ fn describedMaking(f: facts.Facts, all: Seq[facts.Made], item: ℕ, place: ℕ, 
             facts.Echo(_) ↦ false
             facts.Gathered(_) ↦ false
             facts.WitnessOf(_) ↦ false
+            facts.OneOf(_) ↦ false
             facts.BornIn(_, _) ↦ false
             _ ↦ true
         }

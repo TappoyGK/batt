@@ -44,10 +44,14 @@ record Linked {
     scopes: Seq[scope.Scope]
     definitions: scope.Definitions
     routines: Seq[Routine]
+    named: Text ⇀ (Text ⇀ Seq[Routine])      // モジュールと名前で引く表。本体の中で宣言した関数は含めない
     pairs: Seq[Pair]
     shared: Seq[Shared]
     opened: Seq[Routine]
 }
+
+// モジュールに書いた、この名前の関数と証明
+fn routinesOf(x: Linked, module: Text, name: Text): Seq[Routine]
 
 type Resolution ≔ Resolved(Linked) | Unresolved(names.Problem)
 

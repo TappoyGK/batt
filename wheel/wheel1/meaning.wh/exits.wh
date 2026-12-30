@@ -306,7 +306,8 @@ fn partedFrom(c: Context, x: typed.Expr, d: Got, first: Step, one: Path, other: 
                 _ ↦ first
             }
         (One(a, _), One(b, two)) ↦
-            let One(v, s) ≔ picked(c, x.ty, d.term, a, one, b, two, r)?
+            let One(v, s0) ≔ picked(c, x.ty, d.term, a, one, b, two, r)?
+            let s: Path ≔ fromBranches(v, a, b, s0)
             // 真偽値は、どちらの枝でも真と分かれば真。枝の中で分かったことは、合流した後には残らない。
             if c.plain ∧ x.ty = names.Word("Bool") ∧ shows(one, a.formula) ∧ shows(two, b.formula) then truth(s, true, v.term)
             // 取引の状態の契約と停止の検査では、match の枝も覚える。呼び出しの契約を仮定するときは、ケースが分かった所で枝を調べ直すので要らない。
@@ -342,6 +343,13 @@ record Side {
     given: Got
     here: facts.Formula
     path: Path
+}
+
+// 集まりの値 v は、枝の値 a か b のどちらか。要素のことは、必要になった所で両方を調べる。
+fn fromBranches(v: Got, a: Got, b: Got, p: Path): Path
+{
+    let isSet: Bool ≔ if let _: names.Term ≔ elementOf(v.ty) then true else false
+    if isSet ∨ isRow(v.ty) ∨ isMap(v.ty) then knowing(p, facts.remember(p.known, facts.OneOf(v.value), [a.value, b.value], v.value)) else p
 }
 
 // 合流した値 v が、どちらの枝の値か。枝の中で分かったことも、その枝の値である間は成り立つ。from は、枝に分かれる前

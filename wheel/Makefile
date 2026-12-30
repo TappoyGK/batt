@@ -22,7 +22,7 @@ all: $(OUT)/wheel $(OUT)/wheel.c
 
 $(OUT)/seed: bootstrap/wheel1.c bootstrap/host.c bootstrap/runtime.c
 	mkdir -p $(OUT)
-	$(CC) $(CFLAGS) -DWHEEL_HOST -include bootstrap/wheel1.c -o $@ bootstrap/host.c
+	$(CC) $(CFLAGS) -DWHEEL_HOST -include bootstrap/wheel1.c -o $@ bootstrap/host.c -Wl,-stack_size,0x10000000
 
 # コンパイラは、実装のファイルごとに分けた C から作る。C は中身が変わったときだけ書き直されるので、
 # 変わったものだけを並列にコンパイルする。規則は link.mk にある。

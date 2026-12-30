@@ -946,7 +946,7 @@ fn receiverType(all: pairing.Linked, d: pairing.Declared): names.Term
 {
     let name: Text ≔ receiverOf(d.name, "")
     let ty: names.Term ≔ names.Named(names.TypeName, d.module, name)
-    let lasting: Bool ≔ 0 ∈ indices(all.scopes) ∧ seqs.any(all.scopes[0].whole.symbols, x ↦ x.name = name ∧ x.module = d.module ∧ x.category = package.LastingType)
+    let lasting: Bool ≔ 0 ∈ indices(all.scopes) ∧ seqs.any(package.symbolsOf(all.scopes[0].whole, d.module, name), x ↦ x.category = package.LastingType)
     if lasting then names.Node("active", [ty]) else ty
 }
 
