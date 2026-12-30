@@ -357,9 +357,20 @@ static void wh_push_work(void *at, size_t count, wh_mover how) {
     }
     return x->to;
 }
+// The slots hold positions, which stay the same. Without them, every key would be hashed again.
+static void wh_carry(wh_table *to, const wh_table *from) {
+    const size_t bytes = (from->mask + 1) * sizeof(uint32_t);
+    to->slots = memcpy(wh_raw(bytes), from->slots, bytes);
+    to->mask = from->mask;
+    to->indexed = from->indexed;
+}
 // Where the len items are now. Sequences that share their items still do.
 [[maybe_unused]] static const void *wh_move_items(const void *items, wh_room **room, size_t len, size_t size, bool table, wh_mover how) {
     if (!wh_is_going(items) && (*room == nullptr || !wh_is_going(*room))) {
+        if (table && *room != nullptr) {
+            wh_table *r = (wh_table *)*room;
+            if (r->slots != nullptr && wh_is_going(r->slots)) wh_carry(r, r);
+        }
         if (how == nullptr || *room == nullptr || (*room)->at <= (wh_sweep.kept != nullptr ? wh_sweep.kept->number : 0)) return items;
         wh_place *x = wh_place_of(items);
         x->to = (void *)items;
@@ -398,6 +409,10 @@ static void wh_push_work(void *at, size_t count, wh_mover how) {
             r->run = old->run < len ? old->run : len;
             r->least = old->least;
             r->leasts = old->leasts < len ? old->leasts : len;
+            if (r->slots == nullptr && old->slots != nullptr && old->indexed <= len) {
+                wh_carry(r, old);
+                wh_later(r);
+            }
         }
     }
     *room = x->room;
@@ -1351,6 +1366,18 @@ typedef struct { uint64_t first, len; } wh_run;
             c = wh_push_##N(c, p != nullptr ? *p : a.items[i]); \
         } \
         return c; \
+    } \
+    /* The same, where a loop holds a. The first change copies it, and then own says that no other value has that room. */ \
+    [[maybe_unused]] static wh_t##N wh_write_##N(wh_t##N a, wh_t##N b, bool *own) { \
+        for (size_t i = 0; i < b.len; i++) { \
+            const size_t k = wh_row_##N(a, b.items[i].key); \
+            if (k >= a.len) continue; \
+            if (!*own) a = wh_copy_##N(a), *own = true; \
+            ((wh_p##N *)a.items)[k].value = b.items[i].value; \
+            wh_change(a.room); \
+            wh_filled(a.room); \
+        } \
+        return a; \
     } \
     [[maybe_unused]] static wh_t##S wh_keys_##N(wh_t##N a) { \
         wh_t##S keys = { .len = 0 }; \

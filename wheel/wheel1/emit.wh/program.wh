@@ -40,8 +40,15 @@ record Context {
     clears: Bool                   // 呼び出しの前に片付けてよい所か。ループの中では、作りかけの値があるので片付けない
     made: Bool                     // 今の命令より前に、ほかの呼び出しがあるか
     states: Seq[code.Slot]         // 囲む反復の状態
+    writes: Seq[Written]           // 囲む反復が領域に書く写像
     keeps: Keeping                 // 関数を出るときの領域の扱い
     share: Share
+}
+
+// 反復の状態の写像の式と、反復だけが持つ領域に写したかどうかの C の変数
+record Written {
+    map: code.Value
+    flag: Text
 }
 
 // Frees は、key の型の値だけを残して領域を返すこと
@@ -107,7 +114,7 @@ fn contextOf(l: layout.Layout, all: Seq[code.Function], sought: Seq[Goal]): Cont
 {
     Context {
         plan ≔ l, targets ≔ targetsFrom(all, []), params ≔ [], label ≔ "", hashed ≔ hashedFrom(l, l.kinds, ∅), sought ≔ sought
-        outside ≔ false, quick ≔ false, flat ≔ false, tested ≔ [], places ≔ [], near ≔ [], steady ≔ ∅, live ≔ [], later ≔ ∅, clears ≔ false, made ≔ false, states ≔ [], keeps ≔ Holds, share ≔ Alone
+        outside ≔ false, quick ≔ false, flat ≔ false, tested ≔ [], writes ≔ [], places ≔ [], near ≔ [], steady ≔ ∅, live ≔ [], later ≔ ∅, clears ≔ false, made ≔ false, states ≔ [], keeps ≔ Holds, share ≔ Alone
     }
 }
 

@@ -550,6 +550,7 @@ WRONG = {
 
 # 型の所属を、一つずつ実行時に調べずに示せる例。
 HELD = {
+    "合わせた集合の要素": "fn g(x: ℕ): Bool ≔ x > 3\n\nfn f(a: Set[ℕ], b: Set[ℕ]): Bool\n≔ (∃k ∈ a ∪ b. g(k)) ∧ (∀k ∈ a △ b. g(k))",
     '枝で選んだ集合': "fn f(b: Bool, x: ℕ, y: ℕ): Set[ℕ] ≔ (if b then {x} else ∅) ∪ {y}\n",
     '枝で選んだ列': "fn f(b: Bool, x: ℕ, y: ℕ): Seq[ℕ] ≔ (if b then [x] else []) ++ [y]\n",
     '枝で選んだ列を受ける': """fn f(b: Bool, x: ℕ, y: ℕ): Seq[ℕ]

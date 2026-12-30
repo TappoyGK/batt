@@ -418,7 +418,7 @@ fn scopeOf(parts: Seq[Part], touched: Seq[names.Place], changed: Names, every: B
     let common: Set[names.Place] ≔ if seqs.any(askers, p ↦ p.kind ∉ {"fn", "proof"}) then sharedBy(parts, words).places else ∅
     let modules: Set[Text] ≔ { judging[i].module | i ∈ indices(judging) }
     let shared: modules → Shared ≔ { m ↦ sharedBy(seqs.keep(parts, x ↦ x.module = m), words) | m ∈ modules }
-    let sights: names.Place ⇀ Set[names.Place] ≔ { placeOf(judging[i]) ↦ common ∪ sightOf(parts, shared[judging[i].module], judging[i]) | i ∈ indices(judging) }
+    let sights: names.Place ⇀ Set[names.Place] ≔ seqs.keyed(judging, placeOf, (i, p) ↦ common ∪ (if p.module ∈ dom(shared) then sightOf(parts, shared[p.module], p) else ∅))
     let news: Set[names.Place] ≔ { touched[i] | i ∈ indices(touched) }
     let wide: Names ≔ spread(parts, changed, changed, true)
     // 変わったものの影響を受ける関数

@@ -199,7 +199,8 @@ CASES = {
     "folded": (W, steps(W, "", "w", "v", hp(SUM, "max(0, v.hp[p] − {})")), ROW, 3, lambda h, hits, n: repeated(h, hits, n, 3)),
     "foldedTotal": (f"({W}, ℤ)", steps(f"({W}, ℤ)", ", t: ℤ", "w, 0", "(v, t)", hp(SUM, "max(0, v.hp[p] − {})"), ", t + ∑(p ∈ x.players) x.hp[p]"), ROW, 3,
                     lambda h, hits, n: totalled(h, hits, n, 3)),
-    "foldedTwice": (W, steps(W, "", "w", "v", hp(SUM, "max(0, v.hp[p] − {0} − {0})")), SUMS, 3, lambda h, hits, n: repeated(h, [(q, 2 * x) for q, x in hits], n, 3)),
+    # 一段ごとの更新は、最初に一度だけ写した領域に書く。
+    "foldedTwice": (W, steps(W, "", "w", "v", hp(SUM, "max(0, v.hp[p] − {0} − {0})")), SUMS, 1, lambda h, hits, n: repeated(h, [(q, 2 * x) for q, x in hits], n, 3)),
     # 二周目からは、前の周の結果を seen も持つ。
     "again": (f"({W}, ℤ)", "turns([], w, hits, target, power, n)", None, 3, lambda h, hits, n: turns(h, hits, n)),
     # 一度目の結果が w と領域を分け合わないことは、呼び出し側からは分からない。

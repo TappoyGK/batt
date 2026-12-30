@@ -58,12 +58,11 @@ impl fn partial(files: Seq[package.File]): Typed {
     }
 }
 
-// 位置は宣言ごとに違い、公開宣言と実装は一つずつ対応する。
 fn directoryOf(x: pairing.Linked): Directory
 ≔ Directory {
-    order ≔ { x.routines[i].about.at ↦ i | i ∈ indices(x.routines) }
-    publics ≔ { x.pairs[i].supplied ↦ x.pairs[i].public | i ∈ indices(x.pairs) }
-    supplies ≔ { x.pairs[i].public ↦ x.pairs[i].supplied | i ∈ indices(x.pairs) }
+    order ≔ seqs.keyed(x.routines, r ↦ r.about.at, (i, r) ↦ i)
+    publics ≔ seqs.keyed(x.pairs, y ↦ y.supplied, (i, y) ↦ y.public)
+    supplies ≔ seqs.keyed(x.pairs, y ↦ y.public, (i, y) ↦ y.supplied)
 }
 
 fn declared(open: pairing.Linked, part: Bool, extent: Extent): Typed
@@ -87,7 +86,7 @@ fn declared(open: pairing.Linked, part: Bool, extent: Extent): Typed
     match routinesFrom(linked, part, extent, []) {
         Routines(xs) ↦
             let inner: Seq[typed.Nested] ≔ nestedIn(xs)
-            let all: pairing.Linked ≔ linked with { routines ≔ linked.routines ++ seqs.map(inner, x ↦ x.routine) }
+            let all: pairing.Linked ≔ pairing.joined(linked, seqs.map(inner, x ↦ x.routine))
             let whole: Seq[Routine] ≔ xs ++ seqs.map(inner, x ↦ Routine {
                 about ≔ x.routine.about, proves ≔ false, clauses ≔ x.clauses, body ≔ [x.body], needs ≔ needsWithin(all, x), gaps ≔ [], promises ≔ x.promises, traces ≔ x.traces
             })
@@ -529,7 +528,7 @@ fn entityIn(x: names.Term): ℕ
 fn neededIn(c: Context, xs: Seq[typed.Expr]): Step
 {
     let own: Seq[pairing.Routine] ≔ seqs.map(nestedWithin(xs, []), x ↦ x.routine)
-    needsIn(c with { linked ≔ c.linked with { routines ≔ c.linked.routines ++ own } }, xs, [])
+    needsIn(c with { linked ≔ pairing.joined(c.linked, own) }, xs, [])
 }
 
 // 本体のどの枝にあるものも含めて、必要な操作を集める。呼び出し先は宣言した上限だけを使う。
@@ -563,7 +562,7 @@ fn needsIn(c: Context, xs: Seq[typed.Expr], out: Seq[Access]): Step
 
 fn needsOf(c: Context, target: names.Place, given: Seq[ℕ], args: Seq[typed.Expr], at: source.Pos, out: Seq[Access]): Seq[Access]
 {
-    if let r: pairing.Routine ≔ seqs.first(c.linked.routines, x ↦ x.about.at = target) then
+    if let r: pairing.Routine ≔ pairing.routineAt(c.linked, target) then
         let whole: Bool ≔ r.way = pairing.OperationWay ∧ 0 ∈ indices(given)
         let own: Seq[Access] ≔ if whole then withNeed(out, Access { want ≔ Runs(given[0], afterMark(r.about.name)), at ≔ at }) else out
         needsFrom(expanded(r.about, args, limitOf(r.about), []), given, if whole then 1 else 0, at, own)

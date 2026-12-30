@@ -44,11 +44,19 @@ record Linked {
     scopes: Seq[scope.Scope]
     definitions: scope.Definitions
     routines: Seq[Routine]
+    placed: names.Place ⇀ Routine            // 位置で引く表。本体の中で宣言した関数は nested にある
+    nested: Seq[Routine]
     named: Text ⇀ (Text ⇀ Seq[Routine])      // モジュールと名前で引く表。本体の中で宣言した関数は含めない
     pairs: Seq[Pair]
     shared: Seq[Shared]
     opened: Seq[Routine]
 }
+
+// 位置 at の関数か証明
+fn routineAt(x: Linked, at: names.Place): Routine or none
+
+// 本体の中で宣言した関数を加える。
+fn joined(x: Linked, more: Seq[Routine]): Linked
 
 // モジュールに書いた、この名前の関数と証明
 fn routinesOf(x: Linked, module: Text, name: Text): Seq[Routine]

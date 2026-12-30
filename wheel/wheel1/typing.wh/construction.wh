@@ -12,7 +12,10 @@ use typed
 
 // ケースの定義。name はその型ではなくケースの名前。
 fn caseOf(all: scope.Definitions, module: Text, name: Text): scope.Definition or none
-≔ seqs.first(all.all, x ↦ x.field = name ∧ x.meaning = scope.CaseOf ∧ x.module = module)
+{
+    let at: scope.Owner ≔ scope.Owner { module ≔ module, name ≔ name }
+    if at ∈ dom(all.cases) then all.cases[at] else none
+}
 
 fn isCase(c: Context, module: Text, name: Text): Bool
 {

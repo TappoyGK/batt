@@ -446,7 +446,25 @@ fn entersMade(c: Context, x: ℕ, s: ℕ, p: Path): Step
             let Holds(y, r) ≔ memberOf(x, xs[1], q)?
             Next(knowing(r, facts.assume(r.known, facts.negation(y))))
     else if let xs: Seq[ℕ] ≔ facts.partsOf(p.known, s, facts.DomainOf) then learnFrom(c, x, 0, facts.classOf(p.known, xs[0]).types, p)
+    else if let _: Seq[ℕ] ≔ bothOf(p, s) then entersTypes(c, x, setTypes(p, s, 0), p)
     else Next(p)
+}
+
+// 二つの集合の、どちらかの要素だけを持つ集合
+fn bothOf(p: Path, s: ℕ): Seq[ℕ] or none
+≔ facts.partsOf(p.known, s, facts.SetJoin("∪")) or facts.partsOf(p.known, s, facts.SetJoin("△"))
+
+// 集合 s の型。合わせた集合なら、どちらの型でもあるもの
+fn setTypes(p: Path, s: ℕ, depth: ℕ): Seq[names.Term]
+{
+    let own: Seq[names.Term] ≔ facts.classOf(p.known, s).types
+    if depth ≥ 4 then own
+    else if let xs: Seq[ℕ] ≔ bothOf(p, s) then
+        if 0 ∉ indices(xs) ∨ 1 ∉ indices(xs) then own
+        else
+            let others: Seq[names.Term] ≔ setTypes(p, xs[1], depth + 1)
+            own ++ seqs.keep(setTypes(p, xs[0], depth + 1), t ↦ isKnownAs(p.known, others, t))
+    else own
 }
 
 fn oneOf(xs: Seq[ℕ], x: ℕ, out: facts.Formula): facts.Formula

@@ -29,7 +29,7 @@ type Value ≔
     | IndicesOf(names.Term, Value)                // 列の型
     | SubsetsOf(names.Term, Value)                // 集合の型。Loop の範囲にだけ現れる
     | AsMany(Value, Value)                        // 集合か写像の、要素の数が同じか
-    | Replaced(names.Term, Value, Value)          // 写像の型、元の写像、置き換える対応
+    | Replaced(names.Term, Value, Value)          // 写像の型、元の写像、置き換える対応。元の写像が Given なら、反復の状態の領域に書く
     | Given(Value)                                // 呼び出し先に渡し切る実引数。この後では使わない
     | NumberOf(Value)
     | CharOf(Value)

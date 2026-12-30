@@ -34,7 +34,7 @@ impl fn resolve(files: Seq[package.File], roots: Seq[Text]): Resolution {
     match package.open(files, if all then paths(files) else roots) {
         package.Ready(p) ↦ resolved(linked(p, all))
         package.Wrong(x) ↦ Unresolved(x)
-        _ ↦ Resolved(Linked { scopes ≔ [], definitions ≔ scope.indexed([]), routines ≔ [], named ≔ tableOf([]), pairs ≔ [], shared ≔ [], opened ≔ [] })
+        _ ↦ Resolved(Linked { scopes ≔ [], definitions ≔ scope.indexed([]), routines ≔ [], placed ≔ placedIn([]), nested ≔ [], named ≔ tableOf([]), pairs ≔ [], shared ≔ [], opened ≔ [] })
     }
 }
 
@@ -43,7 +43,7 @@ fn resolved(x: Stage): Resolution
     match x {
         Whole(y) ↦ Resolved(y)
         Failed(problem) ↦ Unresolved(problem)
-        _ ↦ Resolved(Linked { scopes ≔ [], definitions ≔ scope.indexed([]), routines ≔ [], named ≔ tableOf([]), pairs ≔ [], shared ≔ [], opened ≔ [] })
+        _ ↦ Resolved(Linked { scopes ≔ [], definitions ≔ scope.indexed([]), routines ≔ [], placed ≔ placedIn([]), nested ≔ [], named ≔ tableOf([]), pairs ≔ [], shared ≔ [], opened ≔ [] })
     }
 }
 
@@ -58,9 +58,18 @@ fn linked(p: package.Package, all: Bool): Stage
     let Pairs(pairs) ≔ paired(p, all, routines)?
     let Routines(opened) ≔ openedFrom(p, definitions, [])?
     Whole(Linked {
-        scopes ≔ scopes, definitions ≔ definitions, routines ≔ routines, named ≔ tableOf(routines), pairs ≔ pairs, shared ≔ sharedNames(p, choices, []), opened ≔ opened
+        scopes ≔ scopes, definitions ≔ definitions, routines ≔ routines, placed ≔ placedIn(routines), nested ≔ [], named ≔ tableOf(routines), pairs ≔ pairs, shared ≔ sharedNames(p, choices, []), opened ≔ opened
     })
 }
+
+fn placedIn(all: Seq[Routine]): names.Place ⇀ Routine
+≔ seqs.keyed(all, r ↦ r.about.at, (i, r) ↦ r)
+
+impl fn joined(x: Linked, more: Seq[Routine]): Linked
+≔ x with { routines ≔ x.routines ++ more, nested ≔ x.nested ++ more }
+
+impl fn routineAt(x: Linked, at: names.Place): Routine or none
+≔ if at ∈ dom(x.placed) then x.placed[at] else seqs.first(x.nested, r ↦ r.about.at = at)
 
 fn tableOf(all: Seq[Routine]): Text ⇀ (Text ⇀ Seq[Routine])
 {

@@ -30,7 +30,7 @@ fn nested(c: Context, xs: Seq[tree.Tree], l: Locals): Step
         let calls: Seq[Set[ℕ]] ≔ seqs.map(terms, t ↦ calledIn([t], from, ∅))
         let held: Seq[Seq[ℕ]] ≔ seqs.map(shared(own, calls), x ↦ listed(x, l.env.next))
         let Gathered(some) ≔ liftedAll(c, xs, l, held, from)?
-        let d: Context ≔ c with { linked ≔ c.linked with { routines ≔ c.linked.routines ++ some } }
+        let d: Context ≔ c with { linked ≔ pairing.joined(c.linked, some) }
         fn declaredFrom(i: ℕ, out: Seq[typed.Nested]): Step
         {
             if i ∉ indices(some) then

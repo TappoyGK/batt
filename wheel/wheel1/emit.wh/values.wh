@@ -53,6 +53,10 @@ fn value(c: Context, x: code.Value): Text
             if c.quick ∧ isPath(c, a) ∧ isFound(c.places, a, b) then value(c, a) ++ ".items[" ++ position(c, ty, a, b) ++ "].value"
             else if isPath(c, a) then "wh_value_" ++ keyOf(c, ty) ++ "(" ++ value(c, a) ++ ", " ++ position(c, ty, a, b) ++ ")"
             else applied(c, "wh_at_", ty, a, b)
+        code.Replaced(ty, code.Given(a), b) ↦
+            if let w: Written ≔ seqs.first(c.writes, w ↦ w.map = a) then
+                "wh_write_" ++ keyOf(c, ty) ++ "(" ++ value(c, a) ++ ", " ++ value(c, b) ++ ", &" ++ w.flag ++ ")"
+            else applied(c, "wh_over_", ty, a, b)
         code.Replaced(ty, a, b) ↦ applied(c, "wh_over_", ty, a, b)
         code.KeysOf(ty, a) ↦ "wh_keys_" ++ keyOf(c, ty) ++ "(" ++ value(c, a) ++ ")"
         code.SubsetsOf(_, _) ↦ "missing"

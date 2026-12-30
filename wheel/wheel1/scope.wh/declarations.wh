@@ -162,7 +162,10 @@ impl fn define(s: Scope, d: tree.Tree): Found {
 
 impl fn indexed(all: Seq[Definition]): Definitions {
     let owners: Set[Owner] ≔ { ownerOf(all[i]) | i ∈ indices(all) }
-    Definitions { all ≔ all, owned ≔ { x ↦ seqs.keep(all, d ↦ ownerOf(d) = x) | x ∈ owners } }
+    Definitions {
+        all ≔ all, owned ≔ { x ↦ seqs.keep(all, d ↦ ownerOf(d) = x) | x ∈ owners }
+        cases ≔ seqs.keyed(seqs.keep(all, d ↦ d.meaning = CaseOf), d ↦ Owner { module ≔ d.module, name ≔ d.field }, (i, d) ↦ d)
+    }
 }
 
 fn ownerOf(d: Definition): Owner

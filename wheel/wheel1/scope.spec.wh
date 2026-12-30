@@ -45,7 +45,7 @@ record Definition {
     body: names.Term
 }
 
-// 型を宣言した場所
+// モジュールと、その中の型かケースの名前
 record Owner {
     module: Text
     name: Text
@@ -55,6 +55,7 @@ record Owner {
 record Definitions {
     all: Seq[Definition]
     owned: Owner ⇀ Seq[Definition]
+    cases: Owner ⇀ Definition        // モジュールとケースの名前で引く
 }
 
 fn indexed(all: Seq[Definition]): Definitions

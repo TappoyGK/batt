@@ -1,0 +1,299 @@
+use code
+use meaning
+use names
+use scope
+use seqs
+use shape
+use spelling
+use walk
+
+// 反復の状態にある写像の更新。一周ごとに写さず、最初の更新で一度だけ写し、その後は写した領域に書く。
+// 一段の中で、更新の前の写像を後から読む所も、ほかの値に入れる所もないときにだけ行う。
+
+// 状態の値のうち、写像のある所
+type Stem ≔ Whole | Within(Text)
+
+// 一段の中で、写像を持つ変数。now は今の写像、past は更新の前の写像。writes は、その場で書ける更新の元の写像の式。
+record Trail {
+    definitions: scope.Definitions
+    ty: names.Term
+    stem: Stem
+    now: Set[ℕ]
+    past: Set[ℕ]
+    writes: Seq[code.Value]
+}
+
+// 値と写像の関わり。Maps は写像そのもの、Records はそれを項目に持つレコードで、値を作る間に書く更新を並べる。
+type Touch ≔ Apart | Reads | Maps(Seq[code.Value]) | Records(Seq[code.Value])
+
+// Next の行き先が、調べている状態のある反復か、その中の反復か
+type Ring ≔ Outer(ℕ) | Nested
+
+fn writtenAll(p: meaning.Program, x: Rewriting): Rewriting
+≔ seqs.reduceAt(x.functions, x with { functions ≔ [] }, (out, i, f) ↦
+    let y: code.Function ≔ f with {
+        body ≔ writtenBlock(p.definitions, f.body)
+        owned ≔ seqs.map(f.owned, o ↦ o with { body ≔ writtenBlock(p.definitions, o.body) })
+        outset ≔ seqs.map(f.outset, b ↦ writtenBlock(p.definitions, b))
+    }
+    let notes: Seq[Note] ≔ if y.body = f.body then [] else [Note {
+        layer ≔ Layout, function ≔ i, own ≔ false, at ≔ f.at
+        what ≔ "copies a map of the state of a loop at its first change, and then writes into that copy: nothing else holds the map, and what it was before a change is not read later"
+    }]
+    out with { functions ≔ out.functions ++ [y], notes ≔ out.notes ++ notes }
+)
+
+fn writtenBlock(all: scope.Definitions, b: code.Block): code.Block
+≔ code.Block {
+    steps ≔ seqs.map(b.steps, x ↦ writtenStep(all, x))
+    end ≔ match b.end {
+        code.Branch(a, yes, no) ↦ code.Branch(a, writtenBlock(all, yes), writtenBlock(all, no))
+        _ ↦ b.end
+    }
+}
+
+fn writtenStep(all: scope.Definitions, x: code.Step): code.Step
+≔ match x {
+    code.Fold(slot, states, starts, ty, a, item, way, y) ↦
+        let inner: code.Block ≔ writtenBlock(all, y)
+        code.Fold(slot, states, starts, ty, a, item, way, seqs.reduceAt(states, inner, (b, i, s) ↦
+            seqs.reduce(stemsIn(b, s.ty), b, (b, stem) ↦ writtenAt(all, b, s, i, stem))))
+    code.Leave(a, y) ↦ code.Leave(a, writtenBlock(all, y))
+    code.Take(n, slot, ys) ↦ code.Take(n, slot, seqs.map(ys, y ↦ writtenBlock(all, y)))
+    code.Pick(slot, a, yes, no) ↦ code.Pick(slot, a, writtenSide(all, yes), writtenSide(all, no))
+    _ ↦ x
+}
+
+fn writtenSide(all: scope.Definitions, x: code.Side): code.Side
+≔ x with { steps ≔ seqs.map(x.steps, y ↦ writtenStep(all, y)) }
+
+fn writtenAt(all: scope.Definitions, b: code.Block, s: code.Slot, i: ℕ, stem: Stem): code.Block
+{
+    let start: Trail ≔ Trail { definitions ≔ all, ty ≔ s.ty, stem ≔ stem, now ≔ {s.id}, past ≔ ∅, writes ≔ [] }
+    if let t: Trail ≔ alongBlock(start, Outer(i), b) then
+        // ある更新の元の写像が別の更新なら、外側から置き換える。
+        seqs.reduce(reversed(t.writes), b, (b, x) ↦ match x {
+            code.Replaced(ty, a, more) ↦ walk.swapBlock(b, x, code.Replaced(ty, code.Given(a), more))
+            _ ↦ b
+        })
+    else b
+}
+
+fn reversed(xs: Seq[code.Value]): Seq[code.Value]
+≔ seqs.reduce(xs, [], (out, x) ↦ [x] ++ out)
+
+// 一段の中の更新が書く所。型が状態と同じレコードの項目か、状態そのもの
+fn stemsIn(b: code.Block, ty: names.Term): Seq[Stem]
+≔ seqs.reduce(replacedIn(b), [], (out, x) ↦ match x {
+    code.Replaced(_, code.FieldAt(owner, _, label), _) ↦ if owner = ty ∧ ¬seqs.any(out, y ↦ y = Within(label)) then out ++ [Within(label)] else out
+    code.Replaced(map, _, _) ↦ if map = ty ∧ ¬seqs.any(out, y ↦ y = Whole) then out ++ [Whole] else out
+    _ ↦ out
+})
+
+fn replacedIn(b: code.Block): Seq[code.Value]
+≔ seqs.flat(b.steps, replacedInStep) ++ (match b.end {
+    code.Next(xs) ↦ seqs.flat(xs, replacedInValue)
+    code.Stop(xs) ↦ seqs.flat(xs, replacedInValue)
+    code.Branch(_, yes, no) ↦ replacedIn(yes) ++ replacedIn(no)
+    _ ↦ []
+})
+
+fn replacedInStep(x: code.Step): Seq[code.Value]
+≔ match x {
+    code.Set(_, a) ↦ replacedInValue(a)
+    code.Pick(_, _, yes, no) ↦ seqs.flat(yes.steps ++ no.steps, replacedInStep) ++ replacedInValue(yes.value) ++ replacedInValue(no.value)
+    code.Leave(_, b) ↦ replacedIn(b)
+    code.Take(_, _, bs) ↦ seqs.flat(bs, replacedIn)
+    _ ↦ []
+}
+
+fn replacedInValue(x: code.Value): Seq[code.Value]
+≔ (match x {
+    code.Replaced(_, _, _) ↦ [x]
+    _ ↦ []
+}) ++ seqs.flat(walk.childrenOf(x), replacedInValue)
+
+// 命令を順にたどる。その場で書けないと分かれば none。
+fn alongBlock(t: Trail, ring: Ring, b: code.Block): Trail or none
+{
+    let x: Trail ≔ alongSteps(t, b.steps, 0)?
+    match b.end {
+        code.Return(_) ↦ x
+        code.Again(_, xs) ↦ if areReads(x, xs) then x else none
+        code.Next(xs) ↦ handedOn(x, ring, xs)
+        code.Stop(xs) ↦ handedOn(x, ring, xs)
+        code.Branch(a, yes, no) ↦
+            if ¬areReads(x, [a]) then none
+            else
+                let y: Trail ≔ alongBlock(x, ring, yes)?
+                alongBlock(x with { writes ≔ y.writes }, ring, no)
+    }
+}
+
+// 次の状態に渡す値。調べている状態には今の写像を渡し、ほかの状態は写像を持たない。
+fn handedOn(t: Trail, ring: Ring, xs: Seq[code.Value]): Trail or none
+≔ match ring {
+    Nested ↦ if areReads(t, xs) then t else none
+    Outer(i) ↦
+        if i ∉ indices(xs) then none
+        else
+            let ys: Seq[code.Value] ≔ heldOnce(t, xs[i])?
+            let others: Seq[code.Value] ≔ [xs[k] | k ∈ indices(xs) ∧ k ≠ i]
+            if 0 ∈ indices(ys) ∧ ¬areApart(t, others) ∨ ¬areReads(t, others) then none
+            else t with { writes ≔ t.writes ++ ys }
+}
+
+fn alongSteps(t: Trail, xs: Seq[code.Step], i: ℕ): Trail or none
+{
+    if i ∉ indices(xs) then t
+    else
+        let x: Trail ≔ alongStep(t, xs[i])?
+        alongSteps(x, xs, i + 1)
+}
+
+fn alongStep(t: Trail, x: code.Step): Trail or none
+≔ match x {
+    code.Set(slot, a) ↦
+        if areReads(t, [a]) then t
+        else
+            let ys: Seq[code.Value] ≔ heldOnce(t, a)?
+            movedTo(t, slot.id, ys)
+    code.Pick(slot, a, yes, no) ↦
+        if ¬areReads(t, [a]) then none
+        else
+            let y: Trail ≔ alongSteps(t, yes.steps, 0)?
+            let z: Trail ≔ alongSteps(t with { writes ≔ y.writes }, no.steps, 0)?
+            // どちらも書かず、どちらの値も写像を持たないなら、選んだ値は写像と関わらない。
+            if areReads(y, [yes.value]) ∧ areReads(z, [no.value]) then (if z.writes = t.writes then t else none)
+            else
+                let ys: Seq[code.Value] ≔ heldOnce(y, yes.value)?
+                let zs: Seq[code.Value] ≔ heldOnce(z, no.value)?
+                let all: Seq[code.Value] ≔ z.writes ++ ys ++ zs
+                if all = t.writes then movedTo(t, slot.id, []) else movedTo(t, slot.id, ys ++ zs) with { past ≔ t.past ∪ t.now, now ≔ {slot.id}, writes ≔ all }
+    code.Leave(a, b) ↦
+        if ¬areReads(t, [a]) then none
+        else
+            let y: Trail ≔ leftBy(t, b)?
+            t with { writes ≔ y.writes }
+    code.Take(_, _, bs) ↦ takenFrom(t, bs, 0)
+    code.Call(_, _, _, _, xs) ↦ if areReads(t, xs) then t else none
+    code.Make(_, a, xs) ↦ if areReads(t, [a] ++ xs) then t else none
+    code.Keep(_, _, a, _) ↦ if areReads(t, [a]) then t else none
+    code.Loop(_, _, _, a, _, steps, xs) ↦
+        if ¬areReads(t, [a]) then none
+        else
+            let y: Trail ≔ alongSteps(t, steps, 0)?
+            if y.writes = t.writes ∧ areReads(y, xs) then t else none
+    code.Fold(_, _, starts, _, a, _, way, b) ↦
+        if ¬areReads(t, [a, way.start] ++ starts) then none
+        else
+            let y: Trail ≔ alongBlock(t, Nested, b)?
+            if y.writes = t.writes then t else none
+    code.Bear(_) ↦ t
+    code.Here(_, _) ↦ t
+    _ ↦ if ∃id ∈ t.now ∪ t.past. walk.stepUses(x, id) then none else t
+}
+
+// 途中で終わる枝は、囲む関数から出る。
+fn leftBy(t: Trail, b: code.Block): Trail or none
+≔ alongBlock(t, Nested, b)
+
+fn takenFrom(t: Trail, bs: Seq[code.Block], i: ℕ): Trail or none
+{
+    if i ∉ indices(bs) then t
+    else
+        let y: Trail ≔ leftBy(t, bs[i])?
+        takenFrom(t with { writes ≔ y.writes }, bs, i + 1)
+}
+
+// 変数 id が写像を受け取る。書いたなら、これまでの変数の写像は古い。
+fn movedTo(t: Trail, id: ℕ, ys: Seq[code.Value]): Trail
+≔ if 0 ∈ indices(ys) then t with { past ≔ t.past ∪ t.now, now ≔ {id}, writes ≔ t.writes ++ ys }
+  else t with { now ≔ t.now ∪ {id} }
+
+fn areReads(t: Trail, xs: Seq[code.Value]): Bool
+≔ seqs.all(xs, x ↦ if let y: Touch ≔ touch(t, x) then y = Apart ∨ y = Reads else false)
+
+fn areApart(t: Trail, xs: Seq[code.Value]): Bool
+≔ seqs.all(xs, x ↦ if let y: Touch ≔ touch(t, x) then y = Apart else false)
+
+// 状態と同じ形で今の写像を持つ値を作る間に、書く更新
+fn heldOnce(t: Trail, x: code.Value): Seq[code.Value] or none
+{
+    let y: Touch ≔ touch(t, x)?
+    match y {
+        Maps(ys) ↦ if t.stem = Whole then ys else none
+        Records(ys) ↦ ys
+        _ ↦ none
+    }
+}
+
+// 値の中での写像の使い方。古い写像を読むか、写像をほかの値に入れるなら none。
+fn touch(t: Trail, x: code.Value): Touch or none
+≔ match x {
+    code.Variable(n) ↦
+        if n ∈ t.past then none
+        else if n ∉ t.now then Apart
+        else if t.stem = Whole then Maps([])
+        else Records([])
+    code.FieldAt(ty, code.Variable(n), label) ↦
+        if n ∉ t.now ∪ t.past then Apart
+        else if ty ≠ t.ty ∨ ¬isStored(t.definitions, ty, label) then none
+        else if t.stem ≠ Within(label) then Apart
+        else if n ∈ t.past then none
+        else Maps([])
+    code.Replaced(_, a, b) ↦
+        let y: Touch ≔ touch(t, a)?
+        match y {
+            Maps(ys) ↦
+                // 先に別の更新を書くなら、置き換える値を求める順が決まらない。
+                if areApart(t, [b]) ∨ 0 ∉ indices(ys) ∧ areReads(t, [b]) then Maps(ys ++ [x]) else none
+            Records(_) ↦ none
+            _ ↦ if areReads(t, [b]) then Reads else none
+        }
+    code.Fields(ty, xs) ↦ if ty = t.ty then gathered(t, xs) else readsOnly(t, walk.childrenOf(x))
+    code.ValueAt(_, a, b) ↦ lookedUp(t, a, [b])
+    code.HasItem(_, code.KeysOf(_, a), b) ↦ lookedUp(t, a, [b])
+    code.KeysOf(_, a) ↦ lookedUp(t, a, [])
+    _ ↦ readsOnly(t, walk.childrenOf(x))
+}
+
+fn lookedUp(t: Trail, a: code.Value, others: Seq[code.Value]): Touch or none
+{
+    let y: Touch ≔ touch(t, a)?
+    match y {
+        Maps(ys) ↦ if 0 ∉ indices(ys) ∧ areReads(t, others) then Reads else none
+        Records(_) ↦ none
+        _ ↦ if areReads(t, others) then (if y = Apart ∧ areApart(t, others) then Apart else Reads) else none
+    }
+}
+
+fn readsOnly(t: Trail, xs: Seq[code.Value]): Touch or none
+≔ if areApart(t, xs) then Apart else if areReads(t, xs) then Reads else none
+
+// 状態と同じ型のレコードを作る。写像は同じ項目に入れる。
+fn gathered(t: Trail, xs: Seq[code.Value]): Touch or none
+{
+    let at: Seq[ℕ] ≔ [k | k ∈ indices(xs) ∧ ¬areReads(t, [xs[k]])]
+    if 0 ∉ indices(at) then readsOnly(t, xs)
+    else if 1 ∈ indices(at) ∨ at[0] ∉ indices(xs) then none
+    else
+        let y: Touch ≔ touch(t, xs[at[0]])?
+        let others: Seq[code.Value] ≔ [xs[k] | k ∈ indices(xs) ∧ k ≠ at[0]]
+        let labels: Seq[Text] ≔ storedIn(t.definitions, t.ty)
+        match y {
+            Maps(ys) ↦
+                if at[0] ∉ indices(labels) then none
+                else if t.stem ≠ Within(labels[at[0]]) then none
+                else if areApart(t, others) ∨ 0 ∉ indices(ys) ∧ areReads(t, others) then Records(ys)
+                else none
+            _ ↦ none
+        }
+}
+
+// レコードに格納する項目の名前。宣言の順
+fn storedIn(all: scope.Definitions, ty: names.Term): Seq[Text]
+≔ match shape.headOf(ty) {
+    names.Named(_, module, name) ↦ seqs.map(seqs.keep(scope.ownOf(all, module, name), d ↦ d.meaning = scope.Stored), d ↦ d.field)
+    _ ↦ []
+}

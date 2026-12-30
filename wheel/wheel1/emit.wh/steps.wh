@@ -74,17 +74,43 @@ fn folded(c: Context, slot: code.Slot, states: Seq[code.Slot], starts: Seq[code.
 {
     let n: Text ≔ spelling.decimal(slot.id)
     let begun: Text ≔ seqs.reduceAt(states, out, (out, i, x) ↦ if i ∉ indices(starts) then out else line(out, d, declared(c, x) ++ " = " ++ value(c, starts[i]) ++ ";"))
-    let size: Text ≔ line(begun, d, "const size_t r" ++ n ++ " = " ++ value(c, a) ++ ".len;")
+    let writes: Seq[Written] ≔ seqs.reduceAt(writtenMaps(b), [], (out, i, x) ↦ out ++ [Written { map ≔ x, flag ≔ "o" ++ n ++ "_" ++ spelling.decimal(i) }])
+    let kept: Text ≔ seqs.reduce(writes, begun, (out, x) ↦ line(out, d, "bool " ++ x.flag ++ " = false;"))
+    let size: Text ≔ line(kept, d, "const size_t r" ++ n ++ " = " ++ value(c, a) ++ ".len;")
     let zero: Bool ≔ way.start = code.Integer(false, "0")
     let begins: Text ≔ if zero then size else line(size, d, "const wh_int s" ++ n ++ " = " ++ value(c, way.start) ++ ";")
     let first: Text ≔ if zero then "0" else "wh_is_index(s" ++ n ++ ", r" ++ n ++ ") ? (size_t)s" ++ n ++ ".small : r" ++ n
     let onward: Text ≔ if way.pace = 1 then "++" else " += " ++ spelling.decimal(way.pace)
     let head: Text ≔ line(line(begins, d, "for (size_t i" ++ n ++ " = " ++ first ++ "; i" ++ n ++ " < r" ++ n ++ "; i" ++ n ++ onward ++ ") {"), d + 1, declared(c, item) ++ " = wh_small((int64_t)i" ++ n ++ ");")
-    let inner: Context ≔ c with { quick ≔ false, flat ≔ false, tested ≔ [], states ≔ states, live ≔ c.live ++ [Held { id ≔ states[i].id, ty ≔ states[i].ty, exit ≔ false } | i ∈ indices(states)] ++ variableOf(item) }
+    let inner: Context ≔ c with { quick ≔ false, flat ≔ false, tested ≔ [], states ≔ states, writes ≔ writes ++ c.writes, live ≔ c.live ++ [Held { id ≔ states[i].id, ty ≔ states[i].ty, exit ≔ false } | i ∈ indices(states)] ++ variableOf(item) }
     let whole: Text ≔ line(block(inner, b, d + 1, head), d, "}")
     let last: Seq[code.Value] ≔ [code.Variable(states[i].id) | i ∈ indices(states)]
     line(whole, d, declared(c, slot) ++ " = " ++ (if 0 ∉ indices(last) then "false" else if 1 ∉ indices(last) then value(c, last[0]) else value(c, code.Fields(slot.ty, last))) ++ ";")
 }
+
+// この反復の一段が領域に書く写像の式。中の反復のものは、そこで数える。
+fn writtenMaps(b: code.Block): Seq[code.Value]
+≔ seqs.reduce(seqs.flat(b.steps, writtenInStep) ++ (match b.end {
+    code.Next(xs) ↦ seqs.flat(xs, writtenInValue)
+    code.Stop(xs) ↦ seqs.flat(xs, writtenInValue)
+    code.Branch(_, yes, no) ↦ writtenMaps(yes) ++ writtenMaps(no)
+    _ ↦ []
+}), [], (out, x) ↦ if seqs.any(out, y ↦ y = x) then out else out ++ [x])
+
+fn writtenInStep(x: code.Step): Seq[code.Value]
+≔ match x {
+    code.Set(_, a) ↦ writtenInValue(a)
+    code.Pick(_, _, yes, no) ↦ seqs.flat(yes.steps ++ no.steps, writtenInStep) ++ writtenInValue(yes.value) ++ writtenInValue(no.value)
+    code.Leave(_, b) ↦ writtenMaps(b)
+    code.Take(_, _, bs) ↦ seqs.flat(bs, writtenMaps)
+    _ ↦ []
+}
+
+fn writtenInValue(x: code.Value): Seq[code.Value]
+≔ (match x {
+    code.Replaced(_, code.Given(a), _) ↦ [a]
+    _ ↦ []
+}) ++ seqs.flat(walk.childrenOf(x), writtenInValue)
 
 // 次の状態を決めて、way のとおりに進むか終わる。領域が増えていれば、続きで使う値だけを残す。
 fn advanced(c: Context, xs: Seq[code.Value], way: Text, d: ℕ, out: Text): Text

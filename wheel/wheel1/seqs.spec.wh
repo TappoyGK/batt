@@ -38,6 +38,9 @@ fn keep[A](xs: Seq[A], test: fn(x: A): Bool): Seq[A]
 // f が作る列を、順につなぐ。
 fn flat[A, B](xs: Seq[A], f: fn(x: A): Seq[B]): Seq[B]
 
+// 要素の鍵から、その要素から決めた値を引く表。同じ鍵の要素がいくつもあれば、最後のものを使う。
+fn keyed[A, K: Eq, V](xs: Seq[A], key: fn(x: A): K, value: fn(i: ℕ, x: A): V): K ⇀ V
+
 // key の値ごとに、要素を元の順に分ける。
 fn grouped[A](xs: Seq[A], key: fn(x: A): Text): Text ⇀ Seq[A]
 

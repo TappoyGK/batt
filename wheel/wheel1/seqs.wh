@@ -72,6 +72,23 @@ impl fn reduceAt[A, B](xs: Seq[A], start: B, f: fn(out: B, i: ℕ, x: A): B): B 
     from(0, start)
 }
 
+// 鍵ごとの、最後の要素の番号
+record Places[K: Eq] {
+    keys: Set[K]
+    at: keys → ℕ
+}
+
+impl fn keyed[A, K: Eq, V](xs: Seq[A], key: fn(x: A): K, value: fn(i: ℕ, x: A): V): K ⇀ V {
+    let keys: Set[K] ≔ { key(xs[i]) | i ∈ indices(xs) }
+    fn go(i: ℕ, out: Places[K]): Places[K]
+    ≔ if i ∉ indices(xs) then out
+      else
+          let k: K ≔ key(xs[i])
+          go(i + 1, if k ∈ out.keys then out with { at[k] ≔ i } else out)
+    let last: K ⇀ ℕ ≔ go(0, Places { keys ≔ keys, at ≔ { k ↦ 0 | k ∈ keys } }).at
+    { k ↦ value(last[k], xs[last[k]]) | k ∈ dom(last) ∧ last[k] ∈ indices(xs) }
+}
+
 impl fn grouped[A](xs: Seq[A], key: fn(x: A): Text): Text ⇀ Seq[A] {
     let keys: Set[Text] ≔ { key(xs[i]) | i ∈ indices(xs) }
     { k ↦ keep(xs, x ↦ key(x) = k) | k ∈ keys }

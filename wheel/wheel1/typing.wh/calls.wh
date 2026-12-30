@@ -321,7 +321,7 @@ fn limitAt(returned: Seq[names.Term]): Seq[names.Term]
 fn limitOfValue(c: Context, l: Locals, x: typed.Expr): Step
 {
     match x.kind {
-        typed.FunctionOf(target) ↦ Limits(declaredLimit(c.linked.routines, target))
+        typed.FunctionOf(target) ↦ Limits(declaredLimit(c.linked, target))
         typed.Lambda(needs) ↦ Limits(needs)
         _ ↦
             let t: names.Term ≔ calledAs(c, l, x)
@@ -330,10 +330,8 @@ fn limitOfValue(c: Context, l: Locals, x: typed.Expr): Step
     }
 }
 
-fn declaredLimit(all: Seq[pairing.Routine], at: names.Place): Seq[names.Term]
-{
-    if let i: ℕ ≔ seqs.position(all, x ↦ x.about.at = at) then limitOf(all[i].about) else []
-}
+fn declaredLimit(x: pairing.Linked, at: names.Place): Seq[names.Term]
+≔ if let r: pairing.Routine ≔ pairing.routineAt(x, at) then limitOf(r.about) else []
 
 // 関数型の仮引数の番号の始まり。束縛に書いた型では、その束縛の番号と同じ。
 fn baseOf(x: typed.Expr): ℕ
@@ -362,7 +360,7 @@ fn writtenOf(c: Context, l: Locals, x: typed.Expr): names.Term
             else
                 let ty: names.Term ≔ x.parts[0].ty
                 solve.instantiate(shape.definitionOf(c.linked.definitions, moduleOf(ty), nameOf(ty), name, scope.Stored) or names.Untyped, argsOf(ty))
-        typed.CallOf(target) ↦ returnedBy(c.linked.routines, target) or returnedWith(c, l, target, x.parts) or names.Untyped
+        typed.CallOf(target) ↦ returnedBy(c.linked, target) or returnedWith(c, l, target, x.parts) or names.Untyped
         typed.Invokes(_, _) ↦ if let t: names.Term ≔ returnedAs(c, l, x) then (if readsInput([t]) then names.Untyped else t) else names.Untyped
         typed.SequenceOf ↦ itemsWritten(c, l, x.parts) or names.Untyped
         typed.ResultValue ↦ c.outcome
@@ -384,7 +382,7 @@ fn writtenOf(c: Context, l: Locals, x: typed.Expr): names.Term
 fn calledAs(c: Context, l: Locals, x: typed.Expr): names.Term
 {
     let t: names.Term ≔ match x.kind {
-        typed.CallOf(target) ↦ if let r: pairing.Routine ≔ seqs.first(c.linked.routines, y ↦ y.about.at = target) then
+        typed.CallOf(target) ↦ if let r: pairing.Routine ≔ pairing.routineAt(c.linked, target) then
                 (if 0 ∈ indices(r.about.signature.generics) ∨ 0 ∉ indices(r.about.signature.returned) then writtenOf(c, l, x) else unaliased(c, present(r.about.signature.returned[0])))
             else names.Untyped
         typed.Invokes(_, _) ↦ unaliased(c, returnedAs(c, l, x) or names.Untyped)
@@ -412,7 +410,7 @@ fn returnedAs(c: Context, l: Locals, x: typed.Expr): names.Term or none
 // 型引数のある関数が渡す、関数の入った値の型。実引数に書いた型から、型引数を決める。
 fn returnedWith(c: Context, l: Locals, target: names.Place, xs: Seq[typed.Expr]): names.Term or none
 {
-    let r: pairing.Routine ≔ seqs.first(c.linked.routines, y ↦ y.about.at = target)?
+    let r: pairing.Routine ≔ pairing.routineAt(c.linked, target)?
     if 0 ∉ indices(r.about.signature.returned) ∨ readsInput([r.about.signature.returned[0]]) then none
     else
         let args: Seq[names.Term] ≔ declaredArguments(c, r.about, xs, l)
@@ -432,10 +430,10 @@ fn holdsArrow(t: names.Term): Bool
 ≔ isNode(t, "fn") ∨ seqs.any(shape.partsOf(t), x ↦ holdsArrow(x))
 
 // 実引数によらない戻り型。よるものは分からないとする。
-fn returnedBy(all: Seq[pairing.Routine], target: names.Place): names.Term or none
+fn returnedBy(x: pairing.Linked, target: names.Place): names.Term or none
 {
-    if let i: ℕ ≔ seqs.position(all, x ↦ x.about.at = target) then
-        let s: scope.Signature ≔ all[i].about.signature
+    if let r: pairing.Routine ≔ pairing.routineAt(x, target) then
+        let s: scope.Signature ≔ r.about.signature
         if 0 ∈ indices(s.generics) ∨ 0 ∉ indices(s.returned) then none
         else if readsInput([s.returned[0]]) then none else present(s.returned[0])
     else none
