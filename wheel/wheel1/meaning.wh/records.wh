@@ -252,6 +252,21 @@ record Path {
     claimed: Seq[code.Claim]
     // 証明の中で、ここまでに入った枝
     arms: Seq[names.Place]
+    // 合流した値が、match のどの枝の値か。示せなかったときにだけ使う。
+    spare: facts.Formula
+    watch: Watch
+}
+
+// 取引の本体を調べている間は、本体の出口を記録する。結果について本体で分かったことを、取引の外で使うため。
+// 本体の位置、本体に入ってからこの経路へ進んだ条件、これまでの出口。
+type Watch ≔ Unwatched | Watching(names.Place, facts.Formula, Seq[Ended])
+
+// 本体の出口一つ。valued なら値がある。here はそこへ進む条件、path はそこで分かっていること
+record Ended {
+    exit: Exit
+    valued: Bool
+    here: facts.Formula
+    path: Path
 }
 
 // 先頭の全称を外す前の条件と、それを読む場所

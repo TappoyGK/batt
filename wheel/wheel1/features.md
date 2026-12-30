@@ -13,7 +13,7 @@ python3 -B wheel/wheel1/check_features.py tmp/wheel/wheel --write    # 表を書
 - 表の後には、処理系が未対応と答える理由のうち、例が触れていないものを並べる。推論で示せないだけのものと、通常は出ないものを含む。
 
 <!-- ここから check_features.py が書く -->
-規則 138 件のうち、通らない例がある未完成の規則は 0 件。残る 138 件は置いた例が通るだけで、完成とは限らない。例は 492 個のうち 492 個が通る。
+規則 139 件のうち、通らない例がある未完成の規則は 0 件。残る 139 件は置いた例が通るだけで、完成とは限らない。例は 493 個のうち 493 個が通る。
 
 | 仕様 | 規則 | 状態 | 通る例 | 足りないもの |
 | --- | --- | --- | --- | --- |
@@ -139,6 +139,7 @@ python3 -B wheel/wheel1/check_features.py tmp/wheel/wheel --write    # 表を書
 | [09§3](../design/spec/09-effects.md) | 作用変数 !E | 例は通る | 1/1 |  |
 | [09§3](../design/spec/09-effects.md) | 実体を受け取る関数値 | 例は通る | 1/1 |  |
 | [09§4](../design/spec/09-effects.md) | 外部状態の契約 before、after | 例は通る | 1/1 |  |
+| [09§3](../design/spec/09-effects.md) | 取引を始める関数を値として渡す | 例は通る | 1/1 |  |
 | [09§5](../design/spec/09-effects.md) | 取引 tx | 例は通る | 3/3 |  |
 | [08§1](../design/spec/08-contracts.md) | 契約の中の、値がないことのある呼び出し | 例は通る | 10/10 |  |
 | [08§3](../design/spec/08-contracts.md) | 契約の中の、異常終了しないと示せる呼び出し | 例は通る | 2/2 |  |
@@ -156,7 +157,7 @@ python3 -B wheel/wheel1/check_features.py tmp/wheel/wheel --write    # 表を書
 | [10§3](../design/spec/10-tests.md) | 作用を持つ関数の探索 | 例は通る | 1/1 |  |
 | [10§3](../design/spec/10-tests.md) | 個体を受け取る関数の探索 | 例は通る | 2/2 |  |
 
-例が触れていない未対応の理由は 64 種類ある。
+例が触れていない未対応の理由は 63 種類ある。
 
 - `) ++ `
 - `? in a call in a proof`
@@ -206,7 +207,6 @@ python3 -B wheel/wheel1/check_features.py tmp/wheel/wheel --write    # 表を書
 - `this body`
 - `this body in a proof`
 - `this call`
-- `this comprehension`
 - `this computed field`
 - `this expression`
 - `this field`

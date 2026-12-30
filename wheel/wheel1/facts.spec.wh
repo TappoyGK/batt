@@ -312,6 +312,9 @@ fn thoroughly(f: Facts): Facts
 // f から始めた経路で加わった、数の条件と、まだ決まっていない選択
 fn undecided(f: Facts, path: Facts): Formula
 
+// 経路で新しく分かったことのうち、等しさ、違い、大小、残った選択。経路の中で作った真偽の値がどちらかは、外から使わないので除く。
+fn gained(f: Facts, path: Facts): Formula
+
 fn assume(f: Facts, x: Formula): Facts
 
 // 分かっていることから条件が従う。false なら従うかどうか分からない。

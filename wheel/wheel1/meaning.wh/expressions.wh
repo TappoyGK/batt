@@ -79,7 +79,7 @@ fn evaluated(c: Context, x: typed.Expr, p: Path): Step
         typed.TupleOf ↦ tupleWritten(c, x, p)
         typed.SetOf ↦ setWritten(c, x, p)
         typed.MapOf ↦ mapWritten(c, x, p)
-        typed.Filter(kind, more) ↦ if more then unsupported(c, "this comprehension", x.at) else filtered(c, x, kind, p)
+        typed.Filter(kind) ↦ filtered(c, x, kind, p)
         typed.Build(kind, more) ↦ builtFrom(c, x, kind, more, p)
         typed.Combine(op, more) ↦ combinedFrom(c, x, op, more, p)
         typed.Quantify(op, among, n) ↦ quantify(c, x, op, among, n, p)
@@ -251,11 +251,11 @@ fn matchLearnt(p: Path, d: Described): Path
     }
 }
 
-// 示せなかったときにだけ使う。ケースが分からないまま待たせていた match を枝ごとに計算し、それで x を示せるか。
+// 示せなかったときにだけ使う。match の枝の値を合流したことを思い出すか、ケースが分からないまま待たせていた match を枝ごとに計算し、それで x を示せるか。
 fn showsPressed(p: Path, x: facts.Formula): Bool
 {
     let waiting: Seq[Described] ≔ seqs.keep(p.sets, d ↦ d.kind = "match")
-    0 ∈ indices(waiting) ∧ (shows(pressed(waiting, p), x) ∨ seqs.any(waiting, d ↦ ¬facts.hasCase(p.known, d.range) ∧ showsEach(waiting, d, 0, p, x)))
+    (p.spare ≠ facts.Always(true) ∧ shows(knowing(p, facts.assume(p.known, p.spare)), x)) ∨ 0 ∈ indices(waiting) ∧ (shows(pressed(waiting, p), x) ∨ seqs.any(waiting, d ↦ ¬facts.hasCase(p.known, d.range) ∧ showsEach(waiting, d, 0, p, x)))
 }
 
 fn pressed(waiting: Seq[Described], p: Path): Path

@@ -25,7 +25,7 @@ fn begin(): Path
 {
     Path {
         known ≔ facts.nothing(), steps ≔ [], numbers ≔ 0, budget ≔ 200, room ≔ 2000, reached ≔ true, asked ≔ false, barred ≔ false, checks ≔ [], kept ≔ []
-        sets ≔ [], regions ≔ [], wanted ≔ [], slots ≔ [], waiting ≔ [], lifted ≔ [], calls ≔ [], doubts ≔ [], sites ≔ [], standing ≔ [], pledges ≔ [], turns ≔ [], claimed ≔ [], arms ≔ []
+        sets ≔ [], regions ≔ [], wanted ≔ [], slots ≔ [], waiting ≔ [], lifted ≔ [], calls ≔ [], doubts ≔ [], sites ≔ [], standing ≔ [], pledges ≔ [], turns ≔ [], claimed ≔ [], arms ≔ [], spare ≔ facts.Always(true), watch ≔ Unwatched
     }
 }
 

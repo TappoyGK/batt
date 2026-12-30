@@ -396,7 +396,7 @@ fn left(p: Path, inner: Path): Path
     let known: facts.Facts ≔ facts.leave(p.known, inner.known)
     let same: Bool ≔ inner.standing = p.standing ∨ 0 ∉ indices(p.standing)
     let some: facts.Valued ≔ facts.any(known)
-    inner with { known ≔ if same then known else some.facts, standing ≔ if same then p.standing else [p.standing[0] with { value ≔ some.value }], steps ≔ p.steps, reached ≔ p.reached ∧ ¬inner.asked, barred ≔ p.barred, sets ≔ p.sets, regions ≔ p.regions, slots ≔ p.slots, waiting ≔ p.waiting }
+    inner with { known ≔ if same then known else some.facts, standing ≔ if same then p.standing else [p.standing[0] with { value ≔ some.value }], steps ≔ p.steps, reached ≔ p.reached ∧ ¬inner.asked, barred ≔ p.barred, sets ≔ p.sets, regions ≔ p.regions, slots ≔ p.slots, waiting ≔ p.waiting, spare ≔ p.spare, watch ≔ watchedOn(p, inner) }
 }
 
 // ここからは条件が成り立つ。

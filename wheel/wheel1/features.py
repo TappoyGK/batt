@@ -789,6 +789,11 @@ FEATURES = [
     ("09§4", "外部状態の契約 before、after", [
         files(port_effect="effect Io {\n    total: ℕ\n}\n\nfn Io!add(n: ℕ): ℕ\n    failed ⇔ false\n    post after.total = before.total + n\n",
               sys_platform="use port\n\nentry fn main(io: port.Io; n: ℕ): ℕ !{io!add}\n", main_entry="on sys\n\nimpl fn main(io: port.Io; n: ℕ): ℕ !{io!add} {\n    io!add(n)\n}\n")]),
+    ("09§3", "取引を始める関数を値として渡す", [
+        files(ledger_tx=LEDGER, bank_platform="use ledger\n\nentry fn main(db: ledger.Ledger; n: ℕ): ℕ !{tx(db!add)}\n",
+              main_entry="on bank\nuse m\n\nimpl fn main(db: ledger.Ledger; n: ℕ): ℕ !{tx(db!add)} {\n    m.ap!(db; m.one, n)\n}\n",
+              m_spec="on bank\n\nfn one(d: ledger.Ledger; n: ℕ): ℕ !{tx(d!add)}\nfn ap(d: ledger.Ledger; g: fn(e: ledger.Ledger; x: ℕ): ℕ !{tx(e!add)}, n: ℕ): ℕ !{tx(d!add)}\n",
+              m="on bank\n\nimpl fn ap(d: ledger.Ledger; g: fn(e: ledger.Ledger; x: ℕ): ℕ !{tx(e!add)}, n: ℕ): ℕ !{tx(d!add)} ≔ g!(d; n)\nimpl fn one(d: ledger.Ledger; n: ℕ): ℕ !{tx(d!add)}\n{\n    tx d as s { s!add(n) }\n}\n")]),
     ("09§5", "取引 tx", [
         files(ledger_tx=LEDGER, bank_platform="use ledger\n\nentry fn main(db: ledger.Ledger; n: ℕ): ℕ !{tx(db!add)}\n",
               main_entry="on bank\n\nimpl fn main(db: ledger.Ledger; n: ℕ): ℕ !{tx(db!add)} {\n    tx db as s { s!add(n) }\n}\n"),

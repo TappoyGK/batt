@@ -186,7 +186,7 @@ fn carries(c: Context, p: Path, x: Meant, y: Meant, n: ℕ, depth: ℕ): Bool
                 typed.Combine(op, more) ↦
                     if op = "⋃" then same(0, 0) ∧ same(1, 1) ∧ (¬more ∨ same(2, 1))
                     else op = "⋂" ∧ reverse(0, 0) ∧ (if more then reverse(1, 1) ∧ same(2, 1) else same(1, 1))
-                typed.Filter(kind, _) ↦ kind = "Set" ∧ same(0, 0) ∧ indices(d.parts) = indices(e.parts) ∧ (∀i ∈ indices(d.parts). i = 0 ∨ same(i, 1))
+                typed.Filter(kind) ↦ kind = "Set" ∧ same(0, 0) ∧ indices(d.parts) = indices(e.parts) ∧ (∀i ∈ indices(d.parts). i = 0 ∨ same(i, 1))
                 // 最後の部分が要素。写像の内包表記は、値が同じでなければ比べない。
                 typed.Build(kind, _) ↦ kind = "Set" ∧ same(0, 0) ∧ indices(d.parts) = indices(e.parts) ∧ (∀i ∈ indices(d.parts). i = 0 ∨ (if i + 1 ∈ indices(d.parts) then same(i, 1) else fixed(i, 1)))
                 _ ↦ false

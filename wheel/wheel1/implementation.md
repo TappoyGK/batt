@@ -230,6 +230,8 @@ wheel1 のソースに、列の添字、写像の鍵、型の所属の実行時�
 
 値が型に属することの実行時検査（`check` の行）は、71 件から 0 件になった。前の版のこの文書は、この 71 件を数えずに「残るのは 10 件」と書いていた。消すために処理系へ入れたのは次の五つ。
 
+- 枝を合流するとき、枝の中で新しく等しいと分かった値の組も残す（`facts.gained`）。`let b ≔ if p then up(7) else up(n)` の後で、`up` の `post` を使える。前は大小と残った選択だけを残していた。
+- `let b ≔ match k { … }` の値がどのケースの枝の値かは、控え（`Path.spare`）に入れ、示せなかったときの `showsPressed` でだけ使う。いつも使うと `check wheel1` が 1.6 秒延びた。
 - 枝で選んだ列、集合、写像は、枝ごとの値のどちらかだと覚え（`exits.wh` の `fromBranches`）、要素のことは必要になった所で両方を調べる。受け取る型に属することを枝の中で示せたら、合流した後にも残す（`heldByBoth`）。
 - `⋃` で集めた集合の要素を、集める前の集合までたどる（`membership.wh` の `allIn`）。
 - 型引数の候補を、受け取る場所の型（`Context.hoped`）と、整数を ℕ に替えた型から選ぶ（`calls.wh` の `narrowed` と `closest`）。期待型の条件を入力に付け足さないという決まり（仕様 05 第2節）を守るため、候補で調べて新しい検査が一つも残らないときだけ使う。`seqs.map(xs, x ↦ x − 1)` を `Seq[ℕ]` で受けるときは、前と同じく、できた列を受け取る所で調べる。
@@ -346,7 +348,7 @@ wheel1 のソースでは、`descent.reached` を、着いたものが決まっ�
 
 | モジュール | ファイル |
 | --- | --- |
-| `meaning` | `records` 型とレコード、`paths` 経路、`trace`、`types` 値と型、`expressions` 式、`numbers` 有理数と演算、`exits` 出口、`collections` 集まり、`membership` 所属、`elements` 要素ごとの計算、`calls` 呼び出し、`functions` 関数の値と `tx`、`folds` 反復、`contracts` 契約、`bodies` 本体、`declarations` 宣言、`proofs` と `proofcalls` 証明、`termination` 停止、`enumeration` 全数検査 |
+| `meaning` | `records` 型とレコード、`paths` 経路、`trace`、`types` 値と型、`expressions` 式、`numbers` 有理数と演算、`exits` 出口、`endings` 取引の本体の出口、`collections` 集まり、`membership` 所属、`elements` 要素ごとの計算、`calls` 呼び出し、`functions` 関数の値と `tx`、`folds` 反復、`contracts` 契約、`bodies` 本体、`declarations` 宣言、`proofs` と `proofcalls` 証明、`termination` 停止、`enumeration` 全数検査 |
 | `typing` | `names`、`expressions`、`calls`、`construction`、`coverage` 網羅、`declarations`、`proofs` |
 | `emit` | `program`、`values`、`steps` 命令、`functions`、`equality` 型ごとの等しさ、`tests` 所属の検査と入口、`enumeration` 入力の列挙、`platform` |
 | `facts` | `values`、`births` 個体の時期、`linear` 一次式、`conditions` 条件 |
@@ -1086,6 +1088,8 @@ python3 -B wheel/design/proposals/effects/check.py --compiled tmp/wheel-effects/
 | [check_transactions.py](../wheel1/check_transactions.py) | 確定、取り消し、確認不能の実行。設計側の銀行と、二つの振込の例の証明。契約か本体を一か所ずつ誤らせた振込 15 通りを受理しないこと |
 | 適合例 `transactionBounds`、`transaction` | 組にした許可と、記録できない場合・できる場合の残高、履歴、確定の回数。C の台帳は [transfer.c](../wheel1/transfer.c) |
 
+取引の結果について本体で分かったことは、`tx` の外側でも使う（[endings.wh](meaning.wh/endings.wh)）。本体を調べている間、`Path.watch` に出口を一つずつ記録し、終わった後で「取引の出口は、記録した出口のどれかと同じ」と仮定する。出口ごとに、失敗したか、値があるか、値、そこへ進んだ条件、新しく分かった等しさと大小を伝える。`post ¬failed ⇒ result = n` や、`fail` で取り消した後のケースも静的に示せる。記録していない出口が一つでもあれば、何も伝えない。取引の状態は、外側の契約に名前がないので使えない。
+
 `transaction` のケースには C へ口座を渡す入口がない。照合では、口座を作る入口 `open` を足してから C とつなぐ。
 
 ### 設計側の照合との差をなくした結果
@@ -1098,7 +1102,6 @@ python3 -B wheel/design/proposals/effects/check.py --compiled tmp/wheel-effects/
 
 まだ扱わないもの:
 
-- 取引の結果について本体から分かることを、`tx` の外側で使うこと。`post ¬failed ⇒ result = n` のような条件は、静的に示さず実行時の検査を残す。
 - [整数式コンパイラ](../design/examples/compiler/)の契約。`syntax.wh` は[質問 9](questions.md)の契約を足せば受理する。全体は[質問 10](questions.md)で止まる。
 
 ### 初版後に扱う実用例

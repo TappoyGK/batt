@@ -174,7 +174,7 @@ fn knownWithin(whole: typing.Program, file: Text, x: typed.Expr, i: ℕ, through
     match x.kind {
         typed.Operator(w) ↦ if i = 0 ∨ w ∉ {"∧", "⇒", "∨"} then [] else [condition(0) with { sense ≔ if w = "∨" then Denied else Plainly }]
         typed.Quantify(_, _, _) ↦ if i = 0 then [] else [condition(0) with { at ≔ x.at }]
-        typed.Filter(_, _) ↦ if i = 0 then [] else [introduction(i − 1)]
+        typed.Filter(_) ↦ if i = 0 then [] else [introduction(i − 1)]
         typed.Build(_, more) ↦ if i = 0 then [] else [introduction(if more ∧ i > 1 then 1 else 0)]
         typed.Combine(_, more) ↦ if i = 0 then [] else [introduction(if more ∧ i > 1 then 1 else 0)]
         typed.Choose ↦ if i = 0 then [] else [condition(0) with { sense ≔ if i = 2 then Denied else Plainly }]

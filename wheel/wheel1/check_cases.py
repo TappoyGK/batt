@@ -687,12 +687,89 @@ LOOSE["部分を減らす写し"] = COPIES + "fn f(x: Expr): Expr ≔ x with { p
 # 検査を残さず受理するもの。型引数を広げると、正しいプログラムを断ることになる。
 HELD["引数のない関数の値"] = "fn f(g: fn(): ℕ): ℕ ≔ g() + 1\n"
 
+# 枝で選んだ値を受け取った後の契約。枝の中で呼び出した関数の post と、match で選んだケースが、合流した後にも要る。
+# 名前、f の戻り値についての正しい条件、誤った条件、本体
+CHOICES = """type K ≔ A | B(ℕ) | D(ℕ)
+fn kind(n: ℕ): K
+    post result = (if n = 0 then A else if n < 5 then B(n) else D(n))
+≔ if n = 0 then A else if n < 5 then B(n) else D(n)
+fn up(n: ℕ): ℕ
+    post result = n
+≔ n
+"""
+RIGHT, OFF = "(if n = 0 then 7 else n + 1)", "(if n = 0 then 8 else n + 1)"
+ARMS = "    let k: K ≔ kind(n)\n    let b: ℕ ≔ match k {\n        A ↦ %s\n        B(j) ↦ %s\n        D(j) ↦ %s\n    }\n    b"
+JOINED = {
+    "if の枝の値": "    let b: ℕ ≔ if n = 0 then 7 else n + 1\n    b",
+    "if の枝の呼び出し": "    let b: ℕ ≔ if n = 0 then up(7) else up(n + 1)\n    b",
+    "三つの枝の呼び出し": "    let b: ℕ ≔ if n = 0 then up(7) else if n < 5 then up(n + 1) else up(n + 1)\n    b",
+    "match の枝の値": ARMS % ("7", "j + 1", "j + 1"),
+    "match の枝の呼び出し": ARMS % ("up(7)", "up(j + 1)", "up(j + 1)"),
+}
+
+# 取引の結果について本体で分かったことを、取引の外で使う。入口の契約と、その本体。
+LEDGER = """tx Ledger {
+    total: ℕ
+
+    fn add(n: ℕ): ℕ
+        post ¬failed
+        post result = n
+        post after = before with { total ≔ before.total + n }
+    fn take(n: ℕ): ℕ
+        may fail
+        post failed ⇔ before.total < n
+        post result = n
+        post ¬failed ⇒ after = before with { total ≔ before.total − n }
+    fn seek(n: ℕ): ℕ or none
+        post ¬failed
+        post after = before
+        defined ⇔ n < 5
+        post result = n + 1
+}
+"""
+MODEL = """type K ≔ A | B(ℕ)
+type Reply ≔ Ok(ℕ) | Bad
+fn kind(n: ℕ): K
+    post result = (if n = 0 then A else B(n))
+"""
+ENDED = {
+    "値": ("post result = n", "post result = n + 1", "    tx db as s { s!add(n) }"),
+    "束縛した値": ("post result = n + 1", "post result = n + 2", "    let a: ℕ ≔ tx db as s { s!add(n) }\n    a + 1"),
+    "二つの取引": ("post result = n + n", "post result = n", "    let a: ℕ ≔ tx db as s { s!add(n) }\n    let b: ℕ ≔ tx db as r { r!add(a) }\n    a + b"),
+    "if": ("post result = (if n > 3 then n else 1)", "post result = (if n > 4 then n else 1)", "    tx db as s { if n > 3 then s!add(n) else s!add(1) }"),
+    "途中の ret": ("post result = (if n > 3 then n else 1)", "post result = n", "    let a: ℕ ≔ tx db as s {\n        let b: ℕ ≔ s!add(1)\n        if n > 3 then ret n\n        else b\n    }\n    a"),
+    "失敗する条件": ("failed ⇔ n > 3", "failed ⇔ n > 4", "    tx db as s {\n        let a: ℕ ≔ s!add(n)\n        if a > 3 then fail a else a\n    }"),
+    "失敗しないときの値": ("may fail\n    post ¬failed ⇒ result = n", "may fail\n    post ¬failed ⇒ result = n + 1", "    tx db as s { s!take(n) }"),
+    "不在": ("post result = (if n < 5 then n + 1 else 0)", "post result = (if n < 5 then n else 0)", "    tx db as s { s!seek(n) } or 0"),
+    "本体の ?": ("post result = (if n < 5 then n + 1 else 9)", "post result = (if n < 6 then n + 1 else 9)", "    tx db as s {\n        let a: ℕ ≔ s!seek(n)?\n        a\n    } or 9"),
+    "別の取引でやり直す": ("post result = n", "post result = n + 1", "    if let a: ℕ ≔ tx db as s { s!take(n) } then a else tx db as s { s!add(1) }"),
+    "組": ("post result = n + 1", "post result = n", "    let (a: ℕ, b: ℕ) ≔ tx db as s {\n        let a: ℕ ≔ s!add(n)\n        (a, 1)\n    }\n    a + b"),
+    "真偽": ("post result = (if n > 3 then 1 else 0)", "post result = (if n > 4 then 1 else 0)", "    let a: Bool ≔ tx db as s {\n        let a: ℕ ≔ s!add(n)\n        a > 3\n    }\n    if a then 1 else 0"),
+    "match": ("post result = (if n = 0 then 7 else n + 1)", "post result = (if n = 0 then 8 else n + 1)",
+        "    let k: m.K ≔ m.kind(n)\n    tx db as s {\n        match k {\n            m.A ↦ s!add(7)\n            m.B(j) ↦ s!add(j + 1)\n        }\n    }"),
+    "取り消したケース": ("post result = (if n > 3 then 7 else n + 1)", "post result = (if n > 3 then 8 else n + 1)",
+        "    let r: m.Reply ≔ tx db as s {\n        let a: ℕ ≔ s!add(n)\n        if a > 3 then fail m.Bad\n        else m.Ok(a + 1)\n    }\n    match r {\n        m.Ok(a) ↦ a\n        m.Bad ↦ 7\n    }"),
+}
+
+
+def joined(post, body):
+    return {"m.spec.wh": f"fn f(n: ℕ): ℕ\n    post result = {post}\n", "m.wh": f"{CHOICES}impl fn f(n: ℕ): ℕ\n{{\n{body}\n}}\n"}
+
+
+def ended(contract, body):
+    head = "entry fn main(db: ledger.Ledger; n: ℕ): ℕ !{tx(db!add, db!take, db!seek)}"
+    return {
+        "ledger.tx.wh": LEDGER, "bank.platform.wh": f"use ledger\n\n{head}\n    {contract}\n", "m.spec.wh": MODEL,
+        "m.wh": "impl fn kind(n: ℕ): K ≔ if n = 0 then A else B(n)\n",
+        "main.entry.wh": f"on bank\n{'use m' if 'm.' in body else ''}\n\n{head.replace('entry', 'impl')}\n{{\n{body}\n}}\n",
+    }
+
 
 def left(spec, body, kind="contract "):
-    """残った検査の数。拒否されたら、その理由"""
+    """残った検査の数。拒否されたら、その理由。spec がファイルの名前と中身なら、そのまま使う。"""
     with tempfile.TemporaryDirectory() as folder:
-        (Path(folder) / "m.spec.wh").write_text(spec)
-        (Path(folder) / "m.wh").write_text(body)
+        for name, text in (spec if isinstance(spec, dict) else {"m.spec.wh": spec, "m.wh": body}).items():
+            (Path(folder) / name).write_text(text)
         ran = subprocess.run([COMPILER, "check", folder], capture_output=True, text=True, timeout=20)
     if ran.returncode:
         return ran.stderr.strip() or "拒否"
@@ -704,6 +781,8 @@ def main():
     good = [(k, SPEC, BODY + v) for k, v in TREES.items()] + [(k, "", KINDS + v) for k, v in SMALL.items()]
     good += [(k, "", v, "check ") for k, v in HELD.items()]
     bad = [(k, SPEC, BODY + v) for k, v in WRONG.items()] + [(k, "", v, "check ") for k, v in LOOSE.items()]
+    good += [(k, joined(RIGHT, v), "") for k, v in JOINED.items()] + [(k, ended(x[0], x[2]), "") for k, x in ENDED.items()]
+    bad += [(k, joined(OFF, v), "") for k, v in JOINED.items()] + [(k, ended(x[1], x[2]), "") for k, x in ENDED.items()]
     with ThreadPoolExecutor(4) as pool:
         found = list(pool.map(lambda x: left(*x[1:]), good + bad))
     wrong = [f"{x[0]}: {n}" for x, n in zip(good, found) if n != 0]

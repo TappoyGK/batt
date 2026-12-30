@@ -29,7 +29,7 @@ impl fn isFormed(kind: Kind, xs: Seq[Expr]): Bool
     OrElse ↦ 0 ∈ indices(xs) ∧ 1 ∈ indices(xs)
     Quantify(_, _, _) ↦ 0 ∈ indices(xs) ∧ 1 ∈ indices(xs)
     Combine(_, more) ↦ 0 ∈ indices(xs) ∧ 1 ∈ indices(xs) ∧ (more ⇒ 2 ∈ indices(xs))
-    Filter(_, more) ↦ 0 ∈ indices(xs) ∧ 1 ∈ indices(xs) ∧ (more ⇒ 2 ∈ indices(xs))
+    Filter(_) ↦ 0 ∈ indices(xs) ∧ 1 ∈ indices(xs)
     Build(kind, more) ↦ 0 ∈ indices(xs) ∧ 1 ∈ indices(xs) ∧ (more ∨ kind = "→" ⇒ 2 ∈ indices(xs)) ∧ (more ∧ kind = "→" ⇒ 3 ∈ indices(xs))
     Repeats(_) ↦ 0 ∈ indices(xs) ∧ 1 ∈ indices(xs)
     Transacts(_, _) ↦ 0 ∈ indices(xs)

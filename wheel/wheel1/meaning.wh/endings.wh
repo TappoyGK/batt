@@ -1,0 +1,95 @@
+use code
+use facts
+use names
+use seqs
+use typed
+
+// 取引の本体の出口と、取引の外で分かること
+
+// 本体を own とする取引を調べ始める。真偽の値は、どの経路でも同じ番号で指せるように先に用意する。
+fn watching(own: names.Place, p: Path): Path
+{
+    let yes: facts.Valued ≔ facts.constant(p.known, facts.Truth(true))
+    let no: facts.Valued ≔ facts.constant(yes.facts, facts.Truth(false))
+    knowing(p, no.facts) with { watch ≔ Watching(own, facts.Always(true), []) }
+}
+
+// ここで本体が終わる。
+fn ending(c: Context, e: Exit, valued: Bool, p: Path): Path
+≔ match p.watch {
+    Unwatched ↦ p
+    Watching(own, here, exits) ↦
+        if c.routine.own ≠ own then p
+        else p with { watch ≔ Watching(own, here, exits ++ [Ended { exit ≔ e, valued ≔ valued, here ≔ here, path ≔ p with { watch ≔ Unwatched } }]) }
+}
+
+// 値 x が、パターンのケースであること
+fn isOf(x: Got, pattern: typed.Pattern, p: Path): facts.Formula
+≔ match pattern {
+    typed.OfCase(module, ty, name, _) ↦
+        let how: facts.How ≔ facts.CaseOf(module, ty, name)
+        if let xs: Seq[ℕ] ≔ facts.partsOf(p.known, x.value, how) then
+            if let v: ℕ ≔ facts.knownAs(p.known, how, xs) then facts.Same(x.value, v, true, false) else facts.Always(true)
+        else facts.Always(true)
+    _ ↦ facts.Always(true)
+}
+
+// 本体 b の出口。記録していない出口があれば、どの出口についても分からないものとして空にする。
+fn endingsOf(b: code.Block, p: Path): Seq[Ended]
+≔ match p.watch {
+    Unwatched ↦ []
+    Watching(_, _, exits) ↦ if ∀id ∈ returnsIn(b). seqs.any(exits, x ↦ x.exit.id = id) then exits else []
+}
+
+fn returnsIn(b: code.Block): Set[ℕ]
+{
+    let here: Set[ℕ] ≔ match b.end {
+        code.Return(id) ↦ {id}
+        code.Branch(_, yes, no) ↦ returnsIn(yes) ∪ returnsIn(no)
+        _ ↦ ∅
+    }
+    here ∪ (⋃(i ∈ indices(b.steps)) returnsWithin(b.steps[i]))
+}
+
+fn returnsWithin(x: code.Step): Set[ℕ]
+≔ match x {
+    code.Leave(_, b) ↦ returnsIn(b)
+    code.Take(_, _, blocks) ↦ ⋃(i ∈ indices(blocks)) returnsIn(blocks[i])
+    code.Fold(_, _, _, _, _, _, _, b) ↦ returnsIn(b)
+    _ ↦ ∅
+}
+
+// 取引が終わった後。その出口 y は、本体の出口 exits のどれかと同じ。from は本体に入ったときの経路
+fn finished(c: Context, y: Asked, exits: Seq[Ended], from: Path, p: Path): Step
+{
+    if 0 ∉ indices(exits) then Called(y, p)
+    else
+        let Next(gone) ≔ endedAs(c, y.exit, exits, from, y.absent)?
+        let Next(there) ≔ endedAs(c, y.exit, seqs.keep(exits, x ↦ x.valued), from, p)?
+        let never: Bool ≔ seqs.all(exits, x ↦ shows(x.path, facts.Is(x.exit.fails, false)))
+        Called(y with { never ≔ never, absent ≔ gone }, there)
+}
+
+// 出口 e が、exits のどれか一つと同じだと分かる。
+fn endedAs(c: Context, e: Exit, exits: Seq[Ended], from: Path, p: Path): Step
+{
+    let Holds(some, q) ≔ seqs.reduce(exits, Holds(facts.Always(false), p), (out, x) ↦
+        let Holds(others, q) ≔ out?
+        let Holds(own, r) ≔ endedBy(c, e, x, from, q)?
+        Holds(facts.either(others, own), r)
+    )?
+    Next(knowing(q, facts.assume(q.known, some)))
+}
+
+// 出口 e が x と同じだという条件
+fn endedBy(c: Context, e: Exit, x: Ended, from: Path, p: Path): Step
+{
+    let fault: facts.Formula ≔ facts.both(facts.iff(facts.Is(e.fails, true), facts.Is(x.exit.fails, true)), decided(x.path, e.fails, plainGot(names.Word("Bool"), x.exit.fails, code.Truth(true))))
+    let here: facts.Formula ≔ facts.both(x.here, facts.both(fault, facts.Is(e.has, x.valued)))
+    if ¬x.valued ∨ hasArrow(e.given.ty) then Holds(facts.both(here, facts.gained(from.known, x.path.known)), p)
+    else
+        let zero: facts.Valued ≔ number(p, 0)
+        let natural: facts.Formula ≔ if e.given.ty = names.Word("ℤ") ∧ isNatural(x.path, x.exit.given.value) then facts.atLeast(zero.facts, e.given.value, zero.value, 0) else facts.Always(true)
+        let side: Side ≔ Side { given ≔ x.exit.given, here ≔ facts.both(here, natural), path ≔ x.path }
+        heldIn(c, e.given, side, from, measuring(e.given, [side], knowing(p, zero.facts)))
+}

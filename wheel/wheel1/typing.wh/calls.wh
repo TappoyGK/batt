@@ -353,10 +353,16 @@ fn baseOf(x: typed.Expr): ℕ
 
 fn placed(xs: Seq[names.Term], base: ℕ, out: Seq[names.Term]): Seq[names.Term]
 {
-    seqs.reduce(xs, out, (out, x) ↦
-        let k: ℕ ≔ entityIn(x)
-        out ++ [if let w: Text ≔ operationIn(x) then (if k ≥ base then names.Node("!", [names.Local(k − base), word(w)]) else x) else x]
-    )
+    out ++ seqs.map(xs, x ↦ placedOne(x, base))
+}
+
+fn placedOne(x: names.Term, base: ℕ): names.Term
+{
+    let k: ℕ ≔ entityIn(x)
+    match x {
+        names.Unordered(tag, xs) ↦ names.Unordered(tag, seqs.map(xs, y ↦ placedOne(y, base)))
+        _ ↦ if let w: Text ≔ operationIn(x) then (if k ≥ base then names.Node("!", [names.Local(k − base), word(w)]) else x) else x
+    }
 }
 
 // 関数の値を渡す式に書いてある型。別名は中身に置き換える。分からなければ Untyped。

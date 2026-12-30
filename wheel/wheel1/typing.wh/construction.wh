@@ -293,7 +293,7 @@ fn listing(c: Context, at: source.Pos, kind: Text, x: tree.Tree, condition: tree
         let Bound(r, local, st1) ≔ qualifier(c, x, l, st, false)?
         let One(z, st2) ≔ given(c, condition, local, st1, word("Bool"), false)?
         let item: names.Term ≔ elementOf(st2, r)
-        simple(at, typed.Filter(kind, false), listOf(kind, item), [r, z], waiting(st2, item, Comparable, at))
+        simple(at, typed.Filter(kind), listOf(kind, item), [r, z], waiting(st2, item, Comparable, at))
     else
         let Bound(r, local, st1) ≔ qualifier(c, condition, l, st, kind = "Seq")?
         let parts: Seq[typed.Expr] ≔ if isPair(r.kind) ∧ 0 ∈ indices(r.parts) then r.parts else [r]

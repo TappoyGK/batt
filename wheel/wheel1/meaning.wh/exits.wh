@@ -109,7 +109,7 @@ fn present(x: Asked): Asked
 // 値がなかった経路。steps は残さない。
 fn absentAfter(x: Asked, p: Path): Path
 {
-    let q: Path ≔ knowing(withSteps(p, []), x.absent.known)
+    let q: Path ≔ knowingOnly(withSteps(p, []), x.absent.known)
     let no: facts.Valued ≔ facts.constant(q.known, facts.Truth(false))
     knowing(q, facts.unite(no.facts, x.exit.has, no.value))
 }
@@ -193,7 +193,7 @@ fn pick(c: Context, x: typed.Expr, whole: Bool, reach: Reach, p: Path): Step
     if c.plain ∧ shows(q, d.formula) then restOf(c, x, Body(part(x, 1)), whole, reach, q)
     else if c.plain ∧ shows(q, not) then restOf(c, x, Body(part(x, 2)), whole, reach, q)
     else
-        let Next(start) ≔ follow(c, d.formula, taken(q, d.formula))?
+        let Next(start) ≔ follow(c, d.formula, chosen(taken(q, d.formula), d.formula))?
         parted(c, x, d, restOf(c, x, Body(part(x, 1)), whole, reach, start), Body(part(x, 2)), whole, reach, q)
 }
 
@@ -220,8 +220,8 @@ fn pickValue(c: Context, x: typed.Expr, pattern: typed.Pattern, whole: Bool, rea
         let Called(y, q) ≔ exitOf(calm(c), subject, reach, p)?
         let Opened(more, r) ≔ openedThere(c, x, y, pattern, if c.plain ∧ isThereIn(y, q) then q else enter(q, facts.Always(true)))?
         if c.plain ∧ isThereIn(y, q) then restOf(withLocals(c, more), x, Body(part(x, 1)), whole, reach, r)
-        else if c.plain ∧ isGone(y, q) then restOf(c, x, Body(part(x, 2)), whole, reach, knowing(q, y.absent.known))
-        else parted(c, x, isThere(y), restOf(withLocals(c, more), x, Body(part(x, 1)), whole, reach, r), Body(part(x, 2)), whole, reach, knowing(q, y.absent.known))
+        else if c.plain ∧ isGone(y, q) then restOf(c, x, Body(part(x, 2)), whole, reach, knowingOnly(q, y.absent.known))
+        else parted(c, x, isThere(y), restOf(withLocals(c, more), x, Body(part(x, 1)), whole, reach, r), Body(part(x, 2)), whole, reach, knowingOnly(q, y.absent.known))
 }
 
 // if let の値がある枝での名前。枝の中の匿名関数が保持できるように、使うなら値を変数に入れる。
@@ -273,8 +273,8 @@ fn orElse(c: Context, x: typed.Expr, whole: Bool, reach: Reach, p: Path): Step
     let start: Path ≔ enter(q, facts.Always(true))
     // 条件の中では、値があるかどうかが分かっていれば、使う方だけを計算する。
     if c.plain ∧ isThereIn(y, q) then (if whole then Called(present(y), q) else takenAs(c, present(y), x.at, q))
-    else if c.plain ∧ isGone(y, q) then resultOf(c, part(x, 1), whole, reach, knowing(q, y.absent.known))
-    else parted(c, x, isThere(y), if whole then Called(present(y), start) else takenAs(c, y, x.at, start), Whole(part(x, 1)), whole, reach, knowing(q, y.absent.known))
+    else if c.plain ∧ isGone(y, q) then resultOf(c, part(x, 1), whole, reach, knowingOnly(q, y.absent.known))
+    else parted(c, x, isThere(y), if whole then Called(present(y), start) else takenAs(c, y, x.at, start), Whole(part(x, 1)), whole, reach, knowingOnly(q, y.absent.known))
 }
 
 // 条件 d で分かれる二つの道の結果を合わせる。first は d が真の道の結果、p は分かれる前の経路。
@@ -285,7 +285,7 @@ fn parted(c: Context, x: typed.Expr, d: Got, first: Step, other: Other, whole: B
     let not: facts.Formula ≔ facts.negation(d.formula)
     match first {
         Done(b, one) ↦
-            let Next(q) ≔ follow(c, not, assume(does(resumed(p, one), code.Leave(code.Not(d.term), b)), not))?
+            let Next(q) ≔ follow(c, not, assume(does(chosen(resumed(p, one), not), code.Leave(code.Not(d.term), b)), not))?
             restOf(c, x, other, whole, reach, q)
         One(_, one) ↦ partedFrom(c, x, d, first, one, other, whole, reach, p)
         Called(_, one) ↦ partedFrom(c, x, d, first, one, other, whole, reach, p)
@@ -299,7 +299,7 @@ fn partedFrom(c: Context, x: typed.Expr, d: Got, first: Step, one: Path, other: 
     // 枝の条件が推論に使えないときは、反対の条件も使わない。
     let not: facts.Formula ≔ if d.formula = facts.Always(true) then d.formula else facts.negation(d.formula)
     let r: Path ≔ left(p, one)
-    let Next(again) ≔ follow(c, not, if d.formula = facts.Always(true) then enter(r, not) else taken(r, not))?
+    let Next(again) ≔ follow(c, not, chosen(if d.formula = facts.Always(true) then enter(r, not) else taken(r, not), not))?
     let second: Step ≔ restOf(c, x, other, whole, reach, again)
     match (first, second) {
         (_, Done(b, two)) ↦
@@ -314,16 +314,27 @@ fn partedFrom(c: Context, x: typed.Expr, d: Got, first: Step, one: Path, other: 
             let s: Path ≔ heldByBoth(c, v, a, one, b, two, fromBranches(v, a, b, s0))
             // 真偽値は、どちらの枝でも真と分かれば真。枝の中で分かったことは、合流した後には残らない。
             if c.plain ∧ x.ty = names.Word("Bool") ∧ shows(one, a.formula) ∧ shows(two, b.formula) then truth(s, true, v.term)
-            // 取引の状態の契約、停止、trace の検査では、match の枝も覚える。呼び出しの契約を仮定するときは、ケースが分かった所で枝を調べ直すので要らない。
-            else if ¬isBody(other) ∧ (c.plain ∨ x.ty ≠ names.Word("Bool")) ∧ (c.routine.stopping = ∅ ∨ c.mode = Assuming) ∧ ¬(c.plain ∧ s.known.thorough) ∧ 0 ∉ indices(c.routine.traces) then One(v, s)
+            else if ¬remembersCase(c, x, other, s) then (if c.plain then One(v, s) else spared(c, v, other, d.formula, not, a, one, b, two, r, s))
             else
                 let Parted(here, there, u) ≔ takenAs(other, d.formula, not, one, s)?
                 let Next(t) ≔ oneOfBranches(c, v, Side { given ≔ a, here ≔ here, path ≔ one }, Side { given ≔ b, here ≔ there, path ≔ two }, r, u)?
                 One(v, t)
-        (Called(a, _), Called(b, two)) ↦ pickedExit(c, x.ty, d.term, d.formula, not, a, one, b, two, r)
+        (Called(a, _), Called(b, two)) ↦
+            let remembered: Bool ≔ remembersCase(c, x, other, r)
+            let Parted(here, there, u) ≔ (if remembered then takenAs(other, d.formula, not, one, r) else Parted(d.formula, not, r))?
+            let Called(y, t) ≔ pickedExit(c, x.ty, d.term, here, there, a, one, b, two, u)?
+            if c.plain ∨ remembered then Called(y, t)
+            else
+                let One(_, w) ≔ spared(c, y.exit.given, other, d.formula, not, a.exit.given, one, b.exit.given, two, r, t)?
+                Called(y, w)
         _ ↦ second
     }
 }
+
+// 合流するときに、選んだ枝も覚えるか。if の枝は、いつも覚える。
+// 取引の状態の契約、停止、trace の検査では、match の枝も覚える。呼び出しの契約を仮定するときは、ケースが分かった所で枝を調べ直すので要らない。
+fn remembersCase(c: Context, x: typed.Expr, other: Other, p: Path): Bool
+≔ isBody(other) ∨ (¬c.plain ∧ x.ty = names.Word("Bool")) ∨ p.watch ≠ Unwatched ∨ (c.routine.stopping ≠ ∅ ∧ c.mode ≠ Assuming) ∨ p.known.thorough ∨ 0 ∈ indices(c.routine.traces)
 
 // other の手前の枝に進む条件と、進まない条件。match の枝なら、分けた値がその枝のケースの値であること。one は、その枝の終わり
 fn takenAs(other: Other, test: facts.Formula, not: facts.Formula, one: Path, p: Path): Step
@@ -378,20 +389,44 @@ fn fromBranches(v: Got, a: Got, b: Got, p: Path): Path
 // 合流した値 v が、どちらの枝の値か。枝の中で分かったことも、その枝の値である間は成り立つ。from は、枝に分かれる前
 fn oneOfBranches(c: Context, v: Got, first: Side, second: Side, from: Path, p: Path): Step
 {
-    fn heldIn(x: Side, p: Path): Step
-    {
-        let Holds(own, q) ≔ typesHeld(c, x.given, x.path, p)?
-        let known: facts.Formula ≔ facts.both(facts.undecided(from.known, x.path.known), filled(q.known, v.ty, x.given, x.path))
-        Holds(facts.both(facts.both(x.here, facts.both(sameAs(v, x.given), own)), known), q)
-    }
     if hasArrow(v.ty) then Next(p)
     else
-        let f: facts.Facts ≔ if isRow(v.ty) then length(length(length(p.known, first.given.value).facts, second.given.value).facts, v.value).facts
-            else seqs.reduce(measured(first) ++ measured(second), p.known, (f, xs) ↦ length(f, xs).facts)
-        let Holds(yes, q) ≔ heldIn(first, knowing(p, f))?
-        let Holds(no, r) ≔ heldIn(second, q)?
+        let Holds(yes, q) ≔ heldIn(c, v, first, from, measuring(v, [first, second], p))?
+        let Holds(no, r) ≔ heldIn(c, v, second, from, q)?
         Next(knowing(r, facts.assume(r.known, facts.either(yes, no))))
 }
+
+// 合流した値 v が match のどちらの枝の値かを、示せなかったときのために控える。
+fn spared(c: Context, v: Got, other: Other, test: facts.Formula, not: facts.Formula, a: Got, one: Path, b: Got, two: Path, from: Path, p: Path): Step
+{
+    if hasArrow(v.ty) then One(v, p)
+    else
+        let Parted(here, there, u) ≔ takenAs(other, test, not, one, p)?
+        let first: Side ≔ Side { given ≔ a, here ≔ facts.both(here, one.spare), path ≔ one }
+        let second: Side ≔ Side { given ≔ b, here ≔ facts.both(there, two.spare), path ≔ two }
+        let Holds(yes, q) ≔ heldIn(c, v, first, from, measuring(v, [first, second], u))?
+        let Holds(no, r) ≔ heldIn(c, v, second, from, q)?
+        One(v, r with { spare ≔ facts.both(r.spare, facts.either(yes, no)) })
+}
+
+// 枝 x に進み、v がその枝の値であるという条件
+fn heldIn(c: Context, v: Got, x: Side, from: Path, p: Path): Step
+{
+    let Holds(own, q) ≔ typesHeld(c, x.given, x.path, p)?
+    let known: facts.Formula ≔ facts.both(facts.gained(from.known, x.path.known), filled(q.known, v.ty, x.given, x.path))
+    // 枝の中でどちらか分かった真偽値は、その値のまま枝を出る。
+    let truth: facts.Formula ≔ if v.ty ≠ names.Word("Bool") then facts.Always(true) else decided(x.path, v.value, x.given)
+    Holds(facts.both(facts.both(x.here, facts.both(facts.both(sameAs(v, x.given), truth), own)), known), q)
+}
+
+// 経路 p で x がどちらか分かっているなら、v もその真偽であること
+fn decided(p: Path, v: ℕ, x: Got): facts.Formula
+≔ if shows(p, x.formula) then facts.Is(v, true) else if shows(p, facts.negation(x.formula)) then facts.Is(v, false) else facts.Always(true)
+
+// 合流する列の長さを、先に用意する。
+fn measuring(v: Got, sides: Seq[Side], p: Path): Path
+≔ knowing(p, if isRow(v.ty) then length(seqs.reduce(sides, p.known, (f, x) ↦ length(f, x.given.value).facts), v.value).facts
+    else seqs.reduce(seqs.flat(sides, x ↦ measured(x)), p.known, (f, xs) ↦ length(f, xs).facts))
 
 // その枝の値が列の長さなら、その列
 fn measured(x: Side): Seq[ℕ]

@@ -365,7 +365,7 @@ fn peelingOf(x: typed.Expr): Peeling or none
             word ≔ typed.Quantify(op, among, 1), rest ≔ if n ≤ 1 then rest else [x with { kind ≔ typed.Quantify(op, among, n − 1) }]
         }
         typed.Combine(_, _) ↦ Peeling { word ≔ x.kind, rest ≔ rest }
-        typed.Filter(_, _) ↦ Peeling { word ≔ x.kind, rest ≔ rest }
+        typed.Filter(_) ↦ Peeling { word ≔ x.kind, rest ≔ rest }
         typed.Build(_, _) ↦ Peeling { word ≔ x.kind, rest ≔ rest }
         _ ↦ none
     }
@@ -389,7 +389,7 @@ fn isComparable(c: Context, x: typed.Kind): Bool
         typed.Operator(_) ↦ true
         typed.Quantify(_, _, _) ↦ true
         typed.Combine(_, _) ↦ true
-        typed.Filter(_, _) ↦ true
+        typed.Filter(_) ↦ true
         typed.Build(_, _) ↦ true
         typed.MatchOf(_) ↦ true
         typed.ChooseValue(_) ↦ true

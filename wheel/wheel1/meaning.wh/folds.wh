@@ -831,7 +831,7 @@ fn shortened(x: typed.Expr, rows: Set[ℕ], n: ℕ, depth: ℕ): typed.Expr
                 let bounds: Seq[typed.Expr] ≔ boundsFrom(x.at, depth, count, index)
                 let word: Text ≔ if op = "∀" then "⇒" else "∧"
                 y with { parts ≔ [y.parts[0], seqs.reduce(bounds, y.parts[1], (out, x) ↦ joinedBy(word, x, out))] }
-        typed.Filter(_, _) ↦ shortenedParts(x, rows, n, depth, 1)
+        typed.Filter(_) ↦ shortenedParts(x, rows, n, depth, 1)
         typed.Build(_, _) ↦ shortenedParts(x, rows, n, depth, 1)
         typed.Operator(w) ↦
             if w ∉ {"∈", "∉"} ∨ 1 ∉ indices(x.parts) then shortenedParts(x, rows, n, depth, 0)

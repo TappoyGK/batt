@@ -85,6 +85,16 @@ impl fn undecided(f: Facts, path: Facts): Formula {
     newChoices(f.choices, path.choices, seqs.reduce(rows, Always(true), (out, x) ↦ both(out, AtLeast(x))))
 }
 
+impl fn gained(f: Facts, path: Facts): Formula {
+    let same: Seq[Formula] ≔ [Same(i, path.roots[i], true, false) |
+        i ∈ indices(path.roots) ∧ path.roots[i] ≠ i ∧ path.roots[i] ≠ find(f, i) ∧ (i < f.count ∨ ¬isTruth(classOf(path, i).constant))]
+    let apart: Seq[Formula] ≔ [path.apart[i] | i ∈ indices(path.apart) ∧ i ∉ indices(f.apart)]
+    seqs.reduce(same ++ apart, undecided(f, path), (out, x) ↦ both(out, x))
+}
+
+fn isTruth(x: Constant): Bool
+≔ x ∈ {Truth(true), Truth(false)}
+
 fn newChoices(old: Choices, xs: Choices, out: Formula): Formula
 {
     match xs {

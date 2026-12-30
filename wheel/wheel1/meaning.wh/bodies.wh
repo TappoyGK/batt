@@ -312,7 +312,7 @@ fn passOn(c: Context, x: Got, stays: code.Value, pattern: typed.Pattern, asked: 
     let Next(u) ≔ keepContract(c, e, false, t)?
     let Next(v) ≔ keepContract(c, e, true, u)?
     let other: code.Block ≔ code.Block { steps ≔ v.steps, end ≔ code.Return(e.id) }
-    Next(does(resumed(q, v), code.Leave(stays, other)))
+    Next(does(resumed(q, ending(c, e, true, v)), code.Leave(stays, other)))
 }
 
 // パターンに合った値の中の名前。合うことは、ここまでに分かっている。
@@ -467,7 +467,7 @@ fn leaving(c: Context, x: typed.Expr, way: tree.Way, p: Path): Step
         let fails: facts.Valued ≔ facts.constant(no.facts, facts.Truth(way = tree.Fail))
         let r: Path ≔ does(knowing(q, fails.facts), makeExit(c, q.numbers, code.Truth(way = tree.Fail), []))
         let Next(s) ≔ keepContract(c, withoutValue(c, q.numbers, no.value, fails.value), false, r)?
-        done(s, code.Return(q.numbers))
+        done(ending(c, withoutValue(c, q.numbers, no.value, fails.value), false, s), code.Return(q.numbers))
     else if way = tree.Tail then tail(c, x.parts[0], x.at, p)
     else give(c with { folding ≔ [] }, x.parts[0], way, x.at, p)
 }
@@ -498,9 +498,9 @@ fn tail(given: Context, x: typed.Expr, at: source.Pos, p: Path): Step
             let Took(asked, _, q) ≔ valueOf(c, part(x, 0), p)?
             let d: Got ≔ foreseen(q, asked)
             let not: facts.Formula ≔ facts.negation(d.formula)
-            let Next(start) ≔ follow(c, d.formula, assume(withSteps(q, []), d.formula))?
+            let Next(start) ≔ follow(c, d.formula, chosen(assume(withSteps(q, []), d.formula), d.formula))?
             let Done(yes, r) ≔ block(c, part(x, 1), start)?
-            let Next(again) ≔ follow(c, not, assume(withSteps(resumed(q, r), []), not))?
+            let Next(again) ≔ follow(c, not, chosen(assume(withSteps(resumed(q, r), []), not), not))?
             let Done(no, s) ≔ block(c, part(x, 2), again)?
             done(resumed(q, s), code.Branch(d.term, yes, no))
         typed.ChooseValue(pattern) ↦ chooseValue(c, x, pattern, p)
@@ -546,7 +546,7 @@ fn gave(c: Context, y: Got, way: tree.Way, at: source.Pos, p: Path): Step
     let Next(t) ≔ keepContract(c, ended, false, does(s, makeExit(c, e.id, code.Truth(way = tree.Fail), [y.term])))?
     let Next(u) ≔ keepContract(c, ended, true, t)?
     let Next(w) ≔ followsTrace(c, y.value, way = tree.Fail, at, u)?
-    done(w, code.Return(e.id))
+    done(ending(c, ended, true, w), code.Return(e.id))
 }
 
 fn steps(xs: Seq[code.Step]): ℕ
@@ -575,10 +575,12 @@ fn handed(c: Context, y: Asked, at: source.Pos, q: Path): Step
 {
     let Next(r) ≔ receive(c, y.exit.given, c.routine.returns, "tail", at, [y.exit.id], q)?
     // defined と failed の節は、値がない出口でも守る。
-    let start: Path ≔ if y.optional then knowing(r, y.absent.known) else r
+    let start: Path ≔ if y.optional then knowingOnly(r, y.absent.known) else r
     let Next(s) ≔ keepContract(c, ownExit(c, y.exit), false, start)?
-    let Next(t) ≔ keepContract(c, ownExit(c, y.exit), true, knowing(s, if y.optional then r.known else s.known))?
-    followsTrace(c, y.exit.given.value, false, at, t)
+    let Next(t) ≔ keepContract(c, ownExit(c, y.exit), true, if y.optional then knowingOnly(s, r.known) else s)?
+    let Next(u) ≔ followsTrace(c, y.exit.given.value, false, at, t)?
+    let v: Path ≔ ending(c, y.exit, true, u)
+    Next(if y.optional then resumed(v, ending(c, y.exit, false, absentAfter(y, v))) else v)
 }
 
 // if let。else は値がないときのためにある。
@@ -607,7 +609,7 @@ fn arms(c: Context, x: Got, patterns: Seq[typed.Pattern], whole: typed.Expr, p: 
         if i ∉ indices(patterns) then Blocks(out, p)
         else
             let Opened(more, q) ≔ opened(c, x, patterns[i], whole.at, marked(passedBy(x, patterns, i, withSteps(p, [])), p.reached ∧ isKnownCase(p.known, x.value, patterns[i]), p.asked))?
-            let Done(b, r) ≔ block(withLocals(c, more), part(whole, i + 1), q)?
+            let Done(b, r) ≔ block(withLocals(c, more), part(whole, i + 1), chosen(q, isOf(x, patterns[i], q)))?
             go(i + 1, resumed(p, r), out ++ [b])
     }
     go(0, p, out)

@@ -138,6 +138,7 @@ fn counted(t: names.Term, base: ℕ): names.Term
     match t {
         names.Local(i) ↦ if i ≥ base then names.Local(i − base) else t
         names.Node(tag, xs) ↦ if tag = "!" then names.Node(tag, [counted(xs[i], base) | i ∈ indices(xs)]) else t
+        names.Unordered(tag, xs) ↦ names.Unordered(tag, [counted(xs[i], base) | i ∈ indices(xs)])
         _ ↦ t
     }
 }
@@ -375,8 +376,11 @@ fn allows(limit: Seq[names.Term], xs: Seq[names.Term]): Bool
 
 fn allowsOne(limit: Seq[names.Term], x: names.Term): Bool
 {
-    // 作用変数は、渡した関数の上限で決まる。
-    seqs.any(limit, y ↦ names.same(y, x) ∨ y = names.Node("variable", [names.Word("!")]))
+    // 作用変数は、渡した関数の上限で決まる。取引の組は、必要な操作のすべてを含む一つの組があればよい。
+    seqs.any(limit, y ↦ names.same(y, x) ∨ y = names.Node("variable", [names.Word("!")]) ∨ (match (y, x) {
+        (names.Unordered(_, some), names.Unordered(_, all)) ↦ seqs.all(all, z ↦ seqs.any(some, w ↦ names.same(w, z)))
+        _ ↦ false
+    }))
 }
 
 // 受け取る型の範囲の任意の入力
@@ -462,7 +466,7 @@ fn transacted(c: Context, x: typed.Expr, owner: ℕ, session: ℕ, returns: name
     else
         let Next(state) ≔ anyState(c, c.locals[owner].ty, p)?
         let Typed(ty, q0) ≔ settle(c, returns, c.locals, [], state)?
-        let q: Path ≔ q0 with { steps ≔ [], waiting ≔ [] }
+        let q: Path ≔ watching(place, q0 with { steps ≔ [], waiting ≔ [] })
         let inner: Context ≔ withLocals(c, [entityGot(names.Node("active", [c.locals[owner].ty]))]) with {
             session ≔ [session], within ≔ true, mended ≔ false, folding ≔ [], goal ≔ [], awaited ≔ [], ended ≔ []
             routine ≔ c.routine with {
@@ -476,13 +480,15 @@ fn transacted(c: Context, x: typed.Expr, owner: ℕ, session: ℕ, returns: name
             module ≔ c.routine.about.module, name ≔ c.routine.about.name, at ≔ place, public ≔ [], args ≔ c.routine.args, entities ≔ [c.locals[owner].ty], inner ≔ true, opens ≔ true
             params ≔ held, returns ≔ shapeOf(c, writtenIn(ty)), accepts ≔ [], known ≔ [], body ≔ b, owned ≔ [], outset ≔ []
         }
+        let exits: Seq[Ended] ≔ endingsOf(b, r)
         let u: Path ≔ numbered(resumed(p, r))
         let first: Seq[Got] ≔ [entityGot(c.locals[owner].ty)]
-        calledWith(c, x.ty, x.at, Callee {
+        let Called(y, v) ≔ calledWith(c, x.ty, x.at, Callee {
             traces ≔ [], silent ≔ false
             at ≔ place, how ≔ facts.Called(place), contract ≔ Contract { file ≔ c.file, clauses ≔ [], backing ≔ [], states ≔ [] }, types ≔ c.routine.args, entities ≔ [owner]
             returns ≔ ty, optional ≔ x.absent, acts ≔ true, joins ≔ false, ahead ≔ 1, self ≔ []
-        }, first ++ [plainGot(held[i].ty, 0, code.Variable(held[i].id)) | i ∈ indices(held)], u with { lifted ≔ u.lifted ++ [f] })
+        }, first ++ [plainGot(held[i].ty, 0, code.Variable(held[i].id)) | i ∈ indices(held)], u with { lifted ≔ u.lifted ++ [f] })?
+        finished(c, y, exits, q, v)
 }
 
 // 本体が使う外側の変数が、すべて held にあること。n は、外側で使った番号の最大。
@@ -670,7 +676,7 @@ fn take(c: Context, x: Asked, p: Path): Step
         let no: facts.Valued ≔ facts.constant(q.known, facts.Truth(false))
         let r: Path ≔ does(knowing(q, facts.unite(no.facts, x.exit.has, no.value)), makeExit(c, q.numbers, code.ExitFailed(x.exit.id), []))
         let Next(s) ≔ keepContract(c, withoutValue(c, q.numbers, x.exit.has, x.exit.fails), false, r)?
-        taking(x, [code.Block { steps ≔ s.steps, end ≔ code.Return(q.numbers) }], resumed(p, s))
+        taking(x, [code.Block { steps ≔ s.steps, end ≔ code.Return(q.numbers) }], resumed(p, ending(c, withoutValue(c, q.numbers, x.exit.has, x.exit.fails), false, s)))
 }
 
 fn taking(x: Asked, absent: Seq[code.Block], p: Path): Step

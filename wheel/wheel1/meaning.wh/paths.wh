@@ -55,5 +55,29 @@ fn marked(p: Path, reached: Bool, asked: Bool): Path
 // 分岐の前の経路 p から、別の枝を調べ終えた後の番号と検査を引き継いで続ける。
 fn resumed(p: Path, later: Path): Path
 {
-    p with { numbers ≔ later.numbers, checks ≔ later.checks, kept ≔ later.kept, wanted ≔ later.wanted, lifted ≔ later.lifted, doubts ≔ later.doubts, sites ≔ later.sites, turns ≔ later.turns, claimed ≔ later.claimed }
+    knowingOnly(later, p.known) with {
+        steps ≔ p.steps, budget ≔ p.budget, room ≔ p.room, reached ≔ p.reached, asked ≔ p.asked, barred ≔ p.barred, sets ≔ p.sets, regions ≔ p.regions, slots ≔ p.slots
+        waiting ≔ p.waiting, calls ≔ p.calls, standing ≔ p.standing, pledges ≔ p.pledges, arms ≔ p.arms, spare ≔ p.spare, watch ≔ watchedOn(p, later)
+    }
+}
+
+// f までに分かっていることだけを使って続ける。記録した出口が指す値の番号は、使い回さない。
+fn knowingOnly(p: Path, f: facts.Facts): Path
+≔ match p.watch {
+    Unwatched ↦ knowing(p, f)
+    Watching(_, _, _) ↦ knowing(p, facts.leave(f, p.known))
+}
+
+// p の条件に戻る。記録した出口は残す。
+fn watchedOn(p: Path, later: Path): Watch
+≔ match (p.watch, later.watch) {
+    (Watching(own, here, _), Watching(_, _, exits)) ↦ Watching(own, here, exits)
+    _ ↦ p.watch
+}
+
+// 条件 x の枝へ進む。
+fn chosen(p: Path, x: facts.Formula): Path
+≔ match p.watch {
+    Unwatched ↦ p
+    Watching(own, here, exits) ↦ p with { watch ≔ Watching(own, facts.both(here, x), exits) }
 }
