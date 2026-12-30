@@ -73,7 +73,7 @@ fn gather(given: Context, kind: Text, s: Got, exprs: Seq[typed.Expr], ty: names.
                 atPosition(c, s.value, v.value, p.sets, ys[0].formula, plain, inner)
             else plain
         let split: facts.Formula ≔ if kind = "∀" ∧ checked ≠ facts.Always(true) ∧ c.depth = 0 ∧ holdsOnParts(c, s, item, exprs, p) then facts.Always(true)
-            else if kind = "∃" ∧ ¬isDecided(checked) ∧ c.depth < 2 ∧ hasWitness(c, item, exprs, itemsOf(p, s.value), p) then facts.Always(true)
+            else if kind = "∃" ∧ ¬isDecided(checked) ∧ c.depth < 2 ∧ hasWitness(c, item, exprs, s.value, p) then facts.Always(true)
             else checked
         condition(extra, split, code.Variable(q.numbers))
     else
@@ -100,15 +100,48 @@ fn sizeKnown(inner: Path, y: facts.Formula, range: ℕ, kept: ℕ, p: Path): Pat
       knowing(p, facts.unite(m.facts, zero.value, m.value))
   else p
 
-// 範囲に属すると分かっている値 xs のどれかで、条件が成り立つと示せるか
-fn hasWitness(c: Context, item: names.Term, exprs: Seq[typed.Expr], xs: Seq[ℕ], p: Path): Bool
+// 条件の中で、等しいとしている値の組
+fn samesIn(x: facts.Formula): Seq[(ℕ, ℕ)]
+≔ match x {
+    facts.Same(a, b, yes, _) ↦ if yes then [(a, b)] else []
+    facts.Both(a, b) ↦ samesIn(a) ++ samesIn(b)
+    facts.Either(a, b) ↦ samesIn(a) ++ samesIn(b)
+    _ ↦ []
+}
+
+// 範囲に属すると示せる値のどれかで、条件が成り立つと示せるか。
+// 属すると分かっている値のほかに、条件の一次式を解いた値、前に真と分かった存在の条件を満たす値、等しいとしている値で同じ所にある値も試す。
+fn hasWitness(c: Context, item: names.Term, exprs: Seq[typed.Expr], range: ℕ, p: Path): Bool
 {
-    fn holdsAs(v: ℕ): Bool
+    fn isIn(v: ℕ, p: Path): Bool
+    ≔ match proveIn(atDepth(c, c.depth + 1), v, range, p) {
+        Proven(yes, _) ↦ yes
+        _ ↦ false
+    }
+    fn holdsAs(v: ℕ, p: Path): Bool
     ≔ match evals(withLocals(atDepth(c, c.depth + 1), [plainGot(item, v, code.Truth(false))]), exprs, enter(p, facts.Always(true)), []) {
         Many(ys, q) ↦ 0 ∈ indices(ys) ∧ facts.proves(q.known, ys[0].formula)
         _ ↦ false
     }
-    seqs.any(xs, v ↦ holdsAs(v))
+    if seqs.any(itemsOf(p, range), v ↦ holdsAs(v, p)) then true
+    else
+        let v: facts.Valued ≔ facts.any(p.known)
+        match enters(c, v.value, range, enter(knowing(p, v.facts), facts.Always(true))) {
+            Next(q) ↦ match evals(withLocals(atDepth(c, c.depth + 1), [plainGot(item, v.value, code.Truth(false))]), exprs, q, []) {
+                Many(ys, r) ↦
+                    if 0 ∉ indices(ys) then false
+                    else
+                        let found: Seq[ℕ] ≔ seqs.flat(p.sets, d ↦ if let k: ℕ ≔ (if d.kind = "∃" then facts.knownAs(p.known, facts.WitnessOf(d.value), []) else none) then [k] else [])
+                        let some: facts.Several ≔ facts.roots(r.known, ys[0].formula, v.value, p.known, found)
+                        let alike: Seq[ℕ] ≔ seqs.keep(seqs.flat(samesIn(ys[0].formula), z ↦
+                            let (a: ℕ, b: ℕ) ≔ z
+                            placesOf(r.known, a, v.value, r.known, b, 0) ++ placesOf(r.known, b, v.value, r.known, a, 0)
+                        ), k ↦ k < p.known.count)
+                        seqs.any(some.values ++ found ++ alike, k ↦ isIn(k, knowing(p, some.facts)) ∧ holdsAs(k, knowing(p, some.facts)))
+                _ ↦ false
+            }
+            _ ↦ false
+        }
 }
 
 // つないだ列の位置すべてについての条件を、つなぐ前の列ごとの位置に分けて示す。和集合の要素すべてについての条件も、集合ごとに分ける。

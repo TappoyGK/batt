@@ -100,9 +100,48 @@ fn ofForm(f: Facts, x: Linear): Valued
 
 impl fn solved(f: Facts, y: ℕ, part: ℕ, g: Facts, x: ℕ): Valued or none {
     let form: Linear ≔ formIn(f, y)?
+    rootOf(form, part, g, formOf(g, x))
+}
+
+impl fn roots(f: Facts, y: Formula, part: ℕ, g: Facts, near: Seq[ℕ]): Several {
+    fn formsIn(y: Formula): Seq[Linear]
+    ≔ match y {
+        Same(a, b, _, _) ↦ [less(formOf(f, a), formOf(f, b))]
+        AtLeast(x) ↦ [settled(f, x)]
+        Both(a, b) ↦ formsIn(a) ++ formsIn(b)
+        Either(a, b) ↦ formsIn(a) ++ formsIn(b)
+        _ ↦ []
+    }
+    fn withRoot(out: Several, v: Valued): Several
+    ≔ Several { values ≔ out.values ++ [v.value], facts ≔ v.facts }
+    seqs.reduce(formsIn(y), Several { values ≔ [], facts ≔ g }, (out, x) ↦
+        let some: Several ≔ if let v: Valued ≔ rootOf(x, part, out.facts, noForm()) then withRoot(out, v) else out
+        seqs.reduce(near, some, (out, k) ↦ if let v: Valued ≔ shiftedRoot(x, part, out.facts, k) then withRoot(out, v) else out)
+    )
+}
+
+// 一次式 form の部分 part を k に置き換えた値が定数 m なら、form を 0 にする値は k − m ÷ (part の係数)
+fn shiftedRoot(form: Linear, part: ℕ, g: Facts, k: ℕ): Valued or none
+{
     let own: Part ≔ seqs.first(form.parts, z ↦ z.value = part)?
     let rest: Linear ≔ form with { parts ≔ seqs.keep(form.parts, z ↦ z.value ≠ part) }
-    let answer: Linear ≔ if own.times = 0.0 then ret none else scaled(less(formOf(g, x), rest), 1.0 ÷ own.times)
+    if own.times = 0.0 ∨ seqs.any(rest.parts, z ↦ z.value ≥ g.count) then none
+    else
+        let here: span.Span ≔ spanOf(g, settled(g, combined(rest, 1.0, formOf(g, k), own.times)))
+        match (here.low, here.high) {
+            (span.At(m), span.At(n)) ↦
+                let answer: Linear ≔ combined(formOf(g, k), 1.0, linear([], m ÷ 1), −1.0 ÷ own.times)
+                if m ≠ n ∨ (own.whole ∧ ¬isWhole(answer)) then none else ofForm(g, answer)
+            _ ↦ none
+        }
+}
+
+// 一次式 form が level と等しいときの、部分 part の値。level と、part のほかの部分は、g の値
+fn rootOf(form: Linear, part: ℕ, g: Facts, level: Linear): Valued or none
+{
+    let own: Part ≔ seqs.first(form.parts, z ↦ z.value = part)?
+    let rest: Linear ≔ form with { parts ≔ seqs.keep(form.parts, z ↦ z.value ≠ part) }
+    let answer: Linear ≔ if own.times = 0.0 then ret none else scaled(less(level, rest), 1.0 ÷ own.times)
     if seqs.any(rest.parts, z ↦ z.value ≥ g.count) ∨ (own.whole ∧ ¬isWhole(answer)) then none
     else ofForm(g, answer)
 }
@@ -142,6 +181,44 @@ fn inOrder(a: ℕ, b: ℕ): Seq[ℕ]
 }
 
 impl fn multiplied(f: Facts, a: ℕ, b: ℕ): Valued {
+    let x: Linear ≔ formOf(f, a)
+    let y: Linear ≔ formOf(f, b)
+    let v: Valued ≔ crossed(f, a, b)
+    // 和の積は、項どうしの積の和とも等しい。
+    if (isOneValue(x) ∧ isOneValue(y)) ∨ isMany(x) ∨ isMany(y) then v
+    else
+        let w: Valued ≔ expanded(v.facts, x, y)
+        Valued { value ≔ v.value, facts ≔ unite(w.facts, v.value, w.value) }
+}
+
+// 展開しても変わらない式か。定数か、係数も定数も付かない一つの値
+fn isOneValue(x: Linear): Bool
+≔ 0 ∉ indices(x.parts) ∨ (1 ∉ indices(x.parts) ∧ x.parts[0].times = 1.0 ∧ x.plus = 0.0)
+
+// 展開すると項が増えすぎる式か
+fn isMany(x: Linear): Bool
+≔ 3 ∈ indices(x.parts)
+
+// 展開の途中の、和と、そこまでに分かっていること
+record Expansion {
+    form: Linear
+    facts: Facts
+}
+
+// (Σ m × p + s) × (Σ n × q + t) を、項どうしの積で表す。
+fn expanded(f: Facts, x: Linear, y: Linear): Valued
+{
+    let ends: Linear ≔ combined(x with { plus ≔ 0.0 }, y.plus, y with { plus ≔ 0.0 }, x.plus)
+    let whole: Expansion ≔ seqs.reduce(x.parts, Expansion { form ≔ ends with { plus ≔ x.plus × y.plus }, facts ≔ f }, (out, p) ↦ seqs.reduce(y.parts, out, (out, q) ↦
+        let v: Valued ≔ crossed(out.facts, p.value, q.value)
+        Expansion { form ≔ combined(out.form, 1.0, formOf(v.facts, v.value), p.times × q.times), facts ≔ v.facts }
+    ))
+    ofForm(whole.facts, whole.form)
+}
+
+// 二つの値の積を、一つの値として扱う。
+fn crossed(f: Facts, a: ℕ, b: ℕ): Valued
+{
     let x: Linear ≔ formOf(f, a)
     let y: Linear ≔ formOf(f, b)
     if 0 ∉ indices(x.parts) then ofForm(f, scaled(y, x.plus))

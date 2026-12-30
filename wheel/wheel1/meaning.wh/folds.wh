@@ -276,7 +276,7 @@ fn recounted(c: Context, f: Folding, r: Rounds, from: typed.Expr, y: ℕ, row: �
         let q: Path ≔ knowing(p, facts.unite(v.facts, v.value, y))
         if zeroLength(q.known, row) then
             match wholeOf(f, f.firsts, q) {
-                One(z, s) ↦ quiet(p, knowing(s, facts.unite(s.known, z.value, y)))
+                One(z, s) ↦ quiet(p, sameResult(z, y, s))
                 _ ↦ q
             }
         else if depth ≥ 4 ∨ isTired(c, q, 5) ∨ (∃i ∈ used. i ∈ {own[k] | k ∈ indices(own)}) then q
@@ -287,11 +287,18 @@ fn recounted(c: Context, f: Folding, r: Rounds, from: typed.Expr, y: ℕ, row: �
                     let g: facts.Valued ≔ facts.build(q.known, how, args ++ [xs[0]])
                     let s: Path ≔ recounted(c, f, r, from, g.value, xs[0], depth + 1, knowing(q, g.facts))
                     match advancedBy(c, f, r, plainGot(f.whole, g.value, code.Truth(false)), row, xs[0], last[0], s) {
-                        One(z, t) ↦ quiet(p, knowing(t, facts.unite(t.known, z.value, y)))
+                        One(z, t) ↦ quiet(p, sameResult(z, y, t))
                         _ ↦ q
                     }
             else q
         else q
+}
+
+// 反復の結果 y は、計算した値 z と同じ。真偽値なら、値が真であることを、その条件と結び付ける。
+fn sameResult(z: Got, y: ℕ, p: Path): Path
+{
+    let same: facts.Facts ≔ facts.unite(p.known, z.value, y)
+    knowing(p, if z.ty = names.Word("Bool") ∧ ¬isValue(z) then facts.assume(same, facts.iff(facts.Is(y, true), z.formula)) else same)
 }
 
 // 前の部分の結果 before から、一段進めた値

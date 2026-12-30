@@ -785,6 +785,7 @@ fn proveMade(c: Context, x: ℕ, s: ℕ, p: Path): Step
     // u の部分集合の一つであることは、u に含まれること。
     else if let xs: Seq[ℕ] ≔ facts.partsOf(p.known, s, facts.SubsetsOf) then
         Proven(isCovered(atDepth(c, c.depth + 1), p, x, xs[0], 0), p)
+    else if let t: names.Term ≔ facts.everythingIn(p.known, s) then proveMember(c, x, t, p)
     else Proven(false, p)
 }
 

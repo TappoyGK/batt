@@ -41,7 +41,7 @@ fn keepPremises(c: Context, contract: Contract, xs: Seq[Got], done: Set[ℕ], at
             if shows(q, y.formula) ∨ showsPressed(q, y.formula) then go(i + 1, withSteps(q, p.steps))
             else if p.reached ∧ facts.proves(q.known, facts.negation(y.formula)) then wrong(c, names.Contract, "pre", at)
             else if asksEnding([k.condition]) then unsupported(c, "a proof that the call in this pre ends", at)
-            else if enumerates(q.steps, p.steps) then located(asking, k.condition, p, wrong(c, names.Unproven, "a precondition over subsets", at))
+            else if enumerates(q.steps, p.steps) then located(asking, k.condition, p, wrong(c, names.Unproven, "a precondition over subsets or every value of a type", at))
             else if asksState([k.condition]) then unsupported(c, "a proof about the state of an effect", at)
             else if c.plain then located(asking, k.condition, p, unsupported(c, "deciding whether a call keeps the pre of the function", at))
             else
@@ -413,6 +413,15 @@ fn isComparable(c: Context, x: typed.Kind): Bool
 fn isCompared(c: Context, xs: Seq[typed.Expr]): Bool
 ≔ seqs.all(xs, x ↦ isComparable(c, x.kind) ∧ isCompared(c, x.parts))
 
+// 停止を約束する全称の前提を、使うときに値を選べるように保つ。within は、その条件の中の束縛
+fn takePledge(within: Context, k: typed.Expr, p: Path): Step
+{
+    // 約束した条件そのものも、任意の値について計算できなければならない。
+    let Pledged(_, x, d, q) ≔ allOpened(within, k, [], enter(p, facts.Always(true)))?
+    let One(_, r) ≔ eval(if d.static then inMode(d, Assuming) else d, x, q)?
+    Next(withWanted(p, r.wanted) with { pledges ≔ p.pledges ++ [Pledge { of ≔ k, within ≔ within }] })
+}
+
 // この関数の pre は成り立っている。
 fn assumePremises(c: Context, p: Path): Step
 {
@@ -424,13 +433,9 @@ fn assumePremises(c: Context, p: Path): Step
         else if monotone(c, contract.clauses[i].condition) then
             let Next(q) ≔ takeMonotone(c, contract.clauses[i].condition, p)?
             go(i + 1, q)
-        else if isPledged(contract.clauses[i].condition) then
-            let k: typed.Expr ≔ contract.clauses[i].condition
-            let within: Context ≔ inside(c, contract.file, c.routine.inputs, [notYet() with { states ≔ contract.states }])
-            // 約束した条件そのものも、任意の値について計算できなければならない。
-            let Pledged(_, x, d, q) ≔ allOpened(within, k, [], enter(p, facts.Always(true)))?
-            let One(_, r) ≔ eval(d, x, q)?
-            go(i + 1, withWanted(p, r.wanted) with { pledges ≔ p.pledges ++ [Pledge { of ≔ k, within ≔ within }] })
+        else if isPledged(contract.clauses[i].condition) ∧ asksEnding([contract.clauses[i].condition]) then
+            let Next(q) ≔ takePledge(inside(c, contract.file, c.routine.inputs, [notYet() with { states ≔ contract.states }]), contract.clauses[i].condition, p)?
+            go(i + 1, q)
         else
             let One(y, q) ≔ eval(inside(c, contract.file, c.routine.inputs, [notYet() with { states ≔ contract.states }]), contract.clauses[i].condition, p)?
             let Next(r) ≔ granted(c, y.formula, withSteps(q, p.steps))?
@@ -494,7 +499,7 @@ fn keepClause(c: Context, k: typed.Clause, e: Exit, p: Path): Step
         else Next(apart(p, r))
     else if r.reached ∧ (same = facts.Different ∨ (¬isDerived(f, claim.x) ∧ ¬isDerived(f, claim.y) ∧ f.free) ∨ keepsReached(f, facts.negation(claim.formula))) then
         wrong(c, names.Contract, k.kind, k.at)
-    else if enumerates(r.steps, p.steps) then located(c, k.condition, renewed(c, p), wrong(c, names.Unproven, "a contract over subsets", k.at))
+    else if enumerates(r.steps, p.steps) then located(c, k.condition, renewed(c, p), wrong(c, names.Unproven, "a contract over subsets or every value of a type", k.at))
     else if asksState([k.condition]) then
         // 操作に渡したキーどうしが同じ場合と違う場合を、分けて調べる。
         if holdsByCases(c, k, 0, r) then granted(c, claim.formula, withSteps(r, p.steps))

@@ -167,12 +167,32 @@ TURN = "fn(j: port.Io; k: ℤ): ℤ !{j!get}"
 PICKED = "impl fn one(io: port.Io; n: ℤ): ℤ !{io!get} ≔ io!get(n)\nimpl fn two(io: port.Io; n: ℤ): ℤ !{io!get} ≔ io!get(n + 1)\n"
 
 
+def proof(text, want="accept"):
+    """公開しない関数と証明だけのモジュール。"""
+    return {"m.spec.wh": "", "m.wh": text + "{ auto }\n"}, (), want
+
+
+def induction(text, step, want="accept"):
+    return {"m.spec.wh": "", "m.wh": text + "{\n" + step + "}\n"}, (), want
+
+
+def rows(state, step, start, claim, want="accept", item="ℕ"):
+    """列 xs を順にたどる反復 g についての証明。"""
+    return proof(f"fn g(xs: Seq[{item}]): {state}\n    {FAILS}\n{{\n    fn go(i: ℕ, out: {state}): {state}\n    {{\n        if i ∉ indices(xs) then out else go(i + 1, {step})\n    }}\n    go(0, {start})\n}}\n"
+                 f"proof p(xs: Seq[{item}], x: {item})\n    post {claim}\n", want)
+
+
 def performing(given, body, value, limit=" !{io!get}", want="accept", types=""):
     """作用のある関数を given で受け、body の式で呼ぶ関数 g。入口が value を渡して呼ぶ。"""
     head = f"fn g(io: port.Io; {given}, n: ℤ): ℤ{limit}"
     return files(want, **OUTSIDE, main_entry="on sys\nuse m\n\nimpl fn main(io: port.Io; n: ℤ): ℤ !{io!get, io!put} {\n    m.g!(io; " + value + ", n)\n}\n",
                  m_spec=f"on sys\n\n{types}fn one(io: port.Io; n: ℤ): ℤ !{{io!get}}\nfn two(io: port.Io; n: ℤ): ℤ !{{io!get}}\n{head}\n", m=f"on sys\n\n{PICKED}impl {head} ≔ {body}\n")
 
+
+SUM = f"fn sum(n: ℕ): ℕ\n    {FAILS}\n≔ if n = 0 then 0 else n + sum(n − 1)\n"
+FLIPS = f"type T ≔ L | N(T, ℕ, T)\nfn flip(t: T): T\n    {FAILS}\n≔ match t {{\n    L ↦ L\n    N(a, x, b) ↦ N(flip(b), x, flip(a))\n}}\n"
+BOTH = "    match t {\n        L ↦ assert flip(L) = L\n        N(a, _, _) ↦ p(a)\n    }\n    match t {\n        L ↦ assert flip(L) = L\n        N(_, _, b) ↦ p(b)\n    }\n"
+SEQS = "proof p(xs: Seq[ℕ], ys: Seq[ℕ], zs: Seq[ℕ], x: ℕ, n: ℕ)\n"
 
 FEATURES = [
     # 01 ソースと字句
@@ -764,7 +784,38 @@ FEATURES = [
         f("n: ℤ", "ℤ", "{\n    let m: (C ⇀ ℤ) ≔ if n > 0 then { Red ↦ n, Blue ↦ 1 } else ∅\n    g(m)\n}", types="type C ≔ Red | Blue\n", more="fn g(m: (C → ℤ)): ℤ\n    failed ⇔ false\n≔ m[Blue]\n", want="reject")]),
     ("08§3", "帰納法による証明", [
         f("n: ℕ", "ℕ", "if n = 0 then 0 else f(n − 1) + 2", public="proof p(n: ℕ)\n    post f(n) = n × 2\n",
-          more="impl proof p(n: ℕ) {\n    if n = 0 then assert f(n) = 0 else p(n − 1)\n}\n")]),
+          more="impl proof p(n: ℕ) {\n    if n = 0 then assert f(n) = 0 else p(n − 1)\n}\n"),
+        induction(SUM + "proof p(n: ℕ)\n    post sum(n) × 2 = n × (n + 1)\n", "    if n > 0 then p(n − 1) else assert sum(0) = 0\n"),
+        induction(SUM + "proof p(n: ℕ)\n    post sum(n) × 2 = n × (n + 2)\n", "    if n > 0 then p(n − 1) else assert sum(0) = 0\n", "reject"),
+        induction(FLIPS + "proof p(t: T)\n    post flip(flip(t)) = t\n", BOTH),
+        induction(FLIPS + "proof p(t: T)\n    post flip(t) = t\n", BOTH, "reject")]),
+    ("08§5", "型のすべての値についての全称と、存在の証人", [
+        proof("proof p(n: ℕ)\n    pre ∀k ∈ ℕ. k ≤ n ⇒ k × 2 < 9\n    post ∀k ∈ ℕ. k + 1 ≤ n ⇒ k × 2 < 9\n"),
+        proof("proof p(n: ℕ)\n    pre ∀k ∈ ℕ. k ≤ n ⇒ k × 2 < 9\n    post ∀k ∈ ℕ. k ≤ n + 1 ⇒ k × 2 < 9\n", "reject"),
+        proof("proof p(n: ℕ)\n    post ∃k ∈ ℕ. k = n + 1\n"),
+        proof("proof p(n: ℕ)\n    post ∃k ∈ ℕ. k + 1 = n\n", "reject"),
+        proof("proof p(n: ℕ)\n    pre ∃k ∈ ℕ. n = k + k\n    post ∃k ∈ ℕ. n + 2 = k + k\n"),
+        proof("proof p(n: ℕ)\n    pre ∃k ∈ ℕ. n = k + k\n    post ∃k ∈ ℕ. n + 1 = k + k\n", "reject"),
+        proof("proof p(xs: Seq[ℕ], n: ℕ)\n    pre ∃k ∈ indices(xs). xs[k] = n\n    post ∃k ∈ indices(xs ++ [0]). (xs ++ [0])[k] = n\n"),
+        proof("proof p(h: fn(x: ℕ): ℕ failed ⇔ false, n: ℕ)\n    pre ∀x ∈ ℕ. h(x)↓\n    post h(n)↓\n"),
+        proof("proof p(h: fn(x: ℕ): ℕ failed ⇔ false, n: ℕ)\n    pre ∀x ∈ ℕ. h(x)↓\n    post h(n) ≥ 0\n", "reject")]),
+    ("08§5", "つないだ列の等しさ", [
+        proof(SEQS + "    post ([1] ++ [x]) ++ [n] = [1, x, n]\n"),
+        proof(SEQS + "    post (xs ++ ys) ++ zs = xs ++ (ys ++ zs)\n"),
+        proof(SEQS + "    pre xs ++ [x] = ys ++ [n]\n    post xs = ys\n    post x = n\n"),
+        proof(SEQS + "    pre xs ++ ys = ys ++ xs\n    post xs = ys\n", "reject"),
+        proof(SEQS + "    pre indices(xs) = indices(ys)\n    pre ∀i ∈ indices(xs). xs[i] = ys[i]\n    post xs = ys\n"),
+        proof(SEQS + "    pre ∀i ∈ indices(xs). i ∈ indices(ys) ∧ xs[i] = ys[i]\n    post xs = ys\n", "reject"),
+        proof(SEQS + "    post [1] ++ [x] = [x, 1]\n", "reject")]),
+    ("08§5", "末尾に一つ加えた列の反復", [
+        rows("Seq[ℕ]", "[xs[i]] ++ out", "[]", "g(xs ++ [x]) = [x] ++ g(xs)"),
+        rows("Seq[ℕ]", "[xs[i]] ++ out", "[]", "g([1, x]) = [x, 1]"),
+        rows("Seq[ℕ]", "[xs[i]] ++ out", "[]", "g([1, x]) = [1, x]", "reject"),
+        rows("Seq[ℕ]", "out ++ xs[i]", "[]", "g(xs ++ [x]) = g(xs) ++ x", item="Seq[ℕ]"),
+        rows("ℕ", "out + xs[i]", "0", "g(xs ++ [x]) = g(xs) + x"),
+        rows("ℕ", "out + xs[i]", "0", "g(xs ++ [x]) = g(xs) + x + 1", "reject"),
+        rows("Bool", "out ∧ xs[i] > 0", "true", "g(xs ++ [x]) ⇔ g(xs) ∧ x > 0"),
+        rows("Bool", "out ∧ xs[i] > 0", "true", "g(xs ++ [x]) ⇔ g(xs) ∧ x > 1", "reject")]),
     ("08§4", "ほかのモジュールの証明を使う", [
         ({"m.spec.wh": "use k\n\nproof p(n: ℤ)\n    pre n > 1\n    post k.g(n) > 2\n", "m.wh": "use k\n\nimpl proof p(n: ℤ) {\n    k.q(n)\n}\n", "k.spec.wh": f"fn g(n: ℤ): ℤ\n    {FAILS}\n\nproof q(n: ℤ)\n    post g(n)↓\n    post g(n) = n + 1\n",
           "k.wh": "impl fn g(n: ℤ): ℤ ≔ n + 1\n\nimpl proof q(n: ℤ) {\n    assert n = n\n}\n"}, (), "accept")]),

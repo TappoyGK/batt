@@ -510,7 +510,7 @@ fn acceptedAll(c: Context, x: Step): Step
         else
             let One(first, p) ≔ x?
             let One(y, q) ≔ eval(inside(c, contract.file, c.routine.inputs, [notYet()]), contract.clauses[i].condition, withSteps(p, []))?
-            if enumerates(q.steps, []) ∧ ¬shows(q, y.formula) then wrong(c, names.Unproven, "a precondition over subsets", contract.clauses[i].at)
+            if enumerates(q.steps, []) ∧ ¬shows(q, y.formula) then wrong(c, names.Unproven, "a precondition over subsets or every value of a type", contract.clauses[i].at)
             else if asksEnding([contract.clauses[i].condition]) ∨ enumerates(q.steps, []) then
                 if shows(q, y.formula) then go(i + 1, One(first, withSteps(q, p.steps)))
                 else unsupported(c, "a proof that the call in this pre ends", contract.clauses[i].at)

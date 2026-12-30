@@ -13,7 +13,7 @@ python3 -B wheel/wheel1/check_features.py tmp/wheel/wheel --write    # 表を書
 - 表の後には、処理系が未対応と答える理由のうち、例が触れていないものを並べる。推論で示せないだけのものと、通常は出ないものを含む。
 
 <!-- ここから check_features.py が書く -->
-規則 141 件のうち、通らない例がある未完成の規則は 0 件。残る 141 件は置いた例が通るだけで、完成とは限らない。例は 507 個のうち 507 個が通る。
+規則 144 件のうち、通らない例がある未完成の規則は 0 件。残る 144 件は置いた例が通るだけで、完成とは限らない。例は 535 個のうち 535 個が通る。
 
 | 仕様 | 規則 | 状態 | 通る例 | 足りないもの |
 | --- | --- | --- | --- | --- |
@@ -128,7 +128,10 @@ python3 -B wheel/wheel1/check_features.py tmp/wheel/wheel --write    # 表を書
 | [08§3](../design/spec/08-contracts.md) | 呼び出し以外の式の停止 (n + 1)↓ | 例は通る | 3/3 |  |
 | [08§3](../design/spec/08-contracts.md) | 減る自然数と進む添字による停止 | 例は通る | 4/4 |  |
 | [05§3](../design/spec/05-types.md) | 型全体を定義域に取る写像 | 例は通る | 5/5 |  |
-| [08§3](../design/spec/08-contracts.md) | 帰納法による証明 | 例は通る | 1/1 |  |
+| [08§3](../design/spec/08-contracts.md) | 帰納法による証明 | 例は通る | 5/5 |  |
+| [08§5](../design/spec/08-contracts.md) | 型のすべての値についての全称と、存在の証人 | 例は通る | 9/9 |  |
+| [08§5](../design/spec/08-contracts.md) | つないだ列の等しさ | 例は通る | 7/7 |  |
+| [08§5](../design/spec/08-contracts.md) | 末尾に一つ加えた列の反復 | 例は通る | 8/8 |  |
 | [08§4](../design/spec/08-contracts.md) | ほかのモジュールの証明を使う | 例は通る | 1/1 |  |
 | [08§4](../design/spec/08-contracts.md) | by で証明を渡す | 例は通る | 2/2 |  |
 | [08§5](../design/spec/08-contracts.md) | 関数の trace | 例は通る | 1/1 |  |

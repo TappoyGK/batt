@@ -60,6 +60,7 @@ fn value(c: Context, x: code.Value): Text
         code.Replaced(ty, a, b) ↦ applied(c, "wh_over_", ty, a, b)
         code.KeysOf(ty, a) ↦ "wh_keys_" ++ keyOf(c, ty) ++ "(" ++ value(c, a) ++ ")"
         code.SubsetsOf(_, _) ↦ "missing"
+        code.Everything(_) ↦ "missing"
         code.IndicesOf(_, a) ↦ "wh_indices_" ++ keyOf(c, layout.setOf(names.Word("ℤ"))) ++ "(" ++ value(c, a) ++ ".len)"
         code.PayloadAt(ty, a, label, i) ↦
             "((const wh_t" ++ keyOf(c, ty) ++ "_" ++ whichOf(c, ty, label) ++ " *)" ++ value(c, a) ++ ".parts)->p" ++ spelling.decimal(i)

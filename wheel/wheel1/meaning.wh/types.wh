@@ -456,9 +456,40 @@ fn itemsMembership(c: Context, x: Got, t: names.Term, item: names.Term, p: Path)
 {
     if let xs: Seq[ℕ] ≔ facts.partsOf(p.known, x.value, facts.ListOf) then
         allMembers(c, xs, shapeOf(c, item), item, facts.Always(true), p)
-    else if let xs: Seq[ℕ] ≔ facts.partsOf(p.known, x.value, facts.JoinOf) then
-        allMembers(c, xs, x.ty, t, facts.Always(true), p)
-    else if let xs: Seq[ℕ] ≔ (if isTooDeep(c) then none else branchesOf(p, x.value)) then
+    else
+        let pieces: Seq[ℕ] ≔ piecesOf(p.known, x.value, t, [])
+        if pieces = [x.value] then itemsAlone(c, x, t, item, p) else piecesMembers(c, pieces, x.ty, t, item, p)
+}
+
+// つないだ列を、型 t に属すると分かっている列か、もう分けられない列まで分けたもの。
+// 空の列とつないだ列は元の列と等しいので、たどると元に戻ることがある。戻ったところは分けない。
+fn piecesOf(f: facts.Facts, v: ℕ, t: names.Term, above: Seq[ℕ]): Seq[ℕ]
+{
+    if facts.isMember(f, v, t) ∨ seqs.any(above, y ↦ facts.compare(f, y, v) = facts.Equal) then [v]
+    else if let xs: Seq[ℕ] ≔ facts.partsOf(f, v, facts.JoinOf) then
+        seqs.reduce(xs, [], (out, x) ↦ out ++ piecesOf(f, x, t, above ++ [v]))
+    else [v]
+}
+
+fn piecesMembers(c: Context, xs: Seq[ℕ], ty: names.Term, t: names.Term, item: names.Term, p: Path): Step
+{
+    fn go(i: ℕ, out: facts.Formula, p: Path): Step
+    {
+        if i ∉ indices(xs) then Holds(out, p)
+        else
+            let x: Got ≔ plainGot(ty, xs[i], code.Truth(false))
+            let Holds(y, q) ≔ (if facts.isMember(p.known, xs[i], t) then Holds(facts.Always(true), p)
+                else if let _: Seq[ℕ] ≔ facts.partsOf(p.known, xs[i], facts.ListOf) then membership(c, x, t, p)
+                else itemsAlone(c, x, t, item, p))?
+            go(i + 1, facts.both(out, y), q)
+    }
+    go(0, facts.Always(true), p)
+}
+
+// 分けられない列の要素がどれも item に属すること
+fn itemsAlone(c: Context, x: Got, t: names.Term, item: names.Term, p: Path): Step
+{
+    if let xs: Seq[ℕ] ≔ (if isTooDeep(c) then none else branchesOf(p, x.value)) then
         allMembers(atDepth(c, c.depth + 1), xs, x.ty, t, facts.Always(true), p)
     else
         let zero: facts.Valued ≔ number(p, 0)
@@ -522,7 +553,9 @@ fn functionsTaken(c: Context, v: ℕ, t: names.Term, at: source.Pos, p: Path): S
     else if let u: names.Term ≔ baseOf(c, t) then functionsTaken(c, v, u, at, p)
     else if let item: names.Term ≔ itemOf(t) then
         if let xs: Seq[ℕ] ≔ facts.partsOf(p.known, v, facts.ListOf) then eachTaken(c, xs, seqs.map(xs, x ↦ item), at, p)
-        else if let xs: Seq[ℕ] ≔ facts.partsOf(p.known, v, facts.JoinOf) then eachTaken(c, xs, seqs.map(xs, x ↦ t), at, p)
+        else if let _: Seq[ℕ] ≔ facts.partsOf(p.known, v, facts.JoinOf) then
+            let xs: Seq[ℕ] ≔ seqs.keep(piecesOf(p.known, v, t, []), x ↦ if let _: Seq[ℕ] ≔ facts.partsOf(p.known, x, facts.JoinOf) then false else true)
+            eachTaken(c, xs, seqs.map(xs, x ↦ t), at, p)
         else Next(p)
     else if isNode(t, "tuple") then
         if let xs: Seq[ℕ] ≔ facts.partsOf(p.known, v, facts.RecordOf("", "tuple")) then eachTaken(c, xs, shape.partsOf(t), at, p) else Next(p)
@@ -574,8 +607,8 @@ fn receiveData(c: Context, x: Got, t: names.Term, kind: Text, at: source.Pos, ex
     let Holds(y, q) ≔ membershipHere(c, x, t, p)?
     // 届かない場所には、破る値も検査もない。
     if y = facts.Always(true) ∨ q.known.impossible then
-        // 中に関数があれば、どの契約で受け取ったかを覚えておく。
-        Next(if hasArrow(x.ty) then knowing(q, facts.asMember(q.known, x.value, t)) else q)
+        // 中に関数があれば、どの契約で受け取ったかを覚えておく。列なら、どの位置の要素にも使えるように覚えておく。
+        Next(if hasArrow(x.ty) ∨ (isRow(x.ty) ∧ ¬isBare(c, t)) then knowing(q, facts.asMember(q.known, x.value, t)) else q)
     else
         let k: facts.Class ≔ facts.classOf(q.known, x.value)
         let free: Bool ≔ if let _: shape.Grid ≔ gridOf(c, t) then facts.isLoose(q.known, x.value) else t = names.Word("ℕ") ∧ ¬k.derived ∧ ¬k.negative ∧ q.known.free

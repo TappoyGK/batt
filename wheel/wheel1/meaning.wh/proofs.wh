@@ -326,6 +326,9 @@ fn premises(c: Context, p: Path): Step
                 let Pledged(_, x, d, q) ≔ allOpened(within, k, [], enter(p, facts.Always(true)))?
                 let Next(r) ≔ (if x.kind = typed.Returns ∧ 0 ∈ indices(part(x, 0).parts) then assumeEnds(d, part(x, 0), q) else unsupported(c, "this body in a proof", k.at))?
                 go(i + 1, apart(p, r) with { pledges ≔ p.pledges ++ [Pledge { of ≔ k, within ≔ within }] })
+            else if isPledged(k) ∧ asksEnding([k]) then
+                let Next(q) ≔ takePledge(inside(c, contract.file, c.routine.inputs, [notYet()]), k, p)?
+                go(i + 1, q)
             else if localEquality(k) then
                 let Many(xs, q) ≔ appliedTo(within, part(k, 0), p)?
                 let One(y, r) ≔ eval(inMode(within, Assuming), k, ending(q, walk.applied(), valuesOf(xs)))?

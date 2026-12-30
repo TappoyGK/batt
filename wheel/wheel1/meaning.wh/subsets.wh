@@ -439,6 +439,7 @@ fn enumerates(xs: Seq[code.Step], prefix: Seq[code.Step]): Bool
 ≔ ∃i ∈ indices(xs). i ∉ indices(prefix) ∧ (match xs[i] {
     code.Loop(_, _, _, range, _, body, _) ↦ (match range {
         code.SubsetsOf(_, _) ↦ true
+        code.Everything(_) ↦ true
         _ ↦ enumerates(body, [])
     })
     code.Pick(_, _, a, b) ↦ enumerates(a.steps, []) ∨ enumerates(b.steps, [])

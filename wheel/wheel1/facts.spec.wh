@@ -63,6 +63,7 @@ type How ≔
     | SetOf | PairsOf              // 書いた要素。PairsOf はキーと値が交互に並ぶ
     | SetJoin(Text)                // 二つの集合の演算か、キーの重ならない二つの写像の ∪
     | SubsetsOf                    // すべての部分集合の集合
+    | Everything(names.Term)       // この型のすべての値の集合。値を挙げることはできない
     | Replaced                     // 写像と、置き換える対応の写像
     | TotalOf                      // 写像の値の合計
     | FoldedAt(names.Place, Seq[names.Term])    // この場所の反復の結果。使う束縛、初期値、列
@@ -174,6 +175,11 @@ record Valued {
     facts: Facts
 }
 
+record Several {
+    values: Seq[ℕ]
+    facts: Facts
+}
+
 type Relation ≔ Equal | Different | Open
 
 fn nothing(): Facts
@@ -242,6 +248,13 @@ fn formIn(f: Facts, v: ℕ): Linear or none
 // f の値 y の一次式が g の値 x と等しいとして、y の部分 part を求めた値を g に作る。
 // y のほかの部分が g にないときと、整数の part が整数にならないときは、値がない。
 fn solved(f: Facts, y: ℕ, part: ℕ, g: Facts, x: ℕ): Valued or none
+
+// 集合 s が、ある型のすべての値の集合なら、その型
+fn everythingIn(f: Facts, s: ℕ): names.Term or none
+
+// 条件 y の中の一次式の等しさか大小の境目で、部分 part が取る値。y は f の条件で、値は g に作る。y を満たすとは限らない。
+// near は part に近いかもしれない g の値。そこでの一次式の値が定数と分かれば、その分だけずらした値も含める。
+fn roots(f: Facts, y: Formula, part: ℕ, g: Facts, near: Seq[ℕ]): Several
 
 // この値そのものの作り方。同じと分かったほかの値のものは含めない。
 fn ownPartsOf(f: Facts, v: ℕ, how: How): Seq[ℕ] or none

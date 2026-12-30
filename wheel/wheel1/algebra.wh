@@ -835,6 +835,7 @@ fn shownMade(x: code.Value, xs: Seq[Term]): Text
         code.KeysOf(_, _) ↦ "dom(" ++ a ++ ")"
         code.IndicesOf(_, _) ↦ "indices(" ++ a ++ ")"
         code.SubsetsOf(_, _) ↦ "subsets(" ++ a ++ ")"
+        code.Everything(ty) ↦ report.shown(ty)
         code.IsMember(ty, _) ↦ "(" ++ a ++ " ∈ " ++ report.shown(ty) ++ ")"
         code.HasItem(_, _, _) ↦ "(" ++ b ++ " ∈ " ++ a ++ ")"
         code.Replaced(_, _, _) ↦ "(" ++ a ++ " with " ++ b ++ ")"

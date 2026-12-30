@@ -233,7 +233,23 @@ fn partsShared(f: Facts, a: ℕ, b: ℕ): Seq[(ℕ, ℕ)]
     if i ∉ indices(f.made) then []
     else if let j: ℕ ≔ madeOf(f, find(f, b), y ↦ y.how = f.made[i].how) then (if j ∈ indices(f.made) ∧ indices(f.made[i].args) = indices(f.made[j].args) then seqs.pairs(f.made[i].args, f.made[j].args) else [])
     else []
+else if let i: ℕ ≔ madeOf(f, find(f, a), x ↦ x.how = JoinOf) then
+    // 前か後ろのどちらかの長さが同じなら、つないだ列の両方の部分が等しい。
+    if i ∉ indices(f.made) then []
+    else if let j: ℕ ≔ madeOf(f, find(f, b), y ↦ y.how = JoinOf ∧ seqs.any(seqs.pairs(f.made[i].args, y.args), z ↦
+        let (x: ℕ, y: ℕ) ≔ z
+        areAsLong(f, x, y))) then (if j ∈ indices(f.made) then seqs.pairs(f.made[i].args, f.made[j].args) else [])
+    else []
 else []
+
+// 二つの列の長さが同じだと、計算せずに分かるか
+fn areAsLong(f: Facts, x: ℕ, y: ℕ): Bool
+{
+    let same: Bool ≔ if let m: ℕ ≔ knownAs(f, LengthOf, [x]) then (if let n: ℕ ≔ knownAs(f, LengthOf, [y]) then find(f, m) = find(f, n) else false) else false
+    if same then true
+    else if let xs: Seq[ℕ] ≔ partsOf(f, x, ListOf) then (if let ys: Seq[ℕ] ≔ partsOf(f, y, ListOf) then indices(xs) = indices(ys) else false)
+    else false
+}
 
 // 同じ部分から同じ作り方をした値も等しい。a の組が広がった後に、新しく分かる等しさを加える。
 fn closed(f: Facts, a: ℕ): Facts
@@ -406,6 +422,16 @@ impl fn makingsOf(f: Facts, v: ℕ): Seq[Made] {
 
 impl fn formIn(f: Facts, v: ℕ): Linear or none {
     if hasForm(f, v) then formOf(f, v) else none
+}
+
+impl fn everythingIn(f: Facts, s: ℕ): names.Term or none {
+    seqs.firstOf(linksOf(f, find(f, s)).made, i ↦
+        if i ∉ indices(f.made) then none
+        else match f.made[i].how {
+            Everything(t) ↦ t
+            _ ↦ none
+        }
+    )
 }
 
 impl fn ownPartsOf(f: Facts, v: ℕ, how: How): Seq[ℕ] or none {
