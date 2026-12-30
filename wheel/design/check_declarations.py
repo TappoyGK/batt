@@ -204,18 +204,14 @@ class FileReader(Reader):
             self.error("proof conclusion")
         body = ()
         if not header:
-            if clauses:
-                self.take("\n")
-            else:
-                self.eat("\n")
             if proof:
+                if clauses:
+                    self.take("\n")
+                else:
+                    self.eat("\n")
                 body = self.steps()
-            elif self.eat("≔"):
-                body = self.body()
             else:
-                self.take("{")
-                body = self.body()
-                self.take("}")
+                body = self.function_body(clauses)
         return Declaration(line, kind, name, (generic, params, returns), clauses, body)
 
     def steps(self):
@@ -419,6 +415,25 @@ def check_boundaries():
     print(f"boundaries: {sum(map(len, invalid.values()))} invalid files rejected")
 
 
+def check_local_functions():
+    from check_notation import BLOCK
+
+    spec = (ROOT / "spec/03-declarations.md").read_text(encoding="utf-8")
+    source, = (code for code in BLOCK.findall(spec) if code.startswith("fn positionAfter("))
+    outer, = example(".wh", source).declarations
+    _, (tag, (name, _, _, clauses, _)), exit = outer.body
+    assert (tag, name, clauses[0][0], exit) == ("functions", "walk", "post", ("tail", ("call", "walk", "0")))
+    branch = "if true then\nfn here(): Bool ≔ true\nhere() else false"
+    example(".wh", "fn f(): Bool ≔ " + branch)
+    reject(".wh", "fn f(): Bool\npost " + branch + "\n{ true }")
+    reject(".wh", "impl proof p() { assert " + branch + " }")
+    reject(".wh", "impl proof p() { fn here(): Bool ≔ true\nassert here() }")
+    reject(".wh", source.replace("fn walk(", "fn walk[T]("))
+    reject(".wh", source.replace("    walk(0)", ""))
+    reject(".wh", source.replace("post i ≤ result", "post " + branch))
+    print("local functions: bodies, branches, own contract and excluded contexts OK")
+
+
 def check_sources():
     roles, declarations = Counter(), Counter()
     units = {}
@@ -470,6 +485,7 @@ if __name__ == "__main__":
         check_roles()
         check_contracts()
         check_boundaries()
+        check_local_functions()
         check_sources()
     else:
         try:

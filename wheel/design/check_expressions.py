@@ -59,6 +59,7 @@ class Reader:
         self.tokens = list(layout(raw))
         self.i = 0
         self.converting = False
+        self.allow_local = False
 
     @property
     def token(self):
@@ -499,7 +500,10 @@ class Reader:
                     self.error("at most one trace clause")
                 self.take("result")
                 self.take("=")
+            outer = self.allow_local
+            self.allow_local = False
             value = self.expr()
+            self.allow_local = outer
             if kind == "trace" and not trace_shape(value):
                 self.error("sequence of calls in trace")
             clauses.append((kind, value))
@@ -529,11 +533,43 @@ class Reader:
         self.converting = outer
         return body
 
+    def function_body(self, clauses):
+        if clauses:
+            self.take("\n")
+        else:
+            self.eat("\n")
+        braced = not self.eat("≔")
+        if braced:
+            self.take("{")
+        outer = self.allow_local
+        self.allow_local = True
+        body = self.local_body()
+        self.allow_local = outer
+        if braced:
+            self.take("}")
+        return body
+
+    def local_group(self):
+        functions = []
+        while self.eat("fn"):
+            name = self.name()
+            params = self.parameters()
+            returns = self.returns()
+            clauses = self.contracts()
+            functions.append((name, params, returns, clauses, self.function_body(clauses)))
+            self.take("\n")
+        return ("functions", *functions)
+
     def body(self):
         bindings = []
-        while self.eat("let"):
-            bindings.append(self.binding())
-            self.take("\n")
+        while self.at() in ("let", "fn"):
+            if self.eat("let"):
+                bindings.append(self.binding())
+                self.take("\n")
+            elif self.allow_local:
+                bindings.append(self.local_group())
+            else:
+                self.error("local function in an implementation body")
         if self.converting and self.at() in ("ret", "fail"):
             self.error("no explicit exit in a failure conversion")
         tag = self.take() if self.at() in ("ret", "fail") else "tail"
@@ -543,6 +579,7 @@ class Reader:
 
 def parse(source, *, body=False):
     reader = Reader(source.encode())
+    reader.allow_local = body
     tree = reader.body() if body else reader.expr()
     reader.eat("\n")
     if reader.at():

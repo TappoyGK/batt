@@ -1,8 +1,12 @@
 """第9章。型と束縛を確認した後の式について、包含の向きを有限表と照合する。"""
 
+import argparse
 from functools import cache
 from itertools import product
 import operator
+from pathlib import Path
+import subprocess
+from tempfile import TemporaryDirectory
 
 from check_fixed_points import subsets
 from check_review import document
@@ -59,6 +63,9 @@ def proves(expr, forward, *, refine=True):
     if op == "select":
         a, predicate, value = args
         return value == FIXED and need(a) and need(predicate)
+    if op in ("∃", "∀"):
+        domain, predicate = args
+        return need(domain, forward if op == "∃" else not forward) and need(predicate)
     if op == "⋂":
         a, body, nonempty = args
         return nonempty and need(a, not forward) and need(body)
@@ -253,6 +260,74 @@ def indexed(chapter):
     print(f"到達可能性 {graphs} 件、共通部分 {intersections} 件、入力を残す規則の反例 {violations} 写像")
 
 
+def quantified(chapter):
+    assert "∃i ∈ indices(all). all[i].to = x ∧ all[i].from ∈ s" in chapter
+    member = ("∈", FIXED, KNOWN)
+    domains = [(KNOWN, lambda s: s), (("∖", FIXED, KNOWN), lambda s: U - s)]
+    domains.extend((FIXED, lambda s, fixed=fixed: fixed) for fixed in SETS)
+    predicates = [(member, lambda s, i: i in s),
+                  (("¬", member), lambda s, i: i not in s)]
+    predicates.extend((FIXED, lambda s, i, fixed=fixed: i in fixed) for fixed in SETS)
+    count = 0
+    for (op, test), (a, domain), (p, predicate) in product(
+            (("∃", any), ("∀", all)), domains, predicates):
+        check((op, a, p), {s: test(predicate(s, i) for i in domain(s)) for s in SETS})
+        count += 1
+    assert directions(("∃", KNOWN, FIXED)) == FORWARD
+    assert directions(("∀", KNOWN, FIXED)) == REVERSE
+    assert directions(("∀", FIXED, member)) == FORWARD
+    assert directions(("∃", FIXED, ("¬", member))) == REVERSE
+
+    def rule(p):
+        condition = ("∃", FIXED, ("∧", FIXED, p))
+        return ("∪", FIXED, ("select", FIXED, condition, FIXED))
+
+    # 同じ辺を二つの向きから読む。二番目は終点ごとに存在する添字を調べる。
+    assert directions(rule(member)) == FORWARD
+    assert directions(rule(("¬", member))) == REVERSE
+    graphs = 0
+    for edges, xs in product(subsets(product(U, U)), SETS):
+        nodes = xs | {y for _, y in edges}
+        table = {s: xs | {y for y in nodes if any(b == y and a in s for a, b in edges)}
+                 for s in SETS}
+        assert all(table[s] == xs | {y for x, y in edges if x in s} for s in SETS)
+        check(rule(member), table)
+        graphs += 1
+    negative = {s: frozenset("a") | {y for x, y in [("a", "b")] if x not in s} for s in SETS}
+    assert check(rule(("¬", member)), negative) == (REVERSE, REVERSE)
+    print(f"有限量化 {count} 件、辺の列からの二つの到達規則 {graphs} 件、否定の反例 OK")
+
+
+def compare(compiler, chapter):
+    from check_notation import BLOCK
+
+    wheel1 = Path(__file__).resolve().parents[1] / "wheel1"
+    files = {name: (wheel1 / name).read_text() for name in ("sets.spec.wh", "sets.wh")}
+    files["m.spec.wh"], first, second = (code for code in BLOCK.findall(chapter)
+                                         if "fn reach(all: Seq[Call]" in code)
+    cases = [("union", first, True), ("exists", second, True),
+             ("negative", second.replace("from ∈ s", "from ∉ s"), False)]
+    failed = 0
+    with TemporaryDirectory() as folder:
+        for name, source in files.items():
+            Path(folder, name).write_text(source)
+        for name, code, accept in cases:
+            Path(folder, "m.wh").write_text(code)
+            result = subprocess.run([compiler, "check", folder], capture_output=True, text=True, timeout=10)
+            # 受理でも、単調性の確認を実行時の契約検査に残してはいけない。
+            lines = result.stdout.splitlines()
+            if accept:
+                ok = result.returncode == 0 and lines[:1] == ["accept"] and all(
+                    line.startswith("proof ") for line in lines[1:])
+            else:
+                ok = result.returncode == 1 and result.stdout.startswith(("reject unproven ", "reject contract "))
+            if not ok:
+                failed += 1
+                print(name, "expected", "accept" if accept else "reject", "got", *lines, result.stderr.strip())
+    print(f"monotonicity: {len(cases) - failed}/{len(cases)} matched, {failed} differences")
+    return bool(failed)
+
+
 def recipes(chapter):
     assert "supplies ∪ { r.output | r ∈ recipes ∧ r.needs ⊆ known }" in chapter
     enabled = ("⊆", FIXED, KNOWN)
@@ -269,7 +344,13 @@ def recipes(chapter):
 
 
 if __name__ == "__main__":
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--compiler", type=Path)
+    args = parser.parse_args()
     chapter = document("09-fixed-points")
     expressions()
     indexed(chapter)
+    quantified(chapter)
     recipes(chapter)
+    if args.compiler:
+        raise SystemExit(compare(args.compiler.resolve(), chapter))

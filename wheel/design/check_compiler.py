@@ -229,6 +229,18 @@ def check_syntax_proofs():
     # read の有効な宣言では、その宣言の本文に対して uses の証明を使う。
     read, _, _ = available["read"]
     steps = resolved(provider, provider.pairs[read])
+    # 同じ行と列の範囲を保証するのは scan の Illegal の枝。
+    # 位置 p の束縛番号は scan の引数が四つ、readValue は二つなので異なる。
+    def site(n):
+        row, src, p = ("local", 0), ("local", 1), ("local", n)
+        col = (".", p, "column")
+        return ("∧", ("∧", ("=", (".", p, "row"), row), ("≤", "1", col)),
+                ("≤", col, ("call", ("value", module, "len"), src)))
+
+    scan, = (d for d in provider.units["syntax.wh"].declarations if d.name == "scan")
+    post, = (e for k, e in provider.contracts[f"syntax.wh:{scan.line}"] if k == "post")
+    assert post[1] == "result" and branch(post, "Illegal") == ("body", ("tail", site(4)))
+    assert branch(steps[-1], "Illegal") == ("assert", site(2))
     valid = branch(branch(steps[-1], "Tokens"), "Valid")
     assert valid == ("proof", ("proof", module, "usesValue"), (".", ("local", 4), "body"))
     for name, call in (("uses", "uses(e)"), ("read", "read(row, src)")):
@@ -237,7 +249,7 @@ def check_syntax_proofs():
             assert set(claims(header.replace(old, new))) == set(available) - {name}
     assert set(claims(header.replace("pre row > 0\n    post read", "pre row > 1\n    post read"))) == {"uses"}
     assert set(claims(header.replace("pre row > 0", "pre row > 1"))) == {"uses"}
-    print("syntax: public uses/read value claims, both children, missing conclusions and stronger pre OK")
+    print("syntax: public uses/read claims, scan Illegal contract, both children and preconditions OK")
 
 
 def check_sources():

@@ -214,6 +214,27 @@ def check_scopes():
     print("scopes: fresh bindings, if let, match, aggregate and lexical shadowing OK")
 
 
+def check_local_functions():
+    def check(body):
+        return provide({"m.spec.wh": "", "m.wh": "fn f(n: ℕ): ℕ {\n" + body + "\n}"})
+
+    functions = "fn a(): ℕ ≔ b()\nfn b(): ℕ ≔ n\n"
+    pkg = check(functions + "let n: ℕ ≔ 0\na()")
+    scope = Scope(pkg, "m.wh")
+    outer, = scope.unit.declarations
+    _, env = scope.routine(outer)
+    _, (_, a, b), _, tail = scope.term(outer.body, env)
+    assert a[-1][-1] == ("tail", ("call", b[0]))
+    assert b[-1][-1] == ("tail", ("local", 0))
+    assert tail == ("tail", ("call", a[0]))
+    check("fn a(): ℕ ≔ b()\nfn b(): ℕ ≔ a()\na()")
+    reject("duplicate local function", check, functions + "fn a(k: ℕ): ℕ ≔ k\na()")
+    reject("unknown value b", check, "fn a(): ℕ ≔ b()\nlet k: ℕ ≔ 1\nfn b(): ℕ ≔ k\na()")
+    reject("local function used as value", check, functions + "a")
+    reject("unknown value a", check, "let k: ℕ ≔ a()\n" + functions + "k")
+    print("local functions: capture, group scope, mutual calls and direct use OK")
+
+
 def check_patterns():
     header = """type Door ≔ Open | Closed | Locked(ℕ)
 type Event ≔ Changed(Door) | Same
@@ -300,6 +321,7 @@ if __name__ == "__main__":
         check_signatures()
         check_platforms()
         check_scopes()
+        check_local_functions()
         check_patterns()
         check_generated_identifiers()
         check_examples()

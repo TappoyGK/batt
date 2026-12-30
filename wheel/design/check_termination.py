@@ -166,23 +166,37 @@ def compare(compiler):
     example, = (x for x in BLOCK.findall(document("13-proofs")) if x.startswith("fn down("))
     functions = example.strip().split("\n\n")
     assert len(functions) == 2
-    failed = 0
+    cases = []
     for source, args, variant in zip(functions, ("n", "xs, i"), ("down(n)", "scan(xs ++ [1], i + 1)")):
         signature, body = source.split("\n≔\n")
         name, params = re.match(r"fn (\w+)\((.*)\): ℕ", signature).groups()
         decl = f"{signature}\nproof stops({params})\n    post {name}({args})↓\n"
         for expected, expr in [(0, body), (1, body.split("else ")[0] + "else " + variant)]:
-            with tempfile.TemporaryDirectory() as folder:
-                d = Path(folder)
-                (d / "m.spec.wh").write_text(decl)
-                (d / "m.wh").write_text(f"impl fn {name}({params}): ℕ ≔ {expr.strip()}\n"
-                                         f"impl proof stops({params}) {{\n    assert true\n}}\n")
-                result = subprocess.run([compiler, "check", d], capture_output=True, text=True, timeout=10)
-                if result.returncode != expected:
-                    failed += 1
-                    print(expr.strip(), "expected", ("accept", "reject")[expected],
-                          "got", result.returncode, (result.stderr or result.stdout).strip())
-    print(f"termination: {4 - failed}/4 matched, {failed} differences")
+            cases.append((decl, f"impl fn {name}({params}): ℕ ≔ {expr.strip()}\n"
+                          f"impl proof stops({params}) {{\n    assert true\n}}\n", expected))
+    decl = """record Input { tokens: Seq[ℕ] }
+fn scan(t: Input, i: ℕ): ℕ
+proof stops(t: Input, i: ℕ)
+    post scan(t, i)↓
+"""
+    scan = "if i ∉ indices(t.tokens) then i else scan(t, i + 1)"
+    growing = scan.replace("scan(t,", "scan(t with { tokens ≔ t.tokens ++ [0] },")
+    captured = "fn walk(j: ℕ): ℕ ≔ if j ∉ indices(t.tokens) then j else walk(j + 1)\n    walk(i)"
+    for expr, expected in ((scan, 0), (growing, 1), (captured, 0)):
+        cases.append((decl, f"impl fn scan(t: Input, i: ℕ): ℕ {{\n    {expr}\n}}\n"
+                      "impl proof stops(t: Input, i: ℕ) { assert true }\n", expected))
+    failed = 0
+    for decl, code, expected in cases:
+        with tempfile.TemporaryDirectory() as folder:
+            d = Path(folder)
+            (d / "m.spec.wh").write_text(decl)
+            (d / "m.wh").write_text(code)
+            result = subprocess.run([compiler, "check", d], capture_output=True, text=True, timeout=10)
+            if result.returncode != expected or (expected and "↓" not in result.stderr):
+                failed += 1
+                print(code, "expected", ("accept", "reject ↓")[expected],
+                      "got", result.returncode, (result.stderr or result.stdout).strip())
+    print(f"termination: {len(cases) - failed}/{len(cases)} matched, {failed} differences")
     return bool(failed)
 
 

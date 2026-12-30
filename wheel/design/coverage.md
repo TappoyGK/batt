@@ -79,13 +79,13 @@ python3 -B wheel/design/check_coverage.py
 ```
 
 - C の比較では、実装ファイルのない公開宣言から作ったヘッダーを使う。ファイルの読み取り例は入口と外部操作の宣言が一致。型ごとの比較では、期待する関数ポインタ型への代入を C コンパイラで照合する。以前は 33 件中 16 件、今回は 33 件すべて一致した。関数値の 2 件は C 接続の制限として断ったことを診断で確かめる。
-- 停止の比較は `proof` の手順を `assert true` だけにして、処理系自身が結論を示せるかを調べる。自然数の減少・添字の前進は受理、同じ引数・伸びる列は根拠不足で拒否する。以前は 4 件とも `unsupported`、今回は 4 件すべて一致した。
-- 引数なしで前二つを実行すると設計側だけを照合する。C の型宣言例のコンパイルと値のモデルは、処理系による受け渡しの実行試験を代替しない。
+- 停止の比較は `proof` の手順を `assert true` だけにして、処理系自身が結論を示せるかを調べる。自然数の減少・添字の前進は受理、同じ引数・伸びる列は拒否する。通常の引数と局所関数が捕捉したレコードの格納項目、再帰中に伸びる格納項目の例も含めて 7 件すべて一致した。
+- 引数なしで前二つを実行すると設計側だけを照合する。C の型宣言例のコンパイルと値のモデルは、処理系による受け渡しの実行試験を代替しない。[単調性の比較](09-fixed-points.md#単調性を自動で示す規則の照合)と[整数式の構文解析](compiler.md#提供側で使う帰納の根拠)は個別に処理系に渡して確認する。
 - [列の更新](spec/07-evaluation.md#列の項目を添字で更新する場合) `v with { data[0] ≔ 1 }` は `v.data: Seq[ℕ]` に空列を許すと拒否、`pre 0 ∈ indices(v.data)` を付けると受理した。[停止を問える式](spec/08-contracts.md#停止を問える式)の `(n + 1)↓` も `sumStops` で受理を確認した。
 
 ## 診断から引く判定根拠
 
-照合時の [wheel/wheel1/features.md](../wheel1/features.md) は 107 行の規則に 325 例を置き、325 例が通過した。下表にはこの版の集計に現れた 80 種類の語句と以前の版にだけあった語句を含める。`check_coverage.py` は追加した語句の分類漏れと重複を検出する。語句の消滅は検査の成功を意味しない。
+[wheel/wheel1/features.md](../wheel1/features.md) の集計に現れた語句と以前の版にだけあった語句を掲載する。`check_coverage.py` は現行の集計に対する分類漏れと表の重複を検出する。語句の消滅は検査の成功を意味しない。
 
 - **既定** は既存の仕様に判断基準がある。**明文化** は従来の実装や草案の規則を仕様に移した。**追補** は今回不足していた判断基準を追加した。**範囲外** は接続を要求しない型を含む。
 - `unsupported` は処理系がその入力を判定できなかったという結果。根拠が足りずソースを拒否すべき場合、実装を追加すれば通る場合、通常の入力では通らない内部の分岐がある。特に `this type` のような語句は複数の位置で使う。語句から受理・拒否や未実装の件数を逆算しない。
@@ -109,6 +109,7 @@ python3 -B wheel/design/check_coverage.py
 | `a check of this type`<br>`a condition of this type`<br>`a condition on a type with parameters`<br>`deciding whether this value belongs to the type`<br>`this type` | 既定 | 05 第4–5節 | 集合への所属、型引数を代入した条件、複合型を成分ごとに調べる。未確認なら安全に実行できる検査だけを残す。 |
 | `a computed field of this kind as a type`<br>`a computed field that uses itself in another value`<br>`this computed field`<br>`this field` | 追補 | 05 第4節 | 計算項目の型、参照先、完成のための循環を区別する。同一の綴りだけで別の値の項目を拒否しない。 |
 | `a map defined on a whole type` | 追補 | 05 第4節 | 型全体を定義域に取る場合の有限性と網羅を検査する。部分写像と同じ検査だけでは足りない。 |
+| `a map from every value of a type whose values cannot be counted` | 既定 | 05 第4–5節・08 第5節 | 定義域の有限性と網羅を示せず、安全な全件検査もできなければ `unproven`。処理系の資源不足だけで判定を終えられない場合は検査未完了。 |
 | `deciding whether these keys are different` | 既定 | 06 写像 | 重複キーは対応する値が等しくても違反。静的に決まらなければ全キーを検査し、順序で一件を選ばない。 |
 | `an update of a sequence`<br>`this update` | 追補 | 07 第5節 | 写像には定義域、列には位置の集合で対象を確かめ、全右辺で更新前の値を読む。 |
 | `match on this type`<br>`this pattern` | 既定 | 02 第4節・04 第3節・05 第3節 | 枝の中まで対象の型を伝え、大文字のケース、小文字の変数、`_` を区別。誤ったケースや引数の数、不足する枝は拒否。 |
@@ -119,6 +120,7 @@ python3 -B wheel/design/check_coverage.py
 
 | 診断の語句 | 区分 | 仕様 | 判定 |
 | --- | --- | --- | --- |
+| `a function declared here` | 明文化 | 03 第3節・04 第3節 | 局所関数の宣言位置で束縛と捕捉を決める。処理系が検査に必要な本体や捕捉値を取り出せない場合は `unsupported`。ソースの名前や型の誤りと区別する。 |
 | `a function as a value here`<br>`a function chosen by this expression`<br>`calling a function from this expression`<br>`calling this function`<br>`this call`<br>`this function type` | 既定 | 05 第2–4節・07 第3節 | 式から得た関数値は到達する各枝で受け手の関数型に照合し、呼ぶ側はその型で引数を調べる。 |
 | `a function that keeps this value`<br>`the effects of a function from this expression`<br>`this limit of effects` | 既定 | 09 第2–3節 | 通常の値を捕捉できる。実体の捕捉は拒否。実体を引数として受ける関数型では呼び出しごとに作用上限を置換する。 |
 | `deciding whether this function fits the type that receives it`<br>`the trace of a function that is passed` | 既定 | 05 第4節・08 第5節 | 関数の代入は入力の広さ、結果・作用・契約・要求される呼び出し列を静的に照合する。試行で代用しない。 |
@@ -133,6 +135,8 @@ python3 -B wheel/design/check_coverage.py
 
 | 診断の語句 | 区分 | 仕様 | 判定 |
 | --- | --- | --- | --- |
+| `that this call in a contract does not fail` | 既定 | 08 第2–3節 | 契約で値を使う経路で異常終了を除く根拠が足りなければ `unproven`。 |
+| `that this call in a contract gives a value` | 既定 | 08 第2–3節 | その経路で不在と違反を除き、正常に値を得る根拠が足りなければ `unproven`。停止だけでは足りない。 |
 | `a call in a contract that is not known to end`<br>`a call in a contract, of a function not declared with failed ⇔ false`<br>`a call in a proof of a function whose contract is not shown`<br>`a call in a proof that does not give a value`<br>`a value that may be absent in a contract`<br>`deciding whether a call keeps the pre of the function` | 既定 | 08 第2–5節 | 契約で値が要る経路に停止、正常、値の存在、安全性の根拠を要求する。`failed ⇔ false` だけで停止は示せず、同じ保証を他の根拠から示すこともできる。 |
 | `a call in a proof of a function whose body is not given`<br>`a call in a proof that no public proof of its module gives a value`<br>`a call in a proof that no public proof of its module shows to end`<br>`a proof whose steps are not given`<br>`a proof without steps` | 既定 | 03 第6節・08 第3–4,6節 | 別モジュールでは検査済みの公開結論を使う。提供側で必要な本体や手順が欠けていれば確定できない。 |
 | `a call in a proof of a recursive function`<br>`a proof that this recursive call ends` | 追補 | 08 第5節・13 第6節 | 通常の再帰は書ける。停止が必要な箇所では自然数と残りの位置数も自動で試す。値まで要る場合は出口も調べる。 |

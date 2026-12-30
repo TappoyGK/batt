@@ -45,6 +45,10 @@ fn word(src: Text, i: ℕ, tag: Tag): Text
 
 fn scan(row: ℕ, src: Text, i: ℕ, out: Seq[Token]): Scan
     failed ⇔ false
+    post match result {
+        Illegal(p, _) ↦ p.row = row ∧ 1 ≤ p.column ∧ p.column ≤ len(src)
+        Tokens(_, _) ↦ true
+    }
 {
     let p: Site ≔ Site { row ≔ row, column ≔ i + 1 }
     if i ∉ indices(src) then Tokens(out, Token { tag ≔ End, text ≔ "", site ≔ p })

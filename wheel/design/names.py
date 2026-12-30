@@ -489,6 +489,7 @@ class Scope:
         if isinstance(node, str):
             if node in env:
                 ref = env[node]
+                require(ref[0] != "inner", f"local function used as value {node}")
                 if ref[0] == "local" and ("pattern", ref[1]) in env:
                     env["pattern", ref[1]].pop(ref[1], None)
                 return ref
@@ -562,6 +563,23 @@ class Scope:
                     value = self.term(part[2], env)
                     pat, env = self.bind(part[1], env, unused)
                     items.append((part[0], pat, value))
+                elif part[0] == "functions":
+                    # 連続する一組だけ先に登録する。呼び出し位置で捕捉を解決し直さない。
+                    env = dict(env)
+                    names = set()
+                    for name, *_ in part[1:]:
+                        require(name not in names, f"duplicate local function {name}")
+                        names.add(name)
+                        index = env.get(("inner",), 0)
+                        env[name] = ("inner", index)
+                        env[("inner",)] = index + 1
+                    functions = []
+                    for name, params, returns, clauses, body in part[1:]:
+                        effects, values, local = self.params(params, env)
+                        result = self.result(returns, local)
+                        contract = tuple((k, self.term(e, local)) for k, e in effective_contracts(clauses))
+                        functions.append((env[name], effects, values, result, contract, self.term(body, local)))
+                    items.append(("functions", *functions))
                 else:
                     items.append(self.term(part, env))
             check_used(unused)
@@ -638,6 +656,10 @@ class Scope:
             return (tag, target, *(self.term(e, env) for e in parts[1:]))
         if tag == "fresh":
             return (tag, self.term(parts[0], env, "type"))
+        if tag in ("call", "call!") and isinstance(parts[0], str):
+            ref = env.get(parts[0])
+            if ref and ref[0] == "inner":
+                return (tag, ref, *(self.term(p, env) for p in parts[1:]))
         if tag == "call":
             space = "value"
         return (tag, *(self.term(p, env, space) for p in parts))
