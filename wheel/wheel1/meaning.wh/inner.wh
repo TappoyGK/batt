@@ -1,0 +1,186 @@
+use code
+use generic
+use names
+use pairing
+use seqs
+use shape
+use typed
+use typing
+use walk
+
+// 本体の中で宣言した関数。捕捉した値を先頭の仮引数にした関数として作り、宣言した位置で分かっていることから本体を調べる。
+
+fn isInner(c: Context, target: names.Place): Bool
+{
+    let k: ℕ ≔ routineAt(c.whole.linked.routines, target)
+    k ∈ indices(c.whole.linked.routines) ∧ c.whole.linked.routines[k].way = pairing.Within
+}
+
+// 外側の関数の型引数は、本体の中で宣言した関数でも同じ型を指す。
+fn argumentsHere(c: Context, k: ℕ): Seq[names.Term]
+≔ if k ∉ indices(c.whole.linked.routines) then []
+    else [if i ∈ indices(c.routine.args) then c.routine.args[i] else names.Generic(i) | i ∈ indices(c.whole.linked.routines[k].about.signature.generics)]
+
+fn routineHere(c: Context, k: ℕ): typing.Routine
+{
+    let r: typing.Routine ≔ if k ∈ indices(c.whole.routines) then c.whole.routines[k] else typing.Routine {
+        about ≔ c.routine.about, proves ≔ false, clauses ≔ [], body ≔ [], needs ≔ [], gaps ≔ [], promises ≔ [], traces ≔ []
+    }
+    if 0 ∈ indices(argumentsHere(c, k)) then generic.routineWith(r, argumentsHere(c, k)) else r
+}
+
+// 続けて宣言した関数。どれも同じ位置の状態から調べ、一つの本体で分かったことを、ほかの本体にも後の式にも使わない。
+fn declaring(c: Context, xs: Seq[typed.Nested], p: Path): Step
+{
+    let d: Context ≔ c with { nests ≔ c.nests ++ seqs.map(xs, x ↦ Nest { of ≔ x, within ≔ c, start ≔ p, left ≔ 3 }) }
+    if c.static ∨ c.plain then Entered(d, p)
+    else
+        let q: Path ≔ fold (q: Path ≔ p) (i ∈ indices(xs)) {
+            let Next(r) ≔ declared(d, xs[i], q)?
+            r
+        }
+        Entered(d, q)
+}
+
+fn declared(c: Context, x: typed.Nested, p: Path): Step
+{
+    fn triedHere(first: Step, all: Seq[Seq[Sample]], n: ℕ): Step
+    {
+        if n ≥ 27 then first
+        else if let samples: Seq[Sample] ≔ sampled(all, n) then
+            let y: Step ≔ innerFunction(c, x, samples, p)
+            if isAnswer(y) then y else triedHere(first, all, n + 1)
+        else first
+    }
+    // 入力を決めた計算でも、宣言しただけでは本体に届かない。違反は、呼んだところで確かめる。
+    let start: Path ≔ marked(p, p.reached ∧ ¬c.sampled, p.asked)
+    let first: Step ≔ innerFunction(c, x, [], start)
+    let doubtful: Bool ≔ match first {
+        Functions(_, _, _, _, xs, _) ↦ 0 ∈ indices(xs)
+        Wrong(problem) ↦ problem.reason = names.Unsupported
+        _ ↦ false
+    }
+    let types: Seq[names.Term] ≔ ownTypes(x)
+    // 示せない条件があれば、宣言した位置の状態のまま、仮引数だけを決めて反例を探す。
+    let found: Step ≔ if ¬doubtful ∨ ¬p.reached ∨ c.sampled ∨ c.routine.stopping ≠ ∅ ∨ 0 ∉ indices(types) then first
+        else triedHere(first, seqs.map(types, t ↦ shortened(choicesOf(c, t, 0), if 1 ∈ indices(types) then 3 else 9)), 0)
+    let Functions(made, checks, kept, wanted, doubts, sites) ≔ found?
+    // 本体で使った番号は別の関数のものなので、ここから先で同じ番号を使ってよい。
+    Next(p with {
+        checks ≔ checks, kept ≔ kept, wanted ≔ wanted, sites ≔ sites, doubts ≔ p.doubts ++ seqs.map(doubts, y ↦ y with { inputs ≔ c.routine.inputs })
+        // 同じ本体を調べ直したときは、後に作ったものを使う。
+        lifted ≔ seqs.keep(p.lifted, y ↦ ¬seqs.any(made, z ↦ z.at = y.at ∧ names.allSame(z.args, y.args))) ++ made
+    })
+}
+
+fn ownTypes(x: typed.Nested): Seq[names.Term]
+≔ [x.routine.about.signature.values[i] | i ∈ indices(x.routine.about.signature.values) ∧ i ∉ indices(x.captured)]
+
+// x を作る。checks、kept、wanted、sites は、p までのものに加えて返す。
+fn innerFunction(c: Context, x: typed.Nested, samples: Seq[Sample], p: Path): Step
+{
+    let k: ℕ ≔ routineAt(c.whole.linked.routines, x.routine.about.at)
+    let r: typing.Routine ≔ routineHere(c, k)
+    if 0 ∉ indices(r.body) ∨ seqs.any(x.captured, i ↦ i ∉ indices(c.locals)) then unsupported(c, "a function declared here", x.routine.about.at.at)
+    else
+        let effects: Seq[names.Term] ≔ r.about.signature.effects
+        let given: Seq[Got] ≔ [c.locals[x.captured[i]] with { term ≔ code.Variable(p.numbers + 1 + i) } | i ∈ indices(x.captured) ∧ x.captured[i] ∈ indices(c.locals)]
+        let types: Seq[names.Term] ≔ [r.about.signature.values[i] | i ∈ indices(r.about.signature.values) ∧ i ∉ indices(x.captured)]
+        let start: Path ≔ entering(reserved(p, valuesTypes(given)))
+        let Opened(inputs, p1) ≔ inputsFrom(c, types, samples, start.numbers, reserved(start, types), receivers(effects) ++ given)?
+        innerRun(c with { sampled ≔ c.sampled ∨ 0 ∈ indices(samples) }, x, r, inputs, p1)
+}
+
+fn entering(p: Path): Path
+≔ p with { steps ≔ [], barred ≔ false, asked ≔ false, slots ≔ [], waiting ≔ [], calls ≔ [], doubts ≔ [], standing ≔ [], turns ≔ [], claimed ≔ [], lifted ≔ [] }
+
+// 入力を決めて反例を確かめているとき、呼んだ関数の本体を、届いた引数で調べる。
+fn examinedCall(c: Context, target: names.Place, xs: Seq[Got], p: Path): Step
+{
+    if ¬c.sampled ∨ c.static ∨ c.plain ∨ ¬p.reached ∨ c.routine.stopping ≠ ∅ then Next(p)
+    else if let n: Nest ≔ seqs.first(c.nests, n ↦ n.of.routine.about.at = target ∧ n.left > 0) then
+        let r: typing.Routine ≔ routineHere(c, routineAt(c.whole.linked.routines, target))
+        let effects: ℕ ≔ countTerms(r.about.signature.effects)
+        let inputs: Seq[Got] ≔ [if i < effects then xs[i] else xs[i] with { term ≔ code.Variable(p.numbers + 1 + i) } | i ∈ indices(xs)]
+        let d: Context ≔ c with { nests ≔ seqs.map(c.nests, m ↦ if m.of.routine.about.at = target then m with { left ≔ less(m.left, 1) } else m) }
+        let y: Step ≔ if 0 ∈ indices(r.body) then innerRun(d, n.of, r, inputs, entering(reserved(p, valuesTypes(inputs)))) else Next(p)
+        if isAnswer(y) then y else Next(p)
+    else Next(p)
+}
+
+// 仮引数を決めた後の本体
+fn innerRun(c: Context, x: typed.Nested, r: typing.Routine, inputs: Seq[Got], p1: Path): Step
+{
+    if 0 ∉ indices(r.body) then unsupported(c, "a function declared here", x.routine.about.at.at)
+    else
+        let effects: Seq[names.Term] ≔ r.about.signature.effects
+        let args: Seq[names.Term] ≔ argumentsHere(c, routineAt(c.whole.linked.routines, x.routine.about.at))
+        let borrowed: Seq[names.Term] ≔ seqs.keep(effects, t ↦ isNode(t, "active") ∧ 0 ∈ indices(shape.partsOf(t)))
+        let Next(p2) ≔ (if 0 ∈ indices(borrowed) ∧ 0 ∈ indices(shape.partsOf(borrowed[0])) then anyState(c, shape.partsOf(borrowed[0])[0], p1) else Next(p1))?
+        let Typed(returns, p3) ≔ settle(c, returnsOf(r.about), inputs, [], p2)?
+        let params: Seq[code.Slot] ≔ slotsOf(afterReceivers(inputs, effects, []))
+        let own: names.Place ≔ r.about.at
+        let inner: Context ≔ c with {
+            file ≔ own.file, plain ≔ false, locals ≔ inputs, ended ≔ [], session ≔ [], within ≔ 0 ∈ indices(borrowed), mended ≔ false, folding ≔ [], goal ≔ []
+            awaited ≔ [], counted ≔ false, mode ≔ Running
+            routine ≔ Routine {
+                about ≔ r.about, own ≔ own, contract ≔ Contract { file ≔ own.file, clauses ≔ r.clauses, backing ≔ [], states ≔ valuesOf(p2.standing) }, inputs ≔ inputs
+                returns ≔ returns, optional ≔ isOptional(r.about), args ≔ args, since ≔ p3.known.count, traces ≔ x.traces
+                stopping ≔ if c.routine.stopping = ∅ then ∅ else c.routine.stopping ∪ {own}
+            }
+        }
+        let Next(ready) ≔ assumePremises(inner, p3 with { slots ≔ params })?
+        let Done(b, q) ≔ block(inner, r.body[0], ready)?
+        let Next(_) ≔ plainSteps(inner, b, q)?
+        // 取引の中から呼ぶと、途中の失敗を値として受け取らずに渡す。
+        let splits: Bool ≔ meetsFailure(c, own) ∧ 0 ∉ indices(borrowed)
+        let again: Context ≔ inner with { within ≔ true, routine ≔ inner.routine with { args ≔ args ++ [walk.joined()] } }
+        let Done(b1, q1) ≔ (if splits then block(again, r.body[0], resumed(ready, q)) else Done(b, q))?
+        let f: code.Function ≔ code.Function {
+            module ≔ r.about.module, name ≔ r.about.name, at ≔ own, public ≔ [], args ≔ args, entities ≔ effects, opens ≔ false
+            params ≔ params, returns ≔ shapeAmong(c, inputs, writtenIn(returns)), accepts ≔ [], known ≔ [], body ≔ b, owned ≔ [], outset ≔ []
+        }
+        let both: Seq[code.Function] ≔ if splits then [f, f with { args ≔ args ++ [walk.joined()], body ≔ b1 }] else [f]
+        Functions(both ++ q1.lifted, q.checks, q.kept, q1.wanted, q.doubts, q1.sites)
+}
+
+fn valuesTypes(xs: Seq[Got]): Seq[names.Term]
+≔ seqs.map(xs, x ↦ x.ty)
+
+// 停止を調べる間の、宣言した位置からの本体。前からある記録は除く。
+fn endingHere(c: Context, n: Nest, stopping: Set[names.Place]): Step
+{
+    let d: Context ≔ n.within with { nests ≔ c.nests, routine ≔ n.within.routine with { stopping ≔ stopping } }
+    innerFunction(d, n.of, [], n.start with { checks ≔ [], kept ≔ [], wanted ≔ [], sites ≔ [], lifted ≔ [] })
+}
+
+fn innerBodies(x: typed.Expr): Seq[typed.Expr]
+{
+    match x.kind {
+        typed.Declares(ys) ↦ seqs.map(ys, y ↦ y.body)
+        _ ↦ []
+    }
+}
+
+fn innerPlaces(xs: Seq[typed.Expr], out: Seq[names.Place]): Seq[names.Place]
+≔ fold (out: Seq[names.Place] ≔ out) (i ∈ indices(xs)) {
+    match xs[i].kind {
+        typed.Declares(ys) ↦ innerPlaces(innerBodies(xs[i]), out ++ seqs.map(ys, y ↦ y.routine.about.at))
+        _ ↦ innerPlaces(xs[i].parts, out)
+    }
+}
+
+// 囲む関数を取引の中と外の二通りに作ると、その中で宣言した関数は同じものが二つできる。
+fn withoutTwins(whole: typing.Program, xs: Seq[code.Function]): Seq[code.Function]
+{
+    let inner: Set[names.Place] ≔ { whole.linked.routines[i].about.at | i ∈ indices(whole.linked.routines) ∧ whole.linked.routines[i].way = pairing.Within }
+    if inner = ∅ then xs
+    else
+        let (_: Seq[code.Function], out: Seq[code.Function]) ≔ fold (seen: Seq[code.Function] ≔ [], out: Seq[code.Function] ≔ []) (i ∈ indices(xs)) {
+            let x: code.Function ≔ xs[i]
+            if x.at ∉ inner then (seen, out ++ [x])
+            else if seqs.any(seen, y ↦ y.at = x.at ∧ names.allSame(y.args, x.args)) then (seen, out)
+            else (seen ++ [x], out ++ [x])
+        }
+        out
+}

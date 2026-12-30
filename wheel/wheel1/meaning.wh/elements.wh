@@ -373,33 +373,45 @@ fn describe(c: Context, d: Described, ty: names.Term, p: Path): Step
 
 fn describeFrom(c: Context, d: Described, ty: names.Term, p: Path): Step
 {
+    fn agree(a: Described, b: Described, x: ℕ, i: ℕ, p: Path): Step
+    {
+        let One(y, q) ≔ applied(c, a, i, x, p)?
+        let One(z, r) ≔ applied(c, b, i, x, q)?
+        let same: Bool ≔ names.same(y.ty, z.ty) ∧ (isSame(r, y.value, z.value) ∨ y.formula = z.formula
+            ∨ (y.ty = names.Word("Bool") ∧ facts.proves(r.known, facts.iff(y.formula, z.formula))))
+        if same ∧ a.kind = "↦" ∧ i = 0 then agree(a, b, x, 1, r) else Proven(same, r)
+    }
     let all: Seq[Described] ≔ p.sets
     let p: Path ≔ fold (p: Path ≔ p) (i ∈ indices(all)) {
         if isTired(c, p, 3) ∨ all[i].kind ≠ d.kind ∨ ¬isSame(p, all[i].range, d.range) then p
         else
             let v: facts.Valued ≔ facts.any(p.known)
             let Next(q) ≔ enters(c, v.value, d.range, knowing(p, v.facts))?
-            let Proven(yes, r) ≔ agree(c, all[i], d, v.value, 0, q)?
+            let Proven(yes, r) ≔ agree(all[i], d, v.value, 0, q)?
             if yes then ret One(plainGot(ty, all[i].value, code.Variable(0)), apart(p, r)) else apart(p, r)
     }
     let v: facts.Valued ≔ facts.build(p.known, facts.Gathered(p.known.count), [])
     One(plainGot(ty, v.value, code.Variable(0)), withSet(knowing(p, v.facts), d with { value ≔ v.value }))
 }
 
-fn agree(c: Context, a: Described, b: Described, x: ℕ, i: ℕ, p: Path): Step
-{
-    let One(y, q) ≔ applied(c, a, i, x, p)?
-    let One(z, r) ≔ applied(c, b, i, x, q)?
-    let same: Bool ≔ names.same(y.ty, z.ty) ∧ (isSame(r, y.value, z.value) ∨ y.formula = z.formula
-        ∨ (y.ty = names.Word("Bool") ∧ facts.proves(r.known, facts.iff(y.formula, z.formula))))
-    if same ∧ a.kind = "↦" ∧ i = 0 then agree(c, a, b, x, 1, r) else Proven(same, r)
-}
-
 // 書いた対応。キーは互いに違うことを求める。
 fn pairsOf(c: Context, x: typed.Expr, given: Seq[Got], p: Path): Step
 {
+    // i 番のキーが、j 番から後のキーのどれとも違うこと
+    fn differing(xs: Seq[Got], i: ℕ, j: ℕ, at: source.Pos, p: Path): Step
+    {
+        if i ∉ indices(xs) then Next(p)
+        else if j ∉ indices(xs) then differing(xs, i + 2, i + 4, at, p)
+        else
+            let y: facts.Formula ≔ facts.negation(equal(p.known, xs[i], xs[j]))
+            let gap: facts.Valued ≔ if isNumber(xs[i].ty) then facts.sum(p.known, xs[i].value, xs[j].value, −1) else facts.any(p.known)
+            let breaks: Bool ≔ keepsReached(p.known, facts.Same(xs[i].value, xs[j].value, true, false)) ∨ (isNumber(xs[i].ty) ∧ facts.isLoose(gap.facts, gap.value))
+            let Next(q) ≔ demanded(c, y, breaks, code.Operation("≠", xs[i].ty, xs[i].term, xs[j].term),
+                Demand { kind ≔ "↦", doubt ≔ "deciding whether these keys are different" }, at, p)?
+            differing(xs, i, j + 2, at, q)
+    }
     let Many(xs, q) ≔ (if areApart(p, given, 0) then Many(given, p) else storedAll(c, given, p, []))?
-    let Next(r) ≔ differing(c, xs, 0, 2, x.at, q)?
+    let Next(r) ≔ differing(xs, 0, 2, x.at, q)?
     let v: facts.Valued ≔ facts.build(r.known, facts.PairsOf, valuesOf(xs))
     let s: facts.Valued ≔ facts.build(v.facts, facts.SetOf, valuesOf(everyOther(xs, 0, [])))
     One(plainGot(x.ty, v.value, code.Group(x.ty, codesOf(xs))), knowing(r, withDomain(s.facts, v.value, s.value)))
@@ -412,20 +424,6 @@ fn withDomain(f: facts.Facts, m: ℕ, d: ℕ): facts.Facts
     if let v: ℕ ≔ facts.knownAs(f, facts.DomainOf, [m]) then facts.unite(more, v, d) else more
 }
 
-// i 番のキーが、j 番から後のキーのどれとも違うこと
-fn differing(c: Context, xs: Seq[Got], i: ℕ, j: ℕ, at: source.Pos, p: Path): Step
-{
-    if i ∉ indices(xs) then Next(p)
-    else if j ∉ indices(xs) then differing(c, xs, i + 2, i + 4, at, p)
-    else
-        let y: facts.Formula ≔ facts.negation(equal(p.known, xs[i], xs[j]))
-        let gap: facts.Valued ≔ if isNumber(xs[i].ty) then facts.sum(p.known, xs[i].value, xs[j].value, −1) else facts.any(p.known)
-        let breaks: Bool ≔ keepsReached(p.known, facts.Same(xs[i].value, xs[j].value, true, false)) ∨ (isNumber(xs[i].ty) ∧ facts.isLoose(gap.facts, gap.value))
-        let Next(q) ≔ demanded(c, y, breaks, code.Operation("≠", xs[i].ty, xs[i].term, xs[j].term),
-            Demand { kind ≔ "↦", doubt ≔ "deciding whether these keys are different" }, at, p)?
-        differing(c, xs, i, j + 2, at, q)
-}
-
 fn everyOther(xs: Seq[Got], i: ℕ, out: Seq[Got]): Seq[Got]
 {
     if i ∉ indices(xs) then out else everyOther(xs, i + 2, out ++ [xs[i]])
@@ -433,15 +431,14 @@ fn everyOther(xs: Seq[Got], i: ℕ, out: Seq[Got]): Seq[Got]
 
 fn areApart(p: Path, xs: Seq[Got], i: ℕ): Bool
 {
+    fn isApart(x: Got, i: ℕ): Bool
+    {
+        if i ∉ indices(xs) then true
+        else if facts.proves(p.known, facts.negation(equal(p.known, x, xs[i]))) then isApart(x, i + 2)
+        else false
+    }
     if i ∉ indices(xs) then true
-    else if isApart(p, xs, xs[i], i + 2) then areApart(p, xs, i + 2)
-    else false
-}
-
-fn isApart(p: Path, xs: Seq[Got], x: Got, i: ℕ): Bool
-{
-    if i ∉ indices(xs) then true
-    else if facts.proves(p.known, facts.negation(equal(p.known, x, xs[i]))) then isApart(p, xs, x, i + 2)
+    else if isApart(xs[i], i + 2) then areApart(p, xs, i + 2)
     else false
 }
 

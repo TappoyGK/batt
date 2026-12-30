@@ -99,6 +99,8 @@ record Context {
     counted: Bool
     // by の根拠を使っている途中の呼び出し。同じ呼び出しへ戻る根拠は使えない。
     leaning: Set[names.Place]
+    // 見えている、本体の中で宣言した関数
+    nests: Seq[Nest]
     static ≔ mode ≠ Running
     definitions ≔ whole.linked.definitions
 }
@@ -232,6 +234,15 @@ record Path {
 }
 
 // 先頭の全称を外す前の条件と、それを読む場所
+// 本体の中で宣言した関数と、宣言した位置の状態。捕捉した値について、そのとき分かっていることを本体の証明に使う。
+record Nest {
+    of: typed.Nested
+    within: Context
+    start: Path
+    // 反例を確かめるときに、呼んだ先の本体を重ねて調べる限り
+    left: ℕ
+}
+
 record Pledge {
     of: typed.Expr
     within: Context
@@ -256,7 +267,7 @@ record Asked {
     absent: Path
 }
 
-type Step ≔ One(Got, Path) | Many(Seq[Got], Path) | Next(Path) | Holds(facts.Formula, Path) | Called(Asked, Path)
+type Step ≔ Entered(Context, Path) | One(Got, Path) | Many(Seq[Got], Path) | Next(Path) | Holds(facts.Formula, Path) | Called(Asked, Path)
     | Opened(Seq[Got], Path) | Done(code.Block, Path) | Blocks(Seq[code.Block], Path) | Took(Got, Seq[Asked], Path) | Pledged(Seq[Got], typed.Expr, Context, Path)
     | Typed(names.Term, Path) | Kinds(Seq[names.Term], Path) | Pieces(Seq[Piece], Path) | Matched(Seq[Token], Path) | Proven(Bool, Path) | Paths(Seq[Path]) | Checked(Seq[Proof]) | Places(Seq[names.Place]) | Deriveds(Seq[code.Derived], Path) | Claimed(Seq[code.Claim], Path) | Assembled(Program) | Completed(Assembly)
     | Subsets(Seq[code.Subset], Path) | Functions(Seq[code.Function], Seq[Check], Seq[Kept], Seq[Instance], Seq[Doubt], Seq[Site]) | Rests(Seq[Piece], ℕ, Path) | Surveyed(Seq[code.Function], Seq[Check], Seq[Kept], Seq[Instance], Seq[uniform.Edge]) | Extents(Seq[Extent], Path) | Sized(Seq[descent.Shrink], Path) | Covered(Set[ℕ], Path) | Peeled(Seq[Got], Seq[typed.Expr], Path) | Folded(code.Block, Seq[Condition], Path) | Started(Folding, Rounds, Path) | Wrong(names.Problem)

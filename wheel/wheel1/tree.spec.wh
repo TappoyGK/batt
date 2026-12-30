@@ -43,6 +43,7 @@ type Tree ≔
     // 本体。Let は let の位置、束縛、右辺、? の有無
     | Body(Seq[Tree], Tree)
     | Let(source.Pos, Tree, Tree, Bool)
+    | Inner(Seq[Tree])                             // 本体の中で続けて宣言した関数。Routine の並びで、互いに見える
     | Exit(source.Pos, Way, Tree)
     | Case(Tree, Seq[Tree])                        // 中身のあるケースのパターンと宣言
 

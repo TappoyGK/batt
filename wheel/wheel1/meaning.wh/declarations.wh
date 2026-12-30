@@ -29,7 +29,7 @@ fn begin(): Path
 fn nowhere(whole: typing.Program, about: pairing.Declared): Context
 {
     Context {
-        whole ≔ whole, file ≔ about.at.file, plain ≔ false, locals ≔ [], ended ≔ [], session ≔ [], within ≔ false, mended ≔ false, folding ≔ [], goal ≔ [], sampled ≔ false, depth ≔ 0, open ≔ [], awaited ≔ [], counted ≔ false, leaning ≔ ∅, mode ≔ Running
+        whole ≔ whole, file ≔ about.at.file, plain ≔ false, locals ≔ [], ended ≔ [], session ≔ [], within ≔ false, mended ≔ false, folding ≔ [], goal ≔ [], sampled ≔ false, depth ≔ 0, open ≔ [], awaited ≔ [], counted ≔ false, leaning ≔ ∅, nests ≔ [], mode ≔ Running
         routine ≔ Routine {
             about ≔ about, own ≔ about.at, contract ≔ Contract { file ≔ about.at.file, clauses ≔ [], backing ≔ [], states ≔ [] }, inputs ≔ []
             returns ≔ returnsOf(about), optional ≔ isOptional(about), args ≔ [], since ≔ 0, traces ≔ [], stopping ≔ ∅
@@ -47,7 +47,9 @@ fn publicOf(pairs: Seq[pairing.Pair], at: names.Place): Seq[names.Place]
 fn functionsFrom(whole: typing.Program, out: Seq[code.Function], checks: Seq[Check], kept: Seq[Kept], wanted: Seq[Instance], edges: Seq[uniform.Edge]): Step
 {
     let (out: Seq[code.Function], checks: Seq[Check], kept: Seq[Kept], wanted: Seq[Instance], edges: Seq[uniform.Edge]) ≔ fold (out: Seq[code.Function] ≔ out, checks: Seq[Check] ≔ checks, kept: Seq[Kept] ≔ kept, wanted: Seq[Instance] ≔ wanted, edges: Seq[uniform.Edge] ≔ edges) (i ∈ indices(whole.routines)) {
-        if 0 ∉ indices(whole.routines[i].body) ∨ whole.routines[i].proves then (out, checks, kept, wanted, edges)
+        let inner: Bool ≔ i ∈ indices(whole.linked.routines) ∧ whole.linked.routines[i].way = pairing.Within
+        // 本体の中で宣言した関数は、宣言した位置で調べる。
+        if inner ∨ 0 ∉ indices(whole.routines[i].body) ∨ whole.routines[i].proves then (out, checks, kept, wanted, edges)
         else
             let open: Bool ≔ 0 ∈ indices(whole.routines[i].about.signature.generics)
             let Functions(one, some, held, more, _, _) ≔ examined(whole, whole.routines[i], whole.routines[i].body[0])?
@@ -124,13 +126,13 @@ fn function(whole: typing.Program, r: typing.Routine, body: typed.Expr, args: Se
     let traces: Seq[typed.Clause] ≔ if k ∈ indices(whole.routines) ∧ 0 ∉ indices(args) then whole.routines[k].traces else []
     let c: Context ≔ nowhere(whole, r.about)
     let effects: Seq[names.Term] ≔ r.about.signature.effects
-    let Opened(inputs, p00) ≔ inputsFrom(c, r.about.signature.values, samples, reserved(begin(), r.about.signature.values), receivers(effects))?
+    let Opened(inputs, p00) ≔ inputsFrom(c, r.about.signature.values, samples, 0, reserved(begin(), r.about.signature.values), receivers(effects))?
     // 借りた取引の、始まりの状態
     let borrowed: Seq[names.Term] ≔ seqs.keep(effects, x ↦ isNode(x, "active") ∧ 0 ∈ indices(shape.partsOf(x)))
     let Next(p0) ≔ (if 0 ∈ indices(borrowed) ∧ 0 ∈ indices(shape.partsOf(borrowed[0])) then anyState(c, shape.partsOf(borrowed[0])[0], p00) else Next(p00))?
     let Typed(returns, p) ≔ settle(c, c.routine.returns, inputs, [], p0)?
     let inner: Context ≔ Context {
-        whole ≔ whole, file ≔ c.file, plain ≔ false, locals ≔ inputs, ended ≔ [], session ≔ [], within ≔ 0 ∈ indices(borrowed) ∨ seqs.any(args, t ↦ t = walk.joined()), mended ≔ false, folding ≔ [], goal ≔ [], sampled ≔ 0 ∈ indices(samples), depth ≔ 0, open ≔ [], awaited ≔ [], counted ≔ false, leaning ≔ ∅, mode ≔ Running
+        whole ≔ whole, file ≔ c.file, plain ≔ false, locals ≔ inputs, ended ≔ [], session ≔ [], within ≔ 0 ∈ indices(borrowed) ∨ seqs.any(args, t ↦ t = walk.joined()), mended ≔ false, folding ≔ [], goal ≔ [], sampled ≔ 0 ∈ indices(samples), depth ≔ 0, open ≔ [], awaited ≔ [], counted ≔ false, leaning ≔ ∅, nests ≔ [], mode ≔ Running
         routine ≔ Routine {
             about ≔ r.about, own ≔ own, contract ≔ Contract { file ≔ own.file, clauses ≔ clauses, backing ≔ [], states ≔ valuesOf(p0.standing) }, inputs ≔ inputs
             returns ≔ returns, optional ≔ c.routine.optional, args ≔ args, since ≔ p.known.count, traces ≔ traces, stopping ≔ stopping
@@ -156,6 +158,15 @@ fn function(whole: typing.Program, r: typing.Routine, body: typed.Expr, args: Se
 // 示せずに検査を残した条件があれば、それを破る入力を探す。反例は、その入力が必ず届いて条件が偽になるものだけ。
 fn examined(whole: typing.Program, r: typing.Routine, body: typed.Expr): Step
 {
+    // 小さい入力の組を、順に確かめる。
+    fn tried(first: Step, all: Seq[Seq[Sample]], n: ℕ): Step
+    {
+        if n ≥ 125 then first
+        else if let samples: Seq[Sample] ≔ sampled(all, n) then
+            let x: Step ≔ withSamples(whole, r, body, samples)
+            if isAnswer(x) then x else tried(first, all, n + 1)
+        else first
+    }
     let first: Step ≔ function(whole, r, body, [], [], ∅)
     let c: Context ≔ nowhere(whole, r.about)
     let types: Seq[names.Term] ≔ r.about.signature.values
@@ -180,7 +191,7 @@ fn examined(whole: typing.Program, r: typing.Routine, body: typed.Expr): Step
         else
             let some: ℕ ≔ if size > 400 then 2 else limit
             let found: Step ≔ solved(whole, r, body, first, [breaking(c, types, plain, doubts[i]) | i ∈ indices(doubts) ∧ (size ≤ 400 ∨ i < 4)])
-            if isAnswer(found) then found else tried(whole, r, body, first, if some < limit then seqs.map(plain, x ↦ shortened(x, some)) else plain, 0)
+            if isAnswer(found) then found else tried(first, if some < limit then seqs.map(plain, x ↦ shortened(x, some)) else plain, 0)
 }
 
 fn isAnswer(x: Step): Bool
@@ -210,16 +221,6 @@ fn withSamples(whole: typing.Program, r: typing.Routine, body: typed.Expr, sampl
         Wrong(problem) ↦ if problem.reason = names.Unsupported then x else Wrong(withGiven(problem, whole, r, samples))
         _ ↦ x
     }
-}
-
-// 小さい入力の組を、順に確かめる。
-fn tried(whole: typing.Program, r: typing.Routine, body: typed.Expr, first: Step, all: Seq[Seq[Sample]], n: ℕ): Step
-{
-    if n ≥ 125 then first
-    else if let samples: Seq[Sample] ≔ sampled(all, n) then
-        let x: Step ≔ withSamples(whole, r, body, samples)
-        if isAnswer(x) then x else tried(whole, r, body, first, all, n + 1)
-    else first
 }
 
 // 分かっている一次式から、条件を破る入力を解く。解けない型の引数は、一番小さい値にする。
@@ -431,20 +432,19 @@ fn fieldClaims(c: Context, x: Got, fields: Seq[Text], out: Seq[code.Claim], p: P
 
 fn claims(c: Context, x: Got, t: names.Term, p: Path): Seq[code.Claim]
 {
+    // 両端の決まった整数の型か、その列
+    fn isRanged(t: names.Term): Bool
+    {
+        if isFinite(c, t) then true
+        else if let y: names.Term ≔ aliasOf(c, t) then isRanged(y)
+        else if let item: names.Term ≔ itemOf(t) then isFinite(c, item)
+        else false
+    }
     let xs: Seq[names.Term] ≔ shape.partsOf(t)
-    if isRanged(c, t) then [code.Declared(x.term, t)] ++ (if holdsNaturals(c, t) then [code.Natural(x.term)] else [])
+    if isRanged(t) then [code.Declared(x.term, t)] ++ (if holdsNaturals(c, t) then [code.Natural(x.term)] else [])
     else if holdsNaturals(c, t) then [code.Natural(x.term)]
     else if ¬isMap(t) ∨ 0 ∉ indices(xs) ∨ 1 ∉ indices(xs) then []
     else (if isNode(t, "→") then keyed(x, xs[0], p) else []) ++ (if holdsNaturals(c, xs[1]) then [code.Counted(x.term)] else [])
-}
-
-// 両端の決まった整数の型か、その列
-fn isRanged(c: Context, t: names.Term): Bool
-{
-    if isFinite(c, t) then true
-    else if let y: names.Term ≔ aliasOf(c, t) then isRanged(c, y)
-    else if let item: names.Term ≔ itemOf(t) then isFinite(c, item)
-    else false
 }
 
 fn isFinite(c: Context, t: names.Term): Bool
@@ -490,7 +490,8 @@ fn acceptedAll(c: Context, x: Step): Step
         else
             let One(first, p) ≔ x?
             let One(y, q) ≔ eval(inside(c, contract.file, c.routine.inputs, [notYet()]), contract.clauses[i].condition, withSteps(p, []))?
-            if asksEnding([contract.clauses[i].condition]) then
+            if enumerates(q.steps, []) ∧ ¬shows(q, y.formula) then ret wrong(c, names.Unproven, "a precondition over subsets", contract.clauses[i].at)
+            else if asksEnding([contract.clauses[i].condition]) ∨ enumerates(q.steps, []) then
                 if shows(q, y.formula) then One(first, withSteps(q, p.steps))
                 else ret unsupported(c, "a proof that the call in this pre ends", contract.clauses[i].at)
             else
@@ -513,13 +514,13 @@ fn reserved(p: Path, types: Seq[names.Term]): Path
 }
 
 // samples は、反例を探すときに決める入力。決めない引数は任意の値にする。
-fn inputsFrom(c: Context, types: Seq[names.Term], samples: Seq[Sample], p: Path, out: Seq[Got]): Step
+fn inputsFrom(c: Context, types: Seq[names.Term], samples: Seq[Sample], base: ℕ, p: Path, out: Seq[Got]): Step
 {
     let (p: Path, out: Seq[Got]) ≔ fold (p: Path ≔ p, out: Seq[Got] ≔ out) (i ∈ indices(types)) {
         let v: facts.Valued ≔ facts.any(p.known)
         let Typed(t, q) ≔ settle(c, types[i], out, [], knowing(p, v.facts))?
         let ty: names.Term ≔ shapeAmong(c, out, writtenIn(t))
-        let x: Got ≔ plainGot(ty, v.value, code.Variable(i + 1))
+        let x: Got ≔ plainGot(ty, v.value, code.Variable(base + i + 1))
         let sample: Sample ≔ if i ∈ indices(samples) then samples[i] else Any
         if sample = Any then
             let Next(r) ≔ learn(c, v.value, t, q)?
@@ -604,19 +605,6 @@ record Assembly {
     grown: Seq[uniform.Spot]
 }
 
-fn completed(c: Context, x: Assembly, round: ℕ): Step
-{
-    let used: Path ≔ begin() with { wanted ≔ x.wanted }
-    let Subsets(subsets, q) ≔ testsFrom(c, x.wanted, x.subsets, used)?
-    let Deriveds(derived, r) ≔ (if seqs.any(c.whole.derived, d ↦ hasParameters(c, names.Named(names.TypeName, d.module, d.name)))
-        then recordsFrom(c, usedTypes(c, x, subsets), x.derived, q) else Deriveds(x.derived, q))?
-    let done: ℕ ≔ ∑(i ∈ indices(x.wanted)) 1
-    let Functions(functions, _, _, wanted, _, _) ≔ instancesFrom(c.whole, x.grown, done, x.functions ++ r.lifted, [], [], unified(x.grown, r.wanted))?
-    let more: Assembly ≔ Assembly { functions ≔ functions, subsets ≔ subsets, derived ≔ derived, wanted ≔ wanted, grown ≔ x.grown }
-    if round > 200 then unsupported(c, "so each types for one function", c.routine.about.at.at)
-    else if more = x then Completed(x) else completed(c, more, round + 1)
-}
-
 fn bridgeOf(c: Context, grown: Seq[uniform.Spot]): uniform.Bridge
 {
     let start: Seq[uniform.Callee] ≔ []
@@ -698,6 +686,18 @@ fn subsets(whole: typing.Program): Meaning
 
 fn functions(whole: typing.Program, c: Context, empty: Program): Step
 {
+    fn completed(x: Assembly, round: ℕ): Step
+    {
+        let used: Path ≔ begin() with { wanted ≔ x.wanted }
+        let Subsets(subsets, q) ≔ testsFrom(c, x.wanted, x.subsets, used)?
+        let Deriveds(derived, r) ≔ (if seqs.any(c.whole.derived, d ↦ hasParameters(c, names.Named(names.TypeName, d.module, d.name)))
+            then recordsFrom(c, usedTypes(c, x, subsets), x.derived, q) else Deriveds(x.derived, q))?
+        let done: ℕ ≔ ∑(i ∈ indices(x.wanted)) 1
+        let Functions(functions, _, _, wanted, _, _) ≔ instancesFrom(c.whole, x.grown, done, x.functions ++ r.lifted, [], [], unified(x.grown, r.wanted))?
+        let more: Assembly ≔ Assembly { functions ≔ functions, subsets ≔ subsets, derived ≔ derived, wanted ≔ wanted, grown ≔ x.grown }
+        if round > 200 then unsupported(c, "so each types for one function", c.routine.about.at.at)
+        else if more = x then Completed(x) else completed(more, round + 1)
+    }
     let Subsets(xs, p) ≔ subsetsFrom(c, c.definitions, [], begin())?
     let Deriveds(ys, q) ≔ derivedFrom(c, [], p)?
     let asked: Seq[Instance] ≔ if 0 ∈ indices(whole.given) ∧ 0 ∈ indices(whole.sought) then [Instance { target ≔ whole.sought[0], args ≔ whole.given, sizes ≔ [] }] else []
@@ -705,11 +705,11 @@ fn functions(whole: typing.Program, c: Context, empty: Program): Step
     let grown: Seq[uniform.Spot] ≔ uniform.growing(edges)
     let Functions(plain, _, _, called, _, _) ≔ instancesFrom(whole, grown, 0, first, [], [], unified(grown, open))?
     let Functions(some, _, _, wanted, _, _) ≔ (if 0 ∈ indices(whole.sought) then answersFrom(whole, plain, called) else fittingFrom(whole, plain, called))?
-    let Completed(all) ≔ completed(c, Assembly { functions ≔ some, subsets ≔ xs, derived ≔ ys, wanted ≔ wanted, grown ≔ grown }, 0)?
+    let Completed(all) ≔ completed(Assembly { functions ≔ some, subsets ≔ xs, derived ≔ ys, wanted ≔ wanted, grown ≔ grown }, 0)?
     let bridge: uniform.Bridge ≔ bridgeOf(c, grown)
     let Checked(proofs) ≔ proofsFrom(whole, [], [])?
     Assembled(Program {
-        definitions ≔ empty.definitions, functions ≔ uniform.bridged(bridge, all.functions)
+        definitions ≔ empty.definitions, functions ≔ uniform.bridged(bridge, withoutTwins(whole, all.functions))
         subsets ≔ seqs.map(all.subsets, x ↦ x with { condition ≔ uniform.bridgedSide(bridge, x.condition) })
         derived ≔ seqs.map(all.derived, x ↦ x with { value ≔ uniform.bridgedSide(bridge, x.value) }), checks ≔ checks, kept ≔ kept
         proofs ≔ proofs, outside ≔ outsideFrom(whole.routines, []), births ≔ birthsFrom(whole.routines, []), boundary ≔ empty.boundary, hidden ≔ empty.hidden, resources ≔ empty.resources, entities ≔ empty.entities

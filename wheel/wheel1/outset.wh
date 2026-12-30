@@ -83,17 +83,16 @@ fn countOf(xs: Seq[code.Step]): ℕ
 // x が直接か間接に使う命令の番号。done にあるものは除く。
 fn neededFor(steps: Seq[code.Step], x: code.Step, done: Seq[ℕ]): Seq[ℕ]
 {
-    neededFrom(steps, countOf(steps), [x], done, [])
-}
-
-fn neededFrom(steps: Seq[code.Step], left: ℕ, users: Seq[code.Step], done: Seq[ℕ], out: Seq[ℕ]): Seq[ℕ]
-{
-    if left = 0 then out
-    else
-        let i: ℕ ≔ left − 1
-        if i ∉ indices(steps) ∨ isIn(done, i) then neededFrom(steps, i, users, done, out)
-        else if ¬isHere(steps[i]) ∧ anyUses(users, walk.definedBy(steps[i])) then neededFrom(steps, i, users ++ [steps[i]], done, [i] ++ out)
-        else neededFrom(steps, i, users, done, out)
+    fn neededFrom(left: ℕ, users: Seq[code.Step], out: Seq[ℕ]): Seq[ℕ]
+    {
+        if left = 0 then out
+        else
+            let i: ℕ ≔ left − 1
+            if i ∉ indices(steps) ∨ isIn(done, i) then neededFrom(i, users, out)
+            else if ¬isHere(steps[i]) ∧ anyUses(users, walk.definedBy(steps[i])) then neededFrom(i, users ++ [steps[i]], [i] ++ out)
+            else neededFrom(i, users, out)
+    }
+    neededFrom(countOf(steps), [x], [])
 }
 
 fn isHere(x: code.Step): Bool
@@ -135,32 +134,6 @@ fn allStraight(xs: Seq[code.Step]): Bool
             code.Take(_, _, absent) ↦ if 0 ∈ indices(absent) then ret false else agreed
             _ ↦ agreed
         }
-    }
-}
-
-// i 番から先の呼び出しを開く。depth は、開いた呼び出しの中でさらに開く回数。
-fn opened(functions: Seq[code.Function], b: code.Block, i: ℕ, depth: ℕ): code.Block
-{
-    if i ∉ indices(b.steps) ∨ depth = 0 then b
-    else match b.steps[i] {
-        code.Call(slot, target, types, entities, xs) ↦
-            let k: ℕ ≔ algebra.functionAt(functions, target, types, 0)
-            if k ∉ indices(functions) ∨ 0 ∈ indices(entities) then opened(functions, b, i + 1, depth)
-            else
-                let f: code.Function ≔ functions[k]
-                let inner: code.Block ≔ opened(functions, if anyGiven(xs) ∧ 0 ∈ indices(f.owned) then f.owned[0].body else f.body, 0, depth − 1)
-                let n: ℕ ≔ match inner.end {
-                    code.Return(n) ↦ n
-                    _ ↦ ret opened(functions, b, i + 1, depth)
-                }
-                if ¬isStraight(inner) then opened(functions, b, i + 1, depth)
-                else
-                    let r: walk.Renaming ≔ walk.Renaming { kept ≔ 0, shift ≔ higher(walk.topOfBlock(b), topOfValues(xs, 0)), from ≔ n, to ≔ slot.id }
-                    let body: code.Block ≔ bound(walk.renamed(inner, r), f.params, xs, r.shift)
-                    let count: ℕ ≔ countOf(body.steps)
-                    let more: code.Block ≔ code.Block { steps ≔ part(b.steps, 0, i) ++ body.steps ++ part(b.steps, i + 1, countOf(b.steps)), end ≔ b.end }
-                    opened(functions, more, i + count, depth)
-        _ ↦ opened(functions, b, i + 1, depth)
     }
 }
 
@@ -216,8 +189,33 @@ fn part(xs: Seq[code.Step], from: ℕ, to: ℕ): Seq[code.Step]
 // ループに合わせる
 
 impl fn joined(definitions: Seq[scope.Definition], functions: Seq[code.Function], f: code.Function): code.Block or none {
+    // i 番から先の呼び出しを開く。depth は、開いた呼び出しの中でさらに開く回数。
+    fn opened(b: code.Block, i: ℕ, depth: ℕ): code.Block
+    {
+        if i ∉ indices(b.steps) ∨ depth = 0 then b
+        else match b.steps[i] {
+            code.Call(slot, target, types, entities, xs) ↦
+                let k: ℕ ≔ algebra.functionAt(functions, target, types, 0)
+                if k ∉ indices(functions) ∨ 0 ∈ indices(entities) then opened(b, i + 1, depth)
+                else
+                    let f: code.Function ≔ functions[k]
+                    let inner: code.Block ≔ opened(if anyGiven(xs) ∧ 0 ∈ indices(f.owned) then f.owned[0].body else f.body, 0, depth − 1)
+                    let n: ℕ ≔ match inner.end {
+                        code.Return(n) ↦ n
+                        _ ↦ ret opened(b, i + 1, depth)
+                    }
+                    if ¬isStraight(inner) then opened(b, i + 1, depth)
+                    else
+                        let r: walk.Renaming ≔ walk.Renaming { kept ≔ 0, shift ≔ higher(walk.topOfBlock(b), topOfValues(xs, 0)), from ≔ n, to ≔ slot.id }
+                        let body: code.Block ≔ bound(walk.renamed(inner, r), f.params, xs, r.shift)
+                        let count: ℕ ≔ countOf(body.steps)
+                        let more: code.Block ≔ code.Block { steps ≔ part(b.steps, 0, i) ++ body.steps ++ part(b.steps, i + 1, countOf(b.steps)), end ≔ b.end }
+                        opened(more, i + count, depth)
+            _ ↦ opened(b, i + 1, depth)
+        }
+    }
     let s: code.Side ≔ acceptOf(f)
-    let first: code.Block ≔ opened(functions, if 0 ∈ indices(f.owned) then f.owned[0].body else f.body, 0, 4)
+    let first: code.Block ≔ opened(if 0 ∈ indices(f.owned) then f.owned[0].body else f.body, 0, 4)
     if ¬isStraight(first) ∨ ¬allDefine(s.steps) then none
     else
         let b: code.Block ≔ walk.renamed(first, walk.Renaming { kept ≔ topOfSlots(f.params, 0), shift ≔ walk.topOf(s.steps), from ≔ 0, to ≔ 0 })

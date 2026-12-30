@@ -45,15 +45,14 @@ record Placing {
 
 fn placed(p: meaning.Program, x: Rewriting): Rewriting
 {
-    let all: Seq[code.Function] ≔ benefits(p, x.functions, 0)
+    // 引き継いで得をする引数を、呼び出し先から呼び出し元へ変わらなくなるまで広げる。
+    fn benefits(xs: Seq[code.Function], round: ℕ): Seq[code.Function]
+    {
+        let more: Seq[code.Function] ≔ roundFrom(p, xs, [])
+        if more = xs ∨ round > 20 then xs else benefits(more, round + 1)
+    }
+    let all: Seq[code.Function] ≔ benefits(x.functions, 0)
     finalFrom(p, all, Rewriting { functions ≔ [], notes ≔ x.notes })
-}
-
-// 引き継いで得をする引数を、呼び出し先から呼び出し元へ変わらなくなるまで広げる。
-fn benefits(p: meaning.Program, xs: Seq[code.Function], round: ℕ): Seq[code.Function]
-{
-    let more: Seq[code.Function] ≔ roundFrom(p, xs, [])
-    if more = xs ∨ round > 20 then xs else benefits(p, more, round + 1)
 }
 
 fn roundFrom(p: meaning.Program, xs: Seq[code.Function], out: Seq[code.Function]): Seq[code.Function]
@@ -240,11 +239,21 @@ fn without(xs: Seq[code.Value], n: ℕ, out: Seq[code.Value]): Seq[code.Value]
 // 値 a の写像を上書きできない理由。できれば空。same は同じ命令の中の、ほかの読み取り。
 fn obstacle(x: Placing, a: code.Value, same: Seq[code.Step], past: Seq[code.Step], i: ℕ): Text
 {
+    // 同じ変数の、別の格納した項目。引き継げる値は、入口で読んだ引数か、その部分か、新しく作った写像なので、
+    // 中の写像どうしが領域を分け合うことはない。
+    fn separate(a: code.Value, i: ℕ, out: Seq[code.Value]): Seq[code.Value]
+    {
+        match a {
+            code.FieldAt(ty, code.Variable(n), label) ↦ separateFrom(x.definitions, ty, code.Variable(n), label)
+            code.FieldAt(_, base, _) ↦ separate(base, i, out)
+            _ ↦ out
+        }
+    }
     let root: ℕ ≔ rootOf(x, a)
     let name: Text ≔ "$" ++ spelling.decimal(root)
     if root = 0 then "the map is not a stored part of a variable"
     else
-        let hidden: Seq[code.Value] ≔ separate(x, a, 0, [])
+        let hidden: Seq[code.Value] ≔ separate(a, 0, [])
         let ids: Seq[ℕ] ≔ aliases(past, hidden, [root])
         let tail: code.Block ≔ code.Block { steps ≔ part(x.block.steps, i + 1, stepCount(x.block.steps)), end ≔ x.block.end }
         if usesAny(code.Block { steps ≔ same, end ≔ code.Again([], []) }, hidden, ids) then "the same step also reads " ++ name
@@ -293,17 +302,6 @@ fn isFresh(xs: Seq[code.Step], id: ℕ): Bool
     fold (found: Bool ≔ false) (i ∈ indices(xs)) {
         let one: Bool ≔ makes(xs[i], id)
         if one then ret true else found
-    }
-}
-
-// 同じ変数の、別の格納した項目。引き継げる値は、入口で読んだ引数か、その部分か、新しく作った写像なので、
-// 中の写像どうしが領域を分け合うことはない。
-fn separate(x: Placing, a: code.Value, i: ℕ, out: Seq[code.Value]): Seq[code.Value]
-{
-    match a {
-        code.FieldAt(ty, code.Variable(n), label) ↦ separateFrom(x.definitions, ty, code.Variable(n), label)
-        code.FieldAt(_, base, _) ↦ separate(x, base, i, out)
-        _ ↦ out
     }
 }
 

@@ -416,6 +416,14 @@ fn anyStatesFrom(c: Context, f: Folding, terms: Seq[code.Value], p: Path, out: S
 // 条件を仮定して、一段を一度調べる。
 fn round(c: Context, f: Folding, r: Rounds, slots: Seq[code.Slot], item: code.Slot, conditions: Seq[Condition], p: Path): Step
 {
+    // trace に現れ得る呼び出しがあるか
+    fn asksCalls(xs: Seq[typed.Expr]): Bool
+    ≔ seqs.any(xs, x ↦ asksCalls(x.parts) ∨ (match x.kind {
+        typed.Performs(_, _) ↦ true
+        typed.Invokes(_, _) ↦ true
+        typed.CallOf(target) ↦ 0 ∈ indices(tracesOf(c, target)) ∨ target = c.routine.own ∨ seqs.any(x.parts, y ↦ mayCall(c, y.ty))
+        _ ↦ false
+    }))
     let start: Path ≔ marked(p with { steps ≔ [], slots ≔ p.slots ++ [item] ++ slots, turns ≔ [] }, false, p.asked)
     let Many(xs, q0) ≔ anyStates(c, f, r, [code.Variable(slots[i].id) | i ∈ indices(slots)], start)?
     let v: facts.Valued ≔ facts.any(q0.known)
@@ -424,7 +432,7 @@ fn round(c: Context, f: Folding, r: Rounds, slots: Seq[code.Slot], item: code.Sl
     let index: Got ≔ plainGot(names.Word("ℤ"), v.value, code.Variable(item.id)) with { limits ≔ drawnFrom(range.value, names.Word("ℤ")) }
     let Next(q) ≔ assumed(c, f, conditions, xs, index, q1)?
     // 途中で出れば、残りの要素の呼び出しがない。
-    let bar: Seq[Event] ≔ if 0 ∈ indices(c.routine.traces) ∧ asksCalls(c, [r.body]) then [Event { caller ≔ OfEach([]), args ≔ [], entities ≔ [], answer ≔ 0 }] else []
+    let bar: Seq[Event] ≔ if 0 ∈ indices(c.routine.traces) ∧ asksCalls([r.body]) then [Event { caller ≔ OfEach([]), args ≔ [], entities ≔ [], answer ≔ 0 }] else []
     let calls: Seq[Event] ≔ p.calls ++ bar
     let now: Folding ≔ f with { now ≔ xs, index ≔ index, conditions ≔ conditions, calls ≔ ∑(i ∈ indices(calls)) 1, since ≔ p.known.count }
     let inner: Context ≔ withLocals(c, named(xs, r.flags, []) ++ [index])
@@ -630,18 +638,20 @@ fn gathered(f: Folding, xs: Seq[Got], rows: Set[ℕ], v: ℕ, p: Path, out: Seq[
     Many(out, p)
 }
 
-// trace に現れ得る呼び出しがあるか
-fn asksCalls(c: Context, xs: Seq[typed.Expr]): Bool
-≔ seqs.any(xs, x ↦ asksCalls(c, x.parts) ∨ (match x.kind {
-    typed.Performs(_, _) ↦ true
-    typed.Invokes(_, _) ↦ true
-    typed.CallOf(target) ↦ 0 ∈ indices(tracesOf(c, target)) ∨ target = c.routine.own ∨ seqs.any(x.parts, y ↦ mayCall(c, y.ty))
-    _ ↦ false
-}))
-
 // 保てると示せた条件だけを仮定して、一段を調べる。条件の候補が外れても、実行時の検査は増やさない。
 fn inferred(c: Context, f: Folding, r: Rounds, slots: Seq[code.Slot], item: code.Slot, p: Path): Step
 {
+    fn surviving(conditions: Seq[Condition], other: Step): Step
+    {
+        if 0 ∉ indices(conditions) then other
+        else match round(c, f, r, slots, item, conditions, p) {
+            Done(b, last) ↦
+                let broken: Set[ℕ] ≔ ⋃(i ∈ indices(last.turns)) last.turns[i].broken
+                if broken = ∅ then Folded(b, conditions, last)
+                else surviving([conditions[i] | i ∈ indices(conditions) ∧ i ∉ broken], other)
+            _ ↦ other
+        }
+    }
     let Done(b, first) ≔ round(c, f, r, slots, item, [], p)?
     if c.plain then Folded(b, [], first)
     else
@@ -652,19 +662,7 @@ fn inferred(c: Context, f: Folding, r: Rounds, slots: Seq[code.Slot], item: code
         let start: Path ≔ knowing(p, zero.facts)
         let broken: Set[ℕ] ≔ brokenBy(c, f with { conditions ≔ all }, f.firsts, index, start, ∅)
         let kept: Seq[Condition] ≔ [all[i] | i ∈ indices(all) ∧ i ∉ broken]
-        surviving(c, f, r, slots, item, kept, Folded(b, [], first), p)
-}
-
-fn surviving(c: Context, f: Folding, r: Rounds, slots: Seq[code.Slot], item: code.Slot, conditions: Seq[Condition], other: Step, p: Path): Step
-{
-    if 0 ∉ indices(conditions) then other
-    else match round(c, f, r, slots, item, conditions, p) {
-        Done(b, last) ↦
-            let broken: Set[ℕ] ≔ ⋃(i ∈ indices(last.turns)) last.turns[i].broken
-            if broken = ∅ then Folded(b, conditions, last)
-            else surviving(c, f, r, slots, item, [conditions[i] | i ∈ indices(conditions) ∧ i ∉ broken], other, p)
-        _ ↦ other
-    }
+        surviving(kept, Folded(b, [], first))
 }
 
 // どの経路でも増え方が決まった数なら、その最小と最大で挟む。

@@ -19,15 +19,14 @@ fn width(n: ℕ): ℕ
 }
 
 impl fn decode(bytes: Seq[Byte]): Decoded {
-    decodeFrom(bytes, 0, [])
-}
-
-fn decodeFrom(bytes: Seq[Byte], i: ℕ, out: Text): Decoded
-{
-    if i ∉ indices(bytes) then Valid(out)
-    else if let n: Scalar ≔ scalar(bytes, i, bytes[i])
-        then decodeFrom(bytes, i + width(n), out ++ [Code(n)])
-    else Broken(out)
+    fn decodeFrom(i: ℕ, out: Text): Decoded
+    {
+        if i ∉ indices(bytes) then Valid(out)
+        else if let n: Scalar ≔ scalar(bytes, i, bytes[i])
+            then decodeFrom(i + width(n), out ++ [Code(n)])
+        else Broken(out)
+    }
+    decodeFrom(0, [])
 }
 
 // i から始まる一文字。first はその先頭のバイト。

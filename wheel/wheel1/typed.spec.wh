@@ -1,4 +1,5 @@
 use names
+use pairing
 use source
 use tree
 
@@ -56,12 +57,23 @@ type Kind ≔
     | BodyOf                              // LetOf の並びと ExitOf
     | LetOf(Pattern, Bool)                // Bool は ? の有無
     | ExitOf(tree.Way)                    // none なら parts は空
+    | Declares(Seq[Nested])               // 本体の中で続けて宣言した関数。どれも同じ位置の値を使う
 
     // 証明の手順。Choose と MatchOf の枝は手順一つになる。
     | StepsOf                             // LetOf か手順の並び
     | AssertOf
     | Applies(names.Place)                // 選んだ証明の宣言
     | Backs(Seq[names.Term])              // by の右。全称で受ける変数の型。parts は Applies
+
+// 本体の中で宣言した関数。値の仮引数の先頭に、captured の番号の束縛を同じ順で受け取る。
+record Nested {
+    routine: pairing.Routine
+    captured: Seq[ℕ]
+    clauses: Seq[Clause]
+    body: Expr
+    promises: Seq[Promise]
+    traces: Seq[Clause]
+}
 
 record Clause {
     at: source.Pos

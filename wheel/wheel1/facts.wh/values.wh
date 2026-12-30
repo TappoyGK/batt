@@ -95,15 +95,16 @@ fn alikeTo(f: Facts, args: Seq[ℕ]): Seq[ℕ]
 
 // 小さい順の二つの列を、小さい順に合わせる。
 fn merged(xs: Seq[ℕ], ys: Seq[ℕ]): Seq[ℕ]
-≔ if 0 ∉ indices(ys) then xs else if 0 ∉ indices(xs) then ys else mergedFrom(xs, ys, 0, 0, [])
-
-fn mergedFrom(xs: Seq[ℕ], ys: Seq[ℕ], i: ℕ, j: ℕ, out: Seq[ℕ]): Seq[ℕ]
 {
-    if i ∉ indices(xs) then (if j ∉ indices(ys) then out else mergedFrom(xs, ys, i, j + 1, out ++ [ys[j]]))
-    else if j ∉ indices(ys) then mergedFrom(xs, ys, i + 1, j, out ++ [xs[i]])
-    else if xs[i] < ys[j] then mergedFrom(xs, ys, i + 1, j, out ++ [xs[i]])
-    else if xs[i] = ys[j] then mergedFrom(xs, ys, i + 1, j + 1, out ++ [xs[i]])
-    else mergedFrom(xs, ys, i, j + 1, out ++ [ys[j]])
+    fn mergedFrom(i: ℕ, j: ℕ, out: Seq[ℕ]): Seq[ℕ]
+    {
+        if i ∉ indices(xs) then (if j ∉ indices(ys) then out else mergedFrom(i, j + 1, out ++ [ys[j]]))
+        else if j ∉ indices(ys) then mergedFrom(i + 1, j, out ++ [xs[i]])
+        else if xs[i] < ys[j] then mergedFrom(i + 1, j, out ++ [xs[i]])
+        else if xs[i] = ys[j] then mergedFrom(i + 1, j + 1, out ++ [xs[i]])
+        else mergedFrom(i, j + 1, out ++ [ys[j]])
+    }
+    if 0 ∉ indices(ys) then xs else if 0 ∉ indices(xs) then ys else mergedFrom(0, 0, [])
 }
 
 // n 番の部分 args を、それぞれの組に書く。
@@ -218,23 +219,24 @@ impl fn unite(f: Facts, a: ℕ, b: ℕ): Facts {
 
 // 同じ部分から同じ作り方をした値も等しい。a の組が広がった後に、新しく分かる等しさを加える。
 fn closed(f: Facts, a: ℕ): Facts
-≔ closedFrom(f, a, 0)
-
-// k は、a の組を部分に使うものの中での位置。前にあるものについて加える等しさは残っていない。途中で広がった別の組については、内側の closed が調べ終える。
-fn closedFrom(f: Facts, a: ℕ, k: ℕ): Facts
 {
-    let used: Seq[ℕ] ≔ linksOf(f, find(f, a)).used
-    if k ∉ indices(used) then f
-    else
-        let i: ℕ ≔ used[k]
-        if i ∉ indices(f.made) then f
-        else if let j: ℕ ≔ twinOf(f, f.made[i]) then
-            if j ∉ indices(f.made) then f
-            else
-                let v: ℕ ≔ f.made[i].value
-                let g: Facts ≔ closed(join(f, v, f.made[j].value), v)
-                closedFrom(g, a, seqs.position(linksOf(g, find(g, a)).used, x ↦ x ≥ i))
-        else closedFrom(f, a, k + 1)
+    // k は、a の組を部分に使うものの中での位置。前にあるものについて加える等しさは残っていない。途中で広がった別の組については、内側の closed が調べ終える。
+    fn closedFrom(f: Facts, k: ℕ): Facts
+    {
+        let used: Seq[ℕ] ≔ linksOf(f, find(f, a)).used
+        if k ∉ indices(used) then f
+        else
+            let i: ℕ ≔ used[k]
+            if i ∉ indices(f.made) then f
+            else if let j: ℕ ≔ twinOf(f, f.made[i]) then
+                if j ∉ indices(f.made) then f
+                else
+                    let v: ℕ ≔ f.made[i].value
+                    let g: Facts ≔ closed(join(f, v, f.made[j].value), v)
+                    closedFrom(g, seqs.position(linksOf(g, find(g, a)).used, x ↦ x ≥ i))
+            else closedFrom(f, k + 1)
+    }
+    closedFrom(f, 0)
 }
 
 fn touches(f: Facts, args: Seq[ℕ], root: ℕ): Bool

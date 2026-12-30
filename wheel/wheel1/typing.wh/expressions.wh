@@ -656,6 +656,16 @@ record Conversions {
 
 fn conversions(c: Context, x: typed.Expr, ty: names.Term, arms: Seq[tree.Tree], l: Locals, st: State, out: Conversions): Step
 {
+    // 書いた枝が扱わない値。同じ型ならそのまま渡し、違えば届かないことを後で示す。
+    fn passing(out: Conversions): Conversions
+    {
+        if let p: typed.Pattern ≔ uncovered(c, out.patterns, ty) then
+            if 0 ∈ indices(c.returned) ∧ names.same(ty, c.returned[0]) then out with {
+                patterns ≔ out.patterns ++ [typed.Named], bodies ≔ out.bodies ++ [branching(x.at, typed.ExitOf(tree.Fail), ty, [expr(x.at, typed.LocalValue(l.env.next), ty, [])], false)]
+            }
+            else passing(out with { patterns ≔ out.patterns ++ [typed.Excluded(p)], bodies ≔ out.bodies ++ [failing(x)] })
+        else out
+    }
     let (st: State, out: Conversions) ≔ fold (st: State ≔ st, out: Conversions ≔ out) (i ∈ indices(arms)) {
         let p: tree.Tree ≔ armPattern(arms[i])
         if isNone(p) then
@@ -670,7 +680,7 @@ fn conversions(c: Context, x: typed.Expr, ty: names.Term, arms: Seq[tree.Tree], 
                 let One(y, more) ≔ conversion(c, armBody(arms[i]), local, st)?
                 (more, out with { patterns ≔ out.patterns ++ [q], bodies ≔ out.bodies ++ [y] })
     }
-    let all: Conversions ≔ withAbsence(c, x, passing(c, x, ty, l, out))
+    let all: Conversions ≔ withAbsence(c, x, passing(out))
         Converted(all.patterns, all.gone, all.bodies ++ all.last, st)
 }
 
@@ -678,17 +688,6 @@ fn conversions(c: Context, x: typed.Expr, ty: names.Term, arms: Seq[tree.Tree], 
 fn conversion(c: Context, y: tree.Tree, l: Locals, st: State): Step
 {
     leaving(c, tree.Exit(place(c, y), tree.Fail, y), l, st, word(""), false)
-}
-
-// 書いた枝が扱わない値。同じ型ならそのまま渡し、違えば届かないことを後で示す。
-fn passing(c: Context, x: typed.Expr, ty: names.Term, l: Locals, out: Conversions): Conversions
-{
-    if let p: typed.Pattern ≔ uncovered(c, out.patterns, ty) then
-        if 0 ∈ indices(c.returned) ∧ names.same(ty, c.returned[0]) then out with {
-            patterns ≔ out.patterns ++ [typed.Named], bodies ≔ out.bodies ++ [branching(x.at, typed.ExitOf(tree.Fail), ty, [expr(x.at, typed.LocalValue(l.env.next), ty, [])], false)]
-        }
-        else passing(c, x, ty, l, out with { patterns ≔ out.patterns ++ [typed.Excluded(p)], bodies ≔ out.bodies ++ [failing(x)] })
-    else out
 }
 
 fn withAbsence(c: Context, x: typed.Expr, out: Conversions): Conversions

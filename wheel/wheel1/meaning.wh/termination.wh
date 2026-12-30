@@ -33,7 +33,7 @@ fn noticedAt(c: Context, at: source.Pos, open: Bool, to: names.Place, sizes: Seq
 fn sizesOf(c: Context, types: Seq[names.Term], ys: Seq[Got], p: Path): Step
 {
     let Sized(some, q0) ≔ shrinks(c, c.routine.inputs, ys, [], p)?
-    let Sized(out, q) ≔ advances(c.routine.inputs, ys, some, q0)?
+    let Sized(out, q) ≔ advances(c, c.routine.inputs, ys, some, q0)?
     let own: Seq[names.Term] ≔ c.routine.about.signature.values
     if ¬seqs.any(own, t ↦ isBounded(t)) ∨ ¬seqs.any(types, t ↦ isBounded(t)) then Sized(out, q)
     else grows(c, own, types, ys, out, q)
@@ -44,45 +44,77 @@ record Cursor {
     id: ℕ
     index: ℕ
     items: ℕ
+    field: Bool
 }
 
-fn cursorsOf(xs: Seq[Got]): Seq[Cursor]
+// 添字の上限になる列。引数そのものか、レコードの引数の項目。at は引数の番号で、項目なら、列の項目を並べた順の番号。
+record Row {
+    at: ℕ
+    items: ℕ
+    field: Bool
+}
+
+fn rowsOf(c: Context, xs: Seq[Got], f: facts.Facts): (Seq[Row], facts.Facts)
+{
+    let (_: ℕ, out: Seq[Row], f: facts.Facts) ≔ fold (n: ℕ ≔ 0, out: Seq[Row] ≔ [], f: facts.Facts ≔ f) (k ∈ indices(xs)) {
+        let x: Got ≔ xs[k]
+        if isRow(x.ty) then (n, out ++ [Row { at ≔ k, items ≔ x.value, field ≔ false }], f)
+        else if moduleOf(x.ty) = "" then (n, out, f)
+        else
+            let fields: Seq[Text] ≔ seqs.keep(fieldNames(c.definitions, x.ty, []), y ↦ isRow(shapeOf(c, fieldType(c, x.ty, y))))
+            let few: Bool ≔ 4 ∉ indices(fields)
+            fold (n: ℕ ≔ n, out: Seq[Row] ≔ out, f: facts.Facts ≔ f) (j ∈ indices(fields)) {
+                if ¬few then (if let v: ℕ ≔ facts.knownAs(f, facts.FieldOf(fields[j]), [x.value]) then (n + 1, out ++ [Row { at ≔ n, items ≔ v, field ≔ true }], f) else (n + 1, out, f))
+                else
+                    let v: facts.Valued ≔ facts.build(f, facts.FieldOf(fields[j]), [x.value])
+                    (n + 1, out ++ [Row { at ≔ n, items ≔ v.value, field ≔ true }], v.facts)
+            }
+    }
+    (out, f)
+}
+
+fn cursorsOf(c: Context, xs: Seq[Got], f: facts.Facts): (Seq[Cursor], facts.Facts)
 {
     let n: ℕ ≔ countGots(xs)
     let whole: Seq[ℕ] ≔ [i | i ∈ indices(xs) ∧ xs[i].ty = names.Word("ℤ")]
-    let rows: Seq[ℕ] ≔ [i | i ∈ indices(xs) ∧ isRow(xs[i].ty)]
-    fold (out: Seq[Cursor] ≔ []) (m ∈ indices(whole)) {
-        let i: ℕ ≔ whole[m]
-        fold (out: Seq[Cursor] ≔ out) (j ∈ indices(rows)) {
-        let k: ℕ ≔ rows[j]
-        if i ∈ indices(xs) ∧ k ∈ indices(xs)
-        then out ++ [Cursor { id ≔ n × 2 + i × n + k, index ≔ xs[i].value, items ≔ xs[k].value }] else out
-    }
-    }
+    if 0 ∉ indices(whole) then ([], f)
+    else
+        let (rows: Seq[Row], g: facts.Facts) ≔ rowsOf(c, xs, f)
+        let out: Seq[Cursor] ≔ fold (out: Seq[Cursor] ≔ []) (m ∈ indices(whole)) {
+            let i: ℕ ≔ whole[m]
+            let x: Got ≔ if i ∈ indices(xs) then xs[i] else ret (out, g)
+            out ++ seqs.map(rows, r ↦ Cursor {
+                id ≔ if r.field then n × 2 + n × n + i × 1000 + r.at else n × 2 + i × n + r.at, index ≔ x.value, items ≔ r.items, field ≔ r.field
+            })
+        }
+        (out, g)
 }
 
 fn isRow(t: names.Term): Bool
 ≔ if let _: names.Term ≔ itemOf(t) then true else t = names.Word("Text")
 
 // 添字を進める呼び出し。長さ L の列に残る位置の数 max(0, L − i) を、すべての組で比べる。
-fn advances(xs: Seq[Got], ys: Seq[Got], out: Seq[descent.Shrink], p: Path): Step
+fn advances(c: Context, xs: Seq[Got], ys: Seq[Got], out: Seq[descent.Shrink], p: Path): Step
 {
-    let old: Seq[Cursor] ≔ cursorsOf(xs)
-    let new: Seq[Cursor] ≔ cursorsOf(ys)
-    advancesFrom(old, new, out, p)
+    let (old: Seq[Cursor], f: facts.Facts) ≔ cursorsOf(c, xs, p.known)
+    let (new: Seq[Cursor], g: facts.Facts) ≔ cursorsOf(c, ys, f)
+    advancesFrom(old, new, out, knowing(p, g))
 }
 
 fn advancesFrom(old: Seq[Cursor], new: Seq[Cursor], out: Seq[descent.Shrink], p: Path): Step
 {
     let (out: Seq[descent.Shrink], p: Path) ≔ fold (out: Seq[descent.Shrink] ≔ out, p: Path ≔ p) (i ∈ indices(old)) {
         fold (out: Seq[descent.Shrink] ≔ out, p: Path ≔ p) (j ∈ indices(new)) {
-            let a: facts.Valued ≔ length(p.known, old[i].items)
-            let b: facts.Valued ≔ length(a.facts, new[j].items)
-            let f: facts.Facts ≔ b.facts
-            let keeps: Bool ≔ (isSame(p, old[i].items, new[j].items) ∨ facts.proves(f, facts.atLeast(f, a.value, b.value, 0)))
-                ∧ facts.proves(f, facts.atLeast(f, new[j].index, old[i].index, 0))
-            let falls: Bool ≔ keeps ∧ facts.proves(f, facts.atLeast(f, new[j].index, old[i].index, 1)) ∧ facts.proves(f, facts.atLeast(f, a.value, old[i].index, 1))
-            (if keeps then out ++ [descent.Shrink { param ≔ new[j].id, from ≔ old[i].id, less ≔ falls }] else out, knowing(p, f))
+            // 項目の列は、同じ列のままで添字だけが進むときに限る。
+            if (old[i].field ∨ new[j].field) ∧ ¬isSame(p, old[i].items, new[j].items) then (out, p)
+            else
+                let a: facts.Valued ≔ length(p.known, old[i].items)
+                let b: facts.Valued ≔ length(a.facts, new[j].items)
+                let f: facts.Facts ≔ b.facts
+                let keeps: Bool ≔ (isSame(p, old[i].items, new[j].items) ∨ facts.proves(f, facts.atLeast(f, a.value, b.value, 0)))
+                    ∧ facts.proves(f, facts.atLeast(f, new[j].index, old[i].index, 0))
+                let falls: Bool ≔ keeps ∧ facts.proves(f, facts.atLeast(f, new[j].index, old[i].index, 1)) ∧ facts.proves(f, facts.atLeast(f, a.value, old[i].index, 1))
+                (if keeps then out ++ [descent.Shrink { param ≔ new[j].id, from ≔ old[i].id, less ≔ falls }] else out, knowing(p, f))
         }
     }
     Sized(out, p)
@@ -123,8 +155,18 @@ fn grows(c: Context, own: Seq[names.Term], types: Seq[names.Term], ys: Seq[Got],
 // 元の集合 old に要素を足した集合 new。違う集合だと分かれば、残りは必ず減る。
 fn growth(p: Path, new: ℕ, old: ℕ): (Change, Path)
 {
+    // old が、new を作る和集合の部分か
+    fn isIncluded(new: ℕ, depth: ℕ): Bool
+    {
+        if isSame(p, old, new) then true
+        else if depth ≥ 8 then false
+        else if let xs: Seq[ℕ] ≔ facts.partsOf(p.known, new, facts.SetJoin("∪")) then seqs.any(xs, x ↦ isIncluded(x, depth + 1))
+        else false
+    }
     if isSame(p, new, old) then (Keeps, p)
-    else if ¬isIncluded(p, old, new, 0) then (Unclear, p)
+    else if seqs.any(facts.relatedTo(p.known, facts.SetJoin("⊆"), 0, old), v ↦ isSame(p, v, new)) then
+        (if facts.proves(p.known, facts.Same(new, old, false, false)) then Falls else Keeps, p)
+    else if ¬isIncluded(new, 0) then (Unclear, p)
     else if facts.proves(p.known, facts.Same(new, old, false, false)) then (Falls, p)
     else if let xs: Seq[ℕ] ≔ facts.partsOf(p.known, new, facts.SetJoin("∪")) then
         let added: ℕ ≔ if isSame(p, xs[0], old) then xs[1] else xs[0]
@@ -135,15 +177,6 @@ fn growth(p: Path, new: ℕ, old: ℕ): (Change, Path)
                 (if facts.proves(v.facts, facts.Is(v.value, false)) then Falls else Keeps, knowing(p, v.facts))
         else (Keeps, p)
     else (Keeps, p)
-}
-
-// old が、new を作る和集合の部分か
-fn isIncluded(p: Path, old: ℕ, new: ℕ, depth: ℕ): Bool
-{
-    if isSame(p, old, new) then true
-    else if depth ≥ 8 then false
-    else if let xs: Seq[ℕ] ≔ facts.partsOf(p.known, new, facts.SetJoin("∪")) then seqs.any(xs, x ↦ isIncluded(p, old, x, depth + 1))
-    else false
 }
 
 // 渡す値 ys と元の引数 xs の大きさを、すべての組で比べる。k は組の番号。
@@ -242,7 +275,8 @@ fn endingOf(c: Context, target: names.Place): Ending
     else
         let own: pairing.Declared ≔ c.whole.routines[k].about
         if own.at ∈ c.routine.stopping ∨ own.module ≠ c.routine.about.module then endingFrom(c, [target], 0, [], true, [])
-        else if let x: typing.Ended ≔ seqs.first(c.whole.ended, x ↦ x.at = own.at) then
+        // 引数だけでは決まらなくても、宣言した位置で分かっていることを使えば止まると分かることがある。
+        else if let x: typing.Ended ≔ seqs.first(c.whole.ended, x ↦ x.at = own.at ∧ (x.ends ∨ ¬seqs.any(c.nests, y ↦ y.of.routine.about.at = own.at))) then
             Ending { ends ≔ x.ends, circles ≔ x.circles, safe ≔ x.safe, wanted ≔ seqs.map(x.wanted, y ↦ Instance { target ≔ y.target, args ≔ y.args, sizes ≔ y.sizes }) }
         else endingFrom(c, [target], 0, [], true, [])
 }
@@ -250,11 +284,23 @@ fn endingOf(c: Context, target: names.Place): Ending
 // 契約と証明から呼ぶ関数の停止を、呼び出し先から順に一度ずつ調べておく。
 fn withEndings(whole: typing.Program): typing.Program
 {
+    fn visited(target: names.Place, v: Visit): Visit
+    {
+        let k: ℕ ≔ implementationOf(whole, target)
+        if k ∉ indices(whole.routines) then v
+        else
+            let r: typing.Routine ≔ whole.routines[k]
+            if r.about.at ∈ v.seen ∨ r.proves then v
+            else
+                let next: Seq[names.Place] ≔ callees(r.body ++ seqs.map(r.clauses, x ↦ x.condition), [])
+                let w: Visit ≔ fold (w: Visit ≔ v with { seen ≔ v.seen ∪ {r.about.at} }) (i ∈ indices(next)) { visited(next[i], w) }
+                w with { all ≔ w.all ++ [target] }
+    }
     let roots: Seq[names.Place] ≔ fold (out: Seq[names.Place] ≔ []) (n ∈ indices(whole.routines)) {
         let r: typing.Routine ≔ whole.routines[n]
         callees(seqs.map(r.clauses, x ↦ x.condition) ++ (if r.proves then r.body else []), out)
     }
-    let all: Seq[names.Place] ≔ fold (v: Visit ≔ Visit { seen ≔ ∅, all ≔ [] }) (j ∈ indices(roots)) { visited(whole, roots[j], v) }.all
+    let all: Seq[names.Place] ≔ fold (v: Visit ≔ Visit { seen ≔ ∅, all ≔ [] }) (j ∈ indices(roots)) { visited(roots[j], v) }.all
     fold (w: typing.Program ≔ withFailing(whole)) (i ∈ indices(all)) {
         let target: names.Place ≔ all[i]
         let k: ℕ ≔ implementationOf(w, target)
@@ -273,19 +319,6 @@ record Visit {
     all: Seq[names.Place]
 }
 
-fn visited(whole: typing.Program, target: names.Place, v: Visit): Visit
-{
-    let k: ℕ ≔ implementationOf(whole, target)
-    if k ∉ indices(whole.routines) then v
-    else
-        let r: typing.Routine ≔ whole.routines[k]
-        if r.about.at ∈ v.seen ∨ r.proves then v
-        else
-            let next: Seq[names.Place] ≔ callees(r.body ++ seqs.map(r.clauses, x ↦ x.condition), [])
-            let w: Visit ≔ fold (w: Visit ≔ v with { seen ≔ v.seen ∪ {r.about.at} }) (i ∈ indices(next)) { visited(whole, next[i], w) }
-            w with { all ≔ w.all ++ [target] }
-}
-
 fn callees(xs: Seq[typed.Expr], out: Seq[names.Place]): Seq[names.Place]
 ≔ fold (out: Seq[names.Place] ≔ out) (m ∈ indices(xs)) {
     let x: typed.Expr ≔ xs[m]
@@ -299,6 +332,9 @@ fn callees(xs: Seq[typed.Expr], out: Seq[names.Place]): Seq[names.Place]
 // xs は、target から呼ぶ同じモジュールの関数。i 番から先の本体を調べ、呼び出しを集める。
 fn endingFrom(c: Context, xs: Seq[names.Place], i: ℕ, calls: Seq[descent.Call], safe: Bool, wanted: Seq[Instance]): Ending
 {
+    // 本体に書いた呼び出しが、すべて記録にあること
+    fn areNoticed(xs: Seq[typed.Expr], sites: Seq[Site]): Bool
+    ≔ seqs.all(xs, x ↦ (¬isActive(x.kind) ∨ seqs.any(sites, y ↦ y.at = x.at)) ∧ areNoticed(x.parts, sites) ∧ areNoticed(innerBodies(x), sites) ∧ areNoticed(computing(c, x), sites))
     let never: Ending ≔ Ending { ends ≔ false, circles ≔ false, safe ≔ false, wanted ≔ [] }
     if i ∉ indices(xs) then
         let falls: Bool ≔ descent.isDescending(calls)
@@ -310,14 +346,15 @@ fn endingFrom(c: Context, xs: Seq[names.Place], i: ℕ, calls: Seq[descent.Call]
         else
             let r: typing.Routine ≔ c.whole.routines[k]
             if r.about.module ≠ c.routine.about.module ∨ 0 ∉ indices(r.body) then never
-            else match function(c.whole, r, r.body[0], [], [], c.routine.stopping ∪ { xs[j] | j ∈ indices(xs) }) {
+            else match (if let n: Nest ≔ seqs.first(c.nests, n ↦ n.of.routine.about.at = xs[i]) then endingHere(c, n, c.routine.stopping ∪ { xs[j] | j ∈ indices(xs) }) else function(c.whole, r, r.body[0], [], [], c.routine.stopping ∪ { xs[j] | j ∈ indices(xs) })) {
                 Functions(_, checks, kept, used, _, sites) ↦
-                    if seqs.any(sites, x ↦ x.open ∨ x.call.from ≠ xs[i]) ∨ ¬areNoticed(c, r.body, sites) then never
+                    let inner: Seq[names.Place] ≔ innerPlaces(r.body, [])
+                    if seqs.any(sites, x ↦ x.open ∨ (x.call.from ≠ xs[i] ∧ ¬isOpenIn(inner, x.call.from))) ∨ ¬areNoticed(r.body, sites) then never
                     else
                         let own: Seq[Site] ≔ seqs.keep(sites, x ↦ isOwnModule(c, x.call.to))
                         let more: Seq[names.Place] ≔ fold (out: Seq[names.Place] ≔ xs) (n ∈ indices(own)) {
                             let x: Site ≔ own[n]
-                            if isOpenIn(out, x.call.to) then out else out ++ [x.call.to]
+                            if isOpenIn(out, x.call.to) ∨ isOpenIn(inner, x.call.to) then out else out ++ [x.call.to]
                         }
                         endingFrom(c, more, i + 1, calls ++ seqs.map(own, x ↦ x.call), safe ∧ 0 ∉ indices(checks) ∧ 0 ∉ indices(kept), wanted ++ used)
                 _ ↦ never
@@ -329,10 +366,6 @@ fn isOwnModule(c: Context, target: names.Place): Bool
     let k: ℕ ≔ routineAt(c.whole.linked.routines, target)
     if k ∈ indices(c.whole.linked.routines) then c.whole.linked.routines[k].about.module = c.routine.about.module else false
 }
-
-// 本体に書いた呼び出しが、すべて記録にあること
-fn areNoticed(c: Context, xs: Seq[typed.Expr], sites: Seq[Site]): Bool
-≔ seqs.all(xs, x ↦ (¬isActive(x.kind) ∨ seqs.any(sites, y ↦ y.at = x.at)) ∧ areNoticed(c, x.parts, sites) ∧ areNoticed(c, computing(c, x), sites))
 
 fn isActive(x: typed.Kind): Bool
 {

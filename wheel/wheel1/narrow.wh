@@ -67,19 +67,6 @@ fn typeIn(xs: Seq[Declared], x: code.Value): names.Term or none
     if i ∈ indices(xs) then xs[i].ty else none
 }
 
-// ソースで宣言した型。別名は開かない。
-fn typeOf(env: Env, x: code.Value): names.Term or none
-{
-    typeIn(env.declared, x) or match x {
-        code.FieldAt(ty, _, label) ↦ fieldType(env, ty, label)
-        code.IndexAt(_, a, _) ↦
-            let ty: names.Term ≔ typeOf(env, a)?
-            itemOf(env, ty, 0)
-        code.Given(a) ↦ typeOf(env, a)
-        _ ↦ none
-    }
-}
-
 fn itemOf(env: Env, ty: names.Term, depth: ℕ): names.Term or none
 {
     if depth > 100 then none
@@ -110,7 +97,19 @@ fn lookup(xs: Seq[Known], id: ℕ): span.Span
 
 fn spanOf(env: Env, x: code.Value): span.Span
 {
-    if let ty: names.Term ≔ typeOf(env, x) then span.both(span.ofType(env.definitions, ty), computed(env, x)) else computed(env, x)
+    // ソースで宣言した型。別名は開かない。
+    fn typeOf(x: code.Value): names.Term or none
+    {
+        typeIn(env.declared, x) or match x {
+            code.FieldAt(ty, _, label) ↦ fieldType(env, ty, label)
+            code.IndexAt(_, a, _) ↦
+                let ty: names.Term ≔ typeOf(a)?
+                itemOf(env, ty, 0)
+            code.Given(a) ↦ typeOf(a)
+            _ ↦ none
+        }
+    }
+    if let ty: names.Term ≔ typeOf(x) then span.both(span.ofType(env.definitions, ty), computed(env, x)) else computed(env, x)
 }
 
 fn computed(env: Env, x: code.Value): span.Span

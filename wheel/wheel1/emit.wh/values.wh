@@ -225,20 +225,19 @@ fn applied(c: Context, name: Text, ty: names.Term, a: code.Value, b: code.Value)
 // 書いた集合か写像
 fn group(c: Context, ty: names.Term, xs: Seq[code.Value]): Text
 {
+    fn paired(key: Text, i: ℕ, out: Text): Text
+    {
+        if i ∉ indices(xs) ∨ i + 1 ∉ indices(xs) then out
+        else paired(key, i + 2, "wh_put_" ++ key ++ "(" ++ out ++ ", " ++ value(c, xs[i]) ++ ", " ++ value(c, xs[i + 1]) ++ ")")
+    }
     let x: layout.Kind ≔ layout.kindOf(c.plan, ty)
     if 0 ∉ indices(xs) then "(" ++ typeNamed(x.key) ++ "){ .len = 0 }"
     else match x.form {
         layout.Elements(item) ↦
             "wh_set_" ++ x.key ++ "(" ++ spelling.decimal(countFrom(xs)) ++ ", (const " ++ typeOf(c, item) ++ "[]){ "
                 ++ valuesFrom(c, xs, "") ++ " })"
-        _ ↦ paired(c, x.key, xs, 0, "(" ++ typeNamed(x.key) ++ "){ .len = 0 }")
+        _ ↦ paired(x.key, 0, "(" ++ typeNamed(x.key) ++ "){ .len = 0 }")
     }
-}
-
-fn paired(c: Context, key: Text, xs: Seq[code.Value], i: ℕ, out: Text): Text
-{
-    if i ∉ indices(xs) ∨ i + 1 ∉ indices(xs) then out
-    else paired(c, key, xs, i + 2, "wh_put_" ++ key ++ "(" ++ out ++ ", " ++ value(c, xs[i]) ++ ", " ++ value(c, xs[i + 1]) ++ ")")
 }
 
 fn textType(): names.Term

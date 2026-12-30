@@ -36,6 +36,7 @@ fn keepPremises(c: Context, contract: Contract, xs: Seq[Got], done: Set[ℕ], at
             if shows(q, y.formula) then withSteps(q, p.steps)
             else if p.reached ∧ facts.proves(q.known, facts.negation(y.formula)) then ret wrong(c, names.Contract, "pre", at)
             else if asksEnding([k.condition]) then ret unsupported(c, "a proof that the call in this pre ends", at)
+            else if enumerates(q.steps, p.steps) then ret wrong(c, names.Unproven, "a precondition over subsets", at)
             else if asksState([k.condition]) then ret unsupported(c, "a proof about the state of an effect", at)
             else if c.plain then ret unsupported(c, "deciding whether a call keeps the pre of the function", at)
             else
@@ -362,6 +363,9 @@ fn assumePremises(c: Context, p: Path): Step
     let contract: Contract ≔ c.routine.contract
     let p: Path ≔ fold (p: Path ≔ p) (i ∈ indices(contract.clauses)) {
         if contract.clauses[i].kind ≠ "pre" then p
+        else if monotone(c, contract.clauses[i].condition) then
+            let Next(q) ≔ takeMonotone(c, contract.clauses[i].condition, p)?
+            q
         else if isPledged(contract.clauses[i].condition) then
             let k: typed.Expr ≔ contract.clauses[i].condition
             let within: Context ≔ inside(c, contract.file, c.routine.inputs, [notYet() with { states ≔ contract.states }])
@@ -428,6 +432,7 @@ fn keepClause(c: Context, k: typed.Clause, e: Exit, p: Path): Step
         else Next(apart(p, r))
     else if r.reached ∧ (same = facts.Different ∨ (¬isDerived(f, claim.x) ∧ ¬isDerived(f, claim.y) ∧ f.free) ∨ keepsReached(f, facts.negation(claim.formula))) then
         wrong(c, names.Contract, k.kind, k.at)
+    else if enumerates(r.steps, p.steps) then wrong(c, names.Unproven, "a contract over subsets", k.at)
     else if asksState([k.condition]) then
         // 操作に渡したキーどうしが同じ場合と違う場合を、分けて調べる。
         if holdsByCases(c, k, 0, r) then granted(c, claim.formula, withSteps(r, p.steps))

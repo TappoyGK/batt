@@ -21,7 +21,16 @@ fn place(path: Text, at: source.Pos): names.Place
 }
 
 impl fn open(files: Seq[File], roots: Seq[Text]): Opened {
-    let Files(found) ≔ load(files, needs(roots), 0, [])?
+    fn load(queue: Seq[Need], i: ℕ, out: Seq[Loaded]): Opened
+    {
+        if i ∉ indices(queue) then Files(out)
+        else if let _: Loaded ≔ loadedAt(out, queue[i].path) then load(queue, i + 1, out)
+        else if let f: File ≔ fileAt(files, queue[i].path) then
+            let Read(x, more) ≔ read(files, f)?
+            load(queue ++ more, i + 1, out ++ [x])
+        else wrong(names.MissingFile, queue[i].path, queue[i].source)
+    }
+    let Files(found) ≔ load(needs(roots), 0, [])?
     let Files(linked) ≔ link(found, [])?
     let Symbols(symbols) ≔ symbolsFrom(linked, [])?
     let Operations(operations) ≔ operationsFrom(linked, symbols, [])?
@@ -89,16 +98,6 @@ fn loadedAt(files: Seq[Loaded], path: Text): Loaded or none
 fn hasFile(files: Seq[File], path: Text): Bool
 {
     if let _: File ≔ fileAt(files, path) then true else false
-}
-
-fn load(files: Seq[File], queue: Seq[Need], i: ℕ, out: Seq[Loaded]): Opened
-{
-    if i ∉ indices(queue) then Files(out)
-    else if let _: Loaded ≔ loadedAt(out, queue[i].path) then load(files, queue, i + 1, out)
-    else if let f: File ≔ fileAt(files, queue[i].path) then
-        let Read(x, more) ≔ read(files, f)?
-        load(files, queue ++ more, i + 1, out ++ [x])
-    else wrong(names.MissingFile, queue[i].path, queue[i].source)
 }
 
 fn unreadable(reason: lexer.Reason): Text
@@ -264,23 +263,22 @@ fn rival(all: Seq[Symbol], x: Symbol): Symbol or none
 
 fn casesFrom(f: Loaded, cases: Seq[tree.Tree], out: Seq[Symbol]): Opened
 {
+    fn caseOf(x: tree.Tree, out: Seq[Symbol]): Opened
+    {
+        match x {
+            tree.Case(name, _) ↦ caseOf(name, out)
+            tree.Leaf(name) ↦ joined(out, symbol(f, names.ValueName, name, CaseName))
+            _ ↦ Symbols(out)
+        }
+    }
+
+    // エフェクトの操作
     let out: Seq[Symbol] ≔ fold (out: Seq[Symbol] ≔ out) (i ∈ indices(cases)) {
-        let Symbols(more) ≔ caseOf(f, cases[i], out)?
+        let Symbols(more) ≔ caseOf(cases[i], out)?
         more
     }
     Symbols(out)
 }
-
-fn caseOf(f: Loaded, x: tree.Tree, out: Seq[Symbol]): Opened
-{
-    match x {
-        tree.Case(name, _) ↦ caseOf(f, name, out)
-        tree.Leaf(name) ↦ joined(out, symbol(f, names.ValueName, name, CaseName))
-        _ ↦ Symbols(out)
-    }
-}
-
-// エフェクトの操作
 
 fn operationsFrom(files: Seq[Loaded], symbols: Seq[Symbol], out: Seq[Operation]): Opened
 {

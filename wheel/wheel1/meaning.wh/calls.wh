@@ -36,6 +36,7 @@ fn call(c: Context, x: typed.Expr, target: names.Place, p: Path): Step
     let k: ℕ ≔ routineAt(c.whole.linked.routines, target)
     if k ∉ indices(c.whole.linked.routines) ∨ k ∉ indices(c.whole.routines) then unsupported(c, "this call", x.at)
     else if 0 ∉ indices(c.whole.linked.routines[k].about.signature.generics) then callOf(c, x, c.whole.routines[k], [], p)
+    else if c.whole.linked.routines[k].way = pairing.Within then callOf(c, x, routineHere(c, k), argumentsHere(c, k), p)
     else if let args: Seq[names.Term] ≔ generic.argumentsOf(c.whole.linked.routines[k].about, typesOf(x.parts), x.ty)
         then
             let Kinds(known, q) ≔ conditioned(c, c.whole.linked.routines[k].about, x.parts, args, [], p)?
@@ -192,19 +193,22 @@ fn callWith(c: Context, x: typed.Expr, d: pairing.Declared, contract: Contract, 
     let Next(noticed) ≔ noticing(c, x, d, xs, p)?
     let joined: Bool ≔ c.within ∧ ¬c.plain ∧ x.kind = typed.CallOf(d.at) ∧ ¬isActing(d) ∧ meetsFailure(c, d.at)
     let all: Seq[names.Term] ≔ if joined then types ++ [walk.joined()] else types
-    let q0: Path ≔ wanting(noticed, d.at, all)
+    // 本体の中で宣言した関数は、囲む関数と一緒に作る。
+    let q0: Path ≔ if isInner(c, d.at) then noticed else wanting(noticed, d.at, all)
     let silent: Bool ≔ 0 ∈ indices(c.routine.traces) ∧ ¬c.plain ∧ isSilent(c, x, d, q0)
     // 同じモジュールの補助関数の値は、実装の本体からも分かる。
     let q: Path ≔ if ¬silent then q0 else match callIn(inMode(c, Proving(∅)), x, d.at, q0) {
         One(_, r) ↦ quiet(q0, r)
         _ ↦ q0
     }
-    calling(c, x.ty, x.at, Callee {
+    let Called(answer, last) ≔ calling(c, x.ty, x.at, Callee {
         traces ≔ tracesOf(c, d.at), silent ≔ silent
         at ≔ d.at, how ≔ facts.Called(d.at), contract ≔ contract, types ≔ all, entities ≔ entities, returns ≔ returnsOf(d), optional ≔ isOptional(d)
         // 取引の中では、同じ引数でも取引の外とは違う出口になり得る。
         acts ≔ isActing(d) ∨ joined ∨ x.kind ≠ typed.CallOf(d.at), joins ≔ 0 ∈ indices(entities), ahead ≔ countTerms(d.signature.effects), self ≔ []
-    }, xs, q)
+    }, xs, q)?
+    let Next(_) ≔ examinedCall(c, d.at, xs, q)?
+    Called(answer, last)
 }
 
 fn countTerms(xs: Seq[names.Term]): ℕ

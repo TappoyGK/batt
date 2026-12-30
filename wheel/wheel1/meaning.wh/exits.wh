@@ -132,6 +132,9 @@ fn branchOf(c: Context, xs: Seq[typed.Expr], whole: Bool, reach: Reach, p: Path)
                 else
                     let Opened(more, q) ≔ binding(calm(c), xs[i], pattern, passes, reach, p)?
                     (withLocals(c, more), q)
+            typed.Declares(ys) ↦
+                let Entered(d, q) ≔ declaring(c, ys, p)?
+                (d, q)
             typed.ExitOf(way) ↦
                 if way ≠ tree.Tail then if reach = Pure then ret leaves(c, wordOf(way), xs[i].at) else ret leaving(c, xs[i], way, p)
                 else if 0 ∈ indices(xs[i].parts) then ret resultOf(c, xs[i].parts[0], whole, reach, p)

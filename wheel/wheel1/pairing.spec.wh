@@ -17,7 +17,8 @@ record Declared {
     inputs: names.Term
 }
 
-type Way ≔ Declaration | Supply | Helper | OperationWay
+// Within は、本体の中で宣言した関数。型検査が、捕捉した値を値の仮引数の先頭に加えて並べる。
+type Way ≔ Declaration | Supply | Helper | OperationWay | Within
 
 // source は構文木の Signature。body は公開宣言なら空。
 record Routine {

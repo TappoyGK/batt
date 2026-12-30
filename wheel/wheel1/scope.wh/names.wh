@@ -215,11 +215,17 @@ impl fn types(s: Scope, xs: Seq[tree.Tree]): Found {
 
 impl fn term(s: Scope, x: tree.Tree, e: Env, space: names.Space): Found {
     match x {
-        tree.Leaf(t) ↦ leaf(s, t, e, space, 0)
+        tree.Leaf(t) ↦
+            let One(y) ≔ leaf(s, t, e, space, 0)?
+            // 本体の中で宣言した関数は、呼ぶことだけができる。
+            if let _: ℕ ≔ innerIn(y) then wrong(s, names.WrongKind, t) else One(y)
         tree.Select(y, t) ↦ select(s, y, t, e, space)
         tree.Operation(y, t) ↦ operation(s, y, t, e)
         tree.Index(a, b) ↦ values(s, "index", [a, b], e)
-        tree.Call(f, args) ↦ values(s, "call", [f] ++ args, e)
+        tree.Call(f, args) ↦
+            let One(g) ≔ head(s, f, e)?
+            let Many(ys) ≔ many(s, args, e, names.ValueName, [])?
+            One(names.Node("call", [g] ++ ys))
         tree.EffectCall(f, effects, args) ↦ effectCall(s, f, effects, args, e)
         tree.Convert(c, arms) ↦ cases(s, "convert", c, arms, e, false)
         tree.By(c, p) ↦ evidence(s, c, p, e)
@@ -267,7 +273,7 @@ fn wayName(way: tree.Way): Text
 
 fn effectCall(s: Scope, f: tree.Tree, effects: Seq[tree.Tree], args: Seq[tree.Tree], e: Env): Found
 {
-    let One(g) ≔ value(s, f, e)?
+    let One(g) ≔ head(s, f, e)?
     let Many(xs) ≔ many(s, effects, e, names.ValueName, [])?
     let Many(ys) ≔ many(s, args, e, names.ValueName, [])?
     One(names.Node("call!", [g] ++ (if 0 ∈ indices(xs) then [names.Node("effects", xs)] else []) ++ ys))

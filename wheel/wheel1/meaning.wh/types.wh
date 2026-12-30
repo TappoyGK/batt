@@ -378,7 +378,8 @@ fn membership(c: Context, x: Got, t: names.Term, p: Path): Step
         else memberOf(x.value, regionOf(t), q)
     else if isKnownAs(p.known, k.types, t) then Holds(facts.Always(true), p)
     else if let item: names.Term ≔ elementOf(t) then
-        if let xs: Seq[ℕ] ≔ facts.partsOf(p.known, x.value, facts.SetOf) then allMembers(c, xs, shapeOf(c, item), item, facts.Always(true), p)
+        if isNode(item, "in") ∧ expands(c, p, x.value, regionOf(item), 0) then Holds(facts.Always(true), p)
+        else if let xs: Seq[ℕ] ≔ facts.partsOf(p.known, x.value, facts.SetOf) then allMembers(c, xs, shapeOf(c, item), item, facts.Always(true), p)
         else
             let Proven(yes, q) ≔ allIn(c, x.value, item, p)?
             decided(yes, q)

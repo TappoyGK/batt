@@ -1,0 +1,19 @@
+impl fn least[T](u: Set[T], rule: fn(Set[u]): Set[u]): Set[u] {
+    advance(u, rule, ∅)
+}
+
+fn advance[T](u: Set[T], rule: fn(Set[u]): Set[u], x: Set[u]): Set[u]
+    pre ∀s ⊆ u. rule(s)↓
+    pre ∀s, t ⊆ u. s ⊆ t ⇒ rule(s) ⊆ rule(t)
+    pre x ⊆ rule(x)
+    pre ∀c ⊆ u. rule(c) ⊆ c ⇒ x ⊆ c
+    post rule(result) = result
+    post ∀c ⊆ u. rule(c) ⊆ c ⇒ result ⊆ c
+{
+    let y: Set[u] ≔ rule(x)
+    if y = x then x else advance(u, rule, y)
+}
+
+impl proof leastStops[T](u: Set[T], rule: fn(Set[u]): Set[u]) {
+    assert true
+}

@@ -143,7 +143,15 @@ def written():
     yield "another domain", altered("proofs", ("counter.spec.wh", "n > 0", "n > 1")), (), "membership", [["h", "value", "1"]]
     yield "roots", altered("proofs"), both, "accept", None
     # 使った証明の本体がなければ、示したとは言わない。
-    yield "a missing proof", altered("proofs"), ("client.wh",), "unsupported", None
+    yield "a missing proof", altered("proofs"), ("client.wh",), "unproven", None
+    # 枝の中だけで正しい式を、枝を出た後の呼び出しの値にしない。
+    lift = "impl fn lift(n: ℤ): ℕ { if n > 1 then n − 1 else 0 }\n"
+    for name, steps, want in (("implication", "assert a > 5 ⇒ lift(a) ≥ 0; assert lift(a) = a − 1", "assert"),
+                              ("impossible implication", "assert 1 = 2 ⇒ lift(a) ≠ a; assert lift(a) ≤ a", "assert"),
+                              ("branch", "if a > 5 then assert lift(a) = a − 1 else assert true; assert lift(a) = a − 1", "assert"),
+                              ("same call", "assert a > 5 ⇒ lift(a) = a − 1; assert lift(a) = lift(a) ∧ (a > 5 ⇒ lift(a) = a − 1)", "accept")):
+        files = proof("(a: ℤ)", "post true", steps)
+        yield f"a value known only in a branch: {name}", {"m.spec.wh": files["m.spec.wh"] + "fn lift(n: ℤ): ℕ\n    failed ⇔ false\n", "m.wh": files["m.wh"] + lift}, (), want, None
     # 別のモジュールの関数の値は公開の結論からしか分からず、その値で届く枝を決められない。
     lib = {"lib.spec.wh": "fn f(n: ℤ): ℤ\n    failed ⇔ false\nproof g(n: ℤ)\n    post f(n)↓\n    post f(n) ≥ 0\n"
                           "fn b(n: ℤ): Bool\n    failed ⇔ false\nproof h(n: ℤ)\n    post b(n)↓\n    post b(n) ⇔ b(n)\n",

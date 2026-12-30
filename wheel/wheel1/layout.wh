@@ -246,14 +246,6 @@ fn isGrid(l: Layout, ty: names.Term): Bool
     if let _: shape.Grid ≔ shape.gridOf(l.definitions, ty) then true else false
 }
 
-// 形のほかに、実行時に調べる条件がある。
-fn isTested(l: Layout, ty: names.Term): Bool
-{
-    if ty = names.Word("ℕ") ∨ isGrid(l, ty) ∨ subsetAt(l, ty) ∈ indices(l.subsets) then true
-    else if let item: names.Term ≔ itemOf(ty) then isTested(l, item)
-    else false
-}
-
 fn testFrom(xs: Seq[names.Term], ty: names.Term): ℕ
 ≔ seqs.position(xs, x ↦ names.same(x, ty))
 
@@ -263,8 +255,15 @@ impl fn testAt(l: Layout, ty: names.Term): ℕ {
 
 fn tested(l: Layout, ty: names.Term): Layout
 {
+    // 形のほかに、実行時に調べる条件がある。
+    fn isTested(ty: names.Term): Bool
+    {
+        if ty = names.Word("ℕ") ∨ isGrid(l, ty) ∨ subsetAt(l, ty) ∈ indices(l.subsets) then true
+        else if let item: names.Term ≔ itemOf(ty) then isTested(item)
+        else false
+    }
     if let item: names.Term ≔ itemOf(ty) then
-        if ¬isTested(l, item) ∨ testAt(l, ty) ∈ indices(l.tests) then l
+        if ¬isTested(item) ∨ testAt(l, ty) ∈ indices(l.tests) then l
         else
             let more: Layout ≔ tested(l, item)
             more with { tests ≔ more.tests ++ [ty] }

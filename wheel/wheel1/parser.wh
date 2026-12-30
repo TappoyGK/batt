@@ -182,15 +182,14 @@ fn genericList(p: phrase.Input, i: ℕ): phrase.Parse
 
 fn definition(p: phrase.Input, i: ℕ): phrase.Parse
 {
+    fn variants(i: ℕ, out: Seq[tree.Tree]): phrase.Parse
+    {
+        let phrase.One(x, j) ≔ variant(p, i)?
+        if phrase.is(p, j, "|") then variants(j + 1, out ++ [x]) else phrase.One(tree.Variants(out ++ [x]), j)
+    }
     if phrase.is(p, i, "{") then phrase.typeAtom(p, i)
-    else if phrase.isName(p, i) then variants(p, i, [])
+    else if phrase.isName(p, i) then variants(i, [])
     else phrase.grid(p, i)
-}
-
-fn variants(p: phrase.Input, i: ℕ, out: Seq[tree.Tree]): phrase.Parse
-{
-    let phrase.One(x, j) ≔ variant(p, i)?
-    if phrase.is(p, j, "|") then variants(p, j + 1, out ++ [x]) else phrase.One(tree.Variants(out ++ [x]), j)
 }
 
 fn variant(p: phrase.Input, i: ℕ): phrase.Parse
@@ -244,34 +243,32 @@ fn effectType(p: phrase.Input, i: ℕ): phrase.Parse
 // 取引の状態とメソッド。メソッドは、取引の型の操作として読む。
 fn transaction(p: phrase.Input, i: ℕ): phrase.Parse
 {
+    fn methods(i: ℕ, owner: lexer.Token, out: Seq[tree.Tree]): phrase.Parse
+    {
+        if ¬phrase.is(p, i, "fn") then phrase.missing(p, i, "fn")
+        else if ¬phrase.isName(p, i + 1) then phrase.missing(p, i + 1, "name")
+        else
+            let phrase.One(s, j) ≔ phrase.signature(p, i + 2, phrase.Method, [])?
+            let phrase.Many(cs, k) ≔ phrase.clauses(p, j, phrase.Method)?
+            let all: Seq[tree.Tree] ≔ out ++ [tree.Routine(tree.OperationFn, tree.Operation(tree.Leaf(owner), phrase.at(p, i + 1)), s, cs, [])]
+            if phrase.is(p, k, "}") then phrase.Many(all, k + 1)
+            else if phrase.is(p, k, "\n") then methods(k + 1, owner, all)
+            else phrase.missing(p, k, "the end of the line")
+    }
+    fn stateList(i: ℕ, out: Seq[tree.Tree]): phrase.Parse
+    {
+        if phrase.is(p, i, "fn") then phrase.Many(out, i)
+        else if phrase.is(p, i, "}") then phrase.missing(p, i, "fn")
+        else
+            let phrase.One(x, j) ≔ member(p, i, false)?
+            if phrase.is(p, j, "\n") then stateList(j + 1, out ++ [x]) else phrase.missing(p, j, if phrase.is(p, j, "}") then "fn" else "the end of the line")
+    }
     let j: ℕ ≔ if phrase.is(p, i + 2, "\n") then i + 3 else i + 2
     if ¬phrase.isName(p, i + 1) then phrase.missing(p, i + 1, "name")
     else if ¬phrase.is(p, j, "{") then phrase.missing(p, j, "{")
     else
-        let phrase.Many(states, k) ≔ stateList(p, j + 1, [])?
-        methods(p, k, phrase.at(p, i + 1), [tree.Lasting(phrase.at(p, i + 1), states)])
-}
-
-fn stateList(p: phrase.Input, i: ℕ, out: Seq[tree.Tree]): phrase.Parse
-{
-    if phrase.is(p, i, "fn") then phrase.Many(out, i)
-    else if phrase.is(p, i, "}") then phrase.missing(p, i, "fn")
-    else
-        let phrase.One(x, j) ≔ member(p, i, false)?
-        if phrase.is(p, j, "\n") then stateList(p, j + 1, out ++ [x]) else phrase.missing(p, j, if phrase.is(p, j, "}") then "fn" else "the end of the line")
-}
-
-fn methods(p: phrase.Input, i: ℕ, owner: lexer.Token, out: Seq[tree.Tree]): phrase.Parse
-{
-    if ¬phrase.is(p, i, "fn") then phrase.missing(p, i, "fn")
-    else if ¬phrase.isName(p, i + 1) then phrase.missing(p, i + 1, "name")
-    else
-        let phrase.One(s, j) ≔ phrase.signature(p, i + 2, phrase.Method, [])?
-        let phrase.Many(cs, k) ≔ phrase.clauses(p, j, phrase.Method)?
-        let all: Seq[tree.Tree] ≔ out ++ [tree.Routine(tree.OperationFn, tree.Operation(tree.Leaf(owner), phrase.at(p, i + 1)), s, cs, [])]
-        if phrase.is(p, k, "}") then phrase.Many(all, k + 1)
-        else if phrase.is(p, k, "\n") then methods(p, k + 1, owner, all)
-        else phrase.missing(p, k, "the end of the line")
+        let phrase.Many(states, k) ≔ stateList(j + 1, [])?
+        methods(k, phrase.at(p, i + 1), [tree.Lasting(phrase.at(p, i + 1), states)])
 }
 
 fn operationDeclaration(p: phrase.Input, i: ℕ): phrase.Parse

@@ -1,0 +1,190 @@
+use names
+use pairing
+use scope
+use seqs
+use shape
+use source
+use tree
+use typed
+
+// 本体の中で宣言した関数。使う外側の値を仮引数に加え、非公開関数と同じ形にする。
+
+fn nested(c: Context, xs: Seq[tree.Tree], l: Locals): Step
+{
+    // 捕捉した値の型が読む束縛も渡す。
+    fn heldBy(xs: Set[ℕ]): Set[ℕ]
+    {
+        let more: Set[ℕ] ≔ xs ∪ ⋃(k ∈ xs) usedIn([bindingType(l.env.bindings, k)], k, ∅)
+        if more = xs then xs else heldBy(more)
+    }
+    let from: ℕ ≔ ∑(i ∈ indices(c.linked.routines)) 1
+    let at: source.Pos ≔ if 0 ∈ indices(xs) then place(c, xs[0]) else c.within.about
+    if c.clause ≠ "" ∨ 0 ∉ indices(c.returned) then wrong(c, names.WrongKind, "fn", at)
+    else
+        let (terms: Seq[names.Term], env: scope.Env) ≔ (match scope.together(c.within, xs, l.env, from) {
+            scope.Scoped(t, e) ↦ (shape.partsOf(t), e)
+            scope.Wrong(problem) ↦ ret Wrong(problem)
+            _ ↦ ret wrong(c, names.WrongKind, "fn", at)
+        })
+        let own: Seq[Set[ℕ]] ≔ seqs.map(terms, t ↦ heldBy(usedIn([t], l.env.next, ∅)))
+        let calls: Seq[Set[ℕ]] ≔ seqs.map(terms, t ↦ calledIn([t], from, ∅))
+        let held: Seq[Seq[ℕ]] ≔ seqs.map(shared(own, calls), x ↦ listed(x, l.env.next))
+        let some: Seq[pairing.Routine] ≔ fold (out: Seq[pairing.Routine] ≔ []) (i ∈ indices(xs)) {
+            if i ∉ indices(held) then ret wrong(c, names.WrongKind, "fn", at)
+            else
+                let Lifted(r) ≔ lifted(c, xs[i], l, held, held[i], xs, from)?
+                out ++ [r]
+        }
+        let d: Context ≔ c with { linked ≔ c.linked with { routines ≔ c.linked.routines ++ some } }
+        let out: Seq[typed.Nested] ≔ fold (out: Seq[typed.Nested] ≔ []) (i ∈ indices(some)) {
+            if i ∉ indices(held) then ret wrong(c, names.WrongKind, "fn", at)
+            else
+                let Routines(ys) ≔ routine(d.linked, some[i], [])?
+                if 0 ∉ indices(ys) ∨ 0 ∉ indices(ys[0].body) then ret wrong(c, names.WrongKind, "fn", at)
+                else out ++ [typed.Nested {
+                    routine ≔ some[i], captured ≔ held[i], clauses ≔ ys[0].clauses, body ≔ ys[0].body[0], promises ≔ ys[0].promises, traces ≔ ys[0].traces
+                }]
+        }
+        let more: Seq[scope.Binding] ≔ [known(env.bindings[i], held, from) | i ∈ indices(env.bindings) ∧ i ∉ indices(l.env.bindings)]
+        Within(d, expr(at, typed.Declares(out), word(""), []), l with { env ≔ l.env with { bindings ≔ l.env.bindings ++ more } })
+}
+
+// 宣言した名前から、番号と捕捉した値が分かるようにする。
+fn known(x: scope.Binding, held: Seq[Seq[ℕ]], from: ℕ): scope.Binding
+≔ if let k: ℕ ≔ scope.innerIn(x.value) then (if k ≥ from ∧ k − from ∈ indices(held) then x with { value ≔ innerTerm(k, held[k − from]) } else x) else x
+
+fn innerTerm(k: ℕ, held: Seq[ℕ]): names.Term
+≔ names.Node("inner", [names.Count(k)] ++ seqs.map(held, i ↦ names.Local(i)))
+
+// 小さい順に並べた要素。どの要素も n より小さい。
+fn listed(xs: Set[ℕ], n: ℕ): Seq[ℕ]
+≔ if n = 0 then [] else listed(xs, n − 1) ++ (if n − 1 ∈ xs then [n − 1] else [])
+
+// 項の中の、end より前の束縛
+fn usedIn(xs: Seq[names.Term], end: ℕ, out: Set[ℕ]): Set[ℕ]
+≔ fold (out: Set[ℕ] ≔ out) (i ∈ indices(xs)) {
+    match xs[i] {
+        names.Local(k) ↦ if k < end then out ∪ {k} else out
+        _ ↦ usedIn(shape.partsOf(xs[i]) ++ unorderedIn(xs[i]), end, out)
+    }
+}
+
+fn unorderedIn(x: names.Term): Seq[names.Term]
+{
+    match x {
+        names.Unordered(_, xs) ↦ if 0 ∈ indices(shape.partsOf(x)) then [] else xs
+        _ ↦ []
+    }
+}
+
+// 項の中で呼ぶ、同じ組の関数。組の中の順で表す。
+fn calledIn(xs: Seq[names.Term], from: ℕ, out: Set[ℕ]): Set[ℕ]
+≔ fold (out: Set[ℕ] ≔ out) (i ∈ indices(xs)) {
+    if let k: ℕ ≔ scope.innerIn(xs[i]) then if k ≥ from then out ∪ {k − from} else out
+    else calledIn(shape.partsOf(xs[i]) ++ unorderedIn(xs[i]), from, out)
+}
+
+// 呼び出し先が捕捉する値も、呼び出し元が持っていなければならない。
+fn shared(own: Seq[Set[ℕ]], calls: Seq[Set[ℕ]]): Seq[Set[ℕ]]
+{
+    let more: Seq[Set[ℕ]] ≔ [own[i] ∪ (if i ∈ indices(calls) then ⋃(k ∈ calls[i]) (if k ∈ indices(own) then own[k] else ∅) else ∅) | i ∈ indices(own)]
+    if more = own then own else shared(more, calls)
+}
+
+// x を、held を先頭の仮引数にした関数として読む。
+fn lifted(c: Context, x: tree.Tree, l: Locals, all: Seq[Seq[ℕ]], given: Seq[ℕ], group: Seq[tree.Tree], from: ℕ): Step
+{
+    match x {
+        tree.Routine(_, tree.Leaf(t), source, clauses, body) ↦
+            let base: ℕ ≔ effectsIn(source)
+            let s: scope.Scope ≔ c.within with { about ≔ t.start }
+            let cs: Seq[tree.Tree] ≔ scope.effective(clauses, t.start)
+            if seqs.any(given, k ↦ k ∉ indices(l.shapes) ∨ isEntityHere(c, l, k)) then wrong(c, names.Effects, t.spelling, t.start)
+            else
+                let outer: Seq[scope.Binding] ≔ outerFor(l.env.bindings ++ siblings(group, all, from), given, base)
+                let own: Seq[names.Term] ≔ seqs.map(given, k ↦
+                    let declared: names.Term ≔ bindingType(l.env.bindings, k)
+                    if declared ≠ word("") then moved(declared, given, base)
+                    else if k ∈ indices(l.shapes) then l.shapes[k] else word("")
+                )
+                match scope.signWithin(s, source, cs, outer, ∑(i ∈ indices(given)) 1) {
+                    scope.Signed(y, env) ↦
+                        let signature: scope.Signature ≔ y with { generics ≔ c.generics, values ≔ own ++ y.values }
+                        match shape.inputs(c.linked.definitions, signature) {
+                            shape.One(z) ↦ Lifted(pairing.Routine {
+                                way ≔ pairing.Within, proves ≔ false, within ≔ s, env ≔ env, clauses ≔ cs, body ≔ body, source ≔ source
+                                about ≔ pairing.Declared {
+                                    module ≔ s.file.module, name ≔ t.spelling, at ≔ names.Place { file ≔ s.file.path, at ≔ t.start }, signature ≔ signature, inputs ≔ z
+                                }
+                            })
+                            shape.Unclear(what) ↦ wrong(c, names.Domain, what, t.start)
+                            _ ↦ unsupported(c, waitsFor(), t.start)
+                        }
+                    scope.Wrong(problem) ↦ Wrong(problem)
+                    _ ↦ wrong(c, names.WrongKind, "fn", t.start)
+                }
+        _ ↦ wrong(c, names.WrongKind, "fn", place(c, x))
+    }
+}
+
+fn siblings(group: Seq[tree.Tree], all: Seq[Seq[ℕ]], from: ℕ): Seq[scope.Binding]
+≔ [scope.Binding { name ≔ innerName(group[i]), value ≔ innerTerm(from + i, all[i]), ty ≔ [] } | i ∈ indices(group) ∧ i ∈ indices(all)]
+
+fn innerName(x: tree.Tree): Text
+{
+    match x {
+        tree.Routine(_, tree.Leaf(t), _, _, _) ↦ t.spelling
+        _ ↦ ""
+    }
+}
+
+// 実体の仮引数の数
+fn effectsIn(x: tree.Tree): ℕ
+{
+    match x {
+        tree.Signature(_, effects, _, _) ↦ ∑(i ∈ indices(effects)) 1
+        _ ↦ 0
+    }
+}
+
+// エフェクトの実体と取引は、名前を書いて渡さなければならない。
+fn isEntityHere(c: Context, l: Locals, k: ℕ): Bool
+{
+    let declared: names.Term ≔ bindingType(l.env.bindings, k)
+    isEffect(c, declared) ∨ (k ∈ indices(l.shapes) ∧ isEffect(c, l.shapes[k]))
+}
+
+// 捕捉した値の番号を、仮引数の番号に付け直す。捕捉しない束縛は、本体に現れない。
+fn outerFor(xs: Seq[scope.Binding], given: Seq[ℕ], base: ℕ): Seq[scope.Binding]
+≔ [xs[i] with { value ≔ moved(xs[i].value, given, base), ty ≔ seqs.map(xs[i].ty, t ↦ moved(t, given, base)) }
+    | i ∈ indices(xs) ∧ usedIn([xs[i].value], 1000000000, ∅) ⊆ {given[j] | j ∈ indices(given)}]
+
+fn moved(x: names.Term, given: Seq[ℕ], base: ℕ): names.Term
+{
+    match x {
+        names.Local(k) ↦ if k ∈ {given[j] | j ∈ indices(given)} then names.Local(base + seqs.position(given, y ↦ y = k)) else x
+        names.Node(tag, xs) ↦ names.Node(tag, seqs.map(xs, y ↦ moved(y, given, base)))
+        names.Unordered(tag, xs) ↦ names.Unordered(tag, seqs.map(xs, y ↦ moved(y, given, base)))
+        _ ↦ x
+    }
+}
+
+// 本体の中で宣言した関数のすべて。その本体の中のものも含む。
+fn nestedIn(xs: Seq[Routine]): Seq[typed.Nested]
+≔ fold (out: Seq[typed.Nested] ≔ []) (i ∈ indices(xs)) { nestedWithin(xs[i].body, out) }
+
+fn nestedWithin(xs: Seq[typed.Expr], out: Seq[typed.Nested]): Seq[typed.Nested]
+≔ fold (out: Seq[typed.Nested] ≔ out) (i ∈ indices(xs)) {
+    match xs[i].kind {
+        typed.Declares(ys) ↦ fold (out: Seq[typed.Nested] ≔ out) (j ∈ indices(ys)) { nestedWithin([ys[j].body], out ++ [ys[j]]) }
+        _ ↦ nestedWithin(xs[i].parts, out)
+    }
+}
+
+fn needsWithin(linked: pairing.Linked, x: typed.Nested): Seq[Access]
+{
+    match needsIn(plain(linked, x.routine.within, x.routine.about.at.at), [x.body], []) {
+        Needed(ys) ↦ ys
+        _ ↦ []
+    }
+}

@@ -117,6 +117,11 @@ fn fieldOf(b: Base, x: code.Value, xs: Seq[Term], label: Text): Term
 // レコードや組の中での位置。なければ、部分の数より大きい。
 fn labelAt(all: Seq[scope.Definition], ty: names.Term, label: Text): ℕ
 {
+    // 組の項目は、番号がそのまま名前になる。
+    fn numbered(n: ℕ): ℕ
+    {
+        if spelling.decimal(n) = label then n else if n > 100 then 1000000 else numbered(n + 1)
+    }
     match shape.headOf(ty) {
         names.Named(_, module, name) ↦
             let _: ℕ ≔ fold (n: ℕ ≔ 0) (i ∈ indices(all)) {
@@ -125,14 +130,8 @@ fn labelAt(all: Seq[scope.Definition], ty: names.Term, label: Text): ℕ
                 else n + 1
             }
             1000000
-        _ ↦ numbered(label, 0)
+        _ ↦ numbered(0)
     }
-}
-
-// 組の項目は、番号がそのまま名前になる。
-fn numbered(label: Text, n: ℕ): ℕ
-{
-    if spelling.decimal(n) = label then n else if n > 100 then 1000000 else numbered(label, n + 1)
 }
 
 fn keysOf(b: Base, x: code.Value, m: Term): Term
@@ -341,13 +340,25 @@ fn isAmong(xs: Seq[Term], t: Term): Bool
 ≔ seqs.any(xs, x ↦ x = t)
 
 impl fn isNatural(b: Base, t: Term): Bool {
+    // 写像の値がすべて非負
+    fn areNatural(m: Term): Bool
+    {
+        if isAmong(b.counted, m) then true
+        else match m {
+            Made(code.Replaced(_, _, _), xs) ↦ areNatural(at(xs, 0)) ∧ areNatural(at(xs, 1))
+            Each(g) ↦ g.kind = "→" ∧ isNatural(b, at(g.values, 1))
+            _ ↦ false
+        }
+    }
+
+    // 比較、置き換え、出現
     if isAmong(b.natural, t) then true
     else match t {
         Leaf(code.Integer(negative, _)) ↦ ¬negative
         Leaf(_) ↦ false
         Choose(_, c, yes, no) ↦ (isNatural(b, yes) ∨ isTested(c, yes)) ∧ (isNatural(b, no) ∨ isTestedNot(c, no))
         Each(g) ↦ g.kind ∈ {"∑", "∏"} ∧ isNatural(b, at(g.values, 0))
-        Made(code.ValueAt(_, _, _), xs) ↦ areNatural(b, at(xs, 0))
+        Made(code.ValueAt(_, _, _), xs) ↦ areNatural(at(xs, 0))
         Made(x, xs) ↦
             let w: Text ≔ operatorOf(x)
             w = "∸" ∨ (w ∈ {"+", "×"} ∧ isNatural(b, at(xs, 0)) ∧ isNatural(b, at(xs, 1)))
@@ -364,19 +375,6 @@ fn isTestedNot(c: Term, t: Term): Bool
 {
     if let x: Comparison ≔ comparisonOf(c) then x.less = t ∧ x.more = zero() else false
 }
-
-// 写像の値がすべて非負
-fn areNatural(b: Base, m: Term): Bool
-{
-    if isAmong(b.counted, m) then true
-    else match m {
-        Made(code.Replaced(_, _, _), xs) ↦ areNatural(b, at(xs, 0)) ∧ areNatural(b, at(xs, 1))
-        Each(g) ↦ g.kind = "→" ∧ isNatural(b, at(g.values, 1))
-        _ ↦ false
-    }
-}
-
-// 比較、置き換え、出現
 
 impl fn alike(a: Term, b: Term): Bool {
     if a = b then true

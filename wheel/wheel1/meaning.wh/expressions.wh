@@ -255,6 +255,13 @@ fn newness(c: Context, x: typed.Expr, p: Path): Step
 
 // 契約の中の呼び出し
 
+// 止まることだけを示した後の経路。調べた経路では契約が守られると仮定しているので、根拠に使った証明のほかは持ち出さない。
+fn stopped(c: Context, x: typed.Expr, target: names.Place, p: Path): Path or none
+≔ if c.mode ≠ Running then none else match callIn(inMode(c, Stopping(∅)), x, target, p) {
+    One(_, q) ↦ p with { numbers ≔ q.numbers, wanted ≔ q.wanted }
+    _ ↦ none
+}
+
 // 必ず停止し、正常に値を渡すと分かる呼び出しだけを使う。
 fn calledPlainly(c: Context, x: typed.Expr, target: names.Place, p: Path): Step
 {
@@ -272,6 +279,8 @@ fn calledPlainly(c: Context, x: typed.Expr, target: names.Place, p: Path): Step
         One(_, q) ↦ valueCalled(c, x, target, withWanted(quiet(p, q), p.wanted))
         Wrong(problem) ↦
             if problem.reason ≠ names.Unsupported then Wrong(problem)
+            // 値は実行時に求めるので、止まると分かれば足りる。
+            else if let q: Path ≔ stopped(c, x, target, p) then valueCalled(c, x, target, q)
             else if ¬isOwnModule(c, target) then unsupported(c, "a call in a contract that is not known to end", x.at)
             else
                 let found: Ending ≔ endingOf(c, target)
@@ -390,7 +399,7 @@ fn computedExit(c: Context, x: typed.Expr, r: typing.Routine, xs: Seq[Got], y: A
     else
         let whole: typing.Routine ≔ c.whole.routines[k]
         let body: Seq[typed.Expr] ≔ bodyIn(generic.routineWith(whole, argumentsFor(c, whole.about, x, p)))
-        let base: Context ≔ inMode(inside(c, whole.about.at.file, xs, []), Proving(open ∪ {r.about.at}))
+        let base: Context ≔ inMode(inside(c with { nests ≔ [] }, whole.about.at.file, xs, []), Proving(open ∪ {r.about.at}))
         if 0 ∉ indices(body) then Called(y, p)
         else match bodyExit(base, x.ty, body[0].parts, 0, [], knowing(p, y.absent.known)) {
             Called(z, q) ↦
@@ -417,6 +426,7 @@ fn bodyExit(c: Context, ty: names.Term, xs: Seq[typed.Expr], i: ℕ, onward: Seq
             else
                 let Opened(more, q) ≔ binding(c, xs[i], pattern, false, Pure, p)?
                 bodyExit(withLocals(c, more), ty, xs, i + 1, onward, q)
+        typed.Declares(_) ↦ bodyExit(c, ty, xs, i + 1, onward, p)
         typed.ExitOf(way) ↦
             let next: Seq[After] ≔ if way = tree.Tail then onward else [Leaves(way = tree.Fail)]
             if 0 ∈ indices(xs[i].parts) then exitThrough(c, ty, xs[i].parts[0], next, p)
@@ -634,11 +644,19 @@ fn sameExit(y: Asked, a: Asked): facts.Formula
 // 同じモジュールの本体をたどって、自分に戻る呼び出しがないこと。要素ごとの計算は必ず終わる。
 fn isEnding(c: Context, target: names.Place, open: Set[names.Place]): Bool
 {
+    fn areEnding(xs: Seq[typed.Expr], open: Set[names.Place]): Bool
+    {
+        fold (agreed: Bool ≔ true) (i ∈ indices(xs)) {
+            if ¬isEndingHere(c, xs[i].kind, open) ∨ ¬areEnding(computing(c, xs[i]), open) then ret false
+            else if areEnding(xs[i].parts, open) then agreed
+            else ret false
+        }
+    }
     let k: ℕ ≔ implementationOf(c.whole, target)
     if k ∉ indices(c.whole.routines) then false
     else
         let r: typing.Routine ≔ c.whole.routines[k]
-        r.about.module = c.routine.about.module ∧ r.about.at ∉ open ∧ areEnding(c, r.body, open ∪ {r.about.at})
+        r.about.module = c.routine.about.module ∧ r.about.at ∉ open ∧ areEnding(r.body, open ∪ {r.about.at})
 }
 
 // 計算で決まる項目を読む式なら、その項目を決める式
@@ -647,15 +665,6 @@ fn computing(c: Context, x: typed.Expr): Seq[typed.Expr]
     match x.kind {
         typed.FieldOf(name) ↦ [c.whole.derived[i].value | i ∈ indices(c.whole.derived) ∧ i = derivedAt(c.whole.derived, part(x, 0).ty, name)]
         _ ↦ []
-    }
-}
-
-fn areEnding(c: Context, xs: Seq[typed.Expr], open: Set[names.Place]): Bool
-{
-    fold (agreed: Bool ≔ true) (i ∈ indices(xs)) {
-        if ¬isEndingHere(c, xs[i].kind, open) ∨ ¬areEnding(c, computing(c, xs[i]), open) then ret false
-        else if areEnding(c, xs[i].parts, open) then agreed
-        else ret false
     }
 }
 

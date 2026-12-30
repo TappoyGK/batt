@@ -307,7 +307,13 @@ fn enters(c: Context, x: ℕ, s: ℕ, p: Path): Step
     if isTrue(q, v.value) then Next(q)
     else if isTired(c, q, 5) then
         // 添字の範囲は、計算を広げずに分かる。
-        if let _: Seq[ℕ] ≔ facts.partsOf(q.known, s, facts.IndicesOf) then entersMade(c, x, s, holding(q, v.value)) else Next(holding(q, v.value))
+        if let _: Seq[ℕ] ≔ facts.partsOf(q.known, s, facts.IndicesOf) then entersMade(c, x, s, holding(q, v.value)) else
+            // 部分集合であることも、計算を広げずに分かる。
+            let r: Path ≔ holding(q, v.value)
+            if let xs: Seq[ℕ] ≔ facts.partsOf(r.known, s, facts.SubsetsOf) then
+                let within: facts.Valued ≔ facts.build(r.known, facts.SetJoin("⊆"), [x, xs[0]])
+                Next(holding(knowing(r, within.facts), within.value))
+            else Next(r)
     else
         let Next(r) ≔ entersFrom(c, x, s, q.sets, holding(q, v.value))?
         let Next(t) ≔ entersMade(c, x, s, r)?
@@ -446,16 +452,42 @@ fn proveIn(c: Context, x: ℕ, s: ℕ, p: Path): Step
 
 fn provedIn(c: Context, x: ℕ, s: ℕ, p: Path): Step
 {
+    fn proveFrom(s: ℕ, all: Seq[Described], p: Path): Step
+    {
+        let p: Path ≔ fold (p: Path ≔ p) (i ∈ indices(all)) {
+            let d: Described ≔ all[i]
+            if d.kind ∉ {"filter", "Set", "⋃", "⋂"} ∨ ¬isSame(p, d.value, s) then p
+            else if d.loose then
+                match proveFrom(s, [d with { loose ≔ false }], p) {
+                    Proven(yes, q) ↦ if yes then ret Proven(true, q) else q
+                    _ ↦ p
+                }
+            else if d.kind ≠ "filter" then
+                let Proven(yes, q) ≔ (if d.kind = "⋂" then proveEach(c, x, d, p) else proveSome(c, x, d, p))?
+                if yes then ret Proven(true, q) else q
+            else
+                let Proven(yes, q) ≔ proveIn(atDepth(c, c.depth + 1), x, d.range, p)?
+                if ¬yes then q
+                else
+                    let One(y, r) ≔ applied(c, d, 0, x, q)?
+                    if facts.proves(r.known, y.formula) then ret Proven(true, r) else r
+        }
+        Proven(false, p)
+    }
+    // 要素の条件を計算せずに、x が s に属すると分かるか。s に含まれる集合を順に見る。
+    fn isNear(p: Path, s: ℕ, depth: ℕ): Bool
+    ≔ isListed(p, x, s) ∨ isMarked(p, x, s) ∨ (depth < 4 ∧ (seqs.any(facts.relatedTo(p.known, facts.SetJoin("⊆"), 1, s), y ↦ isNear(p, y, depth + 1))
+        ∨ seqs.any(p.sets, d ↦ d.kind = "filter" ∧ ¬isSame(p, d.value, s) ∧ isSame(p, d.range, s) ∧ isNear(p, d.value, depth + 1))))
     let v: facts.Valued ≔ facts.build(p.known, facts.MemberOf, [x, s])
     let q: Path ≔ knowing(p, v.facts)
     if isTrue(q, v.value) then Proven(true, q)
     else if isTired(c, q, 5) then Proven(false, q)
     else
-        let Proven(yes, r) ≔ proveFrom(c, x, s, q.sets, q)?
+        let Proven(yes, r) ≔ proveFrom(s, q.sets, q)?
         if yes then Proven(true, holding(r, v.value))
         else
             let Proven(also, t) ≔ proveMade(c, x, s, r)?
-            if also ∨ isNear(t, x, s, 0) then Proven(true, holding(t, v.value))
+            if also ∨ isNear(t, s, 0) then Proven(true, holding(t, v.value))
             else if c.depth > 1 then Proven(false, t)
             else
                 // x を書いた集合について分かっていることは、x についても成り立つ。
@@ -474,11 +506,6 @@ fn entersAll(c: Context, x: ℕ, sets: Seq[ℕ], p: Path): Step
     Next(p)
 }
 
-// 要素の条件を計算せずに、x が s に属すると分かるか。s に含まれる集合を順に見る。
-fn isNear(p: Path, x: ℕ, s: ℕ, depth: ℕ): Bool
-≔ isListed(p, x, s) ∨ isMarked(p, x, s) ∨ (depth < 4 ∧ (seqs.any(facts.relatedTo(p.known, facts.SetJoin("⊆"), 1, s), y ↦ isNear(p, x, y, depth + 1))
-    ∨ seqs.any(p.sets, d ↦ d.kind = "filter" ∧ ¬isSame(p, d.value, s) ∧ isSame(p, d.range, s) ∧ isNear(p, x, d.value, depth + 1))))
-
 fn isMarked(p: Path, x: ℕ, s: ℕ): Bool
 {
     if let v: ℕ ≔ facts.knownAs(p.known, facts.MemberOf, [x, s]) then isTrue(p, v) else false
@@ -487,29 +514,6 @@ fn isMarked(p: Path, x: ℕ, s: ℕ): Bool
 fn isListed(p: Path, x: ℕ, s: ℕ): Bool
 {
     if let xs: Seq[ℕ] ≔ facts.partsOf(p.known, s, facts.SetOf) then seqs.any(xs, y ↦ isSame(p, x, y)) else false
-}
-
-fn proveFrom(c: Context, x: ℕ, s: ℕ, all: Seq[Described], p: Path): Step
-{
-    let p: Path ≔ fold (p: Path ≔ p) (i ∈ indices(all)) {
-        let d: Described ≔ all[i]
-        if d.kind ∉ {"filter", "Set", "⋃", "⋂"} ∨ ¬isSame(p, d.value, s) then p
-        else if d.loose then
-            match proveFrom(c, x, s, [d with { loose ≔ false }], p) {
-                Proven(yes, q) ↦ if yes then ret Proven(true, q) else q
-                _ ↦ p
-            }
-        else if d.kind ≠ "filter" then
-            let Proven(yes, q) ≔ (if d.kind = "⋂" then proveEach(c, x, d, p) else proveSome(c, x, d, p))?
-            if yes then ret Proven(true, q) else q
-        else
-            let Proven(yes, q) ≔ proveIn(atDepth(c, c.depth + 1), x, d.range, p)?
-            if ¬yes then q
-            else
-                let One(y, r) ≔ applied(c, d, 0, x, q)?
-                if facts.proves(r.known, y.formula) then ret Proven(true, r) else r
-    }
-    Proven(false, p)
 }
 
 // 範囲の任意の要素から作った集合に、x が属すると示せるか
@@ -559,13 +563,19 @@ fn proveMade(c: Context, x: ℕ, s: ℕ, p: Path): Step
 // 写像 m のキー k の値。k は定義域に属すると分かっている。
 fn lookup(c: Context, ty: names.Term, m: ℕ, k: ℕ, p: Path): Step
 {
+    fn pairAt(xs: Seq[ℕ], i: ℕ): ℕ
+    {
+        if i ∉ indices(xs) then i
+        else if isSame(p, xs[i], k) then i + 1
+        else pairAt(xs, i + 2)
+    }
     let i: ℕ ≔ tableAt(p, m)
     if i ∈ indices(p.sets) then
         let One(y, q) ≔ applied(c, p.sets[i], 0, k, p)?
         let v: facts.Valued ≔ facts.build(q.known, facts.ValueAt, [m, k])
         valueLearned(c, ty, m, y.value, knowing(q, facts.unite(v.facts, v.value, y.value)))
     else if let xs: Seq[ℕ] ≔ facts.partsOf(p.known, m, facts.PairsOf) then
-        let j: ℕ ≔ pairAt(p, xs, k, 0)
+        let j: ℕ ≔ pairAt(xs, 0)
         if j ∈ indices(xs) then valueLearned(c, ty, m, xs[j], p) else unknownAt(c, ty, m, k, p)
     else if let xs: Seq[ℕ] ≔ facts.partsOf(p.known, m, facts.Replaced) then
         if c.depth > 5 then unknownAt(c, ty, m, k, p)
@@ -596,13 +606,6 @@ fn unknownAt(c: Context, ty: names.Term, m: ℕ, k: ℕ, p: Path): Step
 {
     let v: facts.Valued ≔ facts.build(p.known, facts.ValueAt, [m, k])
     valueLearned(c, ty, m, v.value, knowing(p, v.facts))
-}
-
-fn pairAt(p: Path, xs: Seq[ℕ], k: ℕ, i: ℕ): ℕ
-{
-    if i ∉ indices(xs) then i
-    else if isSame(p, xs[i], k) then i + 1
-    else pairAt(p, xs, k, i + 2)
 }
 
 // 置き換えたキーか、残ったキーかが分かれば、その値

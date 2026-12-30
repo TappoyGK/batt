@@ -74,9 +74,13 @@ fn declared(open: pairing.Linked, part: Bool): Typed
         _ ↦ ret Whole(start)
     }
     match routinesFrom(linked, part, []) {
-        Routines(xs) ↦ Whole(start with {
-            linked ≔ linked, derived ≔ derived, routines ≔ xs, promises ≔ promisedIn(xs, conditions)
-        })
+        Routines(xs) ↦
+            let inner: Seq[typed.Nested] ≔ nestedIn(xs)
+            let all: pairing.Linked ≔ linked with { routines ≔ linked.routines ++ seqs.map(inner, x ↦ x.routine) }
+            let whole: Seq[Routine] ≔ xs ++ seqs.map(inner, x ↦ Routine {
+                about ≔ x.routine.about, proves ≔ false, clauses ≔ x.clauses, body ≔ [x.body], needs ≔ needsWithin(all, x), gaps ≔ [], promises ≔ x.promises, traces ≔ x.traces
+            })
+            Whole(start with { linked ≔ all, derived ≔ derived, routines ≔ whole, promises ≔ promisedIn(whole, conditions) })
         Wrong(problem) ↦ Unfit(problem)
         _ ↦ Whole(start with { linked ≔ linked, promises ≔ conditions, derived ≔ derived })
     }

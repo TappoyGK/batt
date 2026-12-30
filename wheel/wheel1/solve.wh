@@ -86,12 +86,11 @@ fn instantiateAll(xs: Seq[names.Term], args: Seq[names.Term]): Seq[names.Term]
 ≔ seqs.map(xs, x ↦ instantiate(x, args))
 
 impl fn variables(s: Solved, n: ℕ): Seq[names.Term] {
-    variablesFrom(s.next, n, 0, [])
-}
-
-fn variablesFrom(first: ℕ, n: ℕ, i: ℕ, out: Seq[names.Term]): Seq[names.Term]
-{
-    if i ≥ n then out else variablesFrom(first, n, i + 1, out ++ [names.Var(first + i)])
+    fn variablesFrom(first: ℕ, i: ℕ, out: Seq[names.Term]): Seq[names.Term]
+    {
+        if i ≥ n then out else variablesFrom(first, i + 1, out ++ [names.Var(first + i)])
+    }
+    variablesFrom(s.next, 0, [])
 }
 
 impl fn advance(s: Solved, n: ℕ): Solved {

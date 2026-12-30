@@ -17,7 +17,7 @@ fn call(c: Context, at: source.Pos, f: tree.Tree, args: Seq[tree.Tree], l: Local
 {
     if isBranching(f) then chosenCall(c, at, f, args, l, st, want, omit)
     else
-        let Shape(g) ≔ resolved(c, scope.term(c.within, f, l.env, names.ValueName))?
+        let Shape(g) ≔ resolved(c, scope.head(c.within, f, l.env))?
         calledBy(c, at, f, g, args, l, st, want, omit)
 }
 
@@ -33,24 +33,23 @@ fn isBranching(f: tree.Tree): Bool
 // if や match で選んだ関数の呼び出し。枝ごとに、その枝の関数を呼ぶ。
 fn chosenCall(c: Context, at: source.Pos, f: tree.Tree, args: Seq[tree.Tree], l: Locals, st: State, want: Seq[names.Term], omit: Bool): Step
 {
+    fn holding(args: Seq[tree.Tree], i: ℕ, x: tree.Tree): tree.Tree
+    {
+        if i ∉ indices(args) then x
+        else if isEmptyList(args[i]) then holding(args, i + 1, x)
+        else tree.Match(at, args[i], [tree.Arm(heldName(at, i), tree.Body([], tree.Exit(at, tree.Tail, holding(args, i + 1, x))))])
+    }
     if ¬introducesName(f) then chosenAs(c, at, applied(f, args), l, st, want, omit)
     else if seqs.any(args, x ↦ isFunctionValue(c, x, l)) then wrong(c, names.NeedType, "", at)
     else
         // 枝の中の名前が実引数の名前を隠さないように、先に実引数を受ける。空白のある名前は、ソースには書けない。
         let own: Seq[tree.Tree] ≔ [if isEmptyList(args[i]) then args[i] else heldName(at, i) | i ∈ indices(args)]
-        chosenAs(c, at, holding(at, args, 0, applied(f, own)), l, st, want, omit)
+        chosenAs(c, at, holding(args, 0, applied(f, own)), l, st, want, omit)
 }
 
 fn chosenAs(c: Context, at: source.Pos, x: tree.Tree, l: Locals, st: State, want: Seq[names.Term], omit: Bool): Step
 {
     if 0 ∈ indices(want) then given(c, x, l, st, want[0], omit) else open(c, x, at, l, st, omit)
-}
-
-fn holding(at: source.Pos, args: Seq[tree.Tree], i: ℕ, x: tree.Tree): tree.Tree
-{
-    if i ∉ indices(args) then x
-    else if isEmptyList(args[i]) then holding(at, args, i + 1, x)
-    else tree.Match(at, args[i], [tree.Arm(heldName(at, i), tree.Body([], tree.Exit(at, tree.Tail, holding(at, args, i + 1, x))))])
 }
 
 fn heldName(at: source.Pos, i: ℕ): tree.Tree
@@ -131,10 +130,34 @@ fn calledBy(c: Context, at: source.Pos, f: tree.Tree, g: names.Term, args: Seq[t
                 // 作用変数だけの上限は、渡した関数が純粋なら空になる。
                 if 0 ∈ indices(expanded(d, y.parts, limitOf(d), [])) then wrong(c, names.Effects, name, at) else One(y, st3)
         _ ↦
-            let One(x, more) ≔ value(c, f, l, st)?
-            invoked(c, at, x, [], [], args, l, more, omit, false)
+            if let k: ℕ ≔ scope.innerIn(g) then innerCalled(c, at, f, k, shape.partsOf(g), false, [], [], args, l, st, want, omit)
+            else
+                let One(x, more) ≔ value(c, f, l, st)?
+                invoked(c, at, x, [], [], args, l, more, omit, false)
     }
 }
+
+// 本体の中で宣言した関数の呼び出し。捕捉した値を、書いた実引数の前に渡す。marked は ! の有無。
+fn innerCalled(c: Context, at: source.Pos, f: tree.Tree, k: ℕ, xs: Seq[names.Term], marked: Bool, given: Seq[ℕ], types: Seq[names.Term], args: Seq[tree.Tree], l: Locals, st: State, want: Seq[names.Term], omit: Bool): Step
+{
+    if k ∉ indices(c.linked.routines) then wrong(c, names.WrongKind, "", at)
+    else
+        let d: pairing.Declared ≔ openedHere(c.linked.routines[k].about)
+        let held: Seq[ℕ] ≔ [localIn(xs[i]) | i ∈ indices(xs) ∧ i > 0]
+        let first: Seq[typed.Expr] ≔ [expr(at, typed.LocalValue(held[i]), l.shapes[held[i]], []) | i ∈ indices(held) ∧ held[i] ∈ indices(l.shapes)]
+        let Many(rest, st1) ≔ arguments(c, args, l, st, [])?
+        let ys: Seq[typed.Expr] ≔ first ++ rest
+        let all: Seq[tree.Tree] ≔ seqs.map(first, x ↦ f) ++ args
+        if ¬takes(d, names.Node("inputs", [names.Node("", types), names.Node("", typesOf(ys))]), st1) then wrong(c, names.NoMatch, d.name, at)
+        else
+            let kind: typed.Kind ≔ if marked then typed.Performs(d.at, given) else typed.CallOf(d.at)
+            let One(y, st2) ≔ completed(c, d, all, l, want, called(c, at, d, kind, ys, st1, omit))?
+            if ¬marked ∧ 0 ∈ indices(expanded(d, y.parts, limitOf(d), [])) then wrong(c, names.Effects, d.name, at) else One(y, st2)
+}
+
+// 外側の型引数は、呼び出しでも同じものを指す。
+fn openedHere(d: pairing.Declared): pairing.Declared
+≔ d with { signature ≔ d.signature with { generics ≔ [] } }
 
 fn builtIn(c: Context, at: source.Pos, name: Text, xs: Seq[typed.Expr], st: State): Step
 {
@@ -157,7 +180,7 @@ fn performed(c: Context, at: source.Pos, f: tree.Tree, effects: Seq[tree.Tree], 
 {
     if c.clause ∉ {"", "trace"} ∨ 0 ∉ indices(c.returned) then wrong(c, names.Effects, "!", at)
     else
-        let Shape(g) ≔ resolved(c, scope.term(c.within, f, l.env, names.ValueName))?
+        let Shape(g) ≔ resolved(c, scope.head(c.within, f, l.env))?
         let Entities(given, types) ≔ entities(c, effects, l, [], [])?
         match g {
             names.Named(_, module, name) ↦
@@ -171,7 +194,8 @@ fn performed(c: Context, at: source.Pos, f: tree.Tree, effects: Seq[tree.Tree], 
                 invoked(c, at, x, given, types, args, l, more, omit, true)
             names.Node(_, xs) ↦
                 let i: ℕ ≔ if 0 ∈ indices(xs) then localIn(xs[0]) else 0
-                if i ∉ indices(l.shapes) ∨ 1 ∉ indices(xs) then wrong(c, names.Effects, "", at)
+                if let k: ℕ ≔ scope.innerIn(g) then innerCalled(c, at, f, k, xs, true, given, types, args, l, st, want, omit)
+                else if i ∉ indices(l.shapes) ∨ 1 ∉ indices(xs) then wrong(c, names.Effects, "", at)
                 else operated(c, at, l.shapes[i], wordOf(xs[1]), [i] ++ given, types, args, l, st, omit)
             _ ↦ wrong(c, names.WrongKind, "", at)
         }
@@ -224,26 +248,27 @@ fn expecting(c: Context, st: State, x: typed.Expr, want: Seq[names.Term]): State
 
 // 型引数に当たる型を、ほかの実引数に宣言した型から集める。分からなければ型引数のまま。
 fn declaredArguments(c: Context, d: pairing.Declared, xs: Seq[typed.Expr], l: Locals): Seq[names.Term]
-≔ [
-    fold (out: names.Term ≔ names.Generic(k)) (j ∈ indices(xs)) {
-        if out ≠ names.Generic(k) ∨ j ∉ indices(xs) ∨ j ∉ indices(d.signature.values) then out
-        else standingAt(c, k, [d.signature.values[j]], [unaliased(c, writtenOf(c, l, xs[j]), 0)])
-    }
-    | k ∈ indices(d.signature.generics)
-]
-
-fn standingAt(c: Context, k: ℕ, xs: Seq[names.Term], ys: Seq[names.Term]): names.Term
 {
-    fold (answer: names.Term ≔ names.Generic(k)) (i ∈ indices(xs)) {
-        if i ∉ indices(ys) then ret names.Generic(k)
-        else if xs[i] = names.Generic(k) ∧ ys[i] ≠ word("") then ret ys[i]
-        else
-            let found: names.Term ≔ match (xs[i], ys[i]) {
-                (names.Node(a, some), names.Node(b, other)) ↦ if a = b then standingAt(c, k, some, other) else names.Generic(k)
-                _ ↦ names.Generic(k)
-            }
-            if found ≠ names.Generic(k) then ret found else answer
+    fn standingAt(k: ℕ, xs: Seq[names.Term], ys: Seq[names.Term]): names.Term
+    {
+        fold (answer: names.Term ≔ names.Generic(k)) (i ∈ indices(xs)) {
+            if i ∉ indices(ys) then ret names.Generic(k)
+            else if xs[i] = names.Generic(k) ∧ ys[i] ≠ word("") then ret ys[i]
+            else
+                let found: names.Term ≔ match (xs[i], ys[i]) {
+                    (names.Node(a, some), names.Node(b, other)) ↦ if a = b then standingAt(k, some, other) else names.Generic(k)
+                    _ ↦ names.Generic(k)
+                }
+                if found ≠ names.Generic(k) then ret found else answer
+        }
     }
+    [
+        fold (out: names.Term ≔ names.Generic(k)) (j ∈ indices(xs)) {
+            if out ≠ names.Generic(k) ∨ j ∉ indices(xs) ∨ j ∉ indices(d.signature.values) then out
+            else standingAt(k, [d.signature.values[j]], [unaliased(c, writtenOf(c, l, xs[j]), 0)])
+        }
+        | k ∈ indices(d.signature.generics)
+    ]
 }
 
 fn refilled(c: Context, d: pairing.Declared, args: Seq[tree.Tree], xs: Seq[typed.Expr], l: Locals, st: State, out: Seq[typed.Expr]): Step

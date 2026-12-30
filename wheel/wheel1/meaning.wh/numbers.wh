@@ -335,7 +335,8 @@ fn shortOf(c: Context, x: typed.Expr, w: Text, p: Path): Step
     let One(a, q) ≔ eval(c, part(x, 0), p)?
     let not: facts.Formula ≔ facts.negation(a.formula)
     let Next(start) ≔ follow(c, if w = "∨" then not else a.formula, taken(q, if w = "∨" then not else a.formula))?
-    let One(b, inner) ≔ eval(c, part(x, 1), start)?
+    let Next(guarded) ≔ (if w = "⇒" ∧ c.plain then withConsequences(c, part(x, 0), start) else Next(start))?
+    let One(b, inner) ≔ eval(c, part(x, 1), guarded)?
     // 左だけで決まると分かっていれば、右の呼び出しは起きない。
     // 左右とも成り立つときに使うので、右で作った集合の定義を残す。
     let ended: Path ≔ if w = "∧" ∧ c.plain then left(q, inner) with { sets ≔ q.sets ++ loosened(inner.sets, q.sets) } else left(q, inner)
@@ -445,6 +446,8 @@ fn operated(c: Context, x: typed.Expr, w: Text, a: Got, b: Got, r: Path): Step
     else
         let v: facts.Valued ≔ facts.build(f, facts.SetJoin(w), [a.value, b.value])
         if w ≠ "⊆" then made(r, v, x.ty, y)
+        else if expands(c, r, a.value, b.value, 0) ∨ byMonotonicity(c, r, a.value, b.value)
+            ∨ seqs.any(facts.relatedTo(f, facts.SetJoin("⊆"), 1, b.value), z ↦ byMonotonicity(c, r, a.value, z)) then condition(r, facts.Always(true), y)
         else if let xs: Seq[ℕ] ≔ facts.partsOf(f, a.value, facts.SetOf) then
             // 取引の状態を調べるときは、書いた要素ごとの条件にする。
             if f.thorough then
@@ -591,27 +594,26 @@ fn isWritten(p: Path, s: ℕ): Bool
 // ⋂ の範囲。要素が一つはあることを求める。
 fn occupied(c: Context, x: Got, at: source.Pos, p: Path): Step
 {
+    fn hasItem(s: ℕ, p: Path): Step
+    {
+        if isWritten(p, s) ∨ 0 ∈ indices(facts.relatedTo(p.known, facts.MemberOf, 1, s)) then Proven(true, p)
+        else if let xs: Seq[ℕ] ≔ facts.partsOf(p.known, s, facts.IndicesOf) then
+            let zero: facts.Valued ≔ number(p, 0)
+            proveIn(c, zero.value, s, knowing(p, zero.facts))
+        else
+            let i: ℕ ≔ seqs.position(p.sets, x ↦ x.kind = "Set" ∧ isSame(p, x.value, s))
+            if i ∈ indices(p.sets) then hasItem(p.sets[i].range, p) else Proven(false, p)
+    }
     let empty: facts.Valued ≔ facts.build(p.known, facts.SetOf, [])
     let q: Path ≔ knowing(p, empty.facts)
     let y: facts.Formula ≔ facts.Same(x.value, empty.value, false, false)
-    let Proven(yes, r) ≔ hasItem(c, x.value, q)?
+    let Proven(yes, r) ≔ hasItem(x.value, q)?
     if yes ∨ shows(r, y) then One(x, r)
     else
         let One(s, t) ≔ stored(c, x, r)?
         let Next(u) ≔ demanded(c, y, false, code.Operation("≠", x.ty, s.term, code.Group(x.ty, [])),
             Demand { kind ≔ "⋂", doubt ≔ "deciding whether the range of ⋂ is empty" }, at, t)?
         One(s, u)
-}
-
-fn hasItem(c: Context, s: ℕ, p: Path): Step
-{
-    if isWritten(p, s) ∨ 0 ∈ indices(facts.relatedTo(p.known, facts.MemberOf, 1, s)) then Proven(true, p)
-    else if let xs: Seq[ℕ] ≔ facts.partsOf(p.known, s, facts.IndicesOf) then
-        let zero: facts.Valued ≔ number(p, 0)
-        proveIn(c, zero.value, s, knowing(p, zero.facts))
-    else
-        let i: ℕ ≔ seqs.position(p.sets, x ↦ x.kind = "Set" ∧ isSame(p, x.value, s))
-        if i ∈ indices(p.sets) then hasItem(c, p.sets[i].range, p) else Proven(false, p)
 }
 
 // 量化の名前を一つ束縛した中身。残りの名前も同じ範囲を使うので、範囲の中で束縛する番号を一つ進める。
@@ -666,7 +668,11 @@ fn quantify(c: Context, x: typed.Expr, op: Text, among: Text, n: ℕ, p: Path): 
             if among ≠ "⊆" then gather(c, op, s, [inner], x.ty, q)
             else
                 let v: facts.Valued ≔ facts.build(q.known, facts.SubsetsOf, [s.value])
-                gather(c, op, plainGot(setOf(s.ty), v.value, code.SubsetsOf(s.ty, s.term)), [inner], x.ty, knowing(q, v.facts))
+                let One(z, t) ≔ gather(c, op, plainGot(setOf(s.ty), v.value, code.SubsetsOf(s.ty, s.term)), [inner], x.ty, knowing(q, v.facts))?
+                // 示せた命題のために、部分集合を実行時に列挙しない。
+                if c.plain ∧ op ∈ {"∀", "∃"} ∧ z.formula = facts.Always(true) then truth(apart(q, t), true, code.Truth(true))
+                else if c.plain ∧ op ∈ {"∀", "∃"} ∧ z.formula = facts.Always(false) then truth(apart(q, t), false, code.Truth(false))
+                else One(z, t)
     }
 }
 
@@ -727,6 +733,24 @@ fn isNumber(t: names.Term): Bool
 // 取引の状態の比較。どのキーでも値が同じ写像は等しいので、項目の写像ごとに調べておく。
 fn matched(c: Context, a: Got, b: Got, depth: ℕ, p: Path): Path
 {
+    // キー v での二つの写像の値が同じか。v が置き換えたキーのどれと同じかで場合を分ける。
+    fn agreesAt(c: Context, v: ℕ, keys: Seq[ℕ], i: ℕ, p: Path): Bool
+    {
+        if p.known.impossible then true
+        else if i ∈ indices(keys) then
+            let same: facts.Formula ≔ facts.Same(v, keys[i], true, false)
+            if isSame(p, v, keys[i]) ∨ facts.proves(p.known, facts.negation(same)) then agreesAt(c, v, keys, i + 1, p)
+            else agreesAt(c, v, keys, i + 1, assume(p, same)) ∧ agreesAt(c, v, keys, i + 1, assume(p, facts.negation(same)))
+        else
+            let ty: names.Term ≔ itemOfMap(a.ty)
+            match lookup(c, ty, a.value, v, refreshed(c, p.known.made, p)) {
+                One(x, q) ↦ match lookup(c, ty, b.value, v, q) {
+                    One(y, r) ↦ isSame(r, x.value, y.value) ∨ facts.proves(r.known, facts.Same(x.value, y.value, true, isNumber(ty)))
+                    _ ↦ false
+                }
+                _ ↦ false
+            }
+    }
     if ¬p.known.thorough ∨ ¬c.plain ∨ depth ≥ 3 ∨ ¬names.same(a.ty, b.ty) ∨ isSame(p, a.value, b.value) then p
     else if isMap(a.ty) then
         let x: facts.Valued ≔ facts.build(p.known, facts.DomainOf, [a.value])
@@ -737,7 +761,7 @@ fn matched(c: Context, a: Got, b: Got, depth: ℕ, p: Path): Path
             match enters(atDepth(c, 0), v.value, x.value, knowing(p, v.facts)) {
                 Next(q) ↦
                     let keys: Seq[ℕ] ≔ keysUnder(q, a.value, 0) ++ keysUnder(q, b.value, 0)
-                    if agreesAt(atDepth(c, 0), a, b, v.value, keys, 0, q) then knowing(p, facts.unite(p.known, a.value, b.value)) else p
+                    if agreesAt(atDepth(c, 0), v.value, keys, 0, q) then knowing(p, facts.unite(p.known, a.value, b.value)) else p
                 _ ↦ p
             }
     else
@@ -773,25 +797,6 @@ fn keysUnder(p: Path, m: ℕ, depth: ℕ): Seq[ℕ]
             else []
         own ++ keysUnder(p, xs[0], depth + 1)
     else []
-}
-
-// キー v での二つの写像の値が同じか。v が置き換えたキーのどれと同じかで場合を分ける。
-fn agreesAt(c: Context, a: Got, b: Got, v: ℕ, keys: Seq[ℕ], i: ℕ, p: Path): Bool
-{
-    if p.known.impossible then true
-    else if i ∈ indices(keys) then
-        let same: facts.Formula ≔ facts.Same(v, keys[i], true, false)
-        if isSame(p, v, keys[i]) ∨ facts.proves(p.known, facts.negation(same)) then agreesAt(c, a, b, v, keys, i + 1, p)
-        else agreesAt(c, a, b, v, keys, i + 1, assume(p, same)) ∧ agreesAt(c, a, b, v, keys, i + 1, assume(p, facts.negation(same)))
-    else
-        let ty: names.Term ≔ itemOfMap(a.ty)
-        match lookup(c, ty, a.value, v, refreshed(c, p.known.made, p)) {
-            One(x, q) ↦ match lookup(c, ty, b.value, v, q) {
-                One(y, r) ↦ isSame(r, x.value, y.value) ∨ facts.proves(r.known, facts.Same(x.value, y.value, true, isNumber(ty)))
-                _ ↦ false
-            }
-            _ ↦ false
-        }
 }
 
 fn itemOfMap(t: names.Term): names.Term

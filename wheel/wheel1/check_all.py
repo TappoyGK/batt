@@ -46,7 +46,7 @@ def checks(wheel):
     for name in ("types", "pairing", "parser", "lexer"):
         out[f"{name} safe"] = one(name, wheel, *SAFE)
         out[f"{name} -O0"] = one(name, wheel, "-O0")
-    for name in ("search", "descent", "game", "proofs", "endings", "effects", "transactions", "folds", "border", "births", "rationals", "memory"):
+    for name in ("search", "descent", "game", "proofs", "endings", "effects", "transactions", "folds", "inner", "border", "births", "rationals", "memory"):
         out[name] = one(name, wheel)
     # 呼び出しのたびにメモリを片付け、返した所を塗りつぶす
     for name in ("meaning", "types", "pairing", "parser", "lexer"):
@@ -60,6 +60,9 @@ def checks(wheel):
     # 設計側が期待値を決め、処理系の答えと比べるもの
     for name in ("spec", "c_interface", "termination"):
         out[f"compared {name}"] = python(ROOT / "wheel" / "design" / f"check_{name}.py", "--compiler", wheel)
+    # least の提案。proposals の検査は --wheel で処理系を受け取る。
+    for name in ("premises", "least"):
+        out[f"proposed {name}"] = python(ROOT / "wheel" / "design" / "proposals" / f"check_{name}.py", "--wheel", wheel)
     return out
 
 

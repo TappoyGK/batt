@@ -13,7 +13,7 @@ python3 -B wheel/wheel1/check_features.py tmp/wheel/wheel --write    # 表を書
 - 表の後には、処理系が未対応と答える理由のうち、例が触れていないものを並べる。推論で示せないだけのものと、通常は出ないものを含む。
 
 <!-- ここから check_features.py が書く -->
-規則 125 件のうち、通らない例がある未完成の規則は 0 件。残る 125 件は置いた例が通るだけで、完成とは限らない。例は 423 個のうち 423 個が通る。
+規則 126 件のうち、通らない例がある未完成の規則は 0 件。残る 126 件は置いた例が通るだけで、完成とは限らない。例は 433 個のうち 433 個が通る。
 
 | 仕様 | 規則 | 状態 | 通る例 | 足りないもの |
 | --- | --- | --- | --- | --- |
@@ -102,6 +102,7 @@ python3 -B wheel/wheel1/check_features.py tmp/wheel/wheel --write    # 表を書
 | [08§3](../design/spec/08-contracts.md) | 証明の let、if、match | 例は通る | 1/1 |  |
 | [08§3](../design/spec/08-contracts.md) | 型のすべての値についての前提 | 例は通る | 4/4 |  |
 | [02§3](../design/spec/02-expressions.md) | 反復 fold（提案） | 例は通る | 9/9 |  |
+| [02§3](../design/spec/02-expressions.md) | 局所 fn（提案） | 例は通る | 10/10 |  |
 | [08§2](../design/spec/08-contracts.md) | 反復 fold の途中で保つ条件（提案） | 例は通る | 4/4 |  |
 | [08§3](../design/spec/08-contracts.md) | 反復 fold の値についての証明（提案） | 例は通る | 2/2 |  |
 | [05§4](../design/spec/05-types.md) | 別の値の同じ計算項目を使う計算項目 | 例は通る | 4/4 |  |
@@ -161,6 +162,7 @@ python3 -B wheel/wheel1/check_features.py tmp/wheel/wheel --write    # 表を書
 - `a condition of this type`
 - `a function as a value here`
 - `a function chosen by this expression`
+- `a function declared here`
 - `a function that does not determine a type parameter`
 - `a function that keeps this value`
 - `a map from every value of a type whose values cannot be counted`
@@ -173,7 +175,6 @@ python3 -B wheel/wheel1/check_features.py tmp/wheel/wheel --write    # 表を書
 - `a proof that this recursive call ends`
 - `a proof that uses itself for a case not shown to be smaller`
 - `a proof used without determining a type parameter`
-- `a proof whose steps are not given`
 - `a proof without steps`
 - `a search of a function that calls one whose body is not given`
 - `a search with an operation that has type parameters`

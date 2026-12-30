@@ -77,5 +77,17 @@ fn effective(clauses: Seq[tree.Tree], at: source.Pos): Seq[tree.Tree]
 // 関数の本体か証明の手順
 fn inside(s: Scope, body: tree.Tree, e: Env): Found
 
+// 続けて宣言した関数の組。名前を加えた Env と、それぞれのシグネチャ、契約、本体を並べた項を返す。番号は from から付ける。
+fn together(s: Scope, xs: Seq[tree.Tree], e: Env, from: ℕ): Found
+
+// 本体の中で宣言した関数を、値として使わずに呼ぶ位置の名前
+fn head(s: Scope, x: tree.Tree, e: Env): Found
+
+// 本体の中で宣言した関数を指す項なら、その番号。続く項は捕捉した値。
+fn innerIn(x: names.Term): ℕ or none
+
+// 捕捉した n 個の値を、実体と値の仮引数の間に置いたシグネチャ。outer は、捕捉した値の番号を付け直した外側の束縛。
+fn signWithin(s: Scope, x: tree.Tree, clauses: Seq[tree.Tree], outer: Seq[Binding], n: ℕ): Found
+
 // 関数型のシグネチャ。返す Env には、e の後にその仮引数が続く。
 fn inner(s: Scope, x: tree.Tree, e: Env): Found

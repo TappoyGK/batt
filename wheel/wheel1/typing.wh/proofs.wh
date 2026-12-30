@@ -112,31 +112,30 @@ fn headed(c: Context, x: typed.Expr, target: names.Place, n: ℕ, at: source.Pos
 
 fn headedIn(c: Context, xs: Seq[tree.Tree], l: Locals, n: ℕ): Step
 {
+    // 先頭の全称に、変数がちょうど n 個に届くところまで。足りなければ空。
+    fn boundIn(x: tree.Tree, l: Locals, out: Seq[names.Term]): Step
+    {
+        let done: ℕ ≔ length(out)
+        if done ≥ n then Limits([out[i] | i ∈ indices(out) ∧ i < n])
+        else match x {
+            tree.Quantified(op, xs, among, d, y) ↦
+                if op.spelling ≠ "∀" then Limits([])
+                else
+                    let One(r, st) ≔ range(c, d, l, begin(), true)?
+                    let item: names.Term ≔ if among.spelling = "⊆" then known(st, r.ty) else elementOf(st, r)
+                    boundIn(y, introduceAll(l, fieldNames(xs), item), out ++ seqs.map(xs, x ↦ item))
+            _ ↦ Limits([])
+        }
+    }
     fold (found: Step ≔ Limits([])) (i ∈ indices(xs)) {
         match xs[i] {
             tree.Clause(name, y) ↦
                 if name.spelling ≠ "pre" then found
                 else
-                    let Limits(types) ≔ boundIn(c, y, l, n, [])?
+                    let Limits(types) ≔ boundIn(y, l, [])?
                     if 0 ∈ indices(types) then ret Limits(types) else found
             _ ↦ found
         }
-    }
-}
-
-// 先頭の全称に、変数がちょうど n 個に届くところまで。足りなければ空。
-fn boundIn(c: Context, x: tree.Tree, l: Locals, n: ℕ, out: Seq[names.Term]): Step
-{
-    let done: ℕ ≔ length(out)
-    if done ≥ n then Limits([out[i] | i ∈ indices(out) ∧ i < n])
-    else match x {
-        tree.Quantified(op, xs, among, d, y) ↦
-            if op.spelling ≠ "∀" then Limits([])
-            else
-                let One(r, st) ≔ range(c, d, l, begin(), true)?
-                let item: names.Term ≔ if among.spelling = "⊆" then known(st, r.ty) else elementOf(st, r)
-                boundIn(c, y, introduceAll(l, fieldNames(xs), item), n, out ++ seqs.map(xs, x ↦ item))
-        _ ↦ Limits([])
     }
 }
 

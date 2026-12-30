@@ -52,7 +52,7 @@ impl fn judge(all: Seq[ℕ]): Bool ≔ descent.isDescending(calls(all, 0, []))
 
 
 def built(compiler, folder):
-    for name in ("descent", "names", "seqs", "source"):
+    for name in ("descent", "names", "seqs", "sets", "source"):
         for path in HERE.glob(f"{name}.*wh"):
             (folder / path.name).write_bytes(path.read_bytes())
     (folder / "m.spec.wh").write_text(HEADER)

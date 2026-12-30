@@ -3,33 +3,30 @@ use seqs
 type Digit ≔ { n ∈ ℕ | n < 10 }
 
 impl fn decimal(n: ℕ): Text {
-    digitsFrom(n, unitOf(n, 1), "")
-}
-
-// n 以下で最大の 10 の冪
-fn unitOf(n: ℕ, unit: ℕ): ℕ
-{
-    if unit × 10 > n then unit else unitOf(n, unit × 10)
+    // n 以下で最大の 10 の冪
+    fn unitOf(unit: ℕ): ℕ
+    {
+        if unit × 10 > n then unit else unitOf(unit × 10)
+    }
+    digitsFrom(n, unitOf(1), "")
 }
 
 // unit の桁から順に書く。next は次の桁の単位を、小さい冪から数え直して求める。
 fn digitsFrom(n: ℕ, unit: ℕ, out: Text): Text
 {
-    let d: Digit ≔ timesIn(n, unit, 0)
-    let next: ℕ ≔ below(unit, 1)
+    fn below(x: ℕ): ℕ
+    {
+        if x × 10 ≥ unit then x else below(x × 10)
+    }
+    fn timesIn(d: Digit): Digit
+    {
+        if d ≥ 9 ∨ unit × (d + 1) > n then d else timesIn(d + 1)
+    }
+    let d: Digit ≔ timesIn(0)
+    let next: ℕ ≔ below(1)
     let rest: ℤ ≔ n − unit × d
     let more: Text ≔ out ++ digit(d)
     if unit ≤ 1 ∨ rest < 0 then more else digitsFrom(rest, next, more)
-}
-
-fn timesIn(n: ℕ, unit: ℕ, d: Digit): Digit
-{
-    if d ≥ 9 ∨ unit × (d + 1) > n then d else timesIn(n, unit, d + 1)
-}
-
-fn below(unit: ℕ, x: ℕ): ℕ
-{
-    if x × 10 ≥ unit then x else below(unit, x × 10)
 }
 
 fn digit(d: Digit): Text
@@ -90,16 +87,16 @@ impl fn bodyOf(module: Text, file: Text): Text {
 
 fn isEntry(path: Text): Bool
 {
+    fn sameFrom(end: Text, i: ℕ, k: ℕ): Bool
+    {
+        if i ∉ indices(path) then k ∉ indices(end)
+        else if k ∉ indices(end) then false
+        else if path[i] ≠ end[k] then false
+        else sameFrom(end, i + 1, k + 1)
+    }
     fold (found: Bool ≔ false) (i ∈ indices(path)) {
-        if path[i] = "."[0] then ret sameFrom(path, ".entry.wh", i, 0)
+        if path[i] = "."[0] then ret sameFrom(".entry.wh", i, 0)
         else found
     }
 }
 
-fn sameFrom(path: Text, end: Text, i: ℕ, k: ℕ): Bool
-{
-    if i ∉ indices(path) then k ∉ indices(end)
-    else if k ∉ indices(end) then false
-    else if path[i] ≠ end[k] then false
-    else sameFrom(path, end, i + 1, k + 1)
-}

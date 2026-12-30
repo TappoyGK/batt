@@ -117,6 +117,18 @@ fn withGenerics(s: Scope, xs: Seq[Text], seen: Seq[Text], out: Seq[Binding]): Fo
     Opened(Env { bindings ≔ out, next ≔ 0 })
 }
 
+impl fn signWithin(s: Scope, x: tree.Tree, clauses: Seq[tree.Tree], outer: Seq[Binding], n: ℕ): Found {
+    match x {
+        tree.Signature(_, effects, given, returns) ↦
+            let Given(first, local) ≔ parameters(s, effects, Env { bindings ≔ outer, next ≔ 0 }, [], [])?
+            let Given(all, inner) ≔ parameters(s, given, local with { next ≔ local.next + n }, spellings(seqs.keep(effects, y ↦ isTyped(y))), [])?
+            let Many(rest) ≔ many(s, returns, inner, names.TypeName, [])?
+            let Many(_) ≔ many(s, clauses, inner, names.ValueName, [])?
+            Signed(Signature { generics ≔ [], effects ≔ first, values ≔ all, returned ≔ returned(rest) }, inner)
+        _ ↦ vague(s, names.WrongKind, "")
+    }
+}
+
 impl fn sign(s: Scope, x: tree.Tree, clauses: Seq[tree.Tree]): Found {
     let generics: Seq[tree.Tree] ≔ match x {
         tree.Signature(xs, _, _, _) ↦ xs

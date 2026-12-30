@@ -119,34 +119,32 @@ fn pruned(b: algebra.Base, x: code.Block, i: ℕ): code.Block
 
 fn prunedInside(b: algebra.Base, x: code.Step): code.Step
 {
+    fn prunedBlock(x: code.Block): code.Block
+    {
+        let inner: code.Block ≔ match x.end {
+            code.Branch(a, yes, no) ↦ x with { end ≔ code.Branch(a, prunedBlock(yes), prunedBlock(no)) }
+            _ ↦ x
+        }
+        pruned(b, inner, stepCount(inner.steps))
+    }
     match x {
         code.Loop(slot, kind, ty, a, item, inner, xs) ↦
             let y: code.Block ≔ pruned(b, code.Block { steps ≔ inner, end ≔ code.Again([], xs) }, stepCount(inner))
             code.Loop(slot, kind, ty, a, item, y.steps, xs)
-        code.Fold(slot, states, starts, ty, a, item, y) ↦ code.Fold(slot, states, starts, ty, a, item, prunedBlock(b, y))
+        code.Fold(slot, states, starts, ty, a, item, y) ↦ code.Fold(slot, states, starts, ty, a, item, prunedBlock(y))
         _ ↦ x
     }
 }
-
-fn prunedBlock(b: algebra.Base, x: code.Block): code.Block
-{
-    let inner: code.Block ≔ match x.end {
-        code.Branch(a, yes, no) ↦ x with { end ≔ code.Branch(a, prunedBlock(b, yes), prunedBlock(b, no)) }
-        _ ↦ x
-    }
-    pruned(b, inner, stepCount(inner.steps))
-}
-
-// 必ず次の状態を渡し、その計算を除いても結果の変わらない一段か
-fn isPassing(b: algebra.Base, x: code.Block): Bool
-≔ areRemovable(b, x.steps) ∧ (match x.end {
-    code.Next(_) ↦ true
-    code.Branch(_, yes, no) ↦ isPassing(b, yes) ∧ isPassing(b, no)
-    _ ↦ false
-})
 
 fn isRemovable(b: algebra.Base, x: code.Step): Bool
 {
+    // 必ず次の状態を渡し、その計算を除いても結果の変わらない一段か
+    fn isPassing(x: code.Block): Bool
+    ≔ areRemovable(b, x.steps) ∧ (match x.end {
+        code.Next(_) ↦ true
+        code.Branch(_, yes, no) ↦ isPassing(yes) ∧ isPassing(no)
+        _ ↦ false
+    })
     match x {
         code.Call(_, target, types, _, _) ↦ algebra.isPlain(b, target, types)
         code.Set(_, _) ↦ true
@@ -154,7 +152,7 @@ fn isRemovable(b: algebra.Base, x: code.Step): Bool
         code.Take(_, _, absent) ↦ 0 ∉ indices(absent)
         code.Make(_, _, _) ↦ true
         code.Loop(_, _, _, _, _, inner, _) ↦ areRemovable(b, inner)
-        code.Fold(_, _, _, _, _, _, y) ↦ isPassing(b, y)
+        code.Fold(_, _, _, _, _, _, y) ↦ isPassing(y)
         code.Here(_, _) ↦ true
         _ ↦ false
     }
@@ -178,13 +176,26 @@ fn hoistedBlock(p: meaning.Program, params: Seq[code.Slot], b: code.Block, next:
 
 fn hoisted(p: meaning.Program, params: Seq[code.Slot], xs: Seq[code.Step], next: ℕ, out: Seq[code.Step]): Seq[code.Step]
 {
+    // 反復の一段の中で、一度だけ計算する。状態の計算項目も、段ごとに決まる。
+    fn hoistedWithin(params: Seq[code.Slot], b: code.Block, next: ℕ): Raised
+    {
+        let steps: Seq[code.Step] ≔ hoisted(p, params, b.steps, next, [])
+        let more: ℕ ≔ later(next, walk.topOf(steps))
+        match b.end {
+            code.Branch(a, yes, no) ↦
+                let first: Raised ≔ hoistedWithin(params, yes, more)
+                let second: Raised ≔ hoistedWithin(params, no, first.next)
+                Raised { block ≔ code.Block { steps ≔ steps, end ≔ code.Branch(a, first.block, second.block) }, next ≔ second.next }
+            _ ↦ Raised { block ≔ b with { steps ≔ steps }, next ≔ more }
+        }
+    }
     let (_: ℕ, out: Seq[code.Step]) ≔ fold (next: ℕ ≔ next, out: Seq[code.Step] ≔ out) (i ∈ indices(xs)) {
         match xs[i] {
             code.Loop(_, _, _, _, _, _, _) ↦
                 let x: Many ≔ hoistedFrom(p, params, Many { steps ≔ [xs[i]], values ≔ [], next ≔ next })
                 (x.next, out ++ x.steps)
             code.Fold(slot, states, starts, ty, a, item, y) ↦
-                let x: Raised ≔ hoistedWithin(p, params ++ states, y, next)
+                let x: Raised ≔ hoistedWithin(params ++ states, y, next)
                 (x.next, out ++ [code.Fold(slot, states, starts, ty, a, item, x.block)])
             code.Pick(slot, a, yes, no) ↦
                 let first: Seq[code.Step] ≔ hoisted(p, params, yes.steps, next, [])
@@ -201,20 +212,6 @@ fn hoisted(p: meaning.Program, params: Seq[code.Slot], xs: Seq[code.Step], next:
 record Raised {
     block: code.Block
     next: ℕ
-}
-
-// 反復の一段の中で、一度だけ計算する。状態の計算項目も、段ごとに決まる。
-fn hoistedWithin(p: meaning.Program, params: Seq[code.Slot], b: code.Block, next: ℕ): Raised
-{
-    let steps: Seq[code.Step] ≔ hoisted(p, params, b.steps, next, [])
-    let more: ℕ ≔ later(next, walk.topOf(steps))
-    match b.end {
-        code.Branch(a, yes, no) ↦
-            let first: Raised ≔ hoistedWithin(p, params, yes, more)
-            let second: Raised ≔ hoistedWithin(p, params, no, first.next)
-            Raised { block ≔ code.Block { steps ≔ steps, end ≔ code.Branch(a, first.block, second.block) }, next ≔ second.next }
-        _ ↦ Raised { block ≔ b with { steps ≔ steps }, next ≔ more }
-    }
 }
 
 fn later(next: ℕ, top: ℕ): ℕ

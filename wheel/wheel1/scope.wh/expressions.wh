@@ -310,6 +310,7 @@ fn condition(s: Scope, c: tree.Tree, e: Env): Found
 {
     match c {
         tree.Let(_, p, x, passes) ↦ binding(s, p, x, passes, e)
+        tree.Inner(xs) ↦ together(s, xs, e, 0)
         _ ↦
             let One(d) ≔ value(s, c, e)?
             Scoped(d, e)
@@ -334,6 +335,53 @@ fn body(s: Scope, tag: Text, lets: Seq[tree.Tree], exit: tree.Tree, i: ℕ, e: E
     else
         let One(x) ≔ value(s, exit, e)?
         One(names.Node(tag, out ++ [x]))
+}
+
+// 本体の中で宣言した関数
+
+impl fn innerIn(x: names.Term): ℕ or none {
+    match x {
+        names.Node(tag, xs) ↦
+            if tag ≠ "inner" ∨ 0 ∉ indices(xs) then none
+            else match xs[0] {
+                names.Count(k) ↦ k
+                _ ↦ none
+            }
+        _ ↦ none
+    }
+}
+
+impl fn head(s: Scope, x: tree.Tree, e: Env): Found {
+    match x {
+        tree.Leaf(t) ↦ leaf(s, t, e, names.ValueName, 0)
+        _ ↦ value(s, x, e)
+    }
+}
+
+// 関数の名前は値の番号を使わない。値の束縛と同じく、内側の名前が外側の名前を隠す。
+fn entered(e: Env, name: Text, k: ℕ): Env
+≔ e with { bindings ≔ e.bindings ++ [Binding { name ≔ name, value ≔ names.Node("inner", [names.Count(k)]), ty ≔ [] }] }
+
+impl fn together(s: Scope, xs: Seq[tree.Tree], e: Env, from: ℕ): Found {
+    let (local: Env, _: Seq[Text], _: ℕ) ≔ fold (local: Env ≔ e, seen: Seq[Text] ≔ [], k: ℕ ≔ from) (i ∈ indices(xs)) {
+        match xs[i] {
+            tree.Routine(_, tree.Leaf(t), _, _, _) ↦
+                if has(seen, t.spelling) then ret wrong(s, names.Duplicate, t)
+                else (entered(local, t.spelling, k), seen ++ [t.spelling], k + 1)
+            _ ↦ ret vague(s, names.WrongKind, "fn")
+        }
+    }
+    let out: Seq[names.Term] ≔ fold (out: Seq[names.Term] ≔ []) (i ∈ indices(xs)) {
+        match xs[i] {
+            tree.Routine(_, tree.Leaf(t), signature, clauses, bodies) ↦
+                let here: Scope ≔ s with { about ≔ t.start }
+                let Signed(x, inner) ≔ header(here, signature, local)?
+                let Many(rest) ≔ many(here, clauses ++ bodies, inner, names.ValueName, [])?
+                out ++ [names.Node("fn", x.effects ++ x.values ++ x.returned ++ rest)]
+            _ ↦ ret vague(s, names.WrongKind, "fn")
+        }
+    }
+    Scoped(names.Node("fns", out), local)
 }
 
 impl fn inside(s: Scope, body: tree.Tree, e: Env): Found {

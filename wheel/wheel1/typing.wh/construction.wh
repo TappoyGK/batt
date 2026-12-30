@@ -401,9 +401,15 @@ fn body(c: Context, x: tree.Tree, l: Locals, st: State, want: names.Term, omit: 
 
 fn bodyFrom(c: Context, at: source.Pos, lets: Seq[tree.Tree], exit: tree.Tree, l: Locals, st: State, want: names.Term, omit: Bool, out: Seq[typed.Expr]): Step
 {
-    let (l: Locals, st: State, out: Seq[typed.Expr]) ≔ fold (l: Locals ≔ l, st: State ≔ st, out: Seq[typed.Expr] ≔ out) (i ∈ indices(lets)) {
-        let Bound(x, local, more) ≔ binding(c, lets[i], l, st)?
-        (local, more, out ++ [x])
+    let (c: Context, l: Locals, st: State, out: Seq[typed.Expr]) ≔ fold (c: Context ≔ c, l: Locals ≔ l, st: State ≔ st, out: Seq[typed.Expr] ≔ out) (i ∈ indices(lets)) {
+        match lets[i] {
+            tree.Inner(xs) ↦
+                let Within(d, x, local) ≔ nested(c, xs, l)?
+                (d, local, st, out ++ [x])
+            _ ↦
+                let Bound(x, local, more) ≔ binding(c, lets[i], l, st)?
+                (c, local, more, out ++ [x])
+        }
     }
     let One(x, more) ≔ leaving(c, exit, l, st, want, omit)?
         One(branching(at, typed.BodyOf, want, out ++ [x], x.absent), more)

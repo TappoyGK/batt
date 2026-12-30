@@ -188,6 +188,24 @@ fn lost(x: Step): Sought
 // xs の i 番以降の本体から呼ぶ関数の、本体の位置を加えていく。操作は宣言の位置を加える。
 fn reachable(c: Context, xs: Seq[names.Place], i: ℕ): Step
 {
+    fn calledIn(xs: Seq[typed.Expr], out: Seq[names.Place]): Step
+    {
+        let out: Seq[names.Place] ≔ fold (out: Seq[names.Place] ≔ out) (i ∈ indices(xs)) {
+            let Places(inner) ≔ calledIn(xs[i].parts, out)?
+            let target: Seq[names.Place] ≔ match xs[i].kind {
+                typed.CallOf(target) ↦ [target]
+                typed.FunctionOf(target) ↦ [target]
+                typed.Performs(target, _) ↦ [target]
+                _ ↦ []
+            }
+            if 0 ∉ indices(target) then inner
+            else
+                let at: Seq[names.Place] ≔ if isOperation(c.whole, target[0]) then [target[0]] else bodyAt(c.whole, target[0])
+                if 0 ∉ indices(at) then ret unsupported(c, "a search of a function that calls one whose body is not given", xs[i].at)
+                else if isOpenIn(inner, at[0]) then inner else inner ++ [at[0]]
+        }
+        Places(out)
+    }
     if i ∉ indices(xs) then Places(xs)
     else
         let k: ℕ ≔ routineAt(c.whole.linked.routines, xs[i])
@@ -201,27 +219,8 @@ fn reachable(c: Context, xs: Seq[names.Place], i: ℕ): Step
             else
                 // 契約を実行時に調べるときも、契約から呼ぶ関数を動かす。
                 let clauses: Seq[typed.Clause] ≔ if d ∈ indices(c.whole.routines) ∧ d ≠ k then r.clauses ++ c.whole.routines[d].clauses else r.clauses
-                let Places(more) ≔ calledIn(c, r.body ++ seqs.map(clauses, x ↦ x.condition), xs)?
+                let Places(more) ≔ calledIn(r.body ++ seqs.map(clauses, x ↦ x.condition), xs)?
                 reachable(c, more, i + 1)
-}
-
-fn calledIn(c: Context, xs: Seq[typed.Expr], out: Seq[names.Place]): Step
-{
-    let out: Seq[names.Place] ≔ fold (out: Seq[names.Place] ≔ out) (i ∈ indices(xs)) {
-        let Places(inner) ≔ calledIn(c, xs[i].parts, out)?
-        let target: Seq[names.Place] ≔ match xs[i].kind {
-            typed.CallOf(target) ↦ [target]
-            typed.FunctionOf(target) ↦ [target]
-            typed.Performs(target, _) ↦ [target]
-            _ ↦ []
-        }
-        if 0 ∉ indices(target) then inner
-        else
-            let at: Seq[names.Place] ≔ if isOperation(c.whole, target[0]) then [target[0]] else bodyAt(c.whole, target[0])
-            if 0 ∉ indices(at) then ret unsupported(c, "a search of a function that calls one whose body is not given", xs[i].at)
-            else if isOpenIn(inner, at[0]) then inner else inner ++ [at[0]]
-    }
-    Places(out)
 }
 
 // 本体のある宣言の位置。本体を調べられなかったものも見つける。
@@ -288,7 +287,7 @@ fn answerOf(whole: typing.Program, r: typing.Routine): Step
     let n: ℕ ≔ countTerms(s.values)
     if 0 ∈ indices(s.generics) then unsupported(c, "a search with an operation that has type parameters", r.about.at.at)
     else
-        let Opened(inputs, p0) ≔ inputsFrom(c, s.values, [], reserved(begin(), s.values ++ [truth, truth, ty]), receivers(s.effects))?
+        let Opened(inputs, p0) ≔ inputsFrom(c, s.values, [], 0, reserved(begin(), s.values ++ [truth, truth, ty]), receivers(s.effects))?
         let inner: Context ≔ c with { locals ≔ inputs, routine ≔ c.routine with {
             contract ≔ Contract { file ≔ r.about.at.file, clauses ≔ r.clauses, backing ≔ [], states ≔ [] }, inputs ≔ inputs, since ≔ p0.known.count
         } }

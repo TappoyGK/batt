@@ -48,28 +48,29 @@ fn unentered(p: meaning.Program): Seq[names.Place]
 
 // 境目を越える型のうち、変換の関数を作るもの。番号が関数の名前になる。
 fn crossing(p: meaning.Program, xs: Seq[meaning.Boundary], out: Seq[names.Term]): Seq[names.Term]
-≔ fold (out: Seq[names.Term] ≔ out) (j ∈ indices(xs)) {
-    let x: meaning.Boundary ≔ xs[j]
-    crossingIn(p, border.outerOf(p, x) ++ [border.givenBy(p, x)], 0, out)
-}
-
-fn crossingIn(p: meaning.Program, xs: Seq[names.Term], i: ℕ, out: Seq[names.Term]): Seq[names.Term]
 {
-    if i ∉ indices(xs) then out
-    else if border.bare(xs[i]) ≠ xs[i] then crossingIn(p, [border.bare(xs[i])] ++ [xs[k] | k ∈ indices(xs) ∧ k > i], 0, out)
-    else if isAmong(out, xs[i]) then crossingIn(p, xs, i + 1, out)
-    else match border.carried(p, xs[i]) {
-        border.Listed(item) ↦ crossingIn(p, xs, i + 1, crossingIn(p, [item], 0, out ++ [xs[i]]))
-        border.Placed(item) ↦ crossingIn(p, xs, i + 1, crossingIn(p, [item], 0, out ++ [xs[i]]))
-        border.Together(item) ↦ crossingIn(p, xs, i + 1, crossingIn(p, [item], 0, out ++ [xs[i]]))
-        border.Mapped(key, item) ↦ crossingIn(p, xs, i + 1, crossingIn(p, [key, item], 0, out ++ [xs[i]]))
-        border.Individual ↦ crossingIn(p, xs, i + 1, out ++ [xs[i]])
-        border.Fields(ys) ↦ crossingIn(p, xs, i + 1, crossingIn(p, fieldTypes(ys), 0, out ++ [xs[i]]))
-        border.Cases(ys) ↦ crossingIn(p, xs, i + 1, crossingIn(p, partTypes(ys, []), 0, out ++ [xs[i]]))
-        border.Hidden ↦ crossingIn(p, xs, i + 1, out ++ [xs[i]])
-        border.Ranged(_, _, _) ↦ crossingIn(p, xs, i + 1, out ++ [xs[i]])
-        border.Stepped(_) ↦ crossingIn(p, xs, i + 1, out ++ [xs[i]])
-        _ ↦ crossingIn(p, xs, i + 1, out)
+    fn crossingIn(xs: Seq[names.Term], i: ℕ, out: Seq[names.Term]): Seq[names.Term]
+    {
+        if i ∉ indices(xs) then out
+        else if border.bare(xs[i]) ≠ xs[i] then crossingIn([border.bare(xs[i])] ++ [xs[k] | k ∈ indices(xs) ∧ k > i], 0, out)
+        else if isAmong(out, xs[i]) then crossingIn(xs, i + 1, out)
+        else match border.carried(p, xs[i]) {
+            border.Listed(item) ↦ crossingIn(xs, i + 1, crossingIn([item], 0, out ++ [xs[i]]))
+            border.Placed(item) ↦ crossingIn(xs, i + 1, crossingIn([item], 0, out ++ [xs[i]]))
+            border.Together(item) ↦ crossingIn(xs, i + 1, crossingIn([item], 0, out ++ [xs[i]]))
+            border.Mapped(key, item) ↦ crossingIn(xs, i + 1, crossingIn([key, item], 0, out ++ [xs[i]]))
+            border.Individual ↦ crossingIn(xs, i + 1, out ++ [xs[i]])
+            border.Fields(ys) ↦ crossingIn(xs, i + 1, crossingIn(fieldTypes(ys), 0, out ++ [xs[i]]))
+            border.Cases(ys) ↦ crossingIn(xs, i + 1, crossingIn(partTypes(ys, []), 0, out ++ [xs[i]]))
+            border.Hidden ↦ crossingIn(xs, i + 1, out ++ [xs[i]])
+            border.Ranged(_, _, _) ↦ crossingIn(xs, i + 1, out ++ [xs[i]])
+            border.Stepped(_) ↦ crossingIn(xs, i + 1, out ++ [xs[i]])
+            _ ↦ crossingIn(xs, i + 1, out)
+        }
+    }
+    fold (out: Seq[names.Term] ≔ out) (j ∈ indices(xs)) {
+        let x: meaning.Boundary ≔ xs[j]
+        crossingIn(border.outerOf(p, x) ++ [border.givenBy(p, x)], 0, out)
     }
 }
 

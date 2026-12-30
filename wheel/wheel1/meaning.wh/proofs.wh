@@ -10,6 +10,7 @@ use source
 use spelling
 use typed
 use typing
+use walk
 
 // 証明。手順と結論を、許されるすべての入力について示す。実行時の検査は残せない。
 
@@ -153,35 +154,34 @@ fn itemOr(ty: names.Term): names.Term
 
 fn proofsFrom(whole: typing.Program, out: Seq[Proof], uses: Seq[Use]): Step
 {
+    // 示せなければ、小さい入力でやり直して反例を探す。反例は、その入力が必ず届いて条件が偽になるものだけ。
+    // first は入力を決めずに調べた結果。反例がなければ、これが答えになる。
+    fn proved(r: typing.Routine, own: names.Place, first: Step, n: ℕ): Step
+    {
+        let c: Context ≔ nowhere(whole, r.about)
+        if ¬isWrong(first) ∨ n ≥ 64 then first
+        else if let samples: Seq[Sample] ≔ sampled(seqs.map(r.about.signature.values, x ↦ samplesOf(c, x)), n) then
+            let x: Step ≔ proving(whole, r, own, samples)
+            match x {
+                Wrong(problem) ↦
+                    if problem.reason = names.Unsupported then proved(r, own, first, n + 1)
+                    else Wrong(withGiven(problem, whole, r, samples))
+                _ ↦ proved(r, own, first, n + 1)
+            }
+        else first
+    }
     let (out: Seq[Proof], uses: Seq[Use]) ≔ fold (out: Seq[Proof] ≔ out, uses: Seq[Use] ≔ uses) (i ∈ indices(whole.routines)) {
         if ¬whole.routines[i].proves ∨ 0 ∉ indices(whole.routines[i].body) then (out, uses)
         else
             let r: typing.Routine ≔ whole.routines[i]
             let public: Seq[names.Place] ≔ publicOf(whole.linked.pairs, r.about.at)
             let own: names.Place ≔ if 0 ∈ indices(public) then public[0] else r.about.at
-            let Next(p) ≔ proved(whole, r, own, proving(whole, r, own, []), 0)?
+            let Next(p) ≔ proved(r, own, proving(whole, r, own, []), 0)?
             (out ++ [Proof { module ≔ r.about.module, name ≔ r.about.name, at ≔ own }], usesFrom(own, r.about, p.wanted, uses))
     }
     let Next(_) ≔ acyclic(whole, uses)?
         let Next(_) ≔ apartFrom(whole)?
         Checked(out)
-}
-
-// 示せなければ、小さい入力でやり直して反例を探す。反例は、その入力が必ず届いて条件が偽になるものだけ。
-// first は入力を決めずに調べた結果。反例がなければ、これが答えになる。
-fn proved(whole: typing.Program, r: typing.Routine, own: names.Place, first: Step, n: ℕ): Step
-{
-    let c: Context ≔ nowhere(whole, r.about)
-    if ¬isWrong(first) ∨ n ≥ 64 then first
-    else if let samples: Seq[Sample] ≔ sampled(seqs.map(r.about.signature.values, x ↦ samplesOf(c, x)), n) then
-        let x: Step ≔ proving(whole, r, own, samples)
-        match x {
-            Wrong(problem) ↦
-                if problem.reason = names.Unsupported then proved(whole, r, own, first, n + 1)
-                else Wrong(withGiven(problem, whole, r, samples))
-            _ ↦ proved(whole, r, own, first, n + 1)
-        }
-    else first
 }
 
 fn isWrong(x: Step): Bool
@@ -259,15 +259,15 @@ fn proving(whole: typing.Program, r: typing.Routine, own: names.Place, samples: 
     let k: ℕ ≔ routineAt(whole.linked.routines, own)
     let clauses: Seq[typed.Clause] ≔ if k ∈ indices(whole.routines) then whole.routines[k].clauses else []
     let c: Context ≔ inMode(nowhere(whole, r.about), Proving(∅))
-    let Opened(inputs, p) ≔ inputsFrom(c, r.about.signature.values, samples, begin(), [])?
+    let Opened(inputs, p) ≔ inputsFrom(c, r.about.signature.values, samples, 0, begin(), [])?
     let inner: Context ≔ Context {
-        whole ≔ whole, file ≔ c.file, plain ≔ true, locals ≔ inputs, ended ≔ [], session ≔ [], within ≔ false, mended ≔ false, folding ≔ [], goal ≔ [], sampled ≔ false, depth ≔ 0, open ≔ [], awaited ≔ [], counted ≔ false, leaning ≔ ∅, mode ≔ Proving(∅)
+        whole ≔ whole, file ≔ c.file, plain ≔ true, locals ≔ inputs, ended ≔ [], session ≔ [], within ≔ false, mended ≔ false, folding ≔ [], goal ≔ [], sampled ≔ false, depth ≔ 0, open ≔ [], awaited ≔ [], counted ≔ false, leaning ≔ ∅, nests ≔ [], mode ≔ Proving(∅)
         routine ≔ Routine {
             about ≔ r.about, own ≔ own, contract ≔ Contract { file ≔ own.file, clauses ≔ clauses, backing ≔ [], states ≔ [] }, inputs ≔ inputs
             returns ≔ names.Word(""), optional ≔ false, args ≔ [], since ≔ 0, traces ≔ [], stopping ≔ ∅
         }
     }
-    let Next(q) ≔ premises(inner, p)?
+    let Next(q) ≔ premises(inner, p with { slots ≔ slotsOf(inputs), numbers ≔ p.numbers + countGots(inputs) })?
     if 0 ∉ indices(r.body) then unsupported(c, "a proof without steps", r.about.at.at)
     else
         let Paths(ps) ≔ proofFrom(inner, r.body[0].parts, 0, q)?
@@ -287,9 +287,26 @@ fn premises(c: Context, p: Path): Step
 {
     let contract: Contract ≔ c.routine.contract
     let p: Path ≔ fold (p: Path ≔ p) (i ∈ indices(contract.clauses)) {
+        let k: typed.Expr ≔ contract.clauses[i].condition
+        let within: Context ≔ inside(c, contract.file, c.routine.inputs, [])
         if contract.clauses[i].kind ≠ "pre" then p
+        else if monotone(c, k) then
+            let Next(q) ≔ takeMonotone(c, k, p)?
+            q
+        else if subsetPromise(k) then
+            let Pledged(_, x, d, q) ≔ allOpened(within, k, [], enter(p, facts.Always(true)))?
+            let Next(r) ≔ assumeEnds(d, part(x, 0), q)?
+            apart(p, r) with { pledges ≔ p.pledges ++ [Pledge { of ≔ k, within ≔ within }] }
+        else if localEquality(k) then
+            let Many(xs, q) ≔ appliedTo(within, part(k, 0), p)?
+            let One(y, r) ≔ eval(inMode(within, Assuming), k, ending(q, walk.applied(), valuesOf(xs)))?
+            let Next(s) ≔ granted(c, y.formula, r)?
+            s
+        else if appliedEnding(k) then
+            let Next(q) ≔ assumeEnds(within, part(k, 0), p)?
+            q
         else
-            let One(y, q) ≔ eval(inside(c, contract.file, c.routine.inputs, []), contract.clauses[i].condition, p)?
+            let One(y, q) ≔ eval(within, k, p)?
             let Next(r) ≔ granted(c, y.formula, q)?
             r
     }
@@ -351,10 +368,49 @@ fn established(c: Context, x: typed.Expr, reason: names.Reason, what: Text, at: 
 // depth は、値をケースに分けた回数。open なら、ここまでに分けたケースはどれも起こり得る。
 fn byCases(c: Context, x: typed.Expr, reason: names.Reason, what: Text, at: source.Pos, depth: ℕ, open: Bool, p: Path): Step
 {
+    // 値 zs とパターン ps の組のうち、ケースが決まらないと合うか分からない最初の値
+    fn splitAmong(zs: Seq[Got], ps: Seq[typed.Pattern], p: Path): Got or none
+    {
+        let _: ℕ ≔ fold (passed: ℕ ≔ 0) (i ∈ indices(zs)) {
+            if i ∉ indices(ps) then ret none
+            else match ps[i] {
+                typed.OfCase(module, ty, name, inner) ↦
+                    let types: Seq[names.Term] ≔ payload(c, zs[i].ty, module, ty, name)
+                    if ¬hasCase(p, zs[i].value) then ret zs[i]
+                    else if let _: Seq[ℕ] ≔ facts.partsOf(p.known, zs[i].value, facts.CaseOf(module, ty, name)) then
+                        match partsOf(c, zs[i], facts.CaseOf(module, ty, name), name, types, p) {
+                            Many(ys, q) ↦ if let y: Got ≔ splitAmong(ys, inner, q) then ret y else passed + 1
+                            _ ↦ passed + 1
+                        }
+                    else passed + 1
+                typed.OfTuple(inner) ↦ match partsOf(c, zs[i], facts.RecordOf("", "tuple"), "", shape.partsOf(zs[i].ty), p) {
+                    Many(ys, q) ↦ if let y: Got ≔ splitAmong(ys, inner, q) then ret y else passed + 1
+                    _ ↦ passed + 1
+                }
+                _ ↦ passed + 1
+            }
+        }
+        none
+    }
+    // 条件の中の match が調べる値のうち、どのケースかまだ決まっていない最初のもの
+    fn splitIn(xs: Seq[typed.Expr]): Got or none
+    {
+        let _: ℕ ≔ fold (passed: ℕ ≔ 0) (i ∈ indices(xs)) {
+            match xs[i].kind {
+                typed.MatchOf(patterns) ↦ match eval(c, part(xs[i], 0), p) {
+                    One(z, q) ↦ if let y: Got ≔ splitAmong(seqs.map(patterns, y ↦ z), patterns, q) then ret y else passed + 1
+                    _ ↦ passed + 1
+                }
+                typed.Operator(_) ↦ if let y: Got ≔ splitIn(xs[i].parts) then ret y else passed + 1
+                _ ↦ passed + 1
+            }
+        }
+        none
+    }
     let One(y, q) ≔ eval(c, x, p)?
     let whole: Step ≔ mustHold(c, y.formula, reason, what, at, marked(q, if depth = 0 then q.reached else open, q.asked))
     if ¬isUnsupported(whole) ∨ depth > 3 then whole
-    else if let z: Got ≔ splitIn(c, [x], p) then
+    else if let z: Got ≔ splitIn([x]) then
         let all: Seq[scope.Definition] ≔ seqs.keep(c.definitions, d ↦ d.meaning = scope.CaseOf ∧ d.module = moduleOf(z.ty) ∧ d.name = nameOf(z.ty))
         eachCase(c, x, z, all, reason, what, at, depth + 1, open ∧ isFreeInput(c, z), whole, p)
     else whole
@@ -375,47 +431,6 @@ fn eachCase(c: Context, x: typed.Expr, z: Got, all: Seq[scope.Definition], reaso
         (withWanted(p, r.wanted), passed + 1)
     }
     (if passed = 0 then whole else Next(p))
-}
-
-// 条件の中の match が調べる値のうち、どのケースかまだ決まっていない最初のもの
-fn splitIn(c: Context, xs: Seq[typed.Expr], p: Path): Got or none
-{
-    let _: ℕ ≔ fold (passed: ℕ ≔ 0) (i ∈ indices(xs)) {
-        match xs[i].kind {
-            typed.MatchOf(patterns) ↦ match eval(c, part(xs[i], 0), p) {
-                One(z, q) ↦ if let y: Got ≔ splitAmong(c, seqs.map(patterns, y ↦ z), patterns, q) then ret y else passed + 1
-                _ ↦ passed + 1
-            }
-            typed.Operator(_) ↦ if let y: Got ≔ splitIn(c, xs[i].parts, p) then ret y else passed + 1
-            _ ↦ passed + 1
-        }
-    }
-    none
-}
-
-// 値 zs とパターン ps の組のうち、ケースが決まらないと合うか分からない最初の値
-fn splitAmong(c: Context, zs: Seq[Got], ps: Seq[typed.Pattern], p: Path): Got or none
-{
-    let _: ℕ ≔ fold (passed: ℕ ≔ 0) (i ∈ indices(zs)) {
-        if i ∉ indices(ps) then ret none
-        else match ps[i] {
-            typed.OfCase(module, ty, name, inner) ↦
-                let types: Seq[names.Term] ≔ payload(c, zs[i].ty, module, ty, name)
-                if ¬hasCase(p, zs[i].value) then ret zs[i]
-                else if let _: Seq[ℕ] ≔ facts.partsOf(p.known, zs[i].value, facts.CaseOf(module, ty, name)) then
-                    match partsOf(c, zs[i], facts.CaseOf(module, ty, name), name, types, p) {
-                        Many(ys, q) ↦ if let y: Got ≔ splitAmong(c, ys, inner, q) then ret y else passed + 1
-                        _ ↦ passed + 1
-                    }
-                else passed + 1
-            typed.OfTuple(inner) ↦ match partsOf(c, zs[i], facts.RecordOf("", "tuple"), "", shape.partsOf(zs[i].ty), p) {
-                Many(ys, q) ↦ if let y: Got ≔ splitAmong(c, ys, inner, q) then ret y else passed + 1
-                _ ↦ passed + 1
-            }
-            _ ↦ passed + 1
-        }
-    }
-    none
 }
 
 // どのケースの値か分かっているか
@@ -500,7 +515,7 @@ fn meets(c: Context, r: typing.Routine, xs: Seq[Got], at: source.Pos, p: Path): 
 
 fn relying(c: Context, target: names.Place, sizes: Seq[descent.Shrink], at: source.Pos, p: Path): Step
 {
-    if implementationOf(c.whole, target) ∉ indices(c.whole.routines) then unsupported(c, "a proof whose steps are not given", at)
+    if implementationOf(c.whole, target) ∉ indices(c.whole.routines) then wrong(c, names.Unproven, "a proof whose steps are not checked here", at)
     else Next(withWanted(p, p.wanted ++ [Instance { target ≔ target, args ≔ [], sizes ≔ sizes }]))
 }
 

@@ -506,6 +506,17 @@ FEATURES = [
         f("xs: Seq[ℤ]", "ℤ", "fold (s: ℕ ≔ −1) (i ∈ indices(xs)) { 3 }", want="reject"),
         f("xs: Set[ℤ]", "ℤ", "fold (s: ℤ ≔ 0) (i ∈ xs) { s + i }", want="reject"),
         f("xs: Seq[ℤ]", "ℤ", "fold (s: ℤ ≔ 0) (i ∈ indices(xs)) { if xs[i] < 0 then fail s else s }", want="reject")]),
+    ("02§3", "局所 fn（提案）", [
+        f("xs: Seq[ℤ], k: ℤ", "ℤ", "{\n    fn from(i: ℕ, s: ℤ): ℤ ≔ if i ∈ indices(xs) then from(i + 1, s + xs[i] × k) else s\n    from(0, 0)\n}", ("[1, 2, 3], 2", "ret 12"), ("[], 5", "ret 0")),
+        f("n: ℕ", "Bool", "{\n    fn even(i: ℕ): Bool ≔ if i = 0 then true else odd(i − 1)\n    fn odd(i: ℕ): Bool ≔ if i = 0 then false else even(i − 1)\n    even(n)\n}", ("5", "ret false"), ("6", "ret true")),
+        f("n: ℤ", "ℤ", "{\n    let k: ℤ ≔ n + 1\n    fn add(x: ℤ): ℤ {\n        fn twice(y: ℤ): ℤ ≔ y × 2 + k\n        twice(x) + n\n    }\n    add(10)\n}", ("3", "ret 27")),
+        f("n: ℤ", "ℤ", "{\n    fn one(): ℤ\n        post result = 2\n    { 1 }\n    one()\n}", want="reject"),
+        f("n: ℤ", "ℤ", "{\n    fn one(): ℤ ≔ 1\n    let g: fn(): ℤ ≔ one\n    g()\n}", want="reject"),
+        f("n: ℤ","ℤ","count([1, 2, 3]) × 10 + count([true, false])",("0","ret 32"),more="fn count[T](xs: Seq[T]): ℤ {\n    fn from(i: ℕ, out: Seq[T]): ℤ ≔ if i ∈ indices(xs) then from(i + 1, out ++ [xs[i]]) else ∑(k ∈ indices(out)) 1\n    from(0, [])\n}\n"),
+        f("xs: Seq[ℤ]","ℤ","{\n    fn firstOver(m: ℤ): ℤ {\n        let n: ℤ ≔ fold (s: ℤ ≔ 0) (i ∈ indices(xs)) { if xs[i] > m then ret xs[i] else s + 1 }\n        −n\n    }\n    firstOver(5) × 100 + firstOver(1)\n}",("[1, 2, 3]","ret -298"),("[9]","ret 909")),
+        f("xs: Seq[ℤ]","ℤ or none","{\n    fn at(i: ℕ): ℤ or none ≔ if i ∈ indices(xs) then xs[i] else none\n    let a: ℤ ≔ at(0)?\n    let b: ℤ ≔ at(1)?\n    a + b\n}",("[1, 2]","ret 3"),("[1]","ret none")),
+        f("n: ℤ","ℤ","{\n    fn half(k: ℤ): ℤ\n        may fail\n    ≔ if k < n then fail k else k\n    half(3)\n}",("3","ret 3"),("4","fail 3"),contract="may fail"),
+        f("n: ℕ", "ℕ", "{\n    fn far(i: ℕ): ℕ ≔ far(i + 1)\n    1\n}", contract=FAILS, want="accept")]),
     ("08§2", "反復 fold の途中で保つ条件（提案）", [
         f("xs: Seq[ℤ]", "ℕ", "fold (n: ℕ ≔ 8) (k ∈ indices(xs)) { n + 2 }", ("[0, 0]", "ret 12"), contract=FAILS + "; post result = 8 + 2 × (∑(j ∈ indices(xs)) 1)"),
         f("xs: Seq[ℤ]", "ℕ", "fold (n: ℕ ≔ 8) (k ∈ indices(xs)) { n + 3 }", contract=FAILS + "; post result = 8 + 2 × (∑(j ∈ indices(xs)) 1)", want="reject"),

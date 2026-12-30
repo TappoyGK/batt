@@ -13,6 +13,10 @@ impl fn lex(bytes: Seq[source.Byte]): Lexed {
 // 添字 i、位置 at から先を読む。filled はこの行に字句があるかどうか。
 fn scan(src: Text, i: ℕ, at: source.Pos, filled: Bool, out: Seq[Token]): Lexed
 {
+    fn lineEnd(i: ℕ): ℕ
+    {
+        if i ∉ indices(src) ∨ has(src, i, "\n") ∨ has(src, i, "\r") then i else lineEnd(i + 1)
+    }
     if i ∉ indices(src) then
         let end: Token ≔ Token { kind ≔ End, spelling ≔ "", start ≔ at, end ≔ at.byte }
         Tokens(if filled then out ++ [newline(at, at), end] else out ++ [end])
@@ -27,7 +31,7 @@ fn scan(src: Text, i: ℕ, at: source.Pos, filled: Bool, out: Seq[Token]): Lexed
                 let last: source.Pos ≔ source.advance(next, src[i + 1])
                 scan(src, i + 2, last, false, endLine(filled, at, last, out))
         else if [c] = "/" ∧ has(src, i + 1, "/") then
-            let j: ℕ ≔ lineEnd(src, i)
+            let j: ℕ ≔ lineEnd(i)
             scan(src, j, move(slice(src, i, j, []), at), filled, out)
         else match piece(src, i, c) {
             Bad(reason, j) ↦ Invalid(reason, move(slice(src, i, j, []), at))
@@ -67,17 +71,26 @@ fn has(src: Text, i: ℕ, s: Text): Bool
     i ∈ indices(src) ∧ [src[i]] = s
 }
 
-fn lineEnd(src: Text, i: ℕ): ℕ
-{
-    if i ∉ indices(src) ∨ has(src, i, "\n") ∨ has(src, i, "\r") then i else lineEnd(src, i + 1)
-}
-
 // 添字 i の文字 c で始まる最長の字句。予約語はまだ名前として扱う。
 fn piece(src: Text, i: ℕ, c: Char): Piece
 {
-    if letter(c) then Found(Name, wordEnd(src, i + 1))
+    // start は開始の引用符、i は次に読む文字の添字。
+    fn string(start: ℕ, i: ℕ): Piece
+    {
+        if i ∉ indices(src) ∨ has(src, i, "\n") ∨ has(src, i, "\r") then Bad(Unterminated, start)
+        else if has(src, i, "\"") then Found(String, i + 1)
+        else if ¬has(src, i, "\\") then string(start, i + 1)
+        else if i + 1 ∈ indices(src) ∧ [src[i + 1]] ∈ {"\"", "\\", "n", "r", "t", "0"}
+            then string(start, i + 2)
+        else Bad(Escape, i)
+    }
+    fn wordEnd(i: ℕ): ℕ
+    {
+        if i ∈ indices(src) ∧ (letter(src[i]) ∨ digit(src[i])) then wordEnd(i + 1) else i
+    }
+    if letter(c) then Found(Name, wordEnd(i + 1))
     else if digit(c) then number(src, digitsEnd(src, i + 1))
-    else if [c] = "\"" then string(src, i, i + 1)
+    else if [c] = "\"" then string(i, i + 1)
     else if [c] = "." then
         if i + 1 ∈ indices(src) ∧ letter(src[i + 1]) then Found(Select, i + 1) else Found(Separator, i + 1)
     else if [c] = "_" then
@@ -115,42 +128,25 @@ fn joins(src: Text, i: ℤ): Bool
     i ∈ indices(src) ∧ (letter(src[i]) ∨ digit(src[i]) ∨ [src[i]] = "_")
 }
 
-fn wordEnd(src: Text, i: ℕ): ℕ
-{
-    if i ∈ indices(src) ∧ (letter(src[i]) ∨ digit(src[i])) then wordEnd(src, i + 1) else i
-}
-
 fn digitsEnd(src: Text, i: ℕ): ℕ
 {
     if i ∈ indices(src) ∧ digit(src[i]) then digitsEnd(src, i + 1) else i
 }
 
-fn upperEnd(src: Text, i: ℕ): ℕ
-{
-    if i ∈ indices(src) ∧ [src[i]] ∈ {"⁰", "¹", "²", "³", "⁴", "⁵", "⁶", "⁷", "⁸", "⁹"}
-        then upperEnd(src, i + 1)
-    else i
-}
-
 // 整数部分は添字 i の直前で終わる。
 fn number(src: Text, i: ℕ): Piece
 {
-    let upper: ℕ ≔ upperEnd(src, i + 1)
+    fn upperEnd(i: ℕ): ℕ
+    {
+        if i ∈ indices(src) ∧ [src[i]] ∈ {"⁰", "¹", "²", "³", "⁴", "⁵", "⁶", "⁷", "⁸", "⁹"}
+            then upperEnd(i + 1)
+        else i
+    }
+    let upper: ℕ ≔ upperEnd(i + 1)
     if has(src, i, "⁻") ∧ upper > i + 1 then Found(Step, upper)
     else if has(src, i, ".") ∧ i + 1 ∈ indices(src) ∧ digit(src[i + 1])
         then Found(Decimal, digitsEnd(src, i + 1))
     else Found(Integer, i)
-}
-
-// start は開始の引用符、i は次に読む文字の添字。
-fn string(src: Text, start: ℕ, i: ℕ): Piece
-{
-    if i ∉ indices(src) ∨ has(src, i, "\n") ∨ has(src, i, "\r") then Bad(Unterminated, start)
-    else if has(src, i, "\"") then Found(String, i + 1)
-    else if ¬has(src, i, "\\") then string(src, start, i + 1)
-    else if i + 1 ∈ indices(src) ∧ [src[i + 1]] ∈ {"\"", "\\", "n", "r", "t", "0"}
-        then string(src, start, i + 2)
-    else Bad(Escape, i)
 }
 
 fn symbol(s: Text): Bool

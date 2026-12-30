@@ -161,7 +161,13 @@ fn callValue(c: Context, x: typed.Expr, entities: Seq[ℕ], p: Path): Step
         let callee: Callee ≔ calleeOf(f, s with { contract ≔ contract }, entities)
         // 取引の中では、同じ引数でも取引の外とは違う出口になり得る。
         let joined: Bool ≔ c.within ∧ ¬c.plain ∧ ¬neverFails(contract.clauses)
-        calling(c, x.ty, x.at, if joined then callee with { acts ≔ true, types ≔ callee.types ++ [walk.joined()] } else callee, xs, noticedAt(c, x.at, true, c.routine.own, [], r))
+        // 前提から止まって値を渡すと分かる呼び出しは、停止の判定で循環とみなさない。
+        let args: Seq[ℕ] ≔ [f.value] ++ valuesOf([xs[i] | i ∈ indices(xs) ∧ i ≥ countGots(s.ahead) + countTerms(s.effects)])
+        let Next(t) ≔ (if c.routine.stopping = ∅ then Next(r) else recall(c, args, r))?
+        let ends: Bool ≔ 0 ∉ indices(s.effects) ∧ 0 ∉ indices(s.limit) ∧ 0 ∉ indices(entities)
+            ∧ seqs.any(t.pledges, k ↦ givesAt(c, t, k, args)) ∧ hasEnded(t, walk.applied(), args)
+        calling(c, x.ty, x.at, if joined then callee with { acts ≔ true, types ≔ callee.types ++ [walk.joined()] } else callee, xs,
+            noticedAt(c, x.at, ¬ends, walk.applied(), [], t))
     else unsupported(c, "calling this function", x.at)
 }
 
@@ -181,8 +187,15 @@ fn valueApplied(c: Context, x: typed.Expr, p: Path): Step
                 valued(c, x, y, s1)
         else if let w: Waiting ≔ waitingAt(r.waiting, f.value) then
             let given: Seq[Got] ≔ [xs[i] | i ∈ indices(xs) ∧ i ≥ skipped]
-            let One(y, r1) ≔ appliedHere(c, x, w, given, r)?
-            if c.static then One(y, knowing(r1, facts.remember(r1.known, facts.Applied, args, y.value)))
+            let One(y, raw) ≔ appliedHere(c, x, w, given, r)?
+            let Typed(expected, t) ≔ settle(c, s.returns, xs, [], raw)?
+            let Holds(ok, r1) ≔ membership(c, y, expected, t)?
+            // 停止だけを示すところでは、型に属さずに止まってもよい。
+            if isStopping(c) then
+                let Next(r2) ≔ learn(c, y.value, expected, r1)?
+                One(y, knowing(r2, facts.remember(r2.known, facts.Applied, args, y.value)))
+            else if ¬shows(r1, ok) then unsupported(c, "that this call in a contract gives a value", x.at)
+            else if c.static then One(y, knowing(r1, facts.remember(r1.known, facts.Applied, args, y.value)))
             else
                 let Called(z, s1) ≔ calling(c, x.ty, x.at, calleeOf(f, s, []), xs, quiet(r, r1))?
                 // 本体から計算した値と同じ値を渡す。
@@ -191,7 +204,12 @@ fn valueApplied(c: Context, x: typed.Expr, p: Path): Step
         else
             let Next(r0) ≔ (if c.mode = Assuming then Next(r) else recall(c, args, r))?
             if c.mode ≠ Assuming ∧ ¬hasEnded(r0, walk.applied(), args) then unsupported(c, "a call in a contract that is not known to end", x.at)
-            else applying(c, x, s, args, xs, r0)
+            else if c.mode ≠ Assuming ∧ ¬isStopping(c) ∧ ¬seqs.any(r0.pledges, k ↦ givesAt(c, r0, k, args)) then unsupported(c, "that this call in a contract gives a value", x.at)
+            else if c.static ∨ isStopping(c) then applying(c, x, s, args, xs, r0)
+            else
+                // 検査を残す場合、推論用に仮置きした値を実行時の式に使わない。
+                let Called(y, u) ≔ calling(c, x.ty, x.at, calleeOf(f, s, []), xs, r0)?
+                valued(c, x, y, u)
     else unsupported(c, "calling this function", x.at)
 }
 

@@ -24,6 +24,9 @@ fn blockFrom(c: Context, xs: Seq[typed.Expr], p: Path): Step
                 let d: Context ≔ if passes ∨ 0 ∈ indices(c.folding) ∨ ¬isFolding(part(xs[i], 0)) then c else c with { goal ≔ [Through(c, xs, i)] }
                 let Opened(more, q) ≔ binding(d, xs[i], pattern, passes, Receiving, p)?
                 (withLocals(c, more), q)
+            typed.Declares(ys) ↦
+                let Entered(d, q) ≔ declaring(c, ys, p)?
+                (d, q)
             typed.ExitOf(way) ↦ ret leaving(c, xs[i], way, p)
             _ ↦ ret unsupported(c, "this body", xs[i].at)
         }
