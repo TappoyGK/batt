@@ -49,7 +49,7 @@ record State {
 type Step ≔ One(typed.Expr, State) | Many(Seq[typed.Expr], State) | Next(State) | Within(Context, typed.Expr, Locals) | Lifted(pairing.Routine) | Gathered(Seq[pairing.Routine]) | Bound(typed.Expr, Locals, State)
     | Received(typed.Expr, typed.Pattern, Locals, State) | Taken(typed.Pattern, Locals) | Inside(Seq[typed.Pattern], Locals) | Shape(names.Term) | Chosen(pairing.Declared, State)
     | Annotated(Seq[names.Term], Seq[names.Term], Seq[typed.Promise]) | Written(names.Term, Seq[typed.Promise]) | Promises(Locals, Seq[typed.Promise]) | Limits(Seq[names.Term]) | Clauses(Seq[typed.Clause]) | Routines(Seq[Routine]) | Conditions(Seq[typed.Promise])
-    | Finished(typed.Expr) | Converted(Seq[typed.Pattern], Seq[typed.Pattern], Seq[typed.Expr], State) | Computed(pairing.Linked, Seq[Derived]) | Rest(pairing.Linked, Seq[Computing], Seq[Derived], Seq[names.Problem]) | Entities(Seq[ℕ], Seq[names.Term]) | Headed(Seq[names.Term], State) | Needed(Seq[Access]) | Wrong(names.Problem)
+    | Finished(typed.Expr) | Converted(Conversions, State) | Paired(typed.Expr, typed.Expr, State) | Computed(pairing.Linked, Seq[Derived]) | Rest(pairing.Linked, Seq[Computing], Seq[Derived], Seq[names.Problem]) | Entities(Seq[ℕ], Seq[names.Term]) | Headed(Seq[names.Term], State) | Needed(Seq[Access]) | Wrong(names.Problem)
 
 fn wrong(c: Context, reason: names.Reason, what: Text, at: source.Pos): Step
 {

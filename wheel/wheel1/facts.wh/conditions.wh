@@ -176,8 +176,15 @@ impl fn isPlainlyFalse(f: Facts, x: Formula): Bool {
         Both(a, b) ↦ isPlainlyFalse(f, a) ∨ isPlainlyFalse(f, b)
         Either(a, b) ↦ isPlainlyFalse(f, a) ∧ isPlainlyFalse(f, b)
         Same(a, b, same, _) ↦ if same then arePlainlyApart(f, a, b) else find(f, a) = find(f, b)
-        AtLeast(_) ↦ false
+        AtLeast(x) ↦ seqs.any(f.rows, y ↦ indices(y.parts) = indices(x.parts) ∧ areOpposed(f, x, y))
     }
+}
+
+// 二つを足すと変数が消えて、成り立たない条件だけが残るか
+fn areOpposed(f: Facts, x: Linear, y: Linear): Bool
+{
+    let both: Linear ≔ settled(f, combined(x, 1.0, y, 1.0))
+    0 ∉ indices(both.parts) ∧ isNever(both)
 }
 
 // 別の定数か、別のケースの値と分かっているか

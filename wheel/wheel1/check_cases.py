@@ -66,6 +66,35 @@ fn isWay(x: Expr, w: Text): Bool
 """
 
 TREES = {
+    '別の関数で選んだ種類': """fn br(k: Kind): Bool
+    post result = (match k {
+        Mat(_) ↦ true
+        Two ↦ true
+        _ ↦ false
+    })
+≔ match k {
+    Mat(_) ↦ true
+    Two ↦ true
+    _ ↦ false
+}
+fn t(x: Expr, ys: Seq[Expr]): ℕ
+    pre isFormed(x.kind, ys)
+≔ 0
+fn f(x: Expr, ys: Seq[Expr]): ℕ
+    pre 0 ∈ indices(ys)
+    pre indices(ys) = indices(x.parts)
+≔ if br(x.kind) then t(x, ys) else 0
+""",
+    '左が大小の ∨ の右の契約': """fn m(x: Expr): Bool
+    post result ⇒ x.kind = Two ∧ part(x, 1).kind = Two ∧ part(part(x, 1), 1).kind = Two
+≔ false
+record Pl {
+    of: Expr
+    n: ℕ
+}
+fn g(k: Pl, b: Seq[ℕ]): Expr
+≔ if 1 ∉ indices(b) ∨ ¬m(k.of) then k.of else part(part(k.of, 1), 1)
+""",
     '一段': """fn f(x: Expr): Expr
     pre x.kind = Op("=")
 ≔ part(x, 1)
@@ -345,6 +374,79 @@ KINDS = """type K ≔ A | M(Seq[ℕ])
 """
 
 SMALL = {
+    '真偽の引数 let': """fn t(b: Bool, xs: Seq[ℕ]): ℕ
+    pre b ⇒ 2 ∈ indices(xs)
+≔ 0
+fn f(cs: Seq[ℕ]): ℕ
+≔
+    let b: Bool ≔ 0 ∈ indices(cs)
+    t(b, [1] ++ cs ++ [2])
+""",
+    'ケースの中の真偽': """type B ≔ N | F(Bool)
+fn h(k: B, xs: Seq[ℕ]): Bool
+    post result = (match k {
+        F(more) ↦ 1 ∈ indices(xs) ∧ (more ⇒ 2 ∈ indices(xs))
+        _ ↦ true
+    })
+≔ match k {
+    F(more) ↦ 1 ∈ indices(xs) ∧ (more ⇒ 2 ∈ indices(xs))
+    _ ↦ true
+}
+fn t(k: B, xs: Seq[ℕ]): ℕ
+    pre h(k, xs)
+≔ 0
+fn f(cs: Seq[ℕ]): ℕ ≔ t(F(0 ∈ indices(cs)), [1] ++ cs ++ [2])
+""",
+    'ケースの中の変数 前提': """type B ≔ N | F(Bool)
+fn h(k: B, xs: Seq[ℕ]): Bool
+    post result = (match k {
+        F(more) ↦ 1 ∈ indices(xs) ∧ (more ⇒ 2 ∈ indices(xs))
+        _ ↦ true
+    })
+≔ match k {
+    F(more) ↦ 1 ∈ indices(xs) ∧ (more ⇒ 2 ∈ indices(xs))
+    _ ↦ true
+}
+fn t(k: B, xs: Seq[ℕ]): ℕ
+    pre h(k, xs)
+≔ 0
+fn f(b: Bool, xs: Seq[ℕ]): ℕ
+    pre 1 ∈ indices(xs)
+    pre b ⇒ 2 ∈ indices(xs)
+≔ t(F(b), xs)
+""",
+    '同じ式を post に書く b ∧ ∀': """fn h(b: Bool, ps: Seq[ℕ], xs: Seq[ℕ]): Bool
+    post result = (b ∧ (∀i ∈ indices(ps). i + 1 ∈ indices(xs)))
+≔ b ∧ (∀i ∈ indices(ps). i + 1 ∈ indices(xs))
+""",
+    '同じ式を post に書く b ∨ ∀': """fn h(b: Bool, ps: Seq[ℕ], xs: Seq[ℕ]): Bool
+    post result = (b ∨ (∀i ∈ indices(ps). i + 1 ∈ indices(xs)))
+≔ b ∨ (∀i ∈ indices(ps). i + 1 ∈ indices(xs))
+""",
+    '同じ式を post に書く b ∧ ∃': """fn h(b: Bool, ps: Seq[ℕ], xs: Seq[ℕ]): Bool
+    post result = (b ∧ (∃i ∈ indices(ps). i + 1 ∈ indices(xs)))
+≔ b ∧ (∃i ∈ indices(ps). i + 1 ∈ indices(xs))
+""",
+    '同じ式を post に書く match 0 ∧ ∀': """fn h(k: K, xs: Seq[ℕ]): Bool
+    post result = (match k {
+        M(ps) ↦ 0 ∈ indices(xs) ∧ (∀i ∈ indices(ps). i + 1 ∈ indices(xs))
+        _ ↦ true
+    })
+≔ match k {
+    M(ps) ↦ 0 ∈ indices(xs) ∧ (∀i ∈ indices(ps). i + 1 ∈ indices(xs))
+    _ ↦ true
+}
+""",
+    '同じ式を post に書く match ∀ ∀': """fn h(k: K, xs: Seq[ℕ]): Bool
+    post result = (match k {
+        M(ps) ↦ (∀i ∈ indices(ps). i + 1 ∈ indices(xs)) ∧ (∀i ∈ indices(ps). ps[i] ∈ indices(xs))
+        _ ↦ true
+    })
+≔ match k {
+    M(ps) ↦ (∀i ∈ indices(ps). i + 1 ∈ indices(xs)) ∧ (∀i ∈ indices(ps). ps[i] ∈ indices(xs))
+    _ ↦ true
+}
+""",
     'g を呼んで': """fn g(xs: Seq[ℕ], ps: Seq[ℕ]): Bool
     post result = (∀i ∈ indices(ps). i + 1 ∈ indices(xs))
 ≔ ∀i ∈ indices(ps). i + 1 ∈ indices(xs)

@@ -53,6 +53,14 @@ fn obscured(p: Path, x: facts.Formula, y: code.Value): Step
     One(Got { ty ≔ names.Word("Bool"), value ≔ v.value, term ≔ y, formula ≔ x, limits ≔ [], lent ≔ false }, knowing(p, v.facts))
 }
 
+// データに入れる値。真偽値は、入れた後も元の条件と結びつける。
+fn tied(xs: Seq[Got], p: Path): Path
+≔ seqs.reduce(xs, p, (p, x) ↦ match x.formula {
+    facts.Always(_) ↦ p
+    facts.Is(_, _) ↦ p
+    _ ↦ if x.ty = names.Word("Bool") then knowing(p, facts.assume(p.known, facts.iff(facts.Is(x.value, true), x.formula))) else p
+})
+
 fn unknown(p: Path, y: code.Value): Step
 {
     let v: facts.Valued ≔ facts.opaque(p.known)
@@ -341,7 +349,8 @@ fn learn(c: Context, v: ℕ, t: names.Term, p: Path): Step
             if isOpened(c, t, r) then Next(r)
             else
                 let Holds(x, s) ≔ subsetCondition(c with { waits ≔ ¬c.sampled }, plainGot(shapeOf(c, t), v, code.Truth(false)), t, r)?
-                followMade(c, r.sets, knowing(s, facts.assume(s.known, x)))
+                let Next(u) ≔ follow(c, x, knowing(s, facts.assume(s.known, x)))?
+                followMade(c, r.sets, u)
         else Next(q)
 }
 

@@ -285,23 +285,34 @@ fn ended(me: Own, w: typed.Walk, whole: names.Term, x: typed.Expr): typed.Expr o
     else if ¬branches(x.kind) ∨ 0 ∉ indices(x.parts) then none
     else if callsItself(me, [x.parts[0]]) then none
     else
-        let arms: Seq[typed.Expr] ≔ armsTurned(me, w, whole, seqs.tail(x.parts))?
-        joined(x, [x.parts[0]] ++ arms, whole)
+        let parts: Seq[typed.Expr] ≔ armsTurned(me, w, whole, x.parts)?
+        joined(x, parts, whole)
 }
 
+// 分岐の部分。先頭は条件か調べる値なので、残りの枝だけを置き換える。
 fn armsTurned(me: Own, w: typed.Walk, whole: names.Term, xs: Seq[typed.Expr]): Seq[typed.Expr] or none
+    pre 0 ∈ indices(xs)
+    post indices(result) = indices(xs)
 {
     fn go(i: ℕ, out: Seq[typed.Expr]): Seq[typed.Expr] or none
+        pre i = (∑(k ∈ indices(out)) 1) ∧ i ≤ (∑(k ∈ indices(xs)) 1)
+        post indices(result) = indices(xs)
     {
         if i ∉ indices(xs) then out
         else
             let y: typed.Expr ≔ turned(me, w, whole, xs[i])?
             go(i + 1, out ++ [y])
     }
-    go(0, [])
+    go(1, [xs[0]])
 }
 
 fn branches(x: typed.Kind): Bool
+    post result = (match x {
+        typed.Choose ↦ true
+        typed.ChooseValue(_) ↦ true
+        typed.MatchOf(_) ↦ true
+        _ ↦ false
+    })
 {
     match x {
         typed.Choose ↦ true

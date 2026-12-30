@@ -563,6 +563,7 @@ fn index(c: Context, at: source.Pos, a: tree.Tree, b: tree.Tree, l: Locals, st: 
 // 集まり
 
 fn collection(c: Context, at: source.Pos, name: Text, kind: typed.Kind, xs: Seq[tree.Tree], l: Locals, st: State): Step
+    pre kind ∈ {typed.SequenceOf, typed.SetOf}
 {
     let item: names.Term ≔ names.Var(st.solved.next)
     let Many(ys, more) ≔ alike(c, xs, l, unknowns(st, 1, at), item, [])?
@@ -595,8 +596,8 @@ fn pairs(c: Context, xs: Seq[tree.Tree], l: Locals, st: State, key: names.Term, 
     {
         if i ∉ indices(xs) then Many(out, st)
         else
-            let Many(ys, more) ≔ pair(c, xs[i], l, st, key, item)?
-            go(i + 1, more, out ++ ys)
+            let Paired(y, z, more) ≔ pair(c, xs[i], l, st, key, item)?
+            go(i + 1, more, out ++ [y, z])
     }
     go(0, st, out)
 }
@@ -607,7 +608,7 @@ fn pair(c: Context, x: tree.Tree, l: Locals, st: State, key: names.Term, item: n
         tree.Pair(a, b) ↦
             let One(y, st1) ≔ given(c, a, l, st, key, false)?
             let One(z, st2) ≔ given(c, b, l, st1, item, false)?
-            Many([y, z], st2)
+            Paired(y, z, st2)
         _ ↦ wrong(c, names.WrongKind, "", place(c, x))
     }
 }
@@ -671,16 +672,16 @@ fn converted(c: Context, at: source.Pos, y: tree.Tree, arms: Seq[tree.Tree], l: 
         let ty: names.Term ≔ known(st1, x.ty)
         if isVar(ty) then wrong(c, names.NeedType, "", x.at)
         else
-            let Converted(ps, gone, bodies, st2) ≔ conversions(c, x, ty, arms, l, st1, Conversions { patterns ≔ [], bodies ≔ [], gone ≔ [], last ≔ [] })?
-            One(branching(at, typed.Converts(ps, gone), x.ty, [x] ++ bodies, x.absent), st2)
+            let Converted(all, st2) ≔ conversions(c, x, ty, arms, l, st1, Conversions { patterns ≔ [], bodies ≔ [], gone ≔ [], last ≔ [] })?
+            One(branching(at, typed.Converts(all.patterns, all.gone), x.ty, [x] ++ all.bodies ++ all.last, x.absent), st2)
 }
 
 // last は、値のない失敗の枝の本体
 record Conversions {
     patterns: Seq[typed.Pattern]
-    bodies: Seq[typed.Expr]
+    bodies: {xs ∈ Seq[typed.Expr] | indices(xs) = indices(patterns)}
     gone: Seq[typed.Pattern]
-    last: Seq[typed.Expr]
+    last: {xs ∈ Seq[typed.Expr] | indices(xs) = indices(gone)}
 }
 
 fn conversions(c: Context, x: typed.Expr, ty: names.Term, arms: Seq[tree.Tree], l: Locals, st: State, out: Conversions): Step
@@ -698,8 +699,7 @@ fn conversions(c: Context, x: typed.Expr, ty: names.Term, arms: Seq[tree.Tree], 
     fn go(i: ℕ, st: State, out: Conversions): Step
     {
         if i ∉ indices(arms) then
-            let all: Conversions ≔ withAbsence(c, x, passing(out))
-                Converted(all.patterns, all.gone, all.bodies ++ all.last, st)
+            Converted(withAbsence(c, x, passing(out)), st)
         else
             let p: tree.Tree ≔ armPattern(arms[i])
             if isNone(p) then

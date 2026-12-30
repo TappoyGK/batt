@@ -136,7 +136,8 @@ fn storedAll(c: Context, xs: Seq[Got], p: Path, out: Seq[Got]): Step
 fn recordMade(c: Context, x: typed.Expr, written: Seq[Text], xs: Seq[Got], ys: Seq[Got], q: Path): Step
     pre indices(written) = indices(x.parts)
 {
-    let Next(r) ≔ fieldsReceived(c, x, written, xs, q)?
+    let Next(r0) ≔ fieldsReceived(c, x, written, xs, q)?
+    let r: Path ≔ tied(ys, r0)
     made(r, facts.build(r.known, facts.RecordOf(moduleOf(x.ty), nameOf(x.ty)), valuesOf(ys)), x.ty, code.Fields(x.ty, codesOf(ys)))
 }
 
@@ -462,7 +463,8 @@ fn shortOf(c: Context, x: typed.Expr, w: Text, p: Path): Step
     let One(b, inner) ≔ eval(c, part(x, 1), guarded)?
     // 左だけで決まると分かっていれば、右の呼び出しは起きない。
     // 条件が成り立てば右の値を使えることがあるので、右で作った集合の定義を残す。
-    let ended: Path ≔ if c.plain then left(q, inner) with { sets ≔ q.sets ++ loosened(inner.sets, q.sets) } else learntWithin(left(q, inner), if w = "∨" then a.formula else not, guarded, inner)
+    let out: Path ≔ left(q, inner) with { sets ≔ q.sets ++ loosened(inner.sets, q.sets) }
+    let ended: Path ≔ if c.plain then out else learntWithin(out, if w = "∨" then a.formula else not, guarded, inner)
     let r: Path ≔ marked(ended, ended.reached ∨ isSure(q, facts.negation(if w = "∨" then not else a.formula)), ended.asked)
     // 右の中だけで分かることを使って示せる結論は、出る前に確かめる。
     let right: facts.Formula ≔ if (c.plain ∨ inner.known.thorough) ∧ shows(inner, b.formula) then facts.Always(true) else b.formula
@@ -667,7 +669,7 @@ record Demand {
 // 条件 y を示すか、反例で断るか、test の検査を残す。breaks は、ここに届く入力の中に y を破るものがあること。
 fn demanded(c: Context, y: facts.Formula, breaks: Bool, test: code.Value, x: Demand, at: source.Pos, p: Path): Step
 {
-    if shows(p, y) then Next(p)
+    if shows(p, y) ∨ showsPressed(p, y) then Next(p)
     else if p.reached ∧ (breaks ∨ facts.proves(p.known, facts.negation(y))) then wrong(c, names.Contract, x.kind, at)
     else if c.plain then unsupported(c, x.doubt, at)
     else follow(c, y, assume(retained(c, test, x.kind, at, doubting(c, p, y)), y))

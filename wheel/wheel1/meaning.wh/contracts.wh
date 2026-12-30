@@ -38,7 +38,7 @@ fn keepPremises(c: Context, contract: Contract, xs: Seq[Got], done: Set[ℕ], at
             let asked: Step ≔ eval(asking, k.condition, p)
             // すべての値についての前提は、実行時に調べられない。示せなければ拒否する。
             let One(y, q) ≔ (if isPledged(k.condition) ∧ isUndecided(asked) then wrong(c, names.Contract, "pre", at) else asked)?
-            if shows(q, y.formula) then go(i + 1, withSteps(q, p.steps))
+            if shows(q, y.formula) ∨ showsPressed(q, y.formula) then go(i + 1, withSteps(q, p.steps))
             else if p.reached ∧ facts.proves(q.known, facts.negation(y.formula)) then wrong(c, names.Contract, "pre", at)
             else if asksEnding([k.condition]) then unsupported(c, "a proof that the call in this pre ends", at)
             else if enumerates(q.steps, p.steps) then located(asking, k.condition, p, wrong(c, names.Unproven, "a precondition over subsets", at))
@@ -486,7 +486,7 @@ fn keepClause(c: Context, k: typed.Clause, e: Exit, p: Path): Step
     let same: facts.Relation ≔ facts.compare(f, claim.x, claim.y)
     // 示し終えた節の途中の値は、次の節へ持ち越さない。
     if same = facts.Equal ∨ f.impossible then Next(apart(p, r))
-    else if facts.proves(f, claim.formula) then
+    else if facts.proves(f, claim.formula) ∨ showsPressed(r, claim.formula) then
         // 状態の節は、前の節が示したことを使って書ける。
         if k.kind = "post" ∧ 0 ∈ indices(e.states) then
             let Next(s) ≔ granted(c, claim.formula, withSteps(r, p.steps))?

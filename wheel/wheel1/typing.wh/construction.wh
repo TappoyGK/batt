@@ -72,10 +72,13 @@ fn recordOf(c: Context, at: source.Pos, head: tree.Tree, fields: Seq[tree.Tree],
         let free: State ≔ unknowns(st, n, at)
         let Next(start) ≔ (if 0 ∈ indices(want) ∧ hasFunction(want) ∧ moduleOf(want[0]) = module ∧ nameOf(want[0]) = name then meet(c, free, ty, want[0], at) else Next(free))?
         let known: Context ≔ awaiting(c, if moduleOf(own) = module ∧ nameOf(own) = name then own else ty)
-        let Many(xs, more) ≔ fieldsFrom(known, fields, ty, [], l, start, [])?
         let written: Seq[Text] ≔ fieldNames(fields)
-        if ¬complete(c.linked.definitions, module, name, written) then wrong(c, names.Arguments, name, at)
-        else simple(at, typed.RecordOf(written), ty, xs, more)
+        match fieldsFrom(known, fields, ty, l, start) {
+            Unfilled(why) ↦ why
+            Filled(xs, more) ↦
+                if ¬complete(c.linked.definitions, module, name, written) then wrong(c, names.Arguments, name, at)
+                else simple(at, typed.RecordOf(written), ty, xs, more)
+        }
 }
 
 fn isRecord(all: scope.Definitions, module: Text, name: Text): Bool
@@ -91,6 +94,7 @@ fn fieldName(x: tree.Tree): Text
 }
 
 fn fieldNames(xs: Seq[tree.Tree]): Seq[Text]
+    post indices(result) = indices(xs)
 ≔ seqs.map(xs, x ↦ fieldName(x))
 
 fn hasText(xs: Seq[Text], x: Text): Bool
@@ -99,19 +103,34 @@ fn hasText(xs: Seq[Text], x: Text): Bool
 fn complete(all: scope.Definitions, module: Text, name: Text, written: Seq[Text]): Bool
 ≔ ¬seqs.any(scope.ownOf(all, module, name), x ↦ x.meaning = scope.Stored ∧ ¬hasText(written, x.field))
 
-fn fieldsFrom(c: Context, fields: Seq[tree.Tree], ty: names.Term, seen: Seq[Text], l: Locals, st: State, out: Seq[typed.Expr]): Step
+// 書いた項目の値。どれかが使えなければ、その理由
+type Fields ≔ Filled(Seq[typed.Expr], State) | Unfilled(Step)
+
+fn fieldsFrom(c: Context, fields: Seq[tree.Tree], ty: names.Term, l: Locals, st: State): Fields
+    post match result {
+        Filled(ys, _) ↦ indices(ys) = indices(fields)
+        Unfilled(_) ↦ true
+    }
 {
-    fn go(i: ℕ, seen: Seq[Text], st: State, out: Seq[typed.Expr]): Step
+    fn go(i: ℕ, seen: Seq[Text], st: State, out: Seq[typed.Expr]): Fields
+        pre i = (∑(k ∈ indices(out)) 1) ∧ i ≤ (∑(k ∈ indices(fields)) 1)
+        post match result {
+            Filled(ys, _) ↦ indices(ys) = indices(fields)
+            Unfilled(_) ↦ true
+        }
     {
-        if i ∉ indices(fields) then Many(out, st)
+        if i ∉ indices(fields) then Filled(out, st)
         else
             let name: Text ≔ fieldName(fields[i])
-            if hasText(seen, name) then wrong(c, names.Arguments, name, place(c, fieldTarget(fields[i])))
+            if hasText(seen, name) then Unfilled(wrong(c, names.Arguments, name, place(c, fieldTarget(fields[i]))))
             else
-                let One(x, more) ≔ fieldValue(c, fields[i], ty, name, l, st)?
-                go(i + 1, seen ++ [name], more, out ++ [x])
+                let y: Step ≔ fieldValue(c, fields[i], ty, name, l, st)
+                match y {
+                    One(x, more) ↦ go(i + 1, seen ++ [name], more, out ++ [x])
+                    _ ↦ Unfilled(y)
+                }
     }
-    go(0, seen, st, out)
+    go(0, [], st, [])
 }
 
 fn fieldTarget(x: tree.Tree): tree.Tree
@@ -274,19 +293,20 @@ fn listing(c: Context, at: source.Pos, kind: Text, x: tree.Tree, condition: tree
         simple(at, typed.Filter(kind, false), listOf(kind, item), [r, z], waiting(st2, item, Comparable, at))
     else
         let Bound(r, local, st1) ≔ qualifier(c, condition, l, st, kind = "Seq")?
-        let parts: Seq[typed.Expr] ≔ if isPair(r.kind) then r.parts else [r]
+        let parts: Seq[typed.Expr] ≔ if isPair(r.kind) ∧ 0 ∈ indices(r.parts) then r.parts else [r]
         built(c, at, kind, x, parts, local, st1, want)
 }
 
 fn built(c: Context, at: source.Pos, kind: Text, x: tree.Tree, parts: Seq[typed.Expr], l: Locals, st: State, want: Seq[names.Term]): Step
+    pre 0 ∈ indices(parts)
 {
     let first: names.Term ≔ names.Var(st.solved.next)
     let made: typed.Kind ≔ typed.Build(kind, 1 ∈ indices(parts))
     if kind = "→" then
         let second: names.Term ≔ names.Var(st.solved.next + 1)
         let Next(start) ≔ (if 0 ∈ indices(want) then meet(c, unknowns(st, 2, at), names.Node("⇀", [first, second]), want[0], at) else Next(unknowns(st, 2, at)))?
-        let Many(ys, more) ≔ pair(c, x, l, start, known(start, first), known(start, second))?
-        simple(at, made, names.Node("⇀", [first, second]), parts ++ ys, waiting(more, first, Comparable, at))
+        let Paired(y, z, more) ≔ pair(c, x, l, start, known(start, first), known(start, second))?
+        simple(at, made, names.Node("⇀", [first, second]), parts ++ [y, z], waiting(more, first, Comparable, at))
     else
         let Next(start) ≔ (if 0 ∈ indices(want) then meet(c, unknowns(st, 1, at), listOf(kind, first), want[0], at) else Next(unknowns(st, 1, at)))?
         let One(y, more) ≔ given(c, x, l, start, first, false)?

@@ -147,7 +147,8 @@ fn constructed(c: Context, x: typed.Expr, module: Text, ty: Text, name: Text, p:
     let types: Seq[names.Term] ≔ payload(c, x.ty, module, ty, name)
     // 型引数に渡した関数型の契約は、受け取る場所の型にしかない。そこで受け取るまで残しておく。
     let Many(xs, q) ≔ (if seqs.any(shape.argumentsOf(x.ty), t ↦ hasArrow(t)) then keptFrom(c, x.parts, types, p, []) else received(c, x.parts, types, "argument", p, []))?
-    made(q, facts.build(q.known, facts.CaseOf(module, ty, name), valuesOf(xs)), x.ty, code.CaseValue(x.ty, name, codesOf(xs)))
+    let r: Path ≔ tied(xs, q)
+    made(r, facts.build(r.known, facts.CaseOf(module, ty, name), valuesOf(xs)), x.ty, code.CaseValue(x.ty, name, codesOf(xs)))
 }
 
 fn fieldRead(c: Context, x: typed.Expr, name: Text, p: Path): Step
@@ -214,19 +215,48 @@ fn isCase(x: typed.Pattern): Bool
 // 値 v のケースが分かったので、v を分ける条件のうち、まだ決まっていなかったものを計算し直す。
 // 計算し直す間は、v を分ける条件を外す。残すと、枝を開くたびに同じ条件をまた計算し直し、枝の数について指数的に増える。
 fn matchesLearnt(v: ℕ, p: Path): Path
-≔ seqs.reduce(p.sets, p, (q, d) ↦
-    if d.kind ≠ "match" ∨ ¬isSame(q, d.range, v) ∨ 0 ∉ indices(d.exprs) then q
-    else
-        let others: Seq[Described] ≔ seqs.keep(q.sets, e ↦ e.kind ≠ "match" ∨ ¬isSame(q, e.range, v))
-        match eval(d.inner, d.exprs[0], q with { sets ≔ others }) {
-            One(y, r) ↦
-                match followMade(atDepth(d.inner, 0), others, knowing(quiet(q, r), facts.assume(r.known, facts.iff(facts.Is(d.value, true), y.formula)))) {
-                    Next(t) ↦ t
-                    _ ↦ q
-                }
-            _ ↦ q
-        }
-)
+≔ seqs.reduce(p.sets, p, (q, d) ↦ if d.kind = "match" ∧ isSame(q, d.range, v) then matchLearnt(q, d) else q)
+
+fn matchLearnt(p: Path, d: Described): Path
+{
+    let others: Seq[Described] ≔ seqs.keep(p.sets, e ↦ e.kind ≠ "match" ∨ ¬isSame(p, e.range, d.range))
+    if 0 ∉ indices(d.exprs) then p
+    else match eval(d.inner, d.exprs[0], p with { sets ≔ others }) {
+        One(y, r) ↦
+            match followMade(atDepth(d.inner, 0), others, knowing(quiet(p, r), facts.assume(r.known, facts.iff(facts.Is(d.value, true), y.formula)))) {
+                Next(t) ↦ t
+                _ ↦ p
+            }
+        _ ↦ p
+    }
+}
+
+// 示せなかったときにだけ使う。ケースが分からないまま待たせていた match を枝ごとに計算し、それで x を示せるか。
+fn showsPressed(p: Path, x: facts.Formula): Bool
+{
+    let waiting: Seq[Described] ≔ seqs.keep(p.sets, d ↦ d.kind = "match")
+    0 ∈ indices(waiting) ∧ (shows(pressed(waiting, p), x) ∨ seqs.any(waiting, d ↦ ¬facts.hasCase(p.known, d.range) ∧ showsEach(waiting, d, 0, p, x)))
+}
+
+fn pressed(waiting: Seq[Described], p: Path): Path
+≔ seqs.reduce(waiting, p, (q, d) ↦ matchLearnt(q, d))
+
+// match d の i 番から後のどの枝のケースを仮定しても、x を示せるか。p では、それより前のケースでないと分かっている。
+fn showsEach(waiting: Seq[Described], d: Described, i: ℕ, p: Path, x: facts.Formula): Bool
+≔ if 0 ∉ indices(d.exprs) then false
+  else match d.exprs[0].kind {
+      typed.MatchOf(patterns) ↦
+          if i ∉ indices(patterns) then true
+          else
+              let z: Got ≔ plainGot(part(d.exprs[0], 0).ty, d.range, code.Truth(false))
+              match opened(d.inner, z, patterns[i], d.exprs[0].at, enter(p, facts.Always(true))) {
+                  Opened(_, q) ↦
+                      (q.known.impossible ∨ shows(pressed(seqs.keep(waiting, e ↦ isSame(p, e.range, d.range)), q), x))
+                          ∧ showsEach(waiting, d, i + 1, passing(z, patterns[i], p), x)
+                  _ ↦ false
+              }
+      _ ↦ false
+  }
 
 // 直和型の値を、ケース how の部分に分ける。
 fn caseOpened(c: Context, x: Got, how: facts.How, types: Seq[names.Term], p: Path): Step
@@ -238,7 +268,8 @@ fn caseOpened(c: Context, x: Got, how: facts.How, types: Seq[names.Term], p: Pat
 fn tupleWritten(c: Context, x: typed.Expr, p: Path): Step
 {
     let Many(xs, q) ≔ evals(c, x.parts, p, [])?
-    made(q, facts.build(q.known, facts.RecordOf("", "tuple"), valuesOf(xs)), x.ty, code.Fields(x.ty, codesOf(xs)))
+    let r: Path ≔ tied(xs, q)
+    made(r, facts.build(r.known, facts.RecordOf("", "tuple"), valuesOf(xs)), x.ty, code.Fields(x.ty, codesOf(xs)))
 }
 
 fn setWritten(c: Context, x: typed.Expr, p: Path): Step

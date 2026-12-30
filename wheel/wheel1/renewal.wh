@@ -186,7 +186,8 @@ fn cut(f: package.File): Cut or none
                 else if 0 ∈ indices(r.open) then r with { open ≔ r.open ++ [t], depth ≔ depth }
                 else r with { head ≔ r.head ++ [t], depth ≔ depth }
             )
-            Cut { file ≔ f.path, head ≔ r.head, parts ≔ seqs.map(seqs.keep(finished(r), xs ↦ isNamed(xs)), xs ↦ partOf(f.path, xs)) }
+            let all: Seq[Seq[lexer.Token]] ≔ finished(r)
+            Cut { file ≔ f.path, head ≔ r.head, parts ≔ [partOf(f.path, all[i]) | i ∈ indices(all) ∧ isNamed(all[i])] }
     }
 }
 

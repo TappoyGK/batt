@@ -83,7 +83,7 @@ fn apart(p: Path, q: Path): Path
 
 // 枝の中で加わった、集合と全称の定義
 fn loosened(xs: Seq[Described], from: Seq[Described]): Seq[Described]
-≔ [xs[i] with { loose ≔ true } | i ∈ indices(xs) ∧ i ∉ indices(from) ∧ xs[i].kind ∈ {"filter", "Set", "⋃", "⋂", "∀"}]
+≔ [xs[i] with { loose ≔ true } | i ∈ indices(xs) ∧ i ∉ indices(from) ∧ xs[i].kind ∈ {"filter", "Set", "⋃", "⋂", "∀", "∃"}]
 
 fn withSet(p: Path, x: Described): Path
 {
