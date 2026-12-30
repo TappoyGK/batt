@@ -66,6 +66,10 @@ def check_provider():
     # 関数が弱い契約を満たしていても、公開する等式そのものの検査は要る。
     weak = header.replace("post result = " + total, "post result ≥ 0", 1)
     reject("proof post: n = 0", inspect, body.replace(total, formula + " + 1", 1), weak)
+    # auto でも、関数の post だけからは導けない証明の結論を調べる。
+    auto = body.replace("{\n    assert " + formula + " ≥ 0\n}", "{ auto }")
+    assert auto != body and inspect(auto) == (length,)
+    reject("proof post: n = 0", inspect, auto.replace(total, formula + " + 1", 1), weak)
     print("providers: syntax.lenValue, compiler.countValue, equivalent implementation, renamed function")
     print("rejected: missing provider, wrong sum/offset, negative result, fail, recursion, assert, false lemma")
 

@@ -1,12 +1,17 @@
 """第13・14章。正の整数の例で、提供側の証明と利用側の導出を別々に検査する。"""
 
+import argparse
 from functools import cache
 from graphlib import CycleError, TopologicalSorter
 from pathlib import Path
 import re
+import subprocess
+from tempfile import TemporaryDirectory
 
 from check_arithmetic import negate, sub, witness
 from check_modules import InvalidModule, check_module, module_sources, read_declarations
+from check_names import provide, reject
+from check_notation import BLOCK
 
 
 def match(pattern, source):
@@ -44,7 +49,7 @@ def provider(header, body):
     positive, post, pre, value = obligations(header)
     expression, bound = match(
         r"impl fn dec\(h: Positive\): ℕ \{ (.+?) \} "
-        r"impl proof decValue\(h: Positive\) \{ assert h ≥ (\d+) \}", body)
+        r"impl proof decValue\(h: Positive\) \{ *(?:auto|assert h ≥ (\d+)) *\}", body)
     if expression == "dec(h)":
         raise InvalidModule("termination unproved")
     # この例の非再帰の本体は有限の整数加減算だけ。元の関数の契約も検査する。
@@ -52,7 +57,8 @@ def provider(header, body):
     result = (int(n or 0) + (-1 if op == "−" else 1) * int(k), 1)
     require([positive], result, "natural result")
     equal([positive], result, post, "dec post")
-    require([positive, pre], (-int(bound), 1), "assert")
+    if bound is not None:
+        require([positive, pre], (-int(bound), 1), "assert")
     if value is not None:
         equal([positive, pre], result, value, "decValue post")
 
@@ -181,7 +187,70 @@ def check_changes(spec, impl, client_spec, client_impl):
     print("changed rules, strengthened caller premise and unavailable proof checked")
 
 
+def check_auto(root, spec, impl, client_spec, client_impl, compiler):
+    # 手順の有無は公開宣言を変えない。利用側は同じまま再検査する。
+    auto = impl.replace("{\n    assert h ≥ 1\n}", "{ auto }")
+    assert auto != impl
+    verify = receiver()
+    assert verify(spec, impl, client_spec, client_impl) == ("ok", 2)
+    assert verify(spec, auto, client_spec, client_impl) == ("ok", 1)
+    wrong = spec.replace("dec(h) = h − 1", "dec(h) = h − 0")
+    assert verify(wrong, auto, client_spec, client_impl) == ("decValue post at h = 1", 1)
+
+    chapter = (root / "spec/03-declarations.md").read_text()
+    header, body = (block for block in BLOCK.findall(chapter) if "proof positive(" in block)
+    files = {"bounds.spec.wh": header, "bounds.wh": body}
+    pkg = provide(files)
+    assert pkg.units["bounds.wh"].declarations[0].body == ("steps",)
+    assert len(pkg.pairs) == 1
+    reject("missing impl positive", provide, {"bounds.spec.wh": header})
+    reject("duplicate positive", provide, {**files, "bounds.wh": body + body})
+    reject("signature mismatch positive", provide, {**files, "bounds.wh": body.replace("ℕ", "ℤ")})
+    print("auto: unchanged client, false conclusion, pairing and signature OK")
+    if compiler is None:
+        return
+
+    extra = "    post n ≥ 2\n"
+    cases = (
+        ("public", header, body, "accept"),
+        ("explicit", header, body.replace("auto", "assert true"), "accept"),
+        ("private", "", header + "{ auto }", "accept"),
+        ("second post", header + extra, body, "reject contract bounds.spec.wh"),
+        ("private post", "", header + extra + "{ auto }", "reject contract bounds.wh"),
+        ("missing", header, "", "reject implementation"),
+        ("duplicate", header, body + body, "reject duplicate"),
+        ("signature", header, body.replace("ℕ", "ℤ"), "reject signature"),
+        ("empty", header, body.replace("auto", ""), "reject syntax"),
+        ("comment", header, body.replace("auto", "// TODO\n"), "reject syntax"),
+        ("mixed", header, body.replace("auto", "auto\nassert true"), "reject syntax"),
+        ("branch", header, body.replace("auto", "if true then auto else assert true"), "reject syntax"),
+        ("function", "fn f(): ℕ", "impl fn f(): ℕ { auto }", "reject expression"),
+        ("reserved", "", "fn auto(): ℕ ≔ 1", "reject syntax"),
+    )
+    failures = 0
+    with TemporaryDirectory() as folder:
+        for label, public, source, expected in cases:
+            Path(folder, "bounds.spec.wh").write_text(public)
+            Path(folder, "bounds.wh").write_text(source)
+            result = subprocess.run([compiler, "check", folder], capture_output=True, text=True, timeout=10)
+            lines = result.stdout.splitlines()
+            ok = result.returncode == int(expected != "accept") and result.stdout.startswith(expected)
+            if expected == "accept":
+                ok = ok and len(lines) == 2 and lines[1].startswith("proof bounds.positive ")
+            if expected.startswith("reject contract"):
+                ok = ok and lines[0].split()[4] == "4" and "given n value 1" in lines
+            if not ok:
+                print(label, "expected", expected, "got", *lines, result.stderr.strip())
+                failures += 1
+    print(f"auto: {len(cases) - failures}/{len(cases)} compiler decisions matched")
+    if failures:
+        raise SystemExit(1)
+
+
 if __name__ == "__main__":
+    cli = argparse.ArgumentParser(description=__doc__)
+    cli.add_argument("--compiler", type=Path)
+    args = cli.parse_args()
     root = Path(__file__).parent
     spec, (impl,) = module_sources(root / "examples/proofs", "counter")
     client_spec, (client_impl,) = module_sources(root / "examples/proofs", "client")
@@ -191,3 +260,4 @@ if __name__ == "__main__":
     check_signatures(spec, impl)
     check_order(impl, client_impl)
     check_changes(spec, impl, client_spec, client_impl)
+    check_auto(root, spec, impl, client_spec, client_impl, args.compiler)

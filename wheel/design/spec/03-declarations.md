@@ -195,7 +195,7 @@ active     = "tx" path .
 ## 6　証明の手順
 
 ```ebnf
-steps      = "{" instruction { NL instruction } "}" .
+steps      = "{" ( "auto" | instruction { NL instruction } ) "}" .
 instruction = "let" binding "≔" expr | action .
 action     = "assert" expr | proofCall
            | "if" expr "then" action "else" action
@@ -203,6 +203,24 @@ action     = "assert" expr | proofCall
 branch     = pattern "↦" action .
 proofCall  = path "(" [ expr { "," expr } ] ")" .
 ```
+
+証明の本体には、自動証明を指定する `auto` か、一つ以上の手順を書く。次の公開宣言を `bounds.spec.wh` に置く。
+
+```wheel
+proof positive(n: ℕ)
+    pre n ≠ 0
+    post n ≥ 1
+```
+
+提供側の `bounds.wh` では、型と前提から処理系が結論を示せるので `auto` を指定する。
+
+```wheel
+impl proof positive(n: ℕ) { auto }
+```
+
+公開証明に対応する `impl proof` は[実装全体で一つ必要](04-names.md#提供側が照合するもの)。非公開の `proof` でも `post` の次の行に `{ auto }` を書ける。どちらも[すべての結論を静的に検査する](08-contracts.md#3証明を提供する)。
+
+`auto` は証明の本体全体を指定する。手順との併記、`if` や `match` の枝だけでの使用、通常の関数本体での使用は拒否する。書きかけの本体と区別するため、`{}` やコメントしかない本体は構文エラーとする。
 
 `assert` はその位置に至る根拠を使って静的に示す。`proofCall` は別の証明を適用する。どちらも実行時に値を渡さない。手順に末尾式はなく、各経路で証明の結論を検査する。[契約から入力を生成する検査](10-tests.md)のために宣言や手順を追加する必要はない。
 

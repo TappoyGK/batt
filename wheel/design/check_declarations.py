@@ -216,6 +216,10 @@ class FileReader(Reader):
 
     def steps(self):
         self.take("{")
+        if self.eat("auto"):
+            self.take("}")
+            # 本体あり、追加手順なし。実装の欠落を表す () とは区別する。
+            return ("steps",)
         items = []
         while True:
             if self.eat("let"):
@@ -289,6 +293,8 @@ def check_roles():
         ("proof p(x: ℕ)\npost x ≥ 0", {spec}),
         ("proof p(x: ℕ)\npost x ≥ 0\n{ assert x ≥ 0 }", {impl}),
         ("impl proof p(x: ℕ) { q(x) }", {impl}),
+        ("proof p(x: ℕ)\npost x ≥ 0\n{ auto }", {impl}),
+        ("impl proof p(x: ℕ) {\n// 手順なし\nauto\n}", {impl}),
         ("entry fn start(): State", {platform}),
         ("tx Store { fn get(): ℕ }", {tx}),
         ("effect Audio", {effect}),
@@ -368,6 +374,11 @@ def check_boundaries():
         ),
         ".wh": (
             "impl fn f(): T", "fn f(): T\npost ok() { x }", "impl proof p(x: T): T { x }",
+            "impl proof p()", "proof p() { auto }", "impl fn f(): ℕ { auto }",
+            "impl proof p() {}", "impl proof p() { // TODO\n}", "proof p()\npost true\n{}",
+            "impl proof p() { auto\nassert true }", "impl proof p() { assert true\nauto }",
+            "impl proof p() { if true then auto else assert true }",
+            "impl proof p(x: ℕ) { match x { _ ↦ auto } }", "impl proof p() { auto() }",
             "fn f(x: ℕ): ℕ ≔ assert x ≥ 0\nx", "impl fn f(x: ℕ): ℕ {\n    assert x ≥ 0\n    x\n}",
             "fn f(): T ≔ x\npost x > 0", "impl fn f(): T { x }\nnotADeclaration",
         ),
