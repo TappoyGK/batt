@@ -101,7 +101,7 @@ fn cursorsOf(c: Context, xs: Seq[Got], f: facts.Facts): (Seq[Cursor], facts.Fact
             if m ∉ indices(whole) then (out, g)
             else
                 let i: ℕ ≔ whole[m]
-                let x: Got ≔ if i ∈ indices(xs) then xs[i] else ret (out, g)
+                let x: Got ≔ xs[i]
                 go(m + 1, out ++ seqs.map(rows, r ↦ Cursor {
                     // 引数と集合の残りの番号の後に、引数の列との組、項目の列との組を並べる。
                     id ≔ if r.field then n × 2 + n × n + i × fields + r.at else n × 2 + i × n + r.at, index ≔ x.value, items ≔ r.items, field ≔ r.field

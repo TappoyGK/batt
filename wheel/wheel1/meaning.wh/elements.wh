@@ -440,7 +440,9 @@ fn gatheredFacts(f: facts.Facts, kind: Text, v: ℕ, range: ℕ, natural: Bool):
         if let xs: Seq[ℕ] ≔ facts.partsOf(f, range, facts.IndicesOf) then
             let n: facts.Valued ≔ length(f, xs[0])
             withLength(n.facts, v, n.value)
-        else f
+        else
+            let n: facts.Valued ≔ sizeOf(f, range)
+            withLength(n.facts, v, n.value)
     else f
 }
 

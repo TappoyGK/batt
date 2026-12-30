@@ -238,7 +238,8 @@ fn index(c: Context, x: typed.Expr, p: Path): Step
         let Next(s) ≔ lackingOf(c, if isTrial(c.whole) then belonging(c, part(x, 1), "indices", part(x, 0)) else [], demanded(c, y, false, code.IsIndex(xs.ty, zs, k), Demand { kind ≔ "[]", doubt ≔ "deciding whether this index is one of the sequence" }, x.at, r2))?
         let v: Spot ≔ spotIn(s.known, xs.value, i.value, 0)
         let known: facts.Class ≔ facts.classOf(v.known, xs.value)
-        let Next(t0) ≔ learnItems(c, v.value, known.types, knowing(s, v.known))?
+        let Next(s1) ≔ itemMade(c, x.ty, v, knowing(s, v.known))?
+        let Next(t0) ≔ learnItems(c, v.value, known.types, s1)?
         let range: facts.Valued ≔ facts.build(t0.known, facts.IndicesOf, [xs.value])
         let Next(t1) ≔ specialized(atDepth(c, c.depth + 1), i.value, range.value, 1, knowing(t0, range.facts))?
         let own: facts.Valued ≔ facts.build(t1.known, facts.IndicesOf, [v.row])
@@ -305,6 +306,30 @@ fn writtenAt(f: facts.Facts, xs: ℕ, i: ℕ): facts.Valued
     let k: facts.Class ≔ facts.classOf(f, i)
     if let n: ℤ ≔ facts.integerIn(k.constant) then if n ∈ indices(items) then facts.Valued { value ≔ items[n], facts ≔ f } else facts.build(f, facts.ItemAt, [xs, i])
     else facts.build(f, facts.ItemAt, [xs, i])
+}
+
+// 内包表記で作った列の要素は、その番号の元の要素から作った値と同じになる。
+// 範囲を絞ったなら、残った元の要素のどれか一つから作っている。どれかは分からない。
+fn itemMade(c: Context, ty: names.Term, x: Spot, p: Path): Step
+{
+    fn madeFrom(d: Described, k: ℕ, q: Path): Step
+    ≔ match applied(c, d, 0, k, q) {
+        One(y, r) ↦
+            let same: facts.Facts ≔ facts.unite(r.known, x.value, y.value)
+            Next(knowing(r, if ty = names.Word("Bool") ∧ ¬isValue(y) then facts.assume(same, facts.iff(facts.Is(x.value, true), y.formula)) else same))
+        // 別の枝で作った式は、ここでは計算できないことがある。
+        _ ↦ Next(p)
+    }
+    if isTired(c, p, 3) then Next(p)
+    else if let d: Described ≔ seqs.first(p.sets, d ↦ d.kind = "Seq" ∧ isSame(p, d.value, x.row)) then
+        let whole: Bool ≔ if let _: Seq[ℕ] ≔ facts.partsOf(p.known, d.range, facts.IndicesOf) then true else false
+        let k: facts.Valued ≔ if whole then facts.Valued { value ≔ x.at, facts ≔ p.known } else facts.any(p.known)
+        // 元の列の全要素について分かっていることを、式を計算する前に、元の要素に当てはめる。
+        match enters(c, k.value, d.range, knowing(p, k.facts)) {
+            Next(q) ↦ madeFrom(d, k.value, q)
+            _ ↦ Next(p)
+        }
+    else Next(p)
 }
 
 fn learnItems(c: Context, v: ℕ, types: Seq[names.Term], p: Path): Step
@@ -498,16 +523,19 @@ fn operated(c: Context, x: typed.Expr, w: Text, a: Got, b: Got, r: Path): Step
         let s: facts.Valued ≔ facts.sum(n.facts, m.value, n.value, 1)
         One(plainGot(x.ty, v.value, y), knowing(r, withLength(s.facts, v.value, s.value)))
     else if w ∈ {"=", "⇔"} then
-        let s: Path ≔ matched(c, a, b, r)
+        let s: Path ≔ matched(c, a, b, sameIndices(a.value, b.value, r))
         let same: facts.Formula ≔ equal(s.known, a, b)
         if let _: names.Term ≔ elementOf(a.ty) then condition(s, sameSets(s, a.value, b.value, same), y) else condition(s, same, y)
     else if w = "≠" then
-        let same: facts.Formula ≔ equal(f, a, b)
-        if let _: names.Term ≔ elementOf(a.ty) then condition(r, facts.negation(sameSets(r, a.value, b.value, same)), y) else condition(r, facts.negation(same), y)
-    else if w = "<" then condition(r, facts.above(f, b.value, a.value), y)
-    else if w = "≤" then condition(r, facts.atLeast(f, b.value, a.value, 0), y)
-    else if w = ">" then condition(r, facts.above(f, a.value, b.value), y)
-    else if w = "≥" then condition(r, facts.atLeast(f, a.value, b.value, 0), y)
+        let s: Path ≔ sameIndices(a.value, b.value, r)
+        let same: facts.Formula ≔ equal(s.known, a, b)
+        if let _: names.Term ≔ elementOf(a.ty) then condition(s, facts.negation(sameSets(s, a.value, b.value, same)), y) else condition(s, facts.negation(same), y)
+    else if w ∈ {"<", "≤", ">", "≥"} then
+        let s: Path ≔ boundedSizes(r)
+        condition(s, if w = "<" then facts.above(s.known, b.value, a.value)
+            else if w = "≤" then facts.atLeast(s.known, b.value, a.value, 0)
+            else if w = ">" then facts.above(s.known, a.value, b.value)
+            else facts.atLeast(s.known, a.value, b.value, 0), y)
     else if isMap(a.ty) then lackingOf(c, if isTrial(c.whole) then [names.Said("dom(")] ++ quotedIn(c.file, part(x, 0)) ++ [names.Said(") ∩ dom(")] ++ quotedIn(c.file, part(x, 1)) ++ [names.Said(") = ∅")] else [], united(c, a, b, x.at, r))
     else
         let v: facts.Valued ≔ facts.build(f, facts.SetJoin(w), [a.value, b.value])
@@ -757,6 +785,33 @@ fn sameSets(p: Path, a: ℕ, b: ℕ, same: facts.Formula): facts.Formula
     else if isPartOf(p, a, b) ∧ isPartOf(p, b, a) then facts.Always(true)
     else same
 }
+
+// 長さが同じ二つの列は、添字の範囲も同じになる。
+fn sameIndices(a: ℕ, b: ℕ, p: Path): Path
+≔ if isSame(p, a, b) then p
+  else if let n: facts.Valued ≔ rowSize(p.known, a) then
+      if let m: facts.Valued ≔ rowSize(n.facts, b) then (if facts.proves(m.facts, facts.Same(n.value, m.value, true, true)) then knowing(p, facts.unite(m.facts, a, b)) else p)
+      else p
+  else p
+
+// s が列の添字の範囲なら、その列の長さ
+fn rowSize(f: facts.Facts, s: ℕ): facts.Valued or none
+{
+    let xs: Seq[ℕ] ≔ facts.partsOf(f, s, facts.IndicesOf)?
+    let row: ℕ ≔ seqs.last(xs)?
+    length(f, row)
+}
+
+// 絞り込んだ範囲の要素の数は、元の範囲の要素の数を超えない。数を使っている範囲だけに加える。
+fn boundedSizes(p: Path): Path
+≔ seqs.reduce(p.sets, p, (p, d) ↦
+    if d.kind ≠ "filter" then p
+    else if let n: ℕ ≔ facts.knownAs(p.known, facts.SizeOf, [d.value]) then
+        let whole: facts.Valued ≔ sizeOf(p.known, d.range)
+        let few: facts.Formula ≔ facts.atLeast(whole.facts, whole.value, n, 0)
+        if facts.proves(whole.facts, few) then p else knowing(p, facts.assume(whole.facts, few))
+    else p
+)
 
 fn isDecided(x: facts.Formula): Bool
 ≔ x = facts.Always(true) ∨ x = facts.Always(false)

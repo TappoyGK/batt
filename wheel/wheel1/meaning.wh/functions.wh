@@ -641,10 +641,10 @@ fn useClause(c: Context, contract: Contract, xs: Seq[Got], e: Exit, given: Bool,
     let q1: Path ≔ withWanted(quiet(p, evaluated), p.wanted)
     // 出口と条件の真偽は、いつも一致する。
     let q: Path ≔ if kind ∈ {"defined", "failed"} ∧ ¬isValue(y) then assume(q1, facts.iff(facts.Is(if kind = "defined" then e.has else e.fails, true), y.formula)) else q1
-    let r: Path ≔ if given ∧ kind ≠ "failed" then assume(q, y.formula)
+    let Next(r) ≔ (if given ∧ kind ≠ "failed" then follow(c, y.formula, assume(q, y.formula))
         else if ¬given ∧ kind ≠ "post" ∧ ¬isComputed(q.known, y.value) then
-            knowing(q, facts.unite(q.known, if kind = "defined" then e.has else e.fails, y.value))
-        else q
+            Next(knowing(q, facts.unite(q.known, if kind = "defined" then e.has else e.fails, y.value)))
+        else Next(q))?
     useContract(c, contract, xs, e, given, i + 1, r)
 }
 

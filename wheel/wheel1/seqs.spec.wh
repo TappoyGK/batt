@@ -30,6 +30,7 @@ fn agree[A, B](xs: Seq[A], ys: Seq[B], test: fn(x: A, y: B): Bool): Bool
 fn pairs[A, B](xs: Seq[A], ys: Seq[B]): Seq[(A, B)]
 
 fn map[A, B](xs: Seq[A], f: fn(x: A): B): Seq[B]
+    post indices(result) = indices(xs)
 
 // 条件に合う要素だけを、元の順に並べる。
 fn keep[A](xs: Seq[A], test: fn(x: A): Bool): Seq[A]

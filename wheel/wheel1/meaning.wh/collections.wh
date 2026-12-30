@@ -425,7 +425,7 @@ fn entersEach(c: Context, x: ℕ, d: Described, ks: Seq[ℕ], p: Path): Step
 fn entersMade(c: Context, x: ℕ, s: ℕ, p: Path): Step
 {
     if let xs: Seq[ℕ] ≔ facts.partsOf(p.known, s, facts.IndicesOf) then
-        let Holds(y, q) ≔ inRange(p, x, xs[0])?
+        let Holds(y, q) ≔ inRange(sameLengths(s, p), x, xs[0])?
         Next(knowing(q, facts.assume(q.known, y)))
     else if let xs: Seq[ℕ] ≔ facts.partsOf(p.known, s, facts.SetOf) then
         if 0 ∈ indices(xs) ∧ 1 ∉ indices(xs) then Next(knowing(p, facts.unite(p.known, x, xs[0])))
@@ -483,8 +483,19 @@ fn follow(c: Context, x: facts.Formula, p: Path): Step
             else if let d: Described ≔ seqs.first(p.sets, d ↦ d.kind ∈ {"∃", "∀"} ∧ d.value = v) then
                 if d.kind = "∃" then witnessed(atDepth(c, c.depth + 1), d, p) else spread(atDepth(c, c.depth + 1), d, itemsOf(p, d.range), p)
             else Next(p)
+        facts.Same(a, _, yes, _) ↦ Next(if yes then sameLengths(a, p) else p)
         _ ↦ Next(p)
     }
+}
+
+// 添字の範囲が s になる列は、どれも同じ長さになる。
+fn sameLengths(s: ℕ, p: Path): Path
+{
+    let rows: Seq[ℕ] ≔ seqs.flat(facts.makingsOf(p.known, s), x ↦ if x.how = facts.IndicesOf then x.args else [])
+    if 1 ∉ indices(rows) then p
+    else
+        let n: facts.Valued ≔ length(p.known, rows[0])
+        knowing(p, seqs.reduce(rows, n.facts, (f, row) ↦ withLength(f, row, n.value)))
 }
 
 // 含まれると後から分かった集合の要素 xs を、広いほうの集合 s にも入れる。
@@ -641,7 +652,7 @@ fn proveWith(c: Context, x: ℕ, d: Described, ks: Seq[ℕ], p: Path): Step
 fn proveMade(c: Context, x: ℕ, s: ℕ, p: Path): Step
 {
     if let xs: Seq[ℕ] ≔ facts.partsOf(p.known, s, facts.IndicesOf) then
-        let Holds(y, q) ≔ inRange(p, x, xs[0])?
+        let Holds(y, q) ≔ inRange(sameLengths(s, p), x, xs[0])?
         Proven(facts.proves(q.known, y), q)
     else if let xs: Seq[ℕ] ≔ facts.partsOf(p.known, s, facts.SetOf) then
         Proven(facts.proves(p.known, oneOf(xs, x, facts.Always(false))), p)
