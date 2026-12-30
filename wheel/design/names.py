@@ -97,6 +97,23 @@ def declare(env, names):
     return result
 
 
+def type_parameters(parameters):
+    env = declare({}, map(simple, parameters))
+    for i, parameter in enumerate(parameters):
+        env[simple(parameter)] = ("generic", i)
+    env[None] = 0
+    return env
+
+
+def replace(t, env):
+    """束縛位置で同時に置換する。実引数の中の同じ番号は呼び出し側のもの。"""
+    if t in env:
+        return env[t]
+    if isinstance(t, tuple):
+        return tuple(replace(x, env) for x in t)
+    return t
+
+
 def check_used(unused):
     if unused:
         name = next(iter(unused.values()))
@@ -135,6 +152,7 @@ class Package:
         self.namespaces = {}
         self.operations = {}
         self.data = {}
+        self.subtype_arity = {}
         self.payloads = {}
         self.signatures = {}
         self.contracts = {}
@@ -196,6 +214,8 @@ class Package:
             items = [(kind, d.name, d.kind)]
             if d.kind == "type" and d.signature[1][0] == "variants":
                 items += [("value", v[1], "case") for v in d.signature[1][1:]]
+            elif d.kind == "type":
+                self.subtype_arity["type", module, d.name] = len(d.signature[0])
             for space, name, category in items:
                 ref = (space, module, name)
                 overload = category in ("fn", "proof") and self.kinds.get(ref) == category
@@ -374,10 +394,7 @@ class Scope:
 
     def declaration(self, decl):
         generic, params, returns = decl.signature
-        env = declare({}, map(simple, generic))
-        for i, parameter in enumerate(generic):
-            env[simple(parameter)] = ("generic", i)
-        env[None] = 0
+        env = type_parameters(generic)
         effects, values, local = self.params(params, env)
         result = self.result(returns, local)
         raw = decl.contracts
@@ -393,12 +410,12 @@ class Scope:
             return
         if d.kind == "type":
             generic, desc = d.signature
-            env = declare({}, map(simple, generic))
             if desc[0] == "variants":
+                env = declare({}, map(simple, generic))
                 for _, case, *payload in desc[1:]:
                     self.pkg.payloads[identity, case] = tuple(self.term(t, env, "type") for t in payload)
             else:
-                self.pkg.data[identity] = self.term(desc, env, "type")
+                self.pkg.data[identity] = self.term(desc, type_parameters(generic), "type")
             return
         generic, members = d.signature if d.kind == "record" else ((), d.signature)
         if d.kind in ("tx", "effect"):
@@ -484,6 +501,15 @@ class Scope:
         return (part[0] == "∈" and isinstance(part[1], str)
                 and part[1][0].isascii() and part[1][0].isalpha() and part[1] not in ATOMS)
 
+    def reference(self, name, space, arity, module=None):
+        ref = self.lookup(name, space, module)
+        expected = self.pkg.subtype_arity.get(ref)
+        if space == "type" and name in BUILTINS["type"] and (ref == name or ref == TEXT):
+            expected = 1 if name in ("Seq", "Set") else 0
+        if expected is not None:
+            require(arity == expected, f"type arity {name}: expected {expected}, got {arity}")
+        return ref
+
     def term(self, node, env, space="value", *, arity=0):
         """束縛名を位置に置き換え、別名を宣言元に戻す。項目名はそのまま残す。"""
         if isinstance(node, str):
@@ -499,11 +525,7 @@ class Scope:
                 return actual
             if node in ATOMS or node == "none" or node[0] == '"' or node[0].isdigit():
                 return node
-            resolved = self.lookup(node, space)
-            if space == "type" and node in BUILTINS["type"] and (resolved == node or resolved == TEXT):
-                expected = 1 if node in ("Seq", "Set") else 0
-                require(arity == expected, f"type arity {node}: expected {expected}, got {arity}")
-            return resolved
+            return self.reference(node, space, arity)
         tag, *parts = node
         if tag == "apply":
             head = self.term(parts[0], env, "type", arity=len(parts) - 1)
@@ -511,7 +533,7 @@ class Scope:
         if tag == ".":
             left, name = parts
             if left in self.aliases and left not in env:
-                return self.lookup(name, space, self.aliases[left])
+                return self.reference(name, space, arity, self.aliases[left])
             return (".", self.term(left, env), name)
         if tag == "active":
             owner = self.term(parts[0], env, "type")
@@ -694,6 +716,12 @@ def inputs(signature, data):
             return "ℤ"
         if isinstance(t, str):
             return t
+        if t[0] == "apply" and isinstance(definition := data.get(t[1]), tuple):
+            # Full[A] の基底 Seq[A] に実引数を入れてから所属条件を外す。
+            # Full[Full[T]] の内側は外側と別の適用なので、適用全体で区別する。
+            require(t not in seen, f"cyclic type {t}")
+            arguments_by_index = {("generic", i): arg for i, arg in enumerate(t[2:])}
+            return shape(replace(definition, arguments_by_index), (*seen, t))
         if t[0] == "type":
             definition = data.get(t)
             if definition is None or isinstance(definition, dict):

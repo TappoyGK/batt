@@ -44,10 +44,20 @@ fn word(src: Text, i: ℕ, tag: Tag): Text
 }
 
 fn scan(row: ℕ, src: Text, i: ℕ, out: Seq[Token]): Scan
+    pre i ≤ len(src)
+    pre 0 ∉ indices(out) ⇒ (∀k ∈ indices(src). k < i ⇒ src[k] ∈ {Code(9), Code(32)})
+    pre ∀k ∈ indices(out). out[k].tag ≠ End
+    pre ∀k ∈ indices(out). out[k].site.column ≤ i
+    pre ∀k ∈ indices(out). 2 ≤ k ⇒ out[1].site.column < out[k].site.column
+    pre ∀k ∈ indices(out). out[k].site.row = row ∧ 1 ≤ out[k].site.column ∧ out[k].site.column ≤ len(src)
     failed ⇔ false
     post match result {
         Illegal(p, _) ↦ p.row = row ∧ 1 ≤ p.column ∧ p.column ≤ len(src)
-        Tokens(_, _) ↦ true
+        Tokens(ts, end) ↦ (0 ∉ indices(ts) ⇒ (∀k ∈ indices(src). src[k] ∈ {Code(9), Code(32)}))
+            ∧ (∀k ∈ indices(ts). ts[k].tag ≠ End)
+            ∧ (∀k ∈ indices(ts). 2 ≤ k ⇒ ts[1].site.column < ts[k].site.column)
+            ∧ (∀k ∈ indices(ts). ts[k].site.row = row ∧ 1 ≤ ts[k].site.column ∧ ts[k].site.column ≤ len(src))
+            ∧ end.site.row = row ∧ 1 ≤ end.site.column ∧ end.site.column ≤ len(src) + 1
     }
 {
     let p: Site ≔ Site { row ≔ row, column ≔ i + 1 }
@@ -61,23 +71,38 @@ fn scan(row: ℕ, src: Text, i: ℕ, out: Seq[Token]): Scan
         else scan(row, src, i + len(s), out ++ [Token { tag ≔ tag, text ≔ s, site ≔ p }])
 }
 
+// row は行の番号、size は行の長さ
 record Input {
+    row: ℕ
+    size: ℕ
     tokens: Seq[Token]
     end: EndToken
 }
 
-fn peek(t: Input, i: ℕ): Token
+type Located ≔ { t ∈ Input | t.end.site.row = t.row ∧ 1 ≤ t.end.site.column ∧ t.end.site.column ≤ t.size + 1
+    ∧ (∀k ∈ indices(t.tokens). t.tokens[k].tag ≠ End)
+    ∧ (∀k ∈ indices(t.tokens). t.tokens[k].site.row = t.row ∧ 1 ≤ t.tokens[k].site.column ∧ t.tokens[k].site.column ≤ t.size)
+    ∧ (∀k ∈ indices(t.tokens). 2 ≤ k ⇒ t.tokens[1].site.column < t.tokens[k].site.column) }
+
+fn peek(t: Located, i: ℕ): Token
     failed ⇔ false
     post result = (if i ∈ indices(t.tokens) then t.tokens[i] else t.end)
+    post result.site.row = t.row ∧ 1 ≤ result.site.column ∧ result.site.column ≤ t.size + 1
+    post result.tag ≠ End ⇒ i ∈ indices(t.tokens)
+    post i ∈ indices(t.tokens) ⇒ result.tag ≠ End
+    post i ∈ indices(t.tokens) ⇒ result.site.column ≤ t.size
+    post 2 ≤ i ∧ i ∈ indices(t.tokens) ⇒ t.tokens[1].site.column < result.site.column
+    post i = 1 ∧ i ∈ indices(t.tokens) ⇒ result.site = t.tokens[1].site
 {
     if i ∈ indices(t.tokens) then t.tokens[i] else t.end
 }
 
-fn atom(t: Input, i: ℕ): Parse
+fn atom(t: Located, i: ℕ): Parse
+    pre 1 ∈ indices(t.tokens) ∧ 2 ≤ i
     failed ⇔ false
     post match result {
-        Parsed(_, j) ↦ i < j
-        ExpectedAt(_, _) ↦ true
+        Parsed(e, j) ↦ i < j ∧ (∀u ∈ uses(e). u.site.row = t.row ∧ t.tokens[1].site.column < u.site.column ∧ u.site.column ≤ t.size)
+        ExpectedAt(p, _) ↦ p.row = t.row ∧ 1 ≤ p.column ∧ p.column ≤ t.size + 1
     }
 {
     let x: Token ≔ peek(t, i)
@@ -90,11 +115,13 @@ fn atom(t: Input, i: ℕ): Parse
         if close.text = ")" then Parsed(e, j + 1) else ExpectedAt(close.site, ")")
 }
 
-fn chain(t: Input, left: Expr, i: ℕ, minimum: ℕ): Parse
+fn chain(t: Located, left: Expr, i: ℕ, minimum: ℕ): Parse
+    pre 1 ∈ indices(t.tokens) ∧ 2 ≤ i
+    pre ∀u ∈ uses(left). u.site.row = t.row ∧ t.tokens[1].site.column < u.site.column ∧ u.site.column ≤ t.size
     failed ⇔ false
     post match result {
-        Parsed(_, j) ↦ i ≤ j
-        ExpectedAt(_, _) ↦ true
+        Parsed(e, j) ↦ i ≤ j ∧ (∀u ∈ uses(e). u.site.row = t.row ∧ t.tokens[1].site.column < u.site.column ∧ u.site.column ≤ t.size)
+        ExpectedAt(p, _) ↦ p.row = t.row ∧ 1 ≤ p.column ∧ p.column ≤ t.size + 1
     }
 {
     let s: Text ≔ peek(t, i).text
@@ -106,19 +133,25 @@ fn chain(t: Input, left: Expr, i: ℕ, minimum: ℕ): Parse
         chain(t, Binary(op, left, right), j, minimum)
 }
 
-fn expr(t: Input, i: ℕ, minimum: ℕ): Parse
+fn expr(t: Located, i: ℕ, minimum: ℕ): Parse
+    pre 1 ∈ indices(t.tokens) ∧ 2 ≤ i
     failed ⇔ false
     post match result {
-        Parsed(_, j) ↦ i < j
-        ExpectedAt(_, _) ↦ true
+        Parsed(e, j) ↦ i < j ∧ (∀u ∈ uses(e). u.site.row = t.row ∧ t.tokens[1].site.column < u.site.column ∧ u.site.column ≤ t.size)
+        ExpectedAt(p, _) ↦ p.row = t.row ∧ 1 ≤ p.column ∧ p.column ≤ t.size + 1
     }
 {
     let Parsed(left, j) ≔ atom(t, i)?
     chain(t, left, j, minimum)
 }
 
-fn body(t: Input, kind: Kind): Parse
+fn body(t: Located, kind: Kind): Parse
+    pre 1 ∈ indices(t.tokens)
     failed ⇔ false
+    post match result {
+        Parsed(e, j) ↦ 3 < j ∧ (∀u ∈ uses(e). u.site.row = t.row ∧ t.tokens[1].site.column < u.site.column ∧ u.site.column ≤ t.size)
+        ExpectedAt(p, _) ↦ p.row = t.row ∧ 1 ≤ p.column ∧ p.column ≤ t.size + 1
+    }
 {
     if kind = IntKind then expr(t, 3, 1)
     else
@@ -127,8 +160,14 @@ fn body(t: Input, kind: Kind): Parse
         else ExpectedAt(x.site, "boolean")
 }
 
-fn declaration(t: Input): Line
+fn declaration(t: Located): Line
     failed ⇔ false
+    post match result {
+        Blank ↦ 0 ∉ indices(t.tokens)
+        Invalid(p, _) ↦ p.row = t.row ∧ 1 ≤ p.column ∧ p.column ≤ t.size + 1
+        Valid(d) ↦ d.site.row = t.row ∧ 1 ≤ d.site.column ∧ d.site.column ≤ t.size
+            ∧ (∀u ∈ uses(d.body). u.site.row = t.row ∧ d.site.column < u.site.column ∧ u.site.column ≤ t.size)
+    }
 {
     let first: Token ≔ peek(t, 0)
     let name: Token ≔ peek(t, 1)
@@ -149,7 +188,7 @@ fn declaration(t: Input): Line
 impl fn read(row: ℕ, src: Text): Line {
     match scan(row, src, 0, []) {
         Illegal(p, c) ↦ Invalid(p, Character(c))
-        Tokens(ts, end) ↦ declaration(Input { tokens ≔ ts, end ≔ end })
+        Tokens(ts, end) ↦ declaration(Input { row ≔ row, size ≔ len(src), tokens ≔ ts, end ≔ end })
     }
 }
 
@@ -177,7 +216,7 @@ impl proof readValue(row: ℕ, src: Text) {
     lenValue(src)
     match scan(row, src, 0, []) {
         Illegal(p, _) ↦ assert p.row = row ∧ 1 ≤ p.column ∧ p.column ≤ len(src)
-        Tokens(ts, end) ↦ match declaration(Input { tokens ≔ ts, end ≔ end }) {
+        Tokens(ts, end) ↦ match declaration(Input { row ≔ row, size ≔ len(src), tokens ≔ ts, end ≔ end }) {
             Blank ↦ assert ∀i ∈ indices(src). src[i] ∈ {Code(9), Code(32)}
             Invalid(p, _) ↦ assert p.row = row ∧ 1 ≤ p.column ∧ p.column ≤ len(src) + 1
             Valid(d) ↦ usesValue(d.body)

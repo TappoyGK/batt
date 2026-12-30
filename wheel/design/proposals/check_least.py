@@ -40,8 +40,15 @@ def check(wheel, files, status="accept", *, proofs=(), residual=(), location=Non
 def provider_checks(wheel, provider, reach):
     check(wheel, provider, proofs=["sets.leastStops"])
     check(wheel, {**provider, **reach}, proofs=["reach.closureValue", "sets.leastStops"])
-    check(wheel, {**sources()[0], **provider}, proofs=["reach.closureValue", "sets.leastStops"],
-          residual=["check client.rounds argument "])
+    client = {**sources()[0], **provider}
+    proofs = ["reach.closureValue", "sets.leastStops"]
+    check(wheel, client, proofs=proofs)
+    # 到着点が辺の先にあるという前提を外すと、所属検査を消せない。
+    edge = " ∧ calls[i].to ∈ edges[calls[i].from]"
+    header = client["client.spec.wh"]
+    assert header.count(edge) == 1
+    check(wheel, {**client, "client.spec.wh": header.replace(edge, "")},
+          proofs=proofs, residual=["check client.rounds argument "])
     renamed = {name: s.replace("least", "smallest").replace("advance", "grow") for name, s in provider.items()}
     check(wheel, renamed, proofs=["sets.smallestStops"])
     body = provider["sets.wh"]

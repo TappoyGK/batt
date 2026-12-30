@@ -64,6 +64,9 @@ impl fn check(rows: Seq[Text]): Report {
 fn grow(edges: syntax.Site ⇀ Set[syntax.Site], known: Set[dom(edges)]): Set[dom(edges)]
     pre ∀p ∈ dom(edges). edges[p] ⊆ dom(edges)
     failed ⇔ false
+    post known ⊆ result
+    post ∀p ∈ result. edges[p] ⊆ result
+    post ∀s ⊆ dom(edges). known ⊆ s ∧ (∀p ∈ s. edges[p] ⊆ s) ⇒ result ⊆ s
 {
     let next: Set[dom(edges)] ≔ known ∪ ⋃(p ∈ known) edges[p]
     if next = known then known else grow(edges, next)

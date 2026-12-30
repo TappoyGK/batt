@@ -107,6 +107,31 @@ def check_overloads():
     print("selection: overloads, split implementations, private helper, generic ambiguity and repeated type OK")
 
 
+def check_generic_subtypes():
+    seqs = ("type Full[A] ≔ { xs ∈ Seq[A] | 0 ∈ indices(xs) }\n"
+            "type Flipped[A, B] ≔ { xs ∈ Full[(B, A)] | true }")
+    header = ("use seqs\nentity Candidate\n"
+              "fn first(xs: seqs.Full[Candidate]): Candidate\n"
+              "fn nested[T](n: ℕ, xs: seqs.Full[seqs.Full[T]], x: T): T\n"
+              "fn flip(xs: seqs.Flipped[ℕ, Bool]): Bool")
+    files = {"seqs.spec.wh": seqs, "m.spec.wh": header}
+    view = public(files)
+
+    def seq(t):
+        return ("apply", "Seq", t)
+
+    candidate = ("type", "m.spec.wh", "Candidate")
+    assert view.select("m.spec.wh", "first", (seq(candidate),)) == "m.spec.wh:3"
+    assert view.select("m.spec.wh", "nested", ("ℤ", seq(seq("Bool")), "Bool")) == "m.spec.wh:4"
+    reject("no match nested", view.select, "m.spec.wh", "nested", ("ℤ", seq(seq("Bool")), "ℤ"))
+    assert view.select("m.spec.wh", "flip", (seq(("tuple", "Bool", "ℤ")),)) == "m.spec.wh:5"
+    # 候補の形が同じでも公開宣言と実装で所属条件を省くことはできない。
+    reject("signature mismatch first", provide, {
+        "seqs.spec.wh": seqs, "m.spec.wh": header.split("fn nested")[0],
+        "m.wh": "impl fn first(xs: Seq[Candidate]): Candidate { xs[0] }"})
+    print("generic subtypes: qualified, nested and permuted arguments, signature mismatch OK")
+
+
 def check_signatures():
     # 絞り込んだ集合と元の集合では、候補選択に使う型が一致しても所属条件は違う。
     prefix = ("entity Player\nrecord World { alive ≔ { p ∈ players | hp[p] > 0 }, "
@@ -318,6 +343,7 @@ if __name__ == "__main__":
             parser.error("specify a package directory")
         check_visibility()
         check_overloads()
+        check_generic_subtypes()
         check_signatures()
         check_platforms()
         check_scopes()

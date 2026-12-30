@@ -8,16 +8,8 @@ from check_inference import Var, apply, free, unify, Conflict
 from evaluation import natural
 from check_resolution import fits
 from check_static import decision
-from names import Scope, Signature, inputs, require
+from names import Scope, Signature, inputs, replace, require
 from operations import Value, named, operation, string
-
-
-def replace(t, env):
-    if t in env:
-        return env[t]
-    if isinstance(t, tuple):
-        return tuple(replace(x, env) for x in t)
-    return t
 
 
 def evidence(pattern, actual, collected):

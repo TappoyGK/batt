@@ -3,8 +3,11 @@
 import argparse
 from itertools import product
 from pathlib import Path
+import subprocess
+from tempfile import TemporaryDirectory
 
 from check_diagnostics import Problem
+from check_fixed_points import graphs, reference, subsets
 from check_modules import InvalidModule, check_imports, check_module, load_module, read_entry
 from check_names import provide, public, source_files
 from contracts import resolved
@@ -252,6 +255,79 @@ def check_syntax_proofs():
     print("syntax: public uses/read claims, scan Illegal contract, both children and preconditions OK")
 
 
+def check_growth():
+    """3 頂点の全グラフで、再帰の一段と三つの事後条件を照合する。"""
+    nodes = frozenset(range(3))
+    sets = tuple(subsets(nodes))
+    cases = 0
+    for edges in graphs(nodes):
+        def step(s):
+            return frozenset(q for p in s for q in edges[p])
+
+        closed = [s for s in sets if all(edges[p] <= s for p in s)]
+        for roots in sets:
+            known = roots
+            while True:
+                more = known | step(known)
+                assert all(more <= s for s in closed if known <= s)
+                if more == known:
+                    break
+                assert len(nodes - more) < len(nodes - known)
+                known = more
+            assert roots <= known and known in closed
+            assert known == reference(nodes, lambda s: roots | step(s))
+            cases += 1
+    print("grow:", cases, "graphs with roots, descent, closure and minimality OK")
+
+
+def compare_growth(compiler):
+    """部分集合の全称、存在の証拠、再帰を切り分け、期待に合わなければ失敗する。"""
+    step = """proof expand(edges: ℕ ⇀ Set[ℕ], known: Set[dom(edges)], s: Set[dom(edges)])
+    pre known ⊆ s
+    pre ∀p ∈ s. edges[p] ⊆ s
+    post known ∪ ⋃(p ∈ known) edges[p] ⊆ s
+{ auto }"""
+    arbitrary = """proof expand(edges: ℕ ⇀ Set[ℕ], known: Set[dom(edges)])
+    post ∀s ⊆ dom(edges). known ⊆ s ∧ (∀p ∈ s. edges[p] ⊆ s) ⇒ known ∪ ⋃(p ∈ known) edges[p] ⊆ s
+{ auto }"""
+    witness = """proof inside(a: Set[ℕ], b: Set[ℕ], f: a → ℕ, q: ℕ)
+    pre ∀x ∈ a. f[x] ∈ b
+    pre ∃x ∈ a. f[x] = q
+    post q ∈ b
+{ auto }"""
+    grow = BODY[BODY.index("fn grow("):BODY.index("impl fn reachable(")].replace("syntax.Site", "ℕ")
+    cases = (
+        ("fixed", step, True),
+        ("missing closure", step.replace("    pre ∀p ∈ s. edges[p] ⊆ s\n", ""), False),
+        ("arbitrary", arbitrary, True),
+        ("missing roots", arbitrary.replace("known ⊆ s ∧ ", ""), False),
+        ("witness", witness, True),
+        ("other value", witness.replace("q: ℕ)", "q: ℕ, r: ℕ)").replace("post q", "post r"), False),
+        ("grow", grow, True),
+        ("too large", grow.replace("then known", "then dom(edges)"), False),
+    )
+    failed = 0
+    with TemporaryDirectory() as folder:
+        Path(folder, "m.spec.wh").write_text("")
+        for name, source, accept in cases:
+            Path(folder, "m.wh").write_text(source)
+            run = subprocess.run([compiler, "check", folder], capture_output=True, text=True, timeout=30)
+            lines = run.stdout.splitlines()
+            if accept:
+                expected = ["accept"]
+                if source.startswith("proof "):
+                    expected.append("proof m." + source.split("(")[0].split()[1] + " ")
+                ok = (run.returncode == 0 and len(lines) == len(expected) and
+                      all(line.startswith(prefix) for line, prefix in zip(lines, expected)))
+            else:
+                ok = run.returncode == 1 and run.stdout.startswith(("reject unproven ", "reject contract "))
+            if not ok:
+                failed += 1
+                print(name, "expected", "accept" if accept else "reject", "got", *lines, run.stderr.strip())
+    print(f"grow: {len(cases) - failed}/{len(cases)} matched, {failed} differences")
+    return bool(failed)
+
+
 def check_sources():
     for name in ("syntax", "compiler"):
         load_module(ROOT, name)
@@ -300,11 +376,17 @@ def show(result, work):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--compiler", type=Path, help="到達集合の証明を処理系と照合する")
     parser.add_argument("versions", nargs="*", type=Path)
     args = parser.parse_args()
+    if args.compiler:
+        if args.versions:
+            parser.error("--compiler cannot be combined with versions")
+        return compare_growth(args.compiler.resolve())
     if not args.versions:
         check_sources()
         check_syntax_proofs()
+        check_growth()
         check_contract()
         check_examples()
         check_edits()
