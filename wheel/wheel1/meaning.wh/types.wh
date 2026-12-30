@@ -340,7 +340,7 @@ fn learn(c: Context, v: ℕ, t: names.Term, p: Path): Step
             let Next(r) ≔ learn(c, v, base, q)?
             if isOpened(c, t, r) then Next(r)
             else
-                let Holds(x, s) ≔ subsetCondition(c, plainGot(shapeOf(c, t), v, code.Truth(false)), t, r)?
+                let Holds(x, s) ≔ subsetCondition(c with { waits ≔ ¬c.sampled }, plainGot(shapeOf(c, t), v, code.Truth(false)), t, r)?
                 Next(knowing(s, facts.assume(s.known, x)))
         else Next(q)
 }

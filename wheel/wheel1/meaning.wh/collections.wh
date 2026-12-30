@@ -286,8 +286,9 @@ fn applied(c: Context, d: Described, i: ℕ, x: ℕ, p: Path): Step
 {
     if i ∉ indices(d.exprs) then Next(p)
     else
-        let item: Got ≔ plainGot(d.item, x, code.Variable(0)) with { limits ≔ drawnFrom(d.range, d.item) }
-        let One(y, q) ≔ eval(atDepth(withLocals(d.inner, [item]), c.depth + 1), d.exprs[i], marked(withSteps(p, []), false, p.asked))?
+        let at: facts.Valued ≔ seqs.reduce(d.shifts, facts.Valued { value ≔ x, facts ≔ p.known }, (v, n) ↦ facts.sum(v.facts, v.value, n, 1))
+        let item: Got ≔ plainGot(d.item, at.value, code.Variable(0)) with { limits ≔ drawnFrom(d.range, d.item) }
+        let One(y, q) ≔ eval(atDepth(withLocals(d.inner, [item]), c.depth + 1), d.exprs[i], marked(withSteps(knowing(p, at.facts), []), false, p.asked))?
         One(y, quiet(p, q))
 }
 
@@ -405,7 +406,9 @@ fn entersFrom(c: Context, x: ℕ, s: ℕ, all: Seq[Described], p: Path): Step
 // 集合 s に属すると分かっている値
 fn itemsOf(p: Path, s: ℕ): Seq[ℕ]
 {
-    facts.relatedTo(p.known, facts.MemberOf, 1, s) ++ (facts.partsOf(p.known, s, facts.SetOf) or [])
+    // u の部分集合の範囲なら、u に含まれると分かっている集合も属する。
+    let within: Seq[ℕ] ≔ if let xs: Seq[ℕ] ≔ facts.partsOf(p.known, s, facts.SubsetsOf) then facts.relatedTo(p.known, facts.SetJoin("⊆"), 1, xs[0]) else []
+    facts.relatedTo(p.known, facts.MemberOf, 1, s) ++ (facts.partsOf(p.known, s, facts.SetOf) or []) ++ within
 }
 
 // 範囲の要素のどれから作った集合にも、x は属する。
@@ -479,9 +482,13 @@ fn follow(c: Context, x: facts.Formula, p: Path): Step
                 let Next(r) ≔ entersTypes(c, xs[0], k.types, q1)?
                 specialized(c, xs[0], xs[1], sure(), r)
             else if let xs: Seq[ℕ] ≔ facts.ownPartsOf(p.known, v, facts.SetJoin("⊆")) then
-                if isTired(c, p, 2) then Next(p) else widened(atDepth(c, c.depth + 1), itemsOf(p, xs[0]), xs[1], p)
+                if isTired(c, p, 2) then Next(p)
+                else
+                    let Next(q) ≔ widened(atDepth(c, c.depth + 1), itemsOf(p, xs[0]), xs[1], p)?
+                    // 部分集合すべてについての前提が前にあれば、後から部分集合と分かったものにも当てはめる。
+                    if let all: ℕ ≔ facts.knownAs(q.known, facts.SubsetsOf, [xs[1]]) then specialized(atDepth(c, c.depth + 1), xs[0], all, 1, q) else Next(q)
             else if let d: Described ≔ seqs.first(p.sets, d ↦ d.kind ∈ {"∃", "∀"} ∧ d.value = v) then
-                if d.kind = "∃" then witnessed(atDepth(c, c.depth + 1), d, p) else spread(atDepth(c, c.depth + 1), d, itemsOf(p, d.range), p)
+                if d.kind = "∃" then witnessed(atDepth(c, c.depth + 1), d, p) else spread(atDepth(c, c.depth + 1), d, itemsOf(p, d.range), atEnds(atDepth(c, c.depth + 1), d, p))
             else Next(p)
         facts.Same(a, _, yes, _) ↦ Next(if yes then sameLengths(a, p) else p)
         _ ↦ Next(p)
@@ -514,6 +521,42 @@ fn spread(c: Context, d: Described, ks: Seq[ℕ], p: Path): Step
     else
         let Next(q) ≔ instanced(c, d, ks[0], p)?
         spread(c, d, seqs.tail(ks), q)
+}
+
+// 真と分かった ∀i ∈ indices(xs). P(i) を、列の先頭と末尾の位置に当てはめる。空でないとして矛盾すれば、列は空になる。
+fn atEnds(c: Context, d: Described, p: Path): Path
+{
+    // 空でないと仮定して位置 at を調べ、分かったことを「空か、そこで P が成り立つか」として残す。
+    fn endKnown(some: facts.Formula, at: ℕ, p: Path): Path
+    ≔ match enters(c, at, d.range, enter(p, some)) {
+        Next(q) ↦ match applied(c, d, 0, at, q) {
+            One(y, r) ↦ endLearnt(some, y.formula, r, left(p, r))
+            _ ↦ p
+        }
+        _ ↦ p
+    }
+    fn endLearnt(some: facts.Formula, y: facts.Formula, inner: Path, p: Path): Path
+    ≔ if facts.proves(facts.assume(inner.known, y), facts.Always(false)) then knowing(p, facts.assume(p.known, facts.negation(some)))
+      else if isBound(y) then knowing(p, facts.assume(p.known, facts.either(facts.negation(some), y)))
+      else p
+    if isTired(c, p, 2) then p
+    else if let n: facts.Valued ≔ rowSize(p.known, d.range) then
+        let zero: facts.Valued ≔ facts.constant(n.facts, facts.integer(0))
+        let one: facts.Valued ≔ facts.constant(zero.facts, facts.integer(1))
+        let last: facts.Valued ≔ facts.sum(one.facts, n.value, one.value, −1)
+        let some: facts.Formula ≔ facts.atLeast(last.facts, n.value, one.value, 0)
+        endKnown(some, last.value, endKnown(some, zero.value, knowing(p, last.facts)))
+    else p
+}
+
+// 数の大小だけの条件か
+fn isBound(x: facts.Formula): Bool
+{
+    match x {
+        facts.AtLeast(_) ↦ true
+        facts.Both(a, b) ↦ isBound(a) ∧ isBound(b)
+        _ ↦ false
+    }
 }
 
 // 真と分かった ∃x ∈ S. P(x) から、S に属し P を満たす値を一つ置く。どの値と等しいか、違うかは分からない。
@@ -662,6 +705,9 @@ fn proveMade(c: Context, x: ℕ, s: ℕ, p: Path): Step
     else if let xs: Seq[ℕ] ≔ facts.partsOf(p.known, s, facts.SetJoin("∩")) then
         let Proven(yes, q) ≔ proveIn(atDepth(c, c.depth + 1), x, xs[0], p)?
         if yes then proveIn(atDepth(c, c.depth + 1), x, xs[1], q) else Proven(false, q)
+    // u の部分集合の一つであることは、u に含まれること。
+    else if let xs: Seq[ℕ] ≔ facts.partsOf(p.known, s, facts.SubsetsOf) then
+        Proven(isCovered(atDepth(c, c.depth + 1), p, x, xs[0], 0), p)
     else Proven(false, p)
 }
 

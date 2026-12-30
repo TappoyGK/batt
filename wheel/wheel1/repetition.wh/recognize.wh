@@ -12,7 +12,7 @@ use typing
 // inside は、条件が真のときに範囲の中へ進むこと。
 record Guard {
     index: ℕ
-    row: typed.Expr
+    row: {x ∈ typed.Expr | x.kind = typed.BuiltIn("indices")}
     rest: Seq[typed.Expr]
     yes: typed.Expr
     no: typed.Expr
@@ -313,6 +313,7 @@ fn branches(x: typed.Kind): Bool
 
 // 枝を置き換えた分岐。どの枝も次の段へ進むなら、値は次の状態になる。
 fn joined(x: typed.Expr, parts: Seq[typed.Expr], whole: names.Term): typed.Expr
+    pre typed.isFormed(x.kind, parts)
 {
     let e: Ends ≔ endsOf(x with { parts ≔ parts })
     x with { parts ≔ parts, absent ≔ ∃i ∈ indices(parts). i > 0 ∧ parts[i].absent, ty ≔ if e.leaves then x.ty else whole }
@@ -321,8 +322,8 @@ fn joined(x: typed.Expr, parts: Seq[typed.Expr], whole: names.Term): typed.Expr
 // 範囲と一緒に調べる条件が偽なら、範囲の外と同じ計算をして終わる。
 fn chosen(body: typed.Expr, condition: typed.Expr, yes: typed.Expr, no: typed.Expr, whole: names.Term): typed.Expr
 {
-    let plain: typed.Expr ≔ condition with { evidence ≔ [], absent ≔ false }
-    let x: typed.Expr ≔ joined(plain with { kind ≔ typed.Choose, ty ≔ body.ty }, [condition, yes, no], whole)
+    let plain: typed.Expr ≔ typed.Expr { at ≔ condition.at, kind ≔ typed.Choose, ty ≔ body.ty, absent ≔ false, parts ≔ [condition, yes, no], evidence ≔ [] }
+    let x: typed.Expr ≔ joined(plain, plain.parts, whole)
     let exit: typed.Expr ≔ x with { kind ≔ typed.ExitOf(tree.Tail), parts ≔ [x] }
     x with { kind ≔ typed.BodyOf, parts ≔ [exit] }
 }

@@ -257,7 +257,14 @@ typedef struct { size_t taken, kept; } wh_start;
 }
 // Is it worth it? Not if there is little in the pieces, or if most of it was moved just before, by a function that this
 // one called.
+#ifndef WHEEL_APP
+// A search that chooses functions keeps all memory while it tries one input, because the answers so far are used again.
+static bool wh_gathers;
+#else
+enum { wh_gathers = false };
+#endif
 [[gnu::noinline, maybe_unused]] static bool wh_is_ripe(wh_start from, size_t least) {
+    if (wh_gathers) return false;
     const size_t made = wh_here.taken - from.taken - wh_here.left;
     if (made <= least || made / 2 < from.kept || wh_here.born == WH_LAST) return false;
     return wh_here.since < from.taken || wh_here.moved < made / 2;
@@ -265,7 +272,7 @@ typedef struct { size_t taken, kept; } wh_start;
 [[maybe_unused]] static inline bool wh_is_full(wh_start from) {
     const size_t made = wh_here.taken - from.taken;
 #ifdef WH_STRESS
-    return made > 0;
+    return made > 0 && !wh_gathers;
 #else
     return __builtin_expect(made > WH_LIMIT, false) && wh_is_ripe(from, WH_LIMIT);
 #endif
@@ -401,7 +408,7 @@ static void wh_push_work(void *at, size_t count, wh_mover how) {
 [[maybe_unused]] static inline bool wh_is_heavy(wh_start from) {
     const size_t made = wh_here.taken - from.taken;
 #ifdef WH_STRESS
-    return made > 0;
+    return made > 0 && !wh_gathers;
 #else
     return __builtin_expect(made > WH_LIMIT / 256, false) && wh_is_ripe(from, WH_LIMIT / 256);
 #endif

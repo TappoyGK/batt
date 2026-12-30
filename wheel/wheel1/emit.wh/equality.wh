@@ -317,7 +317,7 @@ fn definition(c: Context, k: layout.Kind, out: Text): Text
         // 関数の値は比べられない。等しさは、関数を含む型の補助の関数から参照されるだけで、呼ばれない。
         layout.Function ↦
             let equal: Text ≔ line(line(equalHead(k.key, out), 1, "return false;"), 0, "}")
-            line(line(printHead(k.key, equal), 1, "printf(\"fn\");"), 0, "}")
+            line(line(printHead(k.key, equal), 1, if 0 ∈ indices(c.sought) then "wh_say_function(a.env);" else "printf(\"fn\");"), 0, "}")
         _ ↦ out
     }
 }

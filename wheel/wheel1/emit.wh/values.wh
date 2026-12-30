@@ -48,6 +48,7 @@ fn value(c: Context, x: code.Value): Text
             else value(c, a) ++ "." ++ memberAt(membersOf(c, ty), label)
         code.Group(ty, xs) ↦ group(c, ty, xs)
         code.HasItem(ty, a, b) ↦ has(c, ty, a, b)
+        code.Binds(_, a, b, allowed) ↦ "wh_binds(" ++ value(c, a) ++ ".env, " ++ spelling.joined(["(wh_fit){ " ++ value(c, b) ++ ".run, " ++ value(c, b) ++ ".env }", flag(allowed.absent), flag(allowed.failing), flag(allowed.acts), flag(allowed.limited)], ", ") ++ ")"
         code.ValueAt(ty, a, b) ↦
             if c.quick ∧ isPath(c, a) ∧ isFound(c.places, a, b) then value(c, a) ++ ".items[" ++ position(c, ty, a, b) ++ "].value"
             else if isPath(c, a) then "wh_value_" ++ keyOf(c, ty) ++ "(" ++ value(c, a) ++ ", " ++ position(c, ty, a, b) ++ ")"
@@ -83,6 +84,9 @@ fn closureNumber(xs: Seq[code.Value], x: code.Value): Text
 ≔ if let i: ℕ ≔ seqs.position(xs, y ↦ y = x) then spelling.decimal(i) else "missing"
 
 // 関数の値が指す C の関数の型
+fn flag(x: Bool): Text
+≔ if x then "true" else "false"
+
 fn runType(c: Context, ty: names.Term): Text
 {
     let x: layout.Shape ≔ layout.functionOf(ty)

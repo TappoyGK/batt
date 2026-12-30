@@ -7,6 +7,7 @@
   無限の型は小さい値のすべてが出ること。
 - 無作為なプログラム: 反例は解釈器でも違反で、番号順に試し終えた入力は違反しないこと。
 - 外部の操作: 操作の応答を Python で数え上げ、完了した経路の数と、違反する経路の有無が同じこと。
+- 関数の引数: 手で決めた例の結果と、Bool から Bool への関数をすべて数え上げた結果に、違反の有無が合うこと。
 - 処理系のソース: 区間、有理数、列の計算が満たすはずの性質として書いた非公開関数に、反例がないこと。
 - 再開: 続きから始めること。関数、依存先、契約が変われば最初から調べること。壊れた記録を使わないこと。
 
@@ -32,7 +33,7 @@ import random_programs  # noqa: E402
 
 GAME = HERE.parent / "design" / "examples" / "game"
 FLAGS = ["-std=c23", "-Wall", "-Wextra", "-Werror", "-O0"]
-PROGRAMS, OUTSIDE = many(600), many(200)
+PROGRAMS, OUTSIDE, GIVEN_FUNCTIONS = many(600), many(200), many(100)
 DUEL = {name: (GAME / name).read_text() for name in ("port.spec.wh", "duel.spec.wh", "duel.wh")}
 
 
@@ -343,6 +344,92 @@ def answered(item):
 LAWS = ["span.joinsRight", "span.computesRight", "ratio.floorsRight", "ratio.reducesRight", "seqs.findsRight[ℤ]", "seqs.dividesRight[Bool]"]
 
 
+# 名前、結果、m.wh、調べる関数
+CHOSEN = [
+    ("違う", "counterexample", "fn f(g: fn(ℤ): ℤ, x: ℤ): ℤ\n    post result = x\n≔ g(x)\n", "m.f"),
+    ("二度呼ぶ", "sampled", "fn f(g: fn(ℤ): ℤ, x: ℤ): ℤ\n    post result = 0\n≔ g(x) − g(x)\n", "m.f"),
+    ("真偽 有限", "exhaustive", "fn f(g: fn(Bool): Bool, x: Bool): Bool\n    post result = result\n≔ g(g(g(x)))\n", "m.f"),
+    ("真偽 三度", "exhaustive", "fn f(g: fn(Bool): Bool, x: Bool): Bool\n    post result ⇔ g(x)\n≔ g(g(g(x)))\n", "m.f"),
+    ("真偽 二度", "counterexample", "fn f(g: fn(Bool): Bool, x: Bool): Bool\n    post result ⇔ g(x)\n≔ g(g(x))\n", "m.f"),
+    ("列", "counterexample", "fn f(xs: Seq[ℤ], g: fn(ℤ): Bool): Seq[ℤ]\n    post ∀i ∈ indices(result). g(result[i])\n≔ [xs[i] | i ∈ indices(xs) ∧ (g(xs[i]) ∨ i = 1)]\n", "m.f"),
+    ("ない", "counterexample", "fn f(g: fn(ℤ): ℤ or none, x: ℤ): ℤ\n    post result ≠ 7\n≔ g(x) or 7\n", "m.f"),
+    ("契約", "counterexample", "fn f(g: fn(x: ℤ): ℤ post result > x, x: ℤ): ℤ\n    post result > x + 1\n≔ g(x)\n", "m.f"),
+    ("契約 正しい", "sampled", "fn f(g: fn(x: ℤ): ℤ post result > x, x: ℤ): ℤ\n    post result > x\n≔ g(x)\n", "m.f"),
+    ("範囲", "sampled", "fn f(g: fn(ℤ): ℕ, x: ℤ): ℤ\n    post result ≥ 0\n≔ g(x)\n", "m.f"),
+    ("列の中", "counterexample", "fn f(gs: Seq[fn(ℤ): ℤ], x: ℤ): ℤ\n    post result ≠ 1\n≔ if 0 ∈ indices(gs) then gs[0](x) else 0\n", "m.f"),
+    ("関数を渡す", "sampled", "fn f(h: fn(fn(ℤ): ℤ): ℤ, x: ℤ): ℤ\n    post result = 0\n≔ h(y ↦ y) − h(y ↦ y)\n", "m.f"),
+    ("失敗しない", "counterexample", "fn f(g: fn(x: ℤ): ℤ failed ⇔ false, x: ℤ): ℤ\n    post result ≠ 2\n≔ g(x)\n", "m.f"),
+    ("外の値", "counterexample", "fn f(n: ℤ, g: fn(x: ℤ): ℤ post result > n, x: ℤ): ℤ\n    post result > n + 1\n≔ g(x)\n", "m.f"),
+    ("外の値 正しい", "sampled", "fn f(n: ℤ, g: fn(x: ℤ): ℤ post result > n, x: ℤ): ℤ\n    post result > n\n≔ g(x)\n", "m.f"),
+    ("添字", "sampled", "fn f(xs: Seq[ℤ], g: fn(ℤ): indices(xs), x: ℤ): ℤ\n    post result ∈ indices(xs)\n≔ g(x)\n", "m.f"),
+    ("レコード", "counterexample", "record R {\n    g: fn(x: ℤ): ℤ post result > x\n}\n\nfn f(r: R, x: ℤ): ℤ\n    post result > x + 1\n≔\n    let g: fn(x: ℤ): ℤ post result > x ≔ r.g\n    g(x)\n", "m.f"),
+    ("関数を渡す 違反", "counterexample", "fn f(h: fn(fn(ℤ): ℤ): ℤ, x: ℤ): ℤ\n    post result = 0\n≔ h(y ↦ y + x)\n", "m.f"),
+    ("返す関数の契約", "sampled", "fn f(h: fn(n: ℤ): (fn(x: ℤ): ℤ post result > n), x: ℤ): ℤ\n    post result > x\n≔\n    let g: fn(y: ℤ): ℤ post result > x ≔ h(x)\n    g(0)\n", "m.f"),
+    ("関数を返す", "counterexample", "fn f(h: fn(ℤ): (fn(ℤ): ℤ), x: ℤ): ℤ\n    post result ≠ 1\n≔\n    let g: fn(ℤ): ℤ ≔ h(x)\n    g(x)\n", "m.f"),
+    ("型引数", "sampled", "fn f[T, U](xs: Seq[T], g: fn(T): U): Seq[U]\n    post indices(result) = indices(xs)\n≔ [g(xs[i]) | i ∈ indices(xs)]\n", "m.f[ℤ, Bool]"),
+    ("二つ", "counterexample", "fn f(g: fn(ℤ): ℤ, h: fn(ℤ): ℤ, x: ℤ): ℤ\n    post result = 0\n≔ g(h(x)) − h(g(x))\n", "m.f"),
+    ("合成 有限", "exhaustive", "fn f(g: fn(Bool): Bool, h: fn(Bool): Bool, x: Bool): Bool\n    post true\n≔ g(h(x))\n", "m.f"),
+    ("二引数", "counterexample", "fn f(g: fn(ℤ, ℤ): ℤ, x: ℤ, y: ℤ): ℤ\n    post result = g(y, x)\n≔\n    let z: ℤ ≔ g(y, x)\n    g(x, y)\n", "m.f"),
+    ("失敗する", "counterexample", "fn f(g: fn(ℤ): ℤ or none failed ⇔ false, x: ℤ): ℤ or none\n    defined ⇔ true\n≔ g(x)\n", "m.f"),
+    ("失敗 節", "counterexample", "fn f(g: fn(n: ℤ): ℤ failed ⇔ n > 0, x: ℤ): ℤ\n    failed ⇔ false\n≔ g(x)\n", "m.f"),
+    ("pre", "counterexample", "fn f(g: fn(n: ℤ): ℤ pre n > 0, x: ℤ): ℤ\n≔ g(x)\n", "m.f"),
+    ("集合", "sampled", "fn f(s: Set[ℤ], g: fn(ℤ): Set[ℤ]): Set[ℤ]\n    post true\n≔ ⋃(x ∈ s) g(x)\n", "m.f"),
+    ("畳み込み", "counterexample", "fn f(xs: Seq[ℤ], a: ℤ, g: fn(ℤ, ℤ): ℤ): ℤ\n    post result = a\n≔\n    fn go(i: ℕ, a: ℤ): ℤ\n    ≔ if i ∉ indices(xs) then a else go(i + 1, g(a, xs[i]))\n    go(0, a)\n", "m.f"),
+]
+
+
+def chosen(item):
+    compiler, name, want, text, target = item
+    with tempfile.TemporaryDirectory() as base:
+        code, source = made(compiler, write(Path(base, "s"), {"m.spec.wh": "", "m.wh": text}), target)
+        if code:
+            return "functions", f"{name}: {source}"
+        lines = ran(build(base, source), 0, 2000, 100000)
+    got = "counterexample" if lines[0].startswith("violation") else lines[0].split(" ")[0]
+    return "functions", None if got == want else f"{name}: {want} のはずが {lines}"
+
+
+def function_program(seed):
+    """Bool から Bool への関数 g と h を何度か呼ぶ式と、それについての条件。"""
+    rng = random.Random(seed)
+
+    def expr(depth):
+        way = rng.choice(["x", "x", "¬"] if depth == 0 else ["g", "h", "g", "h", "∧", "∨", "≠", "¬"])
+        if way == "x":
+            return "x", lambda g, h, x: x
+        a, one = expr(max(depth - 1, 0)) if depth or way != "¬" else ("x", lambda g, h, x: x)
+        if way == "¬":
+            return f"(¬{a})", lambda g, h, x: not one(g, h, x)
+        if way in "gh":
+            return f"{way}({a})", (lambda g, h, x: g[one(g, h, x)]) if way == "g" else (lambda g, h, x: h[one(g, h, x)])
+        b, two = expr(depth - 1)
+        return f"({a} {way} {b})", {"∧": lambda g, h, x: one(g, h, x) and two(g, h, x), "∨": lambda g, h, x: one(g, h, x) or two(g, h, x),
+                                    "≠": lambda g, h, x: one(g, h, x) != two(g, h, x)}[way]
+
+    (a, one), (b, two) = expr(3), expr(2)
+    # h には、g の値より小さくならない契約を付けることがある。
+    bound = rng.random() < 0.5
+    law = "\n    post x ⇒ result\n" if bound else ""
+    if rng.random() < 0.5:
+        a, one = f"{b} ∨ {a}", lambda g, h, x, one=one: two(g, h, x) or one(g, h, x)
+    text = f"fn f(g: fn(x: Bool): Bool, h: fn(x: Bool): Bool{law}, x: Bool): Bool\n    post result\n≔ ¬({b}) ∨ ({a})\n"
+    tables = [dict(zip((False, True), v)) for v in itertools.product((False, True), repeat=2)]
+    broken = any(two(g, h, x) and not one(g, h, x) for g in tables for h in tables if not bound or h[True] for x in (False, True))
+    return text, broken
+
+
+def chosen_at_random(item):
+    compiler, seed = item
+    text, broken = function_program(seed)
+    with tempfile.TemporaryDirectory() as base:
+        code, source = made(compiler, write(Path(base, "s"), {"m.spec.wh": "", "m.wh": text}), "m.f")
+        if code:
+            return "functions", f"{seed}: {source}\n{text}"
+        lines = ran(build(base, source), 0, 100000, 1000000)
+    want = "violation" if broken else "exhaustive"
+    return f"functions, {want}", None if lines[0].startswith(want) else f"{seed}: {want} のはずが {lines}\n{text}"
+
+
 def files_of(name):
     """モジュールの公開ヘッダーと実装。実装はフォルダに分けてあることもある。"""
     whole = HERE / f"{name}.wh"
@@ -440,6 +527,8 @@ def main():
     items += [("enumerated", (compiler, x)) for x in ENUMERATED]
     items += [("interpreted", (compiler, i)) for i in range(seed * 100000, seed * 100000 + PROGRAMS)]
     items += [("answered", (compiler, i)) for i in range(seed * 100000, seed * 100000 + OUTSIDE)]
+    items += [("chosen", (compiler, *x)) for x in CHOSEN]
+    items += [("chosen_at_random", (compiler, i)) for i in range(seed * 100000, seed * 100000 + GIVEN_FUNCTIONS)]
     with ProcessPoolExecutor(CORES) as pool:
         results = list(pool.map(call, items))
     problems = [p for _, p in results if p]

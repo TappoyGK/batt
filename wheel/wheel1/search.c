@@ -74,6 +74,39 @@ static struct { uint64_t left, ways, reach; } wh_path;
     return n % count;
 }
 
+// A function chosen by the search. What it answers is chosen when it is called, and 'fit' tells if its type allows that.
+typedef struct { void (*run)(void); const void *env; } wh_fit;
+typedef struct wh_function {
+    wh_env env;
+    struct wh_function *before;
+    uint64_t number;
+    wh_fit fit;
+    bool bound, absent, failing, acts, limited;
+} wh_function;
+static wh_function *wh_functions;
+[[maybe_unused]] static void *wh_function_new(size_t size) {
+    wh_function *f = wh_alloc(size);
+    *f = (wh_function){ .env = { size, nullptr }, .before = wh_functions, .number = wh_functions == nullptr ? 0 : wh_functions->number + 1 };
+    return wh_functions = f;
+}
+static wh_function *wh_function_at(const void *env) {
+    wh_function *f = wh_functions;
+    while (f != nullptr && f != env) f = f->before;
+    return f;
+}
+// The first type a function is received as is the one it was chosen for. Others are functions of the program.
+[[maybe_unused]] static bool wh_binds(const void *env, wh_fit fit, bool absent, bool failing, bool acts, bool limited) {
+    wh_function *f = wh_function_at(env);
+    if (f == nullptr || f->bound) return true;
+    f->fit = fit, f->bound = true, f->absent = absent, f->failing = failing, f->acts = acts, f->limited = limited;
+    return true;
+}
+[[maybe_unused]] static void wh_say_function(const void *env) {
+    const wh_function *f = wh_function_at(env);
+    if (f == nullptr) printf("fn");
+    else printf("fn%" PRIu64, f->number);
+}
+
 typedef enum { WH_CHECKED, WH_EXCLUDED, WH_REPEATED } wh_tried;
 
 static void wh_begin(void) {
@@ -82,7 +115,9 @@ static void wh_begin(void) {
     wh_around = 0;
     wh_path.left = 0;
     wh_path.ways = 1;
+    wh_functions = nullptr;
 }
+[[maybe_unused]] static void wh_gather(void) { wh_gathers = true, wh_release(); }
 
 // A path that did not use all of its number was already taken with a lower one.
 static wh_tried wh_ended(bool allowed) {
@@ -99,6 +134,12 @@ static wh_tried wh_ended(bool allowed) {
 static bool wh_telling;
 [[maybe_unused]] static void wh_say_call(const char *name) { printf("call %s\n", name); }
 [[maybe_unused]] static void wh_say_lent(const void *a) { printf("on %d\n", (int)((const char *)a - wh_marks)); }
+
+// Whether a function with a condition on its answers has one for every argument is not known. It is only asked for some.
+[[maybe_unused]] static void wh_say_answer(wh_function *f) {
+    if (f->limited) printf("assumed fn%" PRIu64 " answers all arguments\n", f->number), f->limited = false;
+    printf("call fn%" PRIu64 "\n", f->number);
+}
 
 typedef struct { bool finite, large; uint64_t size; } wh_domain;
 #define WH_ENDLESS (wh_domain){ .finite = false }

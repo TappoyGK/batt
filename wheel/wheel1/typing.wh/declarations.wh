@@ -320,7 +320,9 @@ fn derivedOne(linked: pairing.Linked, x: Computing): Step
 {
     let module: Text ≔ x.within.file.module
     let name: Text ≔ x.owner.spelling
-    let c: Context ≔ plain(linked, x.within, x.owner.start)
+    let base: Context ≔ plain(linked, x.within, x.owner.start)
+    // 書いた Eq と、格納項目に使った集合と写像が、型引数に要求する等値
+    let c: Context ≔ base with { generics ≔ required(base, scope.requirements(x.generics), ownType(module, name, x.generics), names.Untyped, []) }
     let l: Locals ≔ ownerLocals(module, name, x.generics, x.members)
     let at: source.Pos ≔ place(c, x.target)
     match shape.ofField(linked.definitions, module, name, fieldName(x.target)) {

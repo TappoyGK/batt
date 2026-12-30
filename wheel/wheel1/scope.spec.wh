@@ -90,6 +90,9 @@ fn sign(s: Scope, x: tree.Tree, clauses: Seq[tree.Tree]): Found
 // 一つだけの failed ⇔ false は、書いた位置によらず先頭に置く。
 fn effective(clauses: Seq[tree.Tree], at: source.Pos): Seq[tree.Tree]
 
+// 型引数ごとに、Eq を書いたか
+fn requirements(xs: Seq[tree.Tree]): Seq[Bool]
+
 // 関数の本体か証明の手順
 fn inside(s: Scope, body: tree.Tree, e: Env): Found
 

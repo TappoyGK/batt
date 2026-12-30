@@ -353,6 +353,7 @@ fn choose(c: Context, at: source.Pos, condition: tree.Tree, yes: tree.Tree, no: 
 }
 
 fn branching(at: source.Pos, kind: typed.Kind, ty: names.Term, parts: Seq[typed.Expr], absent: Bool): typed.Expr
+    pre typed.isFormed(kind, parts)
 {
     typed.Expr { at ≔ at, kind ≔ kind, ty ≔ ty, absent ≔ absent, parts ≔ parts, evidence ≔ [] }
 }

@@ -324,7 +324,7 @@ fn limitOfValue(c: Context, l: Locals, x: typed.Expr): Step
         typed.FunctionOf(target) ↦ Limits(declaredLimit(c.linked.routines, target))
         typed.Lambda(needs) ↦ Limits(needs)
         _ ↦
-            let t: names.Term ≔ writtenOf(c, l, x)
+            let t: names.Term ≔ calledAs(c, l, x)
             if isNode(t, "fn") then Limits(placed(limitIn(t), baseOf(x), []))
             else unsupported(c, "the effects of a function from this expression", x.at)
     }
@@ -362,10 +362,14 @@ fn writtenOf(c: Context, l: Locals, x: typed.Expr): names.Term
             else
                 let ty: names.Term ≔ x.parts[0].ty
                 solve.instantiate(shape.definitionOf(c.linked.definitions, moduleOf(ty), nameOf(ty), name, scope.Stored) or names.Untyped, argsOf(ty))
-        typed.CallOf(target) ↦ returnedBy(c.linked.routines, target) or names.Untyped
+        typed.CallOf(target) ↦ returnedBy(c.linked.routines, target) or returnedWith(c, l, target, x.parts) or names.Untyped
+        typed.Invokes(_, _) ↦ if let t: names.Term ≔ returnedAs(c, l, x) then (if readsInput([t]) then names.Untyped else t) else names.Untyped
+        typed.SequenceOf ↦ itemsWritten(c, l, x.parts) or names.Untyped
         typed.ResultValue ↦ c.outcome
         typed.OrElse ↦ if 0 ∈ indices(x.parts) then writtenOf(c, l, x.parts[0]) else names.Untyped
         typed.Taken(t, _) ↦ t
+        typed.Written(t) ↦ t
+        typed.Limited(_) ↦ if 0 ∈ indices(x.parts) then writtenOf(c, l, x.parts[0]) else names.Untyped
         typed.IndexOf ↦
             if 0 ∉ indices(x.parts) then names.Untyped
             else
@@ -375,6 +379,57 @@ fn writtenOf(c: Context, l: Locals, x: typed.Expr): names.Term
         _ ↦ names.Untyped
     })
 }
+
+// 呼び出す関数 x の、入力、出口、作用の上限を読むための型。契約が実引数を使っていても、この三つは決まる。
+fn calledAs(c: Context, l: Locals, x: typed.Expr): names.Term
+{
+    let t: names.Term ≔ match x.kind {
+        typed.CallOf(target) ↦ if let r: pairing.Routine ≔ seqs.first(c.linked.routines, y ↦ y.about.at = target) then
+                (if 0 ∈ indices(r.about.signature.generics) ∨ 0 ∉ indices(r.about.signature.returned) then writtenOf(c, l, x) else unaliased(c, present(r.about.signature.returned[0])))
+            else names.Untyped
+        typed.Invokes(_, _) ↦ unaliased(c, returnedAs(c, l, x) or names.Untyped)
+        typed.OrElse ↦ if 0 ∈ indices(x.parts) then calledAs(c, l, x.parts[0]) else names.Untyped
+        _ ↦ writtenOf(c, l, x)
+    }
+    let parts: Seq[names.Term] ≔ shape.partsOf(t)
+    if ¬isNode(t, "fn") then t
+    else if readsInput(limitIn(t)) then writtenOf(c, l, x)
+    else names.Node("fn", [parts[i] | i ∈ indices(parts) ∧ i < 3])
+}
+
+// 関数の値の呼び出し x の、書いた戻り型
+fn returnedAs(c: Context, l: Locals, x: typed.Expr): names.Term or none
+{
+    if 0 ∉ indices(x.parts) then none
+    else
+        let groups: Seq[names.Term] ≔ shape.partsOf(calledAs(c, l, x.parts[0]))
+        if 2 ∉ indices(groups) then none
+        else
+            let returned: Seq[names.Term] ≔ shape.partsOf(groups[2])
+            if 0 ∈ indices(returned) then present(returned[0]) else none
+}
+
+// 型引数のある関数が渡す、関数の入った値の型。実引数に書いた型から、型引数を決める。
+fn returnedWith(c: Context, l: Locals, target: names.Place, xs: Seq[typed.Expr]): names.Term or none
+{
+    let r: pairing.Routine ≔ seqs.first(c.linked.routines, y ↦ y.about.at = target)?
+    if 0 ∉ indices(r.about.signature.returned) ∨ readsInput([r.about.signature.returned[0]]) then none
+    else
+        let args: Seq[names.Term] ≔ declaredArguments(c, r.about, xs, l)
+        let returned: names.Term ≔ present(r.about.signature.returned[0])
+        let open: Bool ≔ ∃i ∈ indices(args). args[i] = names.Generic(i) ∧ mentions(returned, i)
+        let t: names.Term ≔ solve.instantiate(returned, args)
+        if ¬open ∧ holdsArrow(t) then t else none
+}
+
+fn itemsWritten(c: Context, l: Locals, xs: Seq[typed.Expr]): names.Term or none
+{
+    let types: Seq[names.Term] ≔ seqs.map(xs, x ↦ writtenOf(c, l, x))
+    if 0 ∈ indices(types) ∧ holdsArrow(types[0]) ∧ seqs.all(types, t ↦ names.same(t, types[0])) then listOf("Seq", types[0]) else none
+}
+
+fn holdsArrow(t: names.Term): Bool
+≔ isNode(t, "fn") ∨ seqs.any(shape.partsOf(t), x ↦ holdsArrow(x))
 
 // 実引数によらない戻り型。よるものは分からないとする。
 fn returnedBy(all: Seq[pairing.Routine], target: names.Place): names.Term or none
@@ -416,7 +471,7 @@ fn invoked(c: Context, at: source.Pos, f: typed.Expr, entities: Seq[ℕ], types:
     if ¬isNode(known(st, f.ty), "fn") ∨ 0 ∉ indices(parts) ∨ 1 ∉ indices(parts) ∨ 2 ∉ indices(parts) then wrong(c, names.TypeMismatch, "", at)
     else
         let wants: Seq[names.Term] ≔ shape.partsOf(parts[1])
-        let t: names.Term ≔ writtenOf(c, l, f)
+        let t: names.Term ≔ calledAs(c, l, f)
         // 右辺の匿名関数も、左辺の型で受け取る。
         if isNode(t, "fn") ∧ f.kind = typed.OrElse then invoked(c, at, takenAs(f, t, []), entities, types, args, l, st, omit, marked)
         else if ¬isNode(t, "fn") then

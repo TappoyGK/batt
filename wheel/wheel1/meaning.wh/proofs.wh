@@ -287,7 +287,7 @@ fn proving(whole: typing.Program, r: typing.Routine, own: names.Place, samples: 
     let c: Context ≔ inMode(nowhere(whole, r.about), Proving(∅))
     let Opened(inputs, p) ≔ inputsFrom(c, r.about.signature.values, samples, 0, begin(), [])?
     let inner: Context ≔ Context {
-        whole ≔ whole, file ≔ c.file, plain ≔ true, locals ≔ inputs, ended ≔ [], session ≔ [], owners ≔ [], within ≔ false, mended ≔ false, folding ≔ [], turning ≔ false, goal ≔ [], sampled ≔ false, depth ≔ 0, open ≔ [], awaited ≔ [], counted ≔ false, folded ≔ false, leaning ≔ ∅, nests ≔ [], mode ≔ Proving(∅)
+        whole ≔ whole, file ≔ c.file, plain ≔ true, locals ≔ inputs, ended ≔ [], session ≔ [], owners ≔ [], within ≔ false, mended ≔ false, folding ≔ [], turning ≔ false, goal ≔ [], sampled ≔ false, waits ≔ false, depth ≔ 0, open ≔ [], awaited ≔ [], counted ≔ false, folded ≔ false, leaning ≔ ∅, nests ≔ [], mode ≔ Proving(∅)
         routine ≔ Routine {
             about ≔ r.about, own ≔ own, contract ≔ Contract { file ≔ own.file, clauses ≔ clauses, backing ≔ [], states ≔ [] }, inputs ≔ inputs
             returns ≔ names.Untyped, optional ≔ false, args ≔ [], since ≔ 0, traces ≔ [], stopping ≔ ∅
@@ -324,7 +324,7 @@ fn premises(c: Context, p: Path): Step
                 go(i + 1, q)
             else if subsetPromise(k) then
                 let Pledged(_, x, d, q) ≔ allOpened(within, k, [], enter(p, facts.Always(true)))?
-                let Next(r) ≔ assumeEnds(d, part(x, 0), q)?
+                let Next(r) ≔ (if x.kind = typed.Returns ∧ 0 ∈ indices(part(x, 0).parts) then assumeEnds(d, part(x, 0), q) else unsupported(c, "this body in a proof", k.at))?
                 go(i + 1, apart(p, r) with { pledges ≔ p.pledges ++ [Pledge { of ≔ k, within ≔ within }] })
             else if localEquality(k) then
                 let Many(xs, q) ≔ appliedTo(within, part(k, 0), p)?
@@ -412,7 +412,7 @@ fn byCases(c: Context, x: typed.Expr, reason: names.Reason, what: Text, at: sour
     {
         match x {
             typed.OfCase(module, ty, name, inner) ↦
-                if ¬hasCase(p, z.value) then z
+                if ¬facts.hasCase(p.known, z.value) then z
                 else if let _: Seq[ℕ] ≔ facts.partsOf(p.known, z.value, facts.CaseOf(module, ty, name)) then
                     match partsOf(c, z, facts.CaseOf(module, ty, name), payload(c, z.ty, module, ty, name), p) {
                         Many(ys, q) ↦ splitAmong(ys, inner, q)
@@ -469,13 +469,6 @@ fn eachCase(c: Context, x: typed.Expr, z: Got, all: Seq[scope.Definition], reaso
     go(0, p)
 }
 
-// どのケースの値か分かっているか
-fn hasCase(p: Path, v: ℕ): Bool
-≔ seqs.any(p.known.made, m ↦ isSame(p, m.value, v) ∧ (match m.how {
-    facts.CaseOf(_, _, _) ↦ true
-    _ ↦ false
-}))
-
 fn proofStep(c: Context, x: typed.Expr, p: Path): Step
 {
     match x.kind {
@@ -507,6 +500,7 @@ fn entering(c: Context, x: typed.Expr, p: Path): Path
 ≔ p with { arms ≔ p.arms ++ [names.Place { file ≔ c.file, at ≔ x.at }] }
 
 fn proofArms(c: Context, x: typed.Expr, y: Got, patterns: Seq[typed.Pattern], p: Path, out: Seq[Path]): Step
+    pre ∀i ∈ indices(patterns). i + 1 ∈ indices(x.parts)
 {
     fn go(i: ℕ, out: Seq[Path]): Step
     {

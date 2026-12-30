@@ -1,0 +1,39 @@
+use names
+use pairing
+use source
+use tree
+
+impl fn isFormed(kind: Kind, xs: Seq[Expr]): Bool
+≔ match kind {
+    Returns ↦ 0 ∈ indices(xs)
+    IsNew ↦ 0 ∈ indices(xs)
+    Limited(_) ↦ 0 ∈ indices(xs)
+    Taken(_, _) ↦ 0 ∈ indices(xs)
+    Written(_) ↦ 0 ∈ indices(xs)
+    FieldOf(_) ↦ 0 ∈ indices(xs)
+    Belongs(_, _) ↦ 0 ∈ indices(xs)
+    Lambda(_) ↦ 0 ∈ indices(xs)
+    Invokes(_, _) ↦ 0 ∈ indices(xs)
+    Operator(w) ↦ 0 ∈ indices(xs) ∧ (w ∉ {"¬", "−"} ⇒ 1 ∈ indices(xs))
+    BuiltIn(_) ↦ 0 ∈ indices(xs)
+    Updated ↦ 0 ∈ indices(xs)
+    MatchOf(ps) ↦ 0 ∈ indices(xs) ∧ (∀i ∈ indices(ps). i + 1 ∈ indices(xs))
+    Converts(ps, gone) ↦ 0 ∈ indices(xs) ∧ (∀i ∈ indices(ps). i + 1 ∈ indices(xs)) ∧ (0 ∈ indices(gone) ⇒ (∑(i ∈ indices(ps)) 1) + 1 ∈ indices(xs))
+    LetOf(_, _) ↦ 0 ∈ indices(xs)
+    AssertOf ↦ 0 ∈ indices(xs)
+    IndexOf ↦ 0 ∈ indices(xs) ∧ 1 ∈ indices(xs)
+    OrElse ↦ 0 ∈ indices(xs) ∧ 1 ∈ indices(xs)
+    Quantify(_, _, _) ↦ 0 ∈ indices(xs) ∧ 1 ∈ indices(xs)
+    Combine(_, more) ↦ 0 ∈ indices(xs) ∧ 1 ∈ indices(xs) ∧ (more ⇒ 2 ∈ indices(xs))
+    Filter(_, more) ↦ 0 ∈ indices(xs) ∧ 1 ∈ indices(xs) ∧ (more ⇒ 2 ∈ indices(xs))
+    Build(kind, more) ↦ 0 ∈ indices(xs) ∧ 1 ∈ indices(xs) ∧ (more ∨ kind = "→" ⇒ 2 ∈ indices(xs)) ∧ (more ∧ kind = "→" ⇒ 3 ∈ indices(xs))
+    Repeats(_) ↦ 0 ∈ indices(xs) ∧ 1 ∈ indices(xs) ∧ xs[0].kind = BuiltIn("indices")
+    Transacts(_, _) ↦ 0 ∈ indices(xs)
+    Choose ↦ 0 ∈ indices(xs) ∧ 1 ∈ indices(xs) ∧ 2 ∈ indices(xs)
+    ChooseValue(_) ↦ 0 ∈ indices(xs) ∧ 1 ∈ indices(xs) ∧ 2 ∈ indices(xs)
+    _ ↦ true
+}
+
+impl proof formed(kind: Kind, xs: Seq[Expr]) {
+    auto
+}

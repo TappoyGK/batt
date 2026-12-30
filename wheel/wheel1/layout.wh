@@ -323,6 +323,7 @@ fn visit(l: Layout, x: code.Value): Layout
         code.IsMember(ty, a) ↦ visit(tested(add(l, ty), ty), a)
         code.Group(ty, xs) ↦ visitAll(add(l, ty), xs)
         code.HasItem(ty, a, b) ↦ visit(visit(add(l, ty), a), b)
+        code.Binds(ty, a, b, _) ↦ visit(visit(add(l, ty), a), b)
         code.ValueAt(ty, a, b) ↦ visit(visit(add(l, ty), a), b)
         code.KeysOf(ty, a) ↦ visit(add(l, ty), a)
         code.SubsetsOf(ty, a) ↦ visit(add(l, ty), a)

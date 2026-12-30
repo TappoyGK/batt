@@ -327,6 +327,7 @@ fn endsIn(c: Context, x: typed.Expr, p: Path): Step
 
 // 関数の値と、それに渡す実引数
 fn appliedTo(c: Context, x: typed.Expr, p: Path): Step
+    pre 0 ∈ indices(x.parts)
 {
     let One(f, q) ≔ eval(c, part(x, 0), p)?
     let k: facts.Class ≔ facts.classOf(q.known, f.value)

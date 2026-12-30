@@ -8,6 +8,7 @@ use shape
 use solve
 use span
 use spelling
+use walk
 
 // 型への所属
 
@@ -595,6 +596,7 @@ fn testOf(c: Context, x: Got, t: names.Term, within: Seq[names.Term], p: Path): 
     if t = names.Word("ℕ") then One(truthOf(code.IsMember(t, x.term)), p)
     else if let _: shape.Grid ≔ gridOf(c, t) then One(truthOf(code.IsMember(t, x.term)), p)
     else if let y: names.Term ≔ aliasOf(c, t) then testOf(c, x, y, within, p)
+    else if isNode(t, "fn") ∨ isNode(t, "closed") then (if 0 ∈ indices(c.whole.sought) then testFunction(c, x, t, p) else One(truthOf(code.Truth(true)), p))
     else if isNamedSubset(c, t) then One(truthOf(code.IsMember(t, x.term)), p)
     else if let r: Refined ≔ refinedOf(c, t, p) then testRefined(c, x, r, within, p)
     else if 0 ∉ indices(within) ∧ isBare(c, t) then One(truthOf(code.Truth(true)), p)
@@ -657,7 +659,51 @@ fn testRecord(c: Context, x: Got, t: names.Term, within: Seq[names.Term], p: Pat
     if ¬isRestricted(c, t, ∅) then One(truthOf(code.Truth(true)), p)
     else if 0 ∈ indices(fields) ∧ ¬isAmong(within, t) then testFields(c, x, t, fields, within ++ [t], code.Truth(true), p)
     // 自分自身を含み得る型は、その型の所属を調べる関数を呼ぶ。
+    else if 0 ∈ indices(regionsIn(t)) then testWithin(c, x, t, p)
     else One(truthOf(code.IsMember(t, x.term)), withWanted(p, p.wanted ++ [Instance { target ≔ testing(), args ≔ [t], sizes ≔ [] }]))
+}
+
+// 型 t の中で使った外側の値の番号
+fn regionsIn(t: names.Term): Seq[ℕ]
+{
+    let xs: Seq[names.Term] ≔ shape.partsOf(t)
+    fn countsAt(i: ℕ): Seq[ℕ]
+    ≔ if i ∈ indices(xs) then seqs.flat(shape.partsOf(xs[i]), x ↦ match x {
+        names.Count(n) ↦ [n]
+        _ ↦ []
+    }) else []
+    if isNode(t, "in") then [regionOf(t)]
+    else if isNode(t, "where") then countsAt(2) ++ (if 0 ∈ indices(xs) then regionsIn(xs[0]) else [])
+    else if isNode(t, "closed") then countsAt(1)
+    else seqs.flat(xs, x ↦ regionsIn(x))
+}
+
+// 外側の値で決まる型 t の所属を調べる関数を作って呼ぶ。外側の値は引数で渡す。作っている途中の型なら、その関数を呼ぶ。
+fn testWithin(c: Context, x: Got, t: names.Term, p: Path): Step
+{
+    let place: names.Place ≔ names.Place { file ≔ c.file, at ≔ c.routine.about.at.at }
+    let args: Seq[names.Term] ≔ c.routine.args ++ [names.Word("member"), t]
+    let truth: names.Term ≔ names.Word("Bool")
+    let terms: Seq[code.Value] ≔ seqs.flat(regionsIn(t), v ↦ if let y: code.Value ≔ regionTerm(p, v) then [y] else [])
+    let held: Seq[code.Slot] ≔ seqs.keep(p.slots, s ↦ seqs.any(terms, y ↦ walk.valueUses(y, s.id)))
+    fn isMade(f: code.Function): Bool
+    ≔ f.at = place ∧ names.allSame(f.args, args)
+    let ready: Path ≔ if seqs.any(p.lifted, f ↦ isMade(f)) then p
+        else
+            let v: facts.Valued ≔ facts.any(p.known)
+            let q: Path ≔ numbered(knowing(p, v.facts)) with { steps ≔ [] }
+            let base: names.Term ≔ shapeOf(c, t)
+            let whole: code.Slot ≔ code.Slot { id ≔ q.numbers, ty ≔ base }
+            let f: code.Function ≔ code.Function {
+                module ≔ c.routine.about.module, name ≔ c.routine.about.name, at ≔ place, public ≔ [], args ≔ args, entities ≔ [], inner ≔ true, opens ≔ false
+                params ≔ held ++ [whole], returns ≔ truth, accepts ≔ [], known ≔ [], body ≔ code.Block { steps ≔ [], end ≔ code.Return(0) }, owned ≔ [], outset ≔ []
+            }
+            let One(y, r) ≔ testData(c, plainGot(base, v.value, code.Variable(whole.id)), t, q with { lifted ≔ q.lifted ++ [f], slots ≔ held ++ [whole] })?
+            let last: Path ≔ does(numbered(r), code.Make(code.Slot { id ≔ r.numbers + 1, ty ≔ truth }, code.Truth(false), [y.term]))
+            let made: code.Function ≔ f with { body ≔ code.Block { steps ≔ last.steps, end ≔ code.Return(last.numbers) } }
+            resumed(p, last) with { lifted ≔ seqs.map(last.lifted, g ↦ if isMade(g) then made else g) }
+    let s: Path ≔ numbered(ready)
+    One(truthOf(code.ExitValue(s.numbers)), does(s, code.Call(code.Slot { id ≔ s.numbers, ty ≔ truth }, place, args, [], [code.Variable(held[i].id) | i ∈ indices(held)] ++ [x.term])))
 }
 
 fn testData(c: Context, x: Got, t: names.Term, p: Path): Step
@@ -713,7 +759,8 @@ fn isRestricted(c: Context, t: names.Term, seen: Set[names.Term]): Bool
         names.Grid(_, _) ↦ true
         names.Node(tag, xs) ↦
             if tag ∈ {"apply", "tuple"} then seqs.any(xs, x ↦ isRestricted(c, x, seen)) ∨ (0 ∈ indices(shape.argumentsOf(t)) ∧ holdsRestrictedApart(c, xs, seen))
-            else tag ≠ "fn" ∧ tag ≠ "closed"
+            // 探索では、選ぶ関数に契約を結び付ける。
+            else (tag ≠ "fn" ∧ tag ≠ "closed") ∨ 0 ∈ indices(c.whole.sought)
         names.Named(_, _, _) ↦ holdsRestricted(c, t, seen ∪ {t})
         names.Local(_) ↦ true
         names.Member(_, _, _) ↦ true

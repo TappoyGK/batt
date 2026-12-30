@@ -60,10 +60,11 @@ fn isUsed(all: Seq[Call], node: names.Place, param: ℕ): Bool
 ≔ ∀k ∈ indices(all). all[k].from = node ⇒ (∃j ∈ indices(all[k].sizes). all[k].sizes[j].from = param)
 
 // 選んだ引数が一対一に対応し、必ず減る呼び出しを除くと循環がない。
+// 循環が残れば、残った呼び出しだけで選び直す。どの呼び出しでも前に選んだ和は増えないので、減る回数には限りがある。
 fn isFalling(all: Seq[Call], chosen: Set[Choice]): Bool
 {
     let flat: Seq[Call] ≔ seqs.keep(all, x ↦ ¬isPaired(x, chosen, true))
-    seqs.all(flat, x ↦ x.from ∉ reached(flat, {x.to}))
+    seqs.any(all, x ↦ isPaired(x, chosen, true)) ∧ isDescending(flat)
 }
 
 fn isPaired(x: Call, chosen: Set[Choice], less: Bool): Bool

@@ -1,0 +1,224 @@
+use code
+use facts
+use names
+use seqs
+use typed
+
+// 総和と総乗を、範囲の部分ごとに分けること
+
+// 範囲の分け方。Joined は前後の列、Disjoint は重ならない二つの集合、WrittenRow は書いた列の要素の数だけの位置、
+// Items は互いに違う要素、With と Without は、集合に一つの要素を足したものと除いたもの。その要素は、もとの集合に属することも、属さないこともある。
+type Division ≔ Joined(ℕ, ℕ) | Disjoint(ℕ, ℕ) | WrittenRow(Seq[ℕ]) | Items(Seq[ℕ]) | With(ℕ, ℕ) | Without(ℕ, ℕ) | Alike(ℕ)
+
+// 総和の範囲を、絞る前の範囲と、内側から順に並べた条件に分けたもの
+record Sifted {
+    base: ℕ
+    tests: Seq[Described]
+}
+
+fn siftedFrom(p: Path, range: ℕ, tests: Seq[Described]): Sifted
+≔ if 4 ∈ indices(tests) then Sifted { base ≔ range, tests ≔ tests }
+  else if let d: Described ≔ describedAt(p, range, "filter") then
+      if d.loose then Sifted { base ≔ range, tests ≔ tests } else siftedFrom(p, d.range, [d] ++ tests)
+  else Sifted { base ≔ range, tests ≔ tests }
+
+// 総和 d の値 v は、範囲を分けて求めた部分の総和を合わせたものと同じ。分けられなければ、何も加えない。
+fn totalParted(c: Context, d: Described, ty: names.Term, v: ℕ, p: Path): Path
+{
+    let range: Sifted ≔ siftedFrom(p, d.range, [])
+    if isTired(c, p, 1) then p
+    else if let how: Division ≔ divisionOf(atDepth(c, c.depth + 1), range.base, d.kind = "∑", p) then
+        match totalBy(atDepth(c, c.depth + 1), d, range.tests, ty, how, 0, p) {
+            One(y, q) ↦ knowing(quiet(p, q), facts.unite(q.known, v, y.value))
+            _ ↦ p
+        }
+    else p
+}
+
+fn divisionOf(c: Context, base: ℕ, additive: Bool, p: Path): Division or none
+≔ if let row: Seq[ℕ] ≔ facts.partsOf(p.known, base, facts.IndicesOf) then
+      if let xs: Seq[ℕ] ≔ facts.partsOf(p.known, row[0], facts.JoinOf) then Joined(xs[0], xs[1])
+      else if let xs: Seq[ℕ] ≔ facts.partsOf(p.known, row[0], facts.ListOf) then WrittenRow(xs)
+      else none
+  else if let xs: Seq[ℕ] ≔ facts.partsOf(p.known, base, facts.SetOf) then
+      if areDistinct(p, xs) then Items(xs) else none
+  else if let xs: Seq[ℕ] ≔ facts.partsOf(p.known, base, facts.SetJoin("∪")) then unionDivided(c, xs[0], xs[1], p)
+  else if ¬additive then none
+  else if let xs: Seq[ℕ] ≔ facts.partsOf(p.known, base, facts.SetJoin("∖")) then
+      if areDisjoint(c, xs[0], xs[1], p) then Alike(xs[0])
+      else if let x: ℕ ≔ onlyItem(p, xs[1]) then Without(xs[0], x)
+      else none
+  else none
+
+// 二つの集合の和。重ならないと分からなくても、片方が一つの要素なら分けられる。
+fn unionDivided(c: Context, a: ℕ, b: ℕ, p: Path): Division or none
+≔ if areDisjoint(c, a, b, p) then Disjoint(a, b)
+  else if let x: ℕ ≔ onlyItem(p, b) then With(a, x)
+  else if let x: ℕ ≔ onlyItem(p, a) then With(b, x)
+  else none
+
+fn onlyItem(p: Path, s: ℕ): ℕ or none
+{
+    let xs: Seq[ℕ] ≔ facts.partsOf(p.known, s, facts.SetOf)?
+    if 0 ∈ indices(xs) ∧ 1 ∉ indices(xs) then xs[0] else none
+}
+
+fn areDistinct(p: Path, xs: Seq[ℕ]): Bool
+≔ seqs.all([i | i ∈ indices(xs)], i ↦ seqs.all([k | k ∈ indices(xs) ∧ k < i], k ↦
+    i ∈ indices(xs) ∧ k ∈ indices(xs) ∧ facts.compare(p.known, xs[i], xs[k]) = facts.Different))
+
+// どちらにも属する値があるとすると矛盾するか。共通部分が空だと分かっている場合も含む。
+fn areDisjoint(c: Context, a: ℕ, b: ℕ, p: Path): Bool
+{
+    fn isEmptyJoin(x: ℕ, y: ℕ): Bool
+    ≔ if let both: ℕ ≔ facts.knownAs(p.known, facts.SetJoin("∩"), [x, y]) then
+          if let items: Seq[ℕ] ≔ facts.partsOf(p.known, both, facts.SetOf) then 0 ∉ indices(items) else false
+      else false
+    fn isAbsurdIn(v: ℕ, q: Path): Bool
+    ≔ match enters(c, v, b, q) {
+        Next(r) ↦ facts.proves(r.known, facts.Always(false))
+        _ ↦ false
+    }
+    let v: facts.Valued ≔ facts.any(p.known)
+    if isEmptyJoin(a, b) ∨ isEmptyJoin(b, a) then true
+    else match enters(c, v.value, a, enter(knowing(p, v.facts), facts.Always(true))) {
+        Next(q) ↦ isAbsurdIn(v.value, q)
+        _ ↦ false
+    }
+}
+
+// 範囲 base の、条件 tests を満たす要素についての総和
+fn totalOver(c: Context, d: Described, tests: Seq[Described], ty: names.Term, base: ℕ, depth: ℕ, p: Path): Step
+≔ if depth ≥ 6 then totalWhole(c, d, tests, ty, base, p)
+  else if let how: Division ≔ divisionOf(c, base, d.kind = "∑", p) then totalBy(c, d, tests, ty, how, depth, p)
+  else totalWhole(c, d, tests, ty, base, p)
+
+fn totalBy(c: Context, d: Described, tests: Seq[Described], ty: names.Term, how: Division, depth: ℕ, p: Path): Step
+{
+    fn over(s: ℕ, p: Path): Step
+    ≔ totalOver(c, d, tests, ty, s, depth + 1, p)
+    fn terms(xs: Seq[ℕ], p: Path): Step
+    {
+        let unit: facts.Valued ≔ facts.constant(p.known, facts.integer(if d.kind = "∑" then 0 else 1))
+        let start: Step ≔ One(plainGot(ty, unit.value, code.Variable(0)), knowing(p, unit.facts))
+        seqs.reduce(xs, start, (out, x) ↦ termAdded(c, d, tests, ty, x, out))
+    }
+    match how {
+        Joined(a, b) ↦
+            let left: facts.Valued ≔ facts.build(p.known, facts.IndicesOf, [a])
+            let right: facts.Valued ≔ facts.build(left.facts, facts.IndicesOf, [b])
+            let n: facts.Valued ≔ length(right.facts, a)
+            let One(x, q) ≔ over(left.value, knowing(p, n.facts))?
+            let One(y, r) ≔ totalOver(c, shifted(d, n.value), seqs.map(tests, t ↦ shifted(t, n.value)), ty, right.value, depth + 1, q)?
+            merged(d.kind, ty, x.value, y.value, r)
+        Disjoint(a, b) ↦
+            let One(x, q) ≔ over(a, p)?
+            let One(y, r) ≔ over(b, q)?
+            merged(d.kind, ty, x.value, y.value, r)
+        WrittenRow(items) ↦
+            let places: Placed ≔ seqs.reduceAt(items, Placed { at ≔ [], known ≔ p.known }, (out, i, item) ↦
+                let k: facts.Valued ≔ facts.constant(out.known, facts.integer(i))
+                Placed { at ≔ out.at ++ [k.value], known ≔ k.facts })
+            terms(places.at, knowing(p, places.known))
+        Items(items) ↦ terms(items, p)
+        With(whole, x) ↦
+            let One(all, q) ≔ over(whole, p)?
+            let One(more, r) ≔ termAdded(c, d, tests, ty, x, One(all, q))?
+            byMember(c, ty, x, whole, all.value, more.value, r)
+        Without(whole, x) ↦
+            let One(all, q) ≔ over(whole, p)?
+            let zero: facts.Valued ≔ number(q, 0)
+            let One(one, r) ≔ termAdded(c, d, tests, ty, x, One(plainGot(ty, zero.value, code.Variable(0)), knowing(q, zero.facts)))?
+            let less: facts.Valued ≔ facts.sum(r.known, all.value, one.value, −1)
+            byMember(c, ty, x, whole, less.value, all.value, knowing(r, less.facts))
+        Alike(s) ↦ over(s, p)
+    }
+}
+
+// 要素 x が集合 s に属するなら値 yes、属さないなら値 no になる値
+fn byMember(c: Context, ty: names.Term, x: ℕ, s: ℕ, yes: ℕ, no: ℕ, p: Path): Step
+{
+    let Holds(own, q) ≔ memberOf(x, s, p)?
+    let known: Bool ≔ match proveIn(c, x, s, q) {
+        Proven(b, _) ↦ b
+        _ ↦ false
+    }
+    if known then One(plainGot(ty, yes, code.Variable(0)), q)
+    else if facts.proves(q.known, facts.negation(own)) then One(plainGot(ty, no, code.Variable(0)), q)
+    else
+        let v: facts.Valued ≔ facts.any(q.known)
+        One(plainGot(ty, v.value, code.Variable(0)), knowing(q, facts.assume(v.facts, facts.either(
+            facts.both(own, facts.Same(v.value, yes, true, true)),
+            facts.both(facts.negation(own), facts.Same(v.value, no, true, true))
+        ))))
+}
+
+// 列の位置を表す値
+record Placed {
+    at: Seq[ℕ]
+    known: facts.Facts
+}
+
+fn shifted(d: Described, n: ℕ): Described
+≔ d with { shifts ≔ d.shifts ++ [n] }
+
+fn merged(kind: Text, ty: names.Term, a: ℕ, b: ℕ, p: Path): Step
+{
+    let v: facts.Valued ≔ if kind = "∑" then facts.sum(p.known, a, b, 1) else facts.multiplied(p.known, a, b)
+    One(plainGot(ty, v.value, code.Variable(0)), knowing(p, v.facts))
+}
+
+// これまでの総和に、要素 x の項を加える。条件を満たすか分からなければ、満たす場合と満たさない場合の両方を残す。
+fn termAdded(c: Context, d: Described, tests: Seq[Described], ty: names.Term, x: ℕ, out: Step): Step
+{
+    let One(sofar, p) ≔ out?
+    let Holds(yes, q) ≔ seqs.reduce(tests, Holds(facts.Always(true), p), (all, t) ↦ alsoMet(c, t, x, all))?
+    if facts.proves(q.known, facts.negation(yes)) then One(sofar, q)
+    else
+        let One(y, r) ≔ applied(c, d, 0, x, q)?
+        let One(more, s) ≔ merged(d.kind, ty, sofar.value, y.value, r)?
+        if facts.proves(s.known, yes) then One(more, s)
+        else
+            let v: facts.Valued ≔ facts.any(s.known)
+            let f: facts.Facts ≔ facts.assume(v.facts, facts.either(
+                facts.both(yes, facts.Same(v.value, more.value, true, true)),
+                facts.both(facts.negation(yes), facts.Same(v.value, sofar.value, true, true))
+            ))
+            One(plainGot(ty, v.value, code.Variable(0)), knowing(s, f))
+}
+
+fn alsoMet(c: Context, t: Described, x: ℕ, all: Step): Step
+{
+    let Holds(yes, p) ≔ all?
+    let One(y, q) ≔ applied(c, t, 0, x, p)?
+    Holds(facts.both(yes, y.formula), q)
+}
+
+// これ以上分けない範囲についての総和。同じ範囲の同じ計算が前にあれば、その値になる。
+fn totalWhole(c: Context, d: Described, tests: Seq[Described], ty: names.Term, base: ℕ, p: Path): Step
+{
+    let start: Step ≔ One(plainGot(setOf(d.item), base, code.Variable(0)), p)
+    let One(range, q) ≔ seqs.reduce(tests, start, (s, t) ↦ siftedBy(c, t, s))?
+    let own: Described ≔ d with { range ≔ range.value }
+    let One(w, r) ≔ describe(c, own, ty, q)?
+    let v: facts.Valued ≔ facts.any(r.known)
+    let Next(a) ≔ enters(c, v.value, range.value, enter(knowing(r, v.facts), facts.Always(true)))?
+    let One(y, inner) ≔ applied(c, own, 0, v.value, a)?
+    let s: Path ≔ left(r, inner)
+    let f: facts.Facts ≔ if isNatural(inner, y.value) ∨ isNeverNegative(inner.known, y.value) then facts.asNatural(s.known, w.value) else s.known
+    let whole: facts.Valued ≔ if d.kind = "∑" then totalled(f, inner.known, y.value, range.value, w.value) else facts.Valued { value ≔ w.value, facts ≔ f }
+    One(plainGot(ty, whole.value, code.Variable(0)), knowing(s, whole.facts))
+}
+
+// 要素の条件から 0 以上と分かる値か
+fn isNeverNegative(f: facts.Facts, v: ℕ): Bool
+{
+    let zero: facts.Valued ≔ facts.constant(f, facts.integer(0))
+    facts.classOf(f, v).domain = facts.Whole ∧ facts.proves(zero.facts, facts.atLeast(zero.facts, v, zero.value, 0))
+}
+
+fn siftedBy(c: Context, t: Described, s: Step): Step
+{
+    let One(range, p) ≔ s?
+    describe(c, t with { range ≔ range.value }, range.ty, p)
+}

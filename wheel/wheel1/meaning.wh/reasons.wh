@@ -146,6 +146,7 @@ fn spottedIn(s: Search, x: typed.Expr, until: Seq[ℕ], given: Seq[Excerpt]): Sp
 
 // i 番の部分が終わる位置の上限。後ろに別の部分があれば、その前まで
 fn untilAt(x: typed.Expr, i: ℕ, until: Seq[ℕ]): Seq[ℕ]
+    pre i ∈ indices(x.parts)
 {
     let from: ℕ ≔ lastByte(part(x, i))
     let next: Seq[ℕ] ≔ seqs.keep([firstByte(x.parts[j]) | j ∈ indices(x.parts) ∧ j > i], b ↦ b > from)
@@ -154,14 +155,18 @@ fn untilAt(x: typed.Expr, i: ℕ, until: Seq[ℕ]): Seq[ℕ]
 
 // x の i 番の部分で、x から仮定できること
 fn knownWithin(whole: typing.Program, file: Text, x: typed.Expr, i: ℕ, through: Seq[names.Place]): Seq[Excerpt]
+    pre i ∈ indices(x.parts)
 {
     fn condition(k: ℕ): Excerpt
+        pre k ∈ indices(x.parts)
     ≔ excerpt(file, part(x, k), untilAt(x, k, []))
     // 値に名前を付ける部分と、それに続く条件。k は最後の条件の番号
     fn introduction(k: ℕ): Excerpt
+        pre k ∈ indices(x.parts)
     ≔ Excerpt { file ≔ file, at ≔ firstPlace(part(x, 0)), last ≔ lastByte(part(x, k)), until ≔ untilAt(x, k, []), sense ≔ Plainly, introduced ≔ true }
     // 選んだ枝の前に書いたパターン
     fn arm(): Seq[Excerpt]
+        pre 0 ∈ indices(x.parts)
     {
         let at: source.Pos ≔ firstPlace(part(x, i))
         [excerpt(file, part(x, 0), untilAt(x, 0, [])) with { at ≔ x.at }, Excerpt { file ≔ file, at ≔ at, last ≔ at.byte, until ≔ [at.byte], sense ≔ Plainly, introduced ≔ true }]

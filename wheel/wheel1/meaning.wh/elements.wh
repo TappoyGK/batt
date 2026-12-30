@@ -10,12 +10,14 @@ use typed
 
 // 範囲。more なら、次の部分の条件で先に絞る。
 fn rangeOf(c: Context, x: typed.Expr, more: Bool, p: Path): Step
+    pre 1 ∈ indices(x.parts)
 {
     let One(s, q) ≔ eval(c, part(x, 0), p)?
     if more then gather(c, "filter", s, [part(x, 1)], s.ty, q) else One(s, q)
 }
 
 fn filtered(c: Context, x: typed.Expr, kind: Text, p: Path): Step
+    pre 0 ∈ indices(x.parts)
 {
     let One(s, q) ≔ rangeOf(c, x, true, p)?
     if kind = "Set" then One(s, q)
@@ -43,9 +45,10 @@ fn gather(given: Context, kind: Text, s: Got, exprs: Seq[typed.Expr], ty: names.
     let last: ℕ ≔ if 1 ∈ indices(ys) then 1 else 0
     let Next(inner) ≔ (if 0 ∉ indices(given.awaited) ∨ last ∉ indices(ys) ∨ last ∉ indices(exprs) then Next(inner1)
         else receive(withLocals(c, [x]), ys[last], heldIn(c, given.awaited[0]), "argument", exprs[last].at, [], inner1))?
-    let natural: Bool ≔ kind ∈ {"∑", "∏"} ∧ 0 ∈ indices(ys) ∧ isNatural(inner, ys[0].value)
+    let natural: Bool ≔ kind ∈ {"∑", "∏"} ∧ 0 ∈ indices(ys) ∧ (isNatural(inner, ys[0].value) ∨ (kind = "∑" ∧ isNeverNegative(inner.known, ys[0].value)))
     let q: Path ≔ numbered(left(p, inner))
-    let One(w, r) ≔ describe(c, Described { value ≔ 0, kind ≔ kind, range ≔ s.value, item ≔ item, exprs ≔ exprs, inner ≔ c, loose ≔ false }, ty, q)?
+    let made: Described ≔ Described { value ≔ 0, kind ≔ kind, range ≔ s.value, item ≔ item, exprs ≔ exprs, inner ≔ c, loose ≔ false, shifts ≔ [] }
+    let One(w, r) ≔ describe(c, made, ty, q)?
     let values: Seq[code.Value] ≔ if kind = "→" then [x.term] ++ codesOf(ys) else codesOf(ys)
     let slot: code.Slot ≔ code.Slot { id ≔ q.numbers, ty ≔ ty }
     let here: Path ≔ if 0 ∈ indices(exprs) then does(r, code.Here(q.numbers, names.Place { file ≔ c.file, at ≔ exprs[0].at })) else r
@@ -68,8 +71,22 @@ fn gather(given: Context, kind: Text, s: Got, exprs: Seq[typed.Expr], ty: names.
             else facts.Valued { value ≔ w.value, facts ≔ whole.known }
         let final: Path ≔ knowing(whole, v.facts)
         let learned: Path ≔ if c.static ∧ kind = "Seq" ∧ 0 ∈ indices(exprs) then shorter(c, exprs[0], s.value, v.value, final) else final
-        One(plainGot(ty, v.value, code.Variable(q.numbers)), learned)
+        let sized: Path ≔ if kind = "filter" ∧ 0 ∈ indices(ys) then sizeKnown(inner, ys[0].formula, s.value, v.value, learned) else learned
+        let parted: Path ≔ if kind ∈ {"∑", "∏"} ∧ 0 ∈ indices(ys) then totalParted(c, made, ty, v.value, sized) else sized
+        One(plainGot(ty, v.value, code.Variable(q.numbers)), parted)
 }
+
+// 任意の要素 inner が条件 y を満たすなら、絞っても要素の数は変わらない。どの要素も満たさないなら 0 個になる。
+fn sizeKnown(inner: Path, y: facts.Formula, range: ℕ, kept: ℕ, p: Path): Path
+≔ if facts.proves(inner.known, y) then
+      let n: facts.Valued ≔ sizeOf(p.known, range)
+      let m: facts.Valued ≔ sizeOf(n.facts, kept)
+      knowing(p, facts.unite(m.facts, n.value, m.value))
+  else if facts.proves(inner.known, facts.negation(y)) then
+      let zero: facts.Valued ≔ number(p, 0)
+      let m: facts.Valued ≔ sizeOf(zero.facts, kept)
+      knowing(p, facts.unite(m.facts, zero.value, m.value))
+  else p
 
 // 範囲に属すると分かっている値 xs のどれかで、条件が成り立つと示せるか
 fn hasWitness(c: Context, item: names.Term, exprs: Seq[typed.Expr], xs: Seq[ℕ], p: Path): Bool
@@ -156,7 +173,7 @@ fn shorter(c: Context, x: typed.Expr, range: ℕ, value: ℕ, p: Path): Path
         if x.kind ≠ typed.IndexOf ∨ part(x, 1).kind ≠ typed.LocalValue(n) then p
         else match part(x, 0).kind {
             typed.LocalValue(j) ↦
-                if j ∉ indices(c.locals) ∨ d.loose ∨ 0 ∉ indices(d.exprs) ∨ ¬isPositions(p, d.range, c.locals[j].value) then p
+                if j ∉ indices(c.locals) ∨ d.loose ∨ 0 ∈ indices(d.shifts) ∨ 0 ∉ indices(d.exprs) ∨ ¬isPositions(p, d.range, c.locals[j].value) then p
                 else
                     let cond: typed.Expr ≔ d.exprs[0]
                     let pos: ℕ ≔ countGots(d.inner.locals)
@@ -188,7 +205,7 @@ fn shorter(c: Context, x: typed.Expr, range: ℕ, value: ℕ, p: Path): Path
 fn counted(range: ℕ, p: Path): Path
 {
     if let d: Described ≔ describedAt(p, range, "filter") then
-        if d.loose ∨ 0 ∉ indices(d.exprs) ∨ d.exprs[0].kind ≠ typed.Operator("=") then p
+        if d.loose ∨ 0 ∈ indices(d.shifts) ∨ 0 ∉ indices(d.exprs) ∨ d.exprs[0].kind ≠ typed.Operator("=") then p
         else
             let x: typed.Expr ≔ part(d.exprs[0], 0)
             let ch: typed.Expr ≔ part(d.exprs[0], 1)
@@ -232,6 +249,7 @@ fn excluded(c: Context, x: typed.Expr, range: ℕ, value: ℕ, p: Path): Path
 }
 
 fn atIndex(x: typed.Expr, i: ℕ): Bool
+    post result ⇒ x.kind = typed.IndexOf
 ≔ x.kind = typed.IndexOf ∧ part(x, 1).kind = typed.LocalValue(i)
 
 fn rangesOver(c: Context, x: typed.Expr, range: ℕ, n: ℕ, p: Path): Bool
@@ -367,7 +385,10 @@ fn totalOf(c: Context, m: ℕ, depth: ℕ, p: Path): Path
 fn totalled(f: facts.Facts, inner: facts.Facts, item: ℕ, range: ℕ, whole: ℕ): facts.Valued
 {
     let k: facts.Class ≔ facts.classOf(inner, item)
-    match k.constant {
+    let zero: facts.Valued ≔ facts.constant(f, facts.integer(0))
+    // 範囲に要素がないか、どの項も 0 なら 0
+    if facts.proves(inner, facts.Always(false)) then zero
+    else match k.constant {
         facts.Number(_) ↦
             let size: facts.Valued ≔ sizeOf(f, range)
             let one: facts.Valued ≔ facts.constant(facts.inDomain(size.facts, size.value, facts.Whole), k.constant)
@@ -531,6 +552,7 @@ fn areApart(p: Path, xs: Seq[Got], i: ℕ): Bool
 
 // 更新。対象をすべて調べ、次にすべての右辺を元の値から計算し、最後に完成した値を調べる。
 fn updated(c: Context, x: typed.Expr, p: Path): Step
+    pre 0 ∈ indices(x.parts)
 {
     let One(y, q) ≔ eval(c, part(x, 0), p)?
     let One(base, r) ≔ stored(c, y, q)?
@@ -670,7 +692,7 @@ fn changedFrom(c: Context, xs: Seq[typed.Expr], base: Got, targets: Seq[Got], fr
 
 // 式一つの本体
 fn alone(x: typed.Expr): typed.Expr
-≔ expr(x.at, typed.BodyOf, x.ty) with { parts ≔ [expr(x.at, typed.ExitOf(tree.Tail), x.ty) with { parts ≔ [x] }] }
+≔ expr(x.at, typed.BodyOf, x.ty, [expr(x.at, typed.ExitOf(tree.Tail), x.ty, [x])])
 
 // 項目をまとめて置き換える対応の型
 fn changesType(t: names.Term): names.Term
@@ -682,13 +704,13 @@ fn rowAfter(c: Context, x: typed.Expr, one: Bool, old: Got, k: Got, y: Got, p: P
 {
     let n: ℕ ≔ countGots(c.locals)
     let item: names.Term ≔ itemOf(old.ty) or names.Word("Char")
-    let here: typed.Expr ≔ expr(x.at, typed.LocalValue(n + 3), names.Word("ℤ"))
-    let chosen: typed.Expr ≔ expr(x.at, typed.LocalValue(n + 1), k.ty)
-    let given: typed.Expr ≔ expr(x.at, typed.LocalValue(n + 2), y.ty)
-    let same: typed.Expr ≔ expr(x.at, typed.Operator(if one then "=" else "∈"), names.Word("Bool")) with { parts ≔ [here, chosen] }
-    let new: typed.Expr ≔ if one then given else expr(x.at, typed.IndexOf, item) with { parts ≔ [given, here] }
-    let kept: typed.Expr ≔ expr(x.at, typed.IndexOf, item) with { parts ≔ [expr(x.at, typed.LocalValue(n), old.ty), here] }
-    gather(withLocals(c, [old, k, y]), "Seq", indicesOf(old, p), [expr(x.at, typed.Choose, item) with { parts ≔ [same, alone(new), alone(kept)] }], old.ty, p)
+    let here: typed.Expr ≔ expr(x.at, typed.LocalValue(n + 3), names.Word("ℤ"), [])
+    let chosen: typed.Expr ≔ expr(x.at, typed.LocalValue(n + 1), k.ty, [])
+    let given: typed.Expr ≔ expr(x.at, typed.LocalValue(n + 2), y.ty, [])
+    let same: typed.Expr ≔ expr(x.at, typed.Operator(if one then "=" else "∈"), names.Word("Bool"), [here, chosen])
+    let new: typed.Expr ≔ if one then given else expr(x.at, typed.IndexOf, item, [given, here])
+    let kept: typed.Expr ≔ expr(x.at, typed.IndexOf, item, [expr(x.at, typed.LocalValue(n), old.ty, []), here])
+    gather(withLocals(c, [old, k, y]), "Seq", indicesOf(old, p), [expr(x.at, typed.Choose, item, [same, alone(new), alone(kept)])], old.ty, p)
 }
 
 // name の項目を変える部分の位置。先頭の部分は、変える前のレコード。

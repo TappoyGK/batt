@@ -32,7 +32,7 @@ fn begin(): Path
 fn nowhere(whole: typing.Program, about: pairing.Declared): Context
 {
     Context {
-        whole ≔ whole, file ≔ about.at.file, plain ≔ false, locals ≔ [], ended ≔ [], session ≔ [], owners ≔ [], within ≔ false, mended ≔ false, folding ≔ [], turning ≔ false, goal ≔ [], sampled ≔ false, depth ≔ 0, open ≔ [], awaited ≔ [], counted ≔ false, folded ≔ false, leaning ≔ ∅, nests ≔ [], mode ≔ Running
+        whole ≔ whole, file ≔ about.at.file, plain ≔ false, locals ≔ [], ended ≔ [], session ≔ [], owners ≔ [], within ≔ false, mended ≔ false, folding ≔ [], turning ≔ false, goal ≔ [], sampled ≔ false, waits ≔ false, depth ≔ 0, open ≔ [], awaited ≔ [], counted ≔ false, folded ≔ false, leaning ≔ ∅, nests ≔ [], mode ≔ Running
         routine ≔ Routine {
             about ≔ about, own ≔ about.at, contract ≔ Contract { file ≔ about.at.file, clauses ≔ [], backing ≔ [], states ≔ [] }, inputs ≔ []
             returns ≔ returnsOf(about), optional ≔ isOptional(about), args ≔ [], since ≔ 0, traces ≔ [], stopping ≔ ∅
@@ -103,7 +103,8 @@ fn instancesFrom(whole: typing.Program, grown: Seq[uniform.Spot], i: ℕ, out: S
             if isUnending(wanted[i]) then instancesFrom(whole, grown, i + 1, out, checks, kept, wanted)
             else
                 let r: typing.Routine ≔ generic.routineWith(d, wanted[i].args)
-                if 0 ∉ indices(r.body) then instancesFrom(whole, grown, i + 1, out, checks, kept, wanted)
+                // 証明は実行しない。
+                if 0 ∉ indices(r.body) ∨ r.proves then instancesFrom(whole, grown, i + 1, out, checks, kept, wanted)
                 else
                     let Functions(one, _, _, more, _, _) ≔ function(watching(whole, r.about.at), r, r.body[0], wanted[i].args, [], ∅)?
                     instancesFrom(whole, grown, i + 1, out ++ one, checks, kept, wanted ++ unified(grown, more))
@@ -140,7 +141,7 @@ fn function(whole: typing.Program, r: typing.Routine, body: typed.Expr, args: Se
     let effects: Seq[names.Term] ≔ r.about.signature.effects
     let Received(inputs, returns, p0, p) ≔ received(c, r, samples)?
     let inner: Context ≔ Context {
-        whole ≔ whole, file ≔ c.file, plain ≔ false, locals ≔ inputs, ended ≔ [], session ≔ [], owners ≔ [], within ≔ 0 ∈ indices(borrowedIn(effects)) ∨ seqs.any(args, t ↦ t = walk.joined()), mended ≔ false, folding ≔ [], turning ≔ false, goal ≔ [], sampled ≔ 0 ∈ indices(samples), depth ≔ 0, open ≔ [], awaited ≔ [], counted ≔ false, folded ≔ false, leaning ≔ ∅, nests ≔ [], mode ≔ Running
+        whole ≔ whole, file ≔ c.file, plain ≔ false, locals ≔ inputs, ended ≔ [], session ≔ [], owners ≔ [], within ≔ 0 ∈ indices(borrowedIn(effects)) ∨ seqs.any(args, t ↦ t = walk.joined()), mended ≔ false, folding ≔ [], turning ≔ false, goal ≔ [], sampled ≔ 0 ∈ indices(samples), waits ≔ false, depth ≔ 0, open ≔ [], awaited ≔ [], counted ≔ false, folded ≔ false, leaning ≔ ∅, nests ≔ [], mode ≔ Running
         routine ≔ Routine {
             about ≔ r.about, own ≔ own, contract ≔ Contract { file ≔ own.file, clauses ≔ clauses, backing ≔ [], states ≔ valuesOf(p0.standing) }, inputs ≔ inputs
             returns ≔ returns, optional ≔ c.routine.optional, args ≔ args, since ≔ p.known.count, traces ≔ traces, stopping ≔ stopping
@@ -152,13 +153,20 @@ fn function(whole: typing.Program, r: typing.Routine, body: typed.Expr, args: Se
     let types: Seq[names.Term] ≔ r.about.signature.values
     // 外から直接呼べる関数だけが、引数を確かめる。型引数を決めて作った関数は、反例を探すときだけ外から呼ぶ。
     let accepted: Step ≔ if (0 ∈ indices(public) ∧ 0 ∉ indices(args)) ∨ isOpenIn(whole.sought, r.about.at)
-        then acceptedAll(inner, acceptsFrom(inner, types, afterReceivers(inputs, effects, []), code.Truth(true), p)) else Checked([])
+        then acceptedAll(inner, acceptsFrom(inner, types, afterReceivers(inputs, effects, []), code.Truth(true), p with {
+            slots ≔ slots(afterReceivers(inputs, effects, []))
+            // 探索では、引数を調べる側でも関数を作る。本体で作ったものと番号が重ならないようにする。
+            numbers ≔ if 0 ∈ indices(whole.sought) then q.numbers else p.numbers
+        })) else Checked([])
     Functions([code.Function {
         module ≔ r.about.module, name ≔ r.about.name, at ≔ r.about.at, public ≔ public, args ≔ args, entities ≔ effects, inner ≔ false, opens ≔ false
         params ≔ slots(afterReceivers(inputs, effects, [])), returns ≔ shapeAmong(c, inputs, writtenIn(returns))
         accepts ≔ acceptsOf(accepted)
         known ≔ if 0 ∈ indices(effects) then q.claimed else claimsOf(claimsFrom(inner, types, inputs, [], p)) ++ q.claimed, body ≔ b, owned ≔ [], outset ≔ []
-    }] ++ q.lifted, q.checks, q.kept, q.wanted ++ (match accepted {
+    }] ++ q.lifted ++ (match accepted {
+        One(_, r) ↦ r.lifted
+        _ ↦ []
+    }), q.checks, q.kept, q.wanted ++ (match accepted {
         One(_, r) ↦ r.wanted
         _ ↦ []
     }), q.doubts, q.sites)

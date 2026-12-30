@@ -263,6 +263,8 @@ fn agreesIn(c: Context, p: Path, x: typed.Expr, a: Seq[Meant], y: typed.Expr, b:
 
 // i 番の部分が、more 個の束縛を加えて同じか
 fn agreesWith(c: Context, p: Path, x: typed.Expr, a: Seq[Meant], y: typed.Expr, b: Seq[Meant], i: ℕ, more: ℕ, n: ℕ): Bool
+    pre i ∈ indices(x.parts)
+    pre i ∈ indices(y.parts)
 ≔ agreesAll(c, p, [part(x, i)], a ++ boundFrom(n, more), [part(y, i)], b ++ boundFrom(n, more), n + more)
 
 // let の並びと出口。束縛は後の部分から見える。
@@ -306,6 +308,8 @@ fn countStates(w: typed.Walk): ℕ
 
 // 状態と添字は、始めの値が同じで、一段が同じなら同じ。番号の付け方は問わない。
 fn agreesWalk(c: Context, p: Path, x: typed.Expr, u: Walked, a: Seq[Meant], y: typed.Expr, w: Walked, b: Seq[Meant], n: ℕ): Bool
+    pre 1 ∈ indices(x.parts)
+    pre 1 ∈ indices(y.parts)
 {
     let more: ℕ ≔ ∑(i ∈ indices(u.places)) 1
     if u.proceeds then agreesAll(c, p, x.parts, a, y.parts, b, n)

@@ -80,6 +80,7 @@ NOT_SHOWN = [
 
 LONGEST = 3
 VALUES = range(-3, 5)
+WIDE = (-9, 0, 2, 9)
 
 
 def term(random, at):
@@ -149,7 +150,7 @@ def shows(compiler, text):
     with TemporaryDirectory() as folder:
         Path(folder, "m.spec.wh").write_text("")
         Path(folder, "m.wh").write_text(text)
-        done = subprocess.run([compiler, "check", folder], capture_output=True, text=True)
+        done = subprocess.run([compiler, "check", folder], capture_output=True, text=True, timeout=10)
     if done.returncode and ": unproven: " not in done.stderr and ": contract: " not in done.stderr:
         return done.stderr
     return done.returncode == 0 and not any(x.startswith(("check ", "contract ")) for x in done.stdout.splitlines())
@@ -160,6 +161,9 @@ def main():
     random = Random(int(os.environ.get("SEED", "1")))
     claims = [claim(random) for _ in range(count)]
     rows = [a for n in range(LONGEST + 1) for a in product(VALUES, repeat=n)]
+    # 値が小さく短い列だけで成り立つ命題を、真と数えないため。
+    rows += [a for n in (1, 2, 5) for a in product(WIDE, repeat=n)]
+    rows += [(n,) * 9 for n in WIDE]
     truth = [all(f(a) for a in rows) for _, f in claims]
     texts = [x for _, x in SHOWN + NOT_SHOWN] + [proof(A, [], s) for s, _ in claims]
     with ThreadPoolExecutor(4) as pool:

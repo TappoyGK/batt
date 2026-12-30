@@ -97,7 +97,7 @@ fn mayFail(c: Context, x: typed.Expr): Bool
 
 fn lastPart(x: typed.Expr): typed.Expr
 {
-    seqs.last(x.parts) or part(x, 0)
+    seqs.last(x.parts) or x
 }
 
 fn anyMayFail(c: Context, xs: Seq[typed.Expr], from: ℕ): Bool
@@ -109,6 +109,7 @@ fn isNeverFailing(c: Context, target: names.Place): Bool
 }
 
 fn binding(c: Context, x: typed.Expr, pattern: typed.Pattern, passes: Bool, reach: Reach, p: Path): Step
+    pre 0 ∈ indices(x.parts)
 {
     let from: typed.Expr ≔ part(x, 0)
     if ¬passes ∧ isChoosing(from) ∧ hasArrow(from.ty) ∧ (if let _: names.Term ≔ declaredType(pattern) then true else false) then
@@ -132,6 +133,7 @@ fn declaredType(pattern: typed.Pattern): names.Term or none
 }
 
 fn bindingValue(c: Context, x: typed.Expr, pattern: typed.Pattern, passes: Bool, reach: Reach, p: Path): Step
+    pre 0 ∈ indices(x.parts)
 {
     let Took(y, asked, q) ≔ valueIn(c, part(x, 0), passes, reach, p)?
     openedAs(c, x, y, asked, pattern, q)
@@ -483,8 +485,8 @@ fn tail(given: Context, x: typed.Expr, at: source.Pos, p: Path): Step
         typed.Proceeds(_) ↦ turning(c, x, p)
         typed.CallOf(target) ↦ endCall(c, given, x, target, at, p)
         typed.Performs(target, _) ↦ endCall(c, given, x, target, at, p)
-        typed.Transacts(_, _) ↦
-            let Called(y, q) ≔ transacted(c, x, c.routine.returns, p)?
+        typed.Transacts(i, j) ↦
+            let Called(y, q) ≔ transacted(c, x, i, j, c.routine.returns, p)?
             let Next(r) ≔ handed(c, y, at, q)?
             done(r, code.Return(y.exit.id))
         typed.Invokes(entities, _) ↦
@@ -579,6 +581,7 @@ fn handed(c: Context, y: Asked, at: source.Pos, q: Path): Step
 
 // if let。else は値がないときのためにある。
 fn chooseValue(c: Context, x: typed.Expr, pattern: typed.Pattern, p: Path): Step
+    pre 2 ∈ indices(x.parts)
 {
     let subject: typed.Expr ≔ part(x, 0)
     if ¬subject.absent then
@@ -595,6 +598,7 @@ fn chooseValue(c: Context, x: typed.Expr, pattern: typed.Pattern, p: Path): Step
 }
 
 fn arms(c: Context, x: Got, patterns: Seq[typed.Pattern], whole: typed.Expr, p: Path, out: Seq[code.Block]): Step
+    pre ∀i ∈ indices(patterns). i + 1 ∈ indices(whole.parts)
 {
     fn go(i: ℕ, p: Path, out: Seq[code.Block]): Step
     {

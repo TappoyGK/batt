@@ -79,11 +79,13 @@ fn listOf(kind: Text, item: names.Term): names.Term
 }
 
 fn expr(at: source.Pos, kind: typed.Kind, ty: names.Term, parts: Seq[typed.Expr]): typed.Expr
+    pre typed.isFormed(kind, parts)
 {
     typed.Expr { at ≔ at, kind ≔ kind, ty ≔ ty, absent ≔ false, parts ≔ parts, evidence ≔ [] }
 }
 
 fn simple(at: source.Pos, kind: typed.Kind, ty: names.Term, parts: Seq[typed.Expr], st: State): Step
+    pre typed.isFormed(kind, parts)
 {
     One(expr(at, kind, ty, parts), st)
 }

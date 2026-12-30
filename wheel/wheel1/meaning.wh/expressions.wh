@@ -14,9 +14,8 @@ use typing
 // 式
 
 fn part(x: typed.Expr, i: ℕ): typed.Expr
-{
-    if i ∈ indices(x.parts) then x.parts[i] else x
-}
+    pre i ∈ indices(x.parts)
+≔ x.parts[i]
 
 fn evals(c: Context, xs: Seq[typed.Expr], p: Path, out: Seq[Got]): Step
 {
@@ -113,6 +112,7 @@ fn calledValue(c: Context, x: typed.Expr, target: names.Place, p: Path): Step
 }
 
 fn takenValue(c: Context, x: typed.Expr, t: names.Term, p: Path): Step
+    pre 0 ∈ indices(x.parts)
 {
     if isChoosing(part(x, 0)) then receivedAs(c, part(x, 0), t, c.locals, "let", Pure, p)
     else
@@ -132,6 +132,7 @@ fn invokedValue(c: Context, x: typed.Expr, entities: Seq[ℕ], limit: Seq[names.
 }
 
 fn builtInValue(c: Context, x: typed.Expr, name: Text, p: Path): Step
+    pre 0 ∈ indices(x.parts)
 {
     if name = "Code" then charOf(c, x, p)
     else
@@ -148,12 +149,14 @@ fn constructed(c: Context, x: typed.Expr, module: Text, ty: Text, name: Text, p:
 }
 
 fn fieldRead(c: Context, x: typed.Expr, name: Text, p: Path): Step
+    pre 0 ∈ indices(x.parts)
 {
     let One(y, q) ≔ eval(c, part(x, 0), p)?
     field(c, x.ty, y, name, x.at, q)
 }
 
 fn belongsTo(c: Context, x: typed.Expr, w: Text, t: names.Term, p: Path): Step
+    pre 0 ∈ indices(x.parts)
 {
     let One(y, q0) ≔ eval(c, part(x, 0), p)?
     if ¬depends(t) then
@@ -178,20 +181,36 @@ fn sequenceWritten(c: Context, x: typed.Expr, p: Path): Step
 }
 
 fn matchedValue(c: Context, x: typed.Expr, patterns: Seq[typed.Pattern], p: Path): Step
+    pre 0 ∈ indices(x.parts)
 {
     let One(y, q) ≔ eval(calm(c), part(x, 0), p)?
     let One(z, r) ≔ stored(c, y, q)?
-    let One(whole, s) ≔ restOf(c, x, Cases(z, patterns, 0), false, Pure, r)?
-    // 条件がまだ決まらなければ、分ける値のケースが分かった所で計算し直す。
-    if whole.ty ≠ names.Word("Bool") ∨ ¬c.plain ∨ whole.formula = facts.Always(true) then One(whole, s)
-    else One(whole, withSet(s, Described { value ≔ whole.value, kind ≔ "match", range ≔ z.value, item ≔ x.ty, exprs ≔ [x], inner ≔ c, loose ≔ false }))
+    if c.waits ∧ c.plain ∧ x.ty = names.Word("Bool") ∧ 0 ∈ indices(patterns) ∧ isCase(patterns[0]) ∧ ¬facts.hasCase(r.known, z.value) then
+        // 値が真か偽かは、ケースが分かった所で決まる。
+        let v: facts.Valued ≔ facts.any(r.known)
+        One(plainGot(x.ty, v.value, code.Truth(false)) with { formula ≔ facts.Is(v.value, true) }, waiting(c, x, z, v.value, knowing(r, v.facts)))
+    else
+        let One(whole, s) ≔ restOf(c, x, Cases(z, patterns, 0), false, Pure, r)?
+        // 条件がまだ決まらなければ、分ける値のケースが分かった所で計算し直す。
+        One(whole, if whole.ty ≠ names.Word("Bool") ∨ ¬c.plain ∨ whole.formula = facts.Always(true) then s else waiting(c, x, z, whole.value, s))
+}
+
+// 値 z を分ける条件 x の真偽 v を、z のケースが分かるまで残しておく。
+fn waiting(c: Context, x: typed.Expr, z: Got, v: ℕ, p: Path): Path
+≔ withSet(p, Described { value ≔ v, kind ≔ "match", range ≔ z.value, item ≔ x.ty, exprs ≔ [x], inner ≔ c with { waits ≔ false }, loose ≔ false, shifts ≔ [] })
+
+fn isCase(x: typed.Pattern): Bool
+≔ match x {
+    typed.OfCase(_, _, _, _) ↦ true
+    _ ↦ false
 }
 
 // 値 v のケースが分かったので、v を分ける条件のうち、まだ決まっていなかったものを計算し直す。
+// 計算し直す間は、v を分ける条件を外す。残すと、枝を開くたびに同じ条件をまた計算し直し、枝の数について指数的に増える。
 fn matchesLearnt(v: ℕ, p: Path): Path
 ≔ seqs.reduce(p.sets, p, (q, d) ↦
     if d.kind ≠ "match" ∨ ¬isSame(q, d.range, v) ∨ 0 ∉ indices(d.exprs) then q
-    else match eval(d.inner, d.exprs[0], q) {
+    else match eval(d.inner, d.exprs[0], q with { sets ≔ seqs.keep(q.sets, e ↦ e.kind ≠ "match" ∨ ¬isSame(q, e.range, v)) }) {
         One(y, r) ↦ knowing(quiet(q, r), facts.assume(r.known, facts.iff(facts.Is(d.value, true), y.formula)))
         _ ↦ q
     })
@@ -222,6 +241,10 @@ fn mapWritten(c: Context, x: typed.Expr, p: Path): Step
 }
 
 fn builtFrom(c: Context, x: typed.Expr, kind: Text, more: Bool, p: Path): Step
+    pre 1 ∈ indices(x.parts)
+    pre more ⇒ 2 ∈ indices(x.parts)
+    pre kind = "→" ⇒ 2 ∈ indices(x.parts)
+    pre kind = "→" ∧ more ⇒ 3 ∈ indices(x.parts)
 {
     let One(s, q) ≔ rangeOf(calm(c), x, more, p)?
     let n: ℕ ≔ if more then 2 else 1
@@ -233,6 +256,8 @@ fn builtFrom(c: Context, x: typed.Expr, kind: Text, more: Bool, p: Path): Step
 }
 
 fn combinedFrom(c: Context, x: typed.Expr, op: Text, more: Bool, p: Path): Step
+    pre 1 ∈ indices(x.parts)
+    pre more ⇒ 2 ∈ indices(x.parts)
 {
     let One(s, q) ≔ rangeOf(c, x, more, p)?
     let term: Seq[typed.Expr] ≔ [part(x, if more then 2 else 1)]
@@ -262,6 +287,7 @@ fn bornIn(f: facts.Facts, v: ℕ, x: Period): facts.Facts
 
 // 呼び出し先が生んだ個体は、この関数も生んだことになる。
 fn newness(c: Context, x: typed.Expr, p: Path): Step
+    pre 0 ∈ indices(x.parts)
 {
     let One(y, q) ≔ eval(c, part(x, 0), p)?
     if 0 ∉ indices(c.ended) then unsupported(c, "created", x.at)
@@ -569,7 +595,11 @@ fn arriveWith(c: Context, ty: names.Term, v: Got, from: Seq[Asked], onward: Seq[
 // 値がなかったときに選ぶ方
 fn goneArrived(c: Context, ty: names.Term, x: typed.Expr, onward: Seq[After], p: Path): Step
 {
-    if x.kind = typed.OrElse then exitThrough(c, ty, part(x, 1), onward, p) else bodyExit(c, ty, part(x, 2).parts, 0, onward, p)
+    match x.kind {
+        typed.OrElse ↦ exitThrough(c, ty, part(x, 1), onward, p)
+        typed.ChooseValue(_) ↦ bodyExit(c, ty, part(x, 2).parts, 0, onward, p)
+        _ ↦ unsupported(c, "this body in a proof", x.at)
+    }
 }
 
 // let が値を受け取る。パターンに合わなければ、着いた出口のまま出る。

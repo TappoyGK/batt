@@ -153,6 +153,7 @@ fn branchOf(c: Context, xs: Seq[typed.Expr], whole: Bool, reach: Reach, p: Path)
 
 // 値を選ぶ if
 fn pick(c: Context, x: typed.Expr, whole: Bool, reach: Reach, p: Path): Step
+    pre 2 ∈ indices(x.parts)
 {
     let One(d, q) ≔ reached(calm(c), part(x, 0), reach, p)?
     let not: facts.Formula ≔ facts.negation(d.formula)
@@ -165,6 +166,7 @@ fn pick(c: Context, x: typed.Expr, whole: Bool, reach: Reach, p: Path): Step
 }
 
 fn pickCase(c: Context, x: typed.Expr, patterns: Seq[typed.Pattern], whole: Bool, reach: Reach, p: Path): Step
+    pre 0 ∈ indices(x.parts)
 {
     let One(y, q) ≔ reached(calm(c), part(x, 0), reach, p)?
     let One(z, r) ≔ stored(c, y, q)?
@@ -173,6 +175,7 @@ fn pickCase(c: Context, x: typed.Expr, patterns: Seq[typed.Pattern], whole: Bool
 
 // 値を選ぶ if let。値がなければ else の枝を選ぶ。
 fn pickValue(c: Context, x: typed.Expr, pattern: typed.Pattern, whole: Bool, reach: Reach, p: Path): Step
+    pre 2 ∈ indices(x.parts)
 {
     let subject: typed.Expr ≔ part(x, 0)
     if ¬subject.absent then
@@ -190,6 +193,7 @@ fn pickValue(c: Context, x: typed.Expr, pattern: typed.Pattern, whole: Bool, rea
 
 // if let の値がある枝での名前。枝の中の匿名関数が保持できるように、使うなら値を変数に入れる。
 fn openedThere(c: Context, x: typed.Expr, y: Asked, pattern: typed.Pattern, p: Path): Step
+    pre 1 ∈ indices(x.parts)
 {
     if c.plain ∨ ¬hasLambda([part(x, 1)]) then opened(c, y.exit.given, pattern, x.at, p)
     else
@@ -230,6 +234,7 @@ fn isGone(y: Asked, p: Path): Bool
 
 // 左辺の値か、なければ右辺の値
 fn orElse(c: Context, x: typed.Expr, whole: Bool, reach: Reach, p: Path): Step
+    pre 1 ∈ indices(x.parts)
 {
     let Called(y, q) ≔ exitOf(calm(c), part(x, 0), reach, p)?
     let start: Path ≔ enter(q, facts.Always(true))
@@ -466,6 +471,7 @@ fn failsNever(x: Asked): Bool
 
 // 失敗だけを詰め替えて関数から出る。続く経路では、失敗していない。
 fn converted(c: Context, x: typed.Expr, patterns: Seq[typed.Pattern], gone: Seq[typed.Pattern], p: Path): Step
+    pre 0 ∈ indices(x.parts)
 {
     // 詰め替えは、そのまま渡す規則より先に決まる。
     let Called(y, q) ≔ exitOf(c with { mended ≔ true }, part(x, 0), Receiving, p)?
@@ -473,12 +479,14 @@ fn converted(c: Context, x: typed.Expr, patterns: Seq[typed.Pattern], gone: Seq[
 }
 
 fn convertedFrom(c: Context, x: typed.Expr, y: Asked, patterns: Seq[typed.Pattern], gone: Seq[typed.Pattern], q: Path): Step
+    pre ∀i ∈ indices(patterns). i + 1 ∈ indices(x.parts)
+    pre 0 ∈ indices(gone) ⇒ (∑(i ∈ indices(patterns)) 1) + 1 ∈ indices(x.parts)
 {
     let fault: facts.Formula ≔ facts.Is(y.exit.fails, true)
     let not: facts.Formula ≔ facts.negation(fault)
     if shows(q, not) ∧ (¬y.optional ∨ shows(absentAfter(y, q), not)) then Called(y, q)
     else
-        let n: ℕ ≔ countPatterns(patterns)
+        let n: ℕ ≔ ∑(i ∈ indices(patterns)) 1
         let Blocks(blocks, r) ≔ conversions(c, y.exit.given, patterns, x, marked(assume(withSteps(q, []), fault), false, q.asked), [])?
         let Done(some, _) ≔ matched(c, y.exit.given, patterns, blocks, x.at, withSteps(r, []))?
         if 0 ∉ indices(gone) then Called(settled(y, not), assume(does(resumed(q, r), code.Leave(code.Not(code.ExitFailed(y.exit.id)), some)), not))
@@ -501,6 +509,7 @@ fn countPatterns(xs: Seq[typed.Pattern]): ℕ
 }
 
 fn conversions(c: Context, y: Got, patterns: Seq[typed.Pattern], x: typed.Expr, p: Path, out: Seq[code.Block]): Step
+    pre ∀i ∈ indices(patterns). i + 1 ∈ indices(x.parts)
 {
     fn go(i: ℕ, p: Path, out: Seq[code.Block]): Step
     {
@@ -525,9 +534,12 @@ fn conversion(c: Context, y: Got, pattern: typed.Pattern, exit: typed.Expr, at: 
 
 // 式の中の match。i 番の枝から後を調べる。最後の枝は、残ったものすべてを受け取る。
 fn chooseCase(c: Context, x: typed.Expr, z: Got, patterns: Seq[typed.Pattern], i: ℕ, whole: Bool, reach: Reach, outer: Path): Step
+    pre ∀i ∈ indices(patterns). i + 1 ∈ indices(x.parts)
 {
-    let p: Path ≔ passedBy(z, patterns, i, outer)
+    // もっと前の枝のケースでないことは、outer にもう入っている。
+    let p: Path ≔ if i − 1 ∈ indices(patterns) then passing(z, patterns[i − 1], outer) else outer
     if i ∉ indices(patterns) then unsupported(c, "match on this type", x.at)
+    else if c.plain ∧ i + 1 ∈ indices(patterns) ∧ isOtherCase(p.known, z.value, patterns[i]) then restOf(c, x, Cases(z, patterns, i + 1), whole, reach, p)
     else if i + 1 ∉ indices(patterns) ∨ (c.plain ∧ isKnownCase(p.known, z.value, patterns[i])) then
         let Opened(more, q) ≔ opened(c, z, patterns[i], x.at, p)?
         restOf(withLocals(c, more), x, Body(part(x, i + 1)), whole, reach, q)
@@ -562,6 +574,15 @@ fn passing(x: Got, pattern: typed.Pattern, p: Path): Path
     match pattern {
         typed.OfCase(_, _, name, ps) ↦ if seqs.all(ps, z ↦ z = typed.Anything ∨ z = typed.Named) then knowing(p, facts.outside(p.known, x.value, name)) else p
         _ ↦ p
+    }
+}
+
+// この値がパターンと別のケースだと、もう分かっていること
+fn isOtherCase(f: facts.Facts, v: ℕ, pattern: typed.Pattern): Bool
+{
+    match pattern {
+        typed.OfCase(_, _, name, _) ↦ facts.isOther(f, v, name)
+        _ ↦ false
     }
 }
 

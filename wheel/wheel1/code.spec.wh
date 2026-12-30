@@ -37,10 +37,21 @@ type Value ≔
     | Recast(names.Term, names.Term, Value)      // 型引数が伸びる関数と型の、共通の表し方との変換。中身は同じ
     | IsNew(Value)                                // この関数が始まった後に生まれた個体か
     | Closure(names.Term, names.Place, Seq[names.Term], Seq[Value])    // 関数の値。型の形、関数の位置と型引数、先頭の仮引数に渡しておく値
+    // 探索で選ぶ関数の値に、答えを確かめる関数を結び付ける。値は真。型の形、関数、確かめる関数、答えの範囲
+    | Binds(names.Term, Value, Value, Allowed)
     | ExitValue(ℕ)
     | ExitDefined(ℕ)
     | ExitFailed(ℕ)
     | ExitWhole(ℕ)                                // 出口そのもの。Pick で出口を選ぶときにだけ現れる
+
+// 関数型が許す出口。acts なら、同じ引数でも呼ぶたびに違う答えになり得る。
+// limited なら、答えの一つもない引数があり得る条件が付いている。
+record Allowed {
+    absent: Bool
+    failing: Bool
+    acts: Bool
+    limited: Bool
+}
 
 record Slot {
     id: ℕ

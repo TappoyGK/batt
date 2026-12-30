@@ -64,6 +64,7 @@ record Rounds {
 }
 
 fn starting(given: Context, lines: Seq[typed.Expr], i: ℕ, x: typed.Expr, w: typed.Walk, reach: Reach, p: Path): Step
+    pre x.kind = typed.Repeats(w)
 {
     let c: Context ≔ calm(given) with { goal ≔ [], folding ≔ [] }
     let firsts: Seq[Got] ≔ [c.locals[w.states[k]] | k ∈ indices(w.states) ∧ w.states[k] ∈ indices(c.locals)]
@@ -170,25 +171,25 @@ fn stepsKnown(f: Folding, r: Rounds, p: Path): Known or none
 
 // lines の i 番にある反復を計算し、状態の束縛を、反復した後の値にする。
 fn folded(given: Context, lines: Seq[typed.Expr], i: ℕ, w: typed.Walk, reach: Reach, p: Path): Step
+    pre i ∈ indices(lines)
+    pre lines[i].kind = typed.Repeats(w)
 {
-    if i ∉ indices(lines) then unsupported(given, "this body", given.routine.about.at.at)
+    let x: typed.Expr ≔ lines[i]
+    let c: Context ≔ calm(given) with { goal ≔ [], folding ≔ [] }
+    let Started(f, r, q) ≔ starting(given, lines, i, x, w, reach, p)?
+    if r.value ∧ leavesFrom(c, [x]) then unsupported(c, "this body in a proof", x.at)
     else
-        let x: typed.Expr ≔ lines[i]
-        let c: Context ≔ calm(given) with { goal ≔ [], folding ≔ [] }
-        let Started(f, r, q) ≔ starting(given, lines, i, x, w, reach, p)?
-        if r.value ∧ leavesFrom(c, [x]) then unsupported(c, "this body in a proof", x.at)
-        else
-            let whole: Step ≔ if ¬c.sampled ∧ ¬c.plain then repeated(c, f, r, q)
-                else if let k: Known ≔ stepsKnown(f, r, q) then unrolled(c, f, r, f.firsts, k.start, k.size, q)
-                else repeated(c, f, r, q)
-            let One(y, t) ≔ whole?
-            // 外の状態にも出口にも頼らない反復は、同じ部分からいつも同じ値になる。
-            let last: Path ≔ if r.changes ∨ leavesFrom(c, [x]) ∨ isTied([r.body]) then t
-                else
-                    let u: Path ≔ likened(c, x, y.value, r.row.value, t)
-                    if c.plain ∧ f.full then quiet(t, recounted(c, f, r, part(part(x, 0), 0), y.value, r.row.value, 0, u)) else u
-            let Many(ys, s) ≔ statesOf(c, f, y, last)?
-            Entered(rebound(given, w.states, ys), s)
+        let whole: Step ≔ if ¬c.sampled ∧ ¬c.plain then repeated(c, f, r, q)
+            else if let k: Known ≔ stepsKnown(f, r, q) then unrolled(c, f, r, f.firsts, k.start, k.size, q)
+            else repeated(c, f, r, q)
+        let One(y, t) ≔ whole?
+        // 外の状態にも出口にも頼らない反復は、同じ部分からいつも同じ値になる。
+        let last: Path ≔ if r.changes ∨ leavesFrom(c, [x]) ∨ isTied([r.body]) then t
+            else
+                let u: Path ≔ likened(c, x, y.value, r.row.value, t)
+                if c.plain ∧ f.full then quiet(t, recounted(c, f, r, part(part(x, 0), 0), y.value, r.row.value, 0, u)) else u
+        let Many(ys, s) ≔ statesOf(c, f, y, last)?
+        Entered(rebound(given, w.states, ys), s)
 }
 
 // ほかの場所に書いた同じ反復と、同じ値にする。
@@ -197,27 +198,27 @@ fn likened(c: Context, x: typed.Expr, v: ℕ, row: ℕ, p: Path): Path
     let own: Seq[Meant] ≔ seqs.map(c.locals, y ↦ Settled(y.value))
     if let d: Described ≔ seqs.first(p.sets, d ↦ d.kind = "fold" ∧ isSame(p, d.range, row) ∧ 0 ∈ indices(d.exprs)
         ∧ agrees(c, p, Formed(d.exprs[0], seqs.map(d.inner.locals, y ↦ Settled(y.value)), []), Formed(x, own, []), 0)) then knowing(p, facts.unite(p.known, d.value, v))
-    else withSet(p, Described { value ≔ v, kind ≔ "fold", range ≔ row, item ≔ x.ty, exprs ≔ [x], inner ≔ c, loose ≔ false })
+    else withSet(p, Described { value ≔ v, kind ≔ "fold", range ≔ row, item ≔ x.ty, exprs ≔ [x], inner ≔ c, loose ≔ false, shifts ≔ [] })
 }
 
 // 証明の中で、途中の出口を持つ反復を計算する。段の数が決まらなければ、任意の一段で出るか、完走するかに分ける。
 fn foldExit(c: Context, ty: names.Term, lines: Seq[typed.Expr], i: ℕ, w: typed.Walk, onward: Seq[After], p: Path): Step
+    pre i ∈ indices(lines)
+    pre lines[i].kind = typed.Repeats(w)
 {
-    if i ∉ indices(lines) then unsupported(c, "this body in a proof", c.routine.about.at.at)
+    let x: typed.Expr ≔ lines[i]
+    let Started(f, r, q) ≔ starting(c, lines, i, x, w, Pure, p)?
+    let d: Context ≔ calm(c) with { goal ≔ [], folding ≔ [] }
+    if let k: Known ≔ stepsKnown(f, r, q) then stepExit(d, ty, f, r, f.firsts, k.start, [k.size], onward, q)
     else
-        let x: typed.Expr ≔ lines[i]
-        let Started(f, r, q) ≔ starting(c, lines, i, x, w, Pure, p)?
-        let d: Context ≔ calm(c) with { goal ≔ [], folding ≔ [] }
-        if let k: Known ≔ stepsKnown(f, r, q) then stepExit(d, ty, f, r, f.firsts, k.start, [k.size], onward, q)
-        else
-            let n: facts.Valued ≔ length(q.known, r.row.value)
-            let zero: facts.Valued ≔ facts.constant(n.facts, facts.integer(0))
-            let some: facts.Formula ≔ facts.both(facts.atLeast(zero.facts, f.begin.value, zero.value, 0), facts.atLeast(zero.facts, n.value, f.begin.value, 1))
-            let ready: Path ≔ knowing(q, zero.facts)
-            let Many(xs, inside1) ≔ anyStates(d, f, r, [code.Truth(false) | i ∈ indices(f.firsts)], enter(ready, some))?
-            let first: Step ≔ stepExit(d, ty, f, r, xs, 0, [], onward, inside1)
-            let rest: Path ≔ otherwise(first, ready, ready.known, facts.negation(some))
-            bothExits(c, ty, some, first, completed(d, ty, f, r, f.firsts, onward, rest), ready)
+        let n: facts.Valued ≔ length(q.known, r.row.value)
+        let zero: facts.Valued ≔ facts.constant(n.facts, facts.integer(0))
+        let some: facts.Formula ≔ facts.both(facts.atLeast(zero.facts, f.begin.value, zero.value, 0), facts.atLeast(zero.facts, n.value, f.begin.value, 1))
+        let ready: Path ≔ knowing(q, zero.facts)
+        let Many(xs, inside1) ≔ anyStates(d, f, r, [code.Truth(false) | i ∈ indices(f.firsts)], enter(ready, some))?
+        let first: Step ≔ stepExit(d, ty, f, r, xs, 0, [], onward, inside1)
+        let rest: Path ≔ otherwise(first, ready, ready.known, facts.negation(some))
+        bothExits(c, ty, some, first, completed(d, ty, f, r, f.firsts, onward, rest), ready)
 }
 
 // 完走した後の行を続ける。
@@ -802,7 +803,7 @@ fn conjuncts(x: typed.Expr): Seq[typed.Expr]
 fn shortened(x: typed.Expr, rows: Set[ℕ], n: ℕ, depth: ℕ): typed.Expr
 {
     let whole: Bool ≔ 0 ∈ indices(x.parts) ∧ coversRow(x.parts[0], rows)
-    let index: typed.Expr ≔ expr(x.at, typed.LocalValue(n), names.Word("ℤ"))
+    let index: typed.Expr ≔ expr(x.at, typed.LocalValue(n), names.Word("ℤ"), [])
     match x.kind {
         typed.Combine(op, more) ↦
             if whole ∧ op = "∑" ∧ ¬more ∧ part(x, 1).kind = typed.Literal("1") then index else shortenedParts(x, rows, n, depth, 1)
@@ -820,7 +821,7 @@ fn shortened(x: typed.Expr, rows: Set[ℕ], n: ℕ, depth: ℕ): typed.Expr
             else if ¬coversRow(x.parts[1], rows) then shortenedParts(x, rows, n, depth, 0)
             else
                 let item: typed.Expr ≔ shortened(x.parts[0], rows, n, depth)
-                let zero: typed.Expr ≔ expr(x.at, typed.Literal("0"), names.Word("ℤ"))
+                let zero: typed.Expr ≔ expr(x.at, typed.Literal("0"), names.Word("ℤ"), [])
                 if w = "∈" then joinedBy("∧", joinedBy("≥", item, zero), joinedBy("<", item, index))
                 else joinedBy("∨", joinedBy("<", item, zero), joinedBy("≥", item, index))
         typed.ChooseValue(_) ↦ x
@@ -837,15 +838,15 @@ fn shortenedParts(x: typed.Expr, rows: Set[ℕ], n: ℕ, depth: ℕ, more: ℕ):
 ≔ x with { parts ≔ [shortened(x.parts[i], rows, n, if i = 0 then depth else depth + more) | i ∈ indices(x.parts)] }
 
 fn boundsFrom(at: source.Pos, from: ℕ, count: ℕ, index: typed.Expr): Seq[typed.Expr]
-≔ if count = 0 then [] else [joinedBy("<", expr(at, typed.LocalValue(from), names.Word("ℤ")), index)] ++ boundsFrom(at, from + 1, count − 1, index)
+≔ if count = 0 then [] else [joinedBy("<", expr(at, typed.LocalValue(from), names.Word("ℤ"), []), index)] ++ boundsFrom(at, from + 1, count − 1, index)
 
 fn joinedBy(word: Text, x: typed.Expr, y: typed.Expr): typed.Expr
-≔ expr(x.at, typed.Operator(word), names.Word("Bool")) with { parts ≔ [x, y] }
+≔ expr(x.at, typed.Operator(word), names.Word("Bool"), [x, y])
 
 fn coversRow(x: typed.Expr, rows: Set[ℕ]): Bool
 {
-    match (x.kind, part(x, 0).kind) {
-        (typed.BuiltIn(name), typed.LocalValue(i)) ↦ name = "indices" ∧ i ∈ rows
+    x.kind = typed.BuiltIn("indices") ∧ (match part(x, 0).kind {
+        typed.LocalValue(i) ↦ i ∈ rows
         _ ↦ false
-    }
+    })
 }

@@ -139,6 +139,7 @@ fn recordMade(c: Context, x: typed.Expr, written: Seq[Text], xs: Seq[Got], ys: S
 }
 
 fn fieldsReceived(c: Context, x: typed.Expr, written: Seq[Text], xs: Seq[Got], p: Path): Step
+    pre indices(written) = indices(x.parts)
 {
     fn go(i: ℕ, p: Path): Step
     {
@@ -227,6 +228,7 @@ fn fieldValue(c: Context, y: Got, name: Text, p: Path): facts.Valued
 }
 
 fn index(c: Context, x: typed.Expr, p: Path): Step
+    pre 1 ∈ indices(x.parts)
 {
     let One(xs, q) ≔ eval(c, part(x, 0), p)?
     let One(i, r) ≔ eval(c, part(x, 1), q)?
@@ -309,7 +311,7 @@ fn writtenAt(f: facts.Facts, xs: ℕ, i: ℕ): facts.Valued
 }
 
 // 内包表記で作った列の要素は、その番号の元の要素から作った値と同じになる。
-// 範囲を絞ったなら、残った元の要素のどれか一つから作っている。どれかは分からない。
+// 範囲を絞ったなら、小さい順に数えてその番号に残った元の位置から作っている。
 fn itemMade(c: Context, ty: names.Term, x: Spot, p: Path): Step
 {
     fn madeFrom(d: Described, k: ℕ, q: Path): Step
@@ -320,16 +322,42 @@ fn itemMade(c: Context, ty: names.Term, x: Spot, p: Path): Step
         // 別の枝で作った式は、ここでは計算できないことがある。
         _ ↦ Next(p)
     }
+    // 元の列の全要素について分かっていることを、式を計算する前に、元の要素に当てはめる。
+    fn madeAt(d: Described, k: ℕ, p: Path): Step
+    ≔ match enters(c, k, d.range, p) {
+        Next(q) ↦ madeFrom(d, k, q)
+        _ ↦ Next(p)
+    }
     if isTired(c, p, 3) then Next(p)
     else if let d: Described ≔ seqs.first(p.sets, d ↦ d.kind = "Seq" ∧ isSame(p, d.value, x.row)) then
-        let whole: Bool ≔ if let _: Seq[ℕ] ≔ facts.partsOf(p.known, d.range, facts.IndicesOf) then true else false
-        let k: facts.Valued ≔ if whole then facts.Valued { value ≔ x.at, facts ≔ p.known } else facts.any(p.known)
-        // 元の列の全要素について分かっていることを、式を計算する前に、元の要素に当てはめる。
-        match enters(c, k.value, d.range, knowing(p, k.facts)) {
-            Next(q) ↦ madeFrom(d, k.value, q)
-            _ ↦ Next(p)
-        }
+        if let kept: Described ≔ describedAt(p, d.range, "filter") then
+            let k: facts.Valued ≔ facts.build(p.known, facts.Selected, [d.range, x.at])
+            madeAt(d, k.value, placedAmong(kept, x.at, k.value, knowing(p, k.facts)))
+        else madeAt(d, x.at, p)
     else Next(p)
+}
+
+// 絞り込んだ範囲の i 番に残ったのが、元の位置 k だと分かったこと。k − i は、それより前に除いた個数。
+fn placedAmong(kept: Described, i: ℕ, k: ℕ, p: Path): Path
+{
+    let n: facts.Valued ≔ sizeOf(p.known, kept.range)
+    let m: facts.Valued ≔ sizeOf(n.facts, kept.value)
+    let dropped: facts.Valued ≔ facts.sum(m.facts, n.value, m.value, −1)
+    let own: facts.Valued ≔ facts.sum(dropped.facts, k, i, −1)
+    let g: facts.Facts ≔ facts.assume(own.facts, facts.both(facts.atLeast(own.facts, k, i, 0), facts.atLeast(own.facts, dropped.value, own.value, 0)))
+    // 一つも除いていなければ、位置は変わらない。
+    let f: facts.Facts ≔ if facts.proves(g, facts.Same(k, i, true, true)) then facts.unite(g, k, i) else g
+    // 後の位置ほど、それより前に除いた個数は減らない。
+    knowing(p, seqs.reduce(facts.madeWith(f, facts.Selected, kept.value), f, (f, x) ↦
+        if 1 ∉ indices(x.args) ∨ facts.compare(f, x.args[1], i) = facts.Equal then f
+        else
+            let other: facts.Valued ≔ facts.sum(f, x.value, x.args[1], −1)
+            let g: facts.Facts ≔ other.facts
+            facts.assume(g, facts.either(
+                facts.both(facts.atLeast(g, i, x.args[1], 0), facts.atLeast(g, own.value, other.value, 0)),
+                facts.both(facts.atLeast(g, x.args[1], i, 0), facts.atLeast(g, other.value, own.value, 0))
+            ))
+    ))
 }
 
 fn learnItems(c: Context, v: ℕ, types: Seq[names.Term], p: Path): Step
@@ -358,6 +386,7 @@ fn scalar(p: Path, n: ℕ): Step
 }
 
 fn charOf(c: Context, x: typed.Expr, p: Path): Step
+    pre 0 ∈ indices(x.parts)
 {
     let One(n, q) ≔ eval(c, part(x, 0), p)?
     let Holds(y, q1) ≔ scalar(q, n.value)?
@@ -382,6 +411,7 @@ fn numberOf(x: Got, p: Path): Step
 }
 
 fn unary(c: Context, x: typed.Expr, w: Text, p: Path): Step
+    pre 0 ∈ indices(x.parts)
 {
     let One(y, q) ≔ eval(c, part(x, 0), p)?
     if w = "¬" then condition(q, facts.negation(y.formula), code.Not(y.term))
@@ -414,6 +444,7 @@ fn asked(x: ℕ, t: names.Term, y: facts.Formula, p: Path): Step
 
 // 右は、左だけで決まらないときに評価する。
 fn shortOf(c: Context, x: typed.Expr, w: Text, p: Path): Step
+    pre 1 ∈ indices(x.parts)
 {
     let One(a, q) ≔ eval(c, part(x, 0), p)?
     let not: facts.Formula ≔ facts.negation(a.formula)
@@ -441,6 +472,7 @@ fn shortOf(c: Context, x: typed.Expr, w: Text, p: Path): Step
 
 // x ∈ indices(xs) と x ∈ {a, b}
 fn within(c: Context, x: typed.Expr, positive: Bool, p: Path): Step
+    pre 1 ∈ indices(x.parts)
 {
     let One(y, q) ≔ eval(c, part(x, 0), p)?
     let set: typed.Expr ≔ part(x, 1)
@@ -453,11 +485,17 @@ fn within(c: Context, x: typed.Expr, positive: Bool, p: Path): Step
         among(c, z, set.parts, positive, r)
     else
         let One(s, r) ≔ eval(c, set, q)?
-        let Proven(yes, t) ≔ proveIn(c, y.value, s.value, r)?
+        let Proven(yes, t) ≔ proveIn(c, y.value, s.value, inclusionsDecided(s.value, r))?
         let Holds(z, u) ≔ memberOf(y.value, s.value, t)?
         belongs(u, positive, if yes then facts.Always(true) else z,
             code.HasItem(s.ty, s.term, y.term))
 }
+
+// 条件つきで分かっていた、集合 s についての包含のうち、その条件が後から分かって決まったものを使えるようにする。
+fn inclusionsDecided(s: ℕ, p: Path): Path
+≔ if p.known.choices = facts.NoChoice then p
+  else seqs.reduce(facts.madeWith(p.known, facts.SetJoin("⊆"), s), p, (p, x) ↦
+      if ¬isTrue(p, x.value) ∧ facts.proves(p.known, facts.Is(x.value, true)) then holding(p, x.value) else p)
 
 fn belongs(p: Path, positive: Bool, x: facts.Formula, y: code.Value): Step
 {
@@ -483,6 +521,7 @@ fn among(c: Context, x: Got, xs: Seq[typed.Expr], positive: Bool, p: Path): Step
 }
 
 fn binary(c: Context, x: typed.Expr, w: Text, p: Path): Step
+    pre 1 ∈ indices(x.parts)
 {
     // 関数を持つ列をつなぐときは、それぞれを、つないだ列の型で受け取る。
     let holds: Bool ≔ w = "++" ∧ 0 ∈ indices(c.awaited)
@@ -507,6 +546,7 @@ fn rational(x: Got): Got
 }
 
 fn operated(c: Context, x: typed.Expr, w: Text, a: Got, b: Got, r: Path): Step
+    pre 1 ∈ indices(x.parts)
 {
     let y: code.Value ≔ code.Operation(w, a.ty, a.term, b.term)
     let f: facts.Facts ≔ r.known
@@ -531,7 +571,7 @@ fn operated(c: Context, x: typed.Expr, w: Text, a: Got, b: Got, r: Path): Step
         let same: facts.Formula ≔ equal(s.known, a, b)
         if let _: names.Term ≔ elementOf(a.ty) then condition(s, facts.negation(sameSets(s, a.value, b.value, same)), y) else condition(s, facts.negation(same), y)
     else if w ∈ {"<", "≤", ">", "≥"} then
-        let s: Path ≔ boundedSizes(r)
+        let s: Path ≔ boundedSizes(c, r)
         condition(s, if w = "<" then facts.above(s.known, b.value, a.value)
             else if w = "≤" then facts.atLeast(s.known, b.value, a.value, 0)
             else if w = ">" then facts.above(s.known, a.value, b.value)
@@ -543,7 +583,7 @@ fn operated(c: Context, x: typed.Expr, w: Text, a: Got, b: Got, r: Path): Step
         else if let yes: Bool ≔ includesItems(f, a.value, b.value) then condition(r, facts.Always(yes), y)
         else if isPartOf(r, a.value, b.value) then condition(r, facts.Always(true), y)
         else if expands(c, r, a.value, b.value, 0) ∨ byMonotonicity(c, r, a.value, b.value)
-            ∨ seqs.any(facts.relatedTo(f, facts.SetJoin("⊆"), 1, b.value), z ↦ byMonotonicity(c, r, a.value, z)) then condition(r, facts.Always(true), y)
+            ∨ seqs.any(facts.relatedTo(f, facts.SetJoin("⊆"), 1, b.value), z ↦ byMonotonicity(c, r, a.value, z)) ∨ (¬isTired(c, r, 3) ∧ isCovered(c, r, a.value, b.value, 0)) ∨ byMinimality(c, r, v, b.value) then condition(r, facts.Always(true), y)
         else if let xs: Seq[ℕ] ≔ facts.partsOf(f, a.value, facts.SetOf) then
             // 取引の状態を調べるときは、書いた要素ごとの条件にする。
             if f.thorough then
@@ -558,7 +598,7 @@ fn operated(c: Context, x: typed.Expr, w: Text, a: Got, b: Got, r: Path): Step
 // a の任意の要素が b に属すると示せるか。要素ごとに作った和集合があるときと、a が内包表記のときだけ、一つ置いて、∀x ∈ a. x ∈ b と同じ深さで調べる。
 fn holdsEach(c: Context, a: ℕ, b: ℕ, p: Path): Step
 {
-    if c.depth > 1 ∨ ¬seqs.any(p.sets, d ↦ d.kind = "⋃" ∨ (d.kind ∈ {"filter", "Set"} ∧ isSame(p, d.value, a))) then Proven(false, p)
+    if isTired(c, p, 3) ∨ ¬seqs.any(p.sets, d ↦ d.kind = "⋃" ∨ (d.kind ∈ {"filter", "Set"} ∧ isSame(p, d.value, a))) then Proven(false, p)
     else
         let k: facts.Valued ≔ facts.any(p.known)
         let Next(q) ≔ enters(c, k.value, a, knowing(p, k.facts))?
@@ -734,6 +774,7 @@ fn occupied(c: Context, x: Got, at: source.Pos, p: Path): Step
 
 // 量化の名前を一つ束縛した中身。残りの名前も同じ範囲を使うので、範囲の中で束縛する番号を一つ進める。
 fn withinName(c: Context, x: typed.Expr, op: Text, among: Text, n: ℕ): typed.Expr
+    pre 1 ∈ indices(x.parts)
 {
     if n ≤ 1 then part(x, 1)
     else
@@ -802,16 +843,54 @@ fn rowSize(f: facts.Facts, s: ℕ): facts.Valued or none
     length(f, row)
 }
 
-// 絞り込んだ範囲の要素の数は、元の範囲の要素の数を超えない。数を使っている範囲だけに加える。
-fn boundedSizes(p: Path): Path
-≔ seqs.reduce(p.sets, p, (p, d) ↦
-    if d.kind ≠ "filter" then p
-    else if let n: ℕ ≔ facts.knownAs(p.known, facts.SizeOf, [d.value]) then
+// 絞り込んだ範囲の要素の数について分かること。数を使っている範囲だけに加える。
+// 元の範囲の要素の数は超えない。同じ範囲を二つの条件で絞ったら、条件どうしの関係から数を比べる。
+fn boundedSizes(c: Context, p: Path): Path
+{
+    let used: Seq[Described] ≔ seqs.keep(p.sets, d ↦ d.kind = "filter" ∧ 0 ∈ indices(d.exprs) ∧ ¬d.loose ∧ (if let _: ℕ ≔ facts.knownAs(p.known, facts.SizeOf, [d.value]) then true else false))
+    let within: Path ≔ seqs.reduce(used, p, (p, d) ↦
         let whole: facts.Valued ≔ sizeOf(p.known, d.range)
-        let few: facts.Formula ≔ facts.atLeast(whole.facts, whole.value, n, 0)
-        if facts.proves(whole.facts, few) then p else knowing(p, facts.assume(whole.facts, few))
-    else p
-)
+        let kept: facts.Valued ≔ sizeOf(whole.facts, d.value)
+        knowing(p, facts.assume(kept.facts, facts.atLeast(kept.facts, whole.value, kept.value, 0)))
+    )
+    // 条件を計算する途中では比べない。条件の中の比較が、また条件を計算してしまう。
+    if isTired(c, p, 1) then within
+    else seqs.reduceAt(used, within, (p, i, a) ↦ seqs.reduceAt(used, p, (p, k, b) ↦
+        if i < k ∧ isSame(p, a.range, b.range) ∧ ¬isSame(p, a.value, b.value) then comparedSizes(atDepth(c, 2), a, b, p) else p
+    ))
+}
+
+// 同じ範囲を条件 P で絞った a と、条件 Q で絞った b の要素の数を比べる。
+fn comparedSizes(c: Context, a: Described, b: Described, p: Path): Path
+{
+    let v: facts.Valued ≔ facts.any(p.known)
+    match enters(c, v.value, a.range, enter(knowing(p, v.facts), facts.Always(true))) {
+        Next(q) ↦ match applied(c, a, 0, v.value, q) {
+            One(x, r) ↦ match applied(c, b, 0, v.value, r) {
+                One(y, s) ↦ knowing(left(p, s), sizesCompared(s.known, x.formula, y.formula, a, b, left(p, s).known))
+                _ ↦ p
+            }
+            _ ↦ p
+        }
+        _ ↦ p
+    }
+}
+
+// inner は、範囲の任意の要素について分かっていること。その要素についての条件が x と y。
+fn sizesCompared(inner: facts.Facts, x: facts.Formula, y: facts.Formula, a: Described, b: Described, f: facts.Facts): facts.Facts
+{
+    let n: facts.Valued ≔ sizeOf(f, a.range)
+    let m: facts.Valued ≔ sizeOf(n.facts, a.value)
+    let k: facts.Valued ≔ sizeOf(m.facts, b.value)
+    let both: facts.Valued ≔ facts.sum(k.facts, m.value, k.value, 1)
+    let g: facts.Facts ≔ both.facts
+    fn when(condition: facts.Formula, learnt: facts.Formula): facts.Formula
+    ≔ if facts.proves(inner, condition) then learnt else facts.Always(true)
+    facts.assume(g, facts.both(
+        facts.both(when(facts.either(facts.negation(x), y), facts.atLeast(g, k.value, m.value, 0)), when(facts.either(facts.negation(y), x), facts.atLeast(g, m.value, k.value, 0))),
+        facts.both(when(facts.either(x, y), facts.atLeast(g, both.value, n.value, 0)), when(facts.negation(facts.both(x, y)), facts.atLeast(g, n.value, both.value, 0)))
+    ))
+}
 
 fn isDecided(x: facts.Formula): Bool
 ≔ x = facts.Always(true) ∨ x = facts.Always(false)
@@ -827,6 +906,7 @@ fn pushedTerm(t: names.Term, from: ℕ): names.Term
 
 // 量化。名前が複数なら、同じ範囲についての量化を重ねる。
 fn quantify(c: Context, x: typed.Expr, op: Text, among: Text, n: ℕ, p: Path): Step
+    pre 0 ∈ indices(x.parts)
 {
     let inner: typed.Expr ≔ withinName(c, x, op, among, n)
     let r: typed.Expr ≔ part(x, 0)
@@ -865,7 +945,7 @@ fn keyed(c: Context, x: typed.Expr, range: Got, exprs: Seq[typed.Expr], p: Path)
 {
     let One(s, q) ≔ (if isPositions(range.term) then One(range, p) else stored(c, range, p))?
     let One(m, r) ≔ gather(c, "↦", s, exprs, x.ty, q)?
-    let d: Described ≔ Described { value ≔ 0, kind ≔ "Set", range ≔ s.value, item ≔ itemType(s.ty), exprs ≔ exprs, inner ≔ c, loose ≔ false }
+    let d: Described ≔ Described { value ≔ 0, kind ≔ "Set", range ≔ s.value, item ≔ itemType(s.ty), exprs ≔ exprs, inner ≔ c, loose ≔ false, shifts ≔ [] }
     let One(keys, t) ≔ describe(c, d, setOf(keyType(x.ty)), r)?
     let own: facts.Valued ≔ facts.build(t.known, facts.DomainOf, [m.value])
     let u: Path ≔ knowing(t, facts.unite(own.facts, own.value, keys.value))
@@ -1031,8 +1111,8 @@ fn reached(c: Context, x: typed.Expr, reach: Reach, p: Path): Step
     else match x.kind {
         typed.CallOf(target) ↦ reachedCall(c, x, target, p)
         typed.Performs(target, _) ↦ reachedCall(c, x, target, p)
-        typed.Transacts(_, _) ↦
-            let Called(y, q) ≔ transacted(c, x, x.ty, p)?
+        typed.Transacts(i, j) ↦
+            let Called(y, q) ≔ transacted(c, x, i, j, x.ty, p)?
             take(c, y, q)
         typed.Invokes(entities, _) ↦
             let Called(z, q0) ≔ callValue(c, x, entities, p)?
@@ -1083,7 +1163,7 @@ fn exitOf(c: Context, x: typed.Expr, reach: Reach, p: Path): Step
             else
                 let Called(y, q) ≔ call(c, x, target, p)?
                 passFailure(c, x, y, q)
-        typed.Transacts(_, _) ↦ if reach = Pure then wrong(c, names.Effects, "tx", x.at) else transacted(c, x, if 0 ∈ indices(c.awaited) then c.awaited[0] else x.ty, p)
+        typed.Transacts(i, j) ↦ if reach = Pure then wrong(c, names.Effects, "tx", x.at) else transacted(c, x, i, j, if 0 ∈ indices(c.awaited) then c.awaited[0] else x.ty, p)
         typed.Invokes(entities, limit) ↦
             if reach = Pure ∧ (0 ∈ indices(entities) ∨ 0 ∈ indices(limit)) then wrong(c, names.Effects, "!", x.at)
             else

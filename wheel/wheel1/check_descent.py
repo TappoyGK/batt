@@ -86,15 +86,17 @@ def pairing(sizes, to, source):
 
 
 def descending(calls):
+    """循環に入る呼び出しの全部に対応が付き、どれかが必ず減る選び方があれば、減らない呼び出しだけで選び直す。"""
     edges = {(a, b) for a, b, _ in calls}
-    calls = [c for c in calls if c[0] in reaches(edges, c[0]) and c[0] in {c[1]} | reaches(edges, c[1])]
+    calls = [c for c in calls if c[0] in {c[1]} | reaches(edges, c[1])]
+    if not calls:
+        return True
     nodes = sorted({c[0] for c in calls})
     subsets = [c for n in (1, 2, 3) for c in combinations(range(3), n)]
     for choice in product(subsets, repeat=len(nodes)):
         chosen = dict(zip(nodes, choice))
-        found = [(a, b, pairing(s, chosen[b], chosen[a])) for a, b, s in calls]
-        flat = {(a, b) for a, b, less in found if not less}
-        if all(x[2] is not None for x in found) and not any(a in reaches(flat, a) for a, _ in flat):
+        found = [pairing(s, chosen[b], chosen[a]) for a, b, s in calls]
+        if all(x is not None for x in found) and any(found) and descending([c for c, less in zip(calls, found) if not less]):
             return True
     return False
 

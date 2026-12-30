@@ -1,5 +1,6 @@
 use code
 use facts
+use layout
 use lexer
 use names
 use package
@@ -13,6 +14,7 @@ use spelling
 use tree
 use typed
 use typing
+use walk
 
 // 全数検査の対象
 
@@ -298,29 +300,73 @@ fn answerOf(whole: typing.Program, r: typing.Routine): Step
             contract ≔ Contract { file ≔ r.about.at.file, clauses ≔ r.clauses, backing ≔ [], states ≔ [] }, inputs ≔ inputs, since ≔ p0.known.count
         } }
         let Next(p1) ≔ assumePremises(inner, p0)?
-        let has: facts.Valued ≔ facts.any(p1.known)
-        let fails: facts.Valued ≔ facts.any(has.facts)
-        let v: facts.Valued ≔ facts.any(fails.facts)
-        let some: Path ≔ numbered(knowing(p1, v.facts))
-        let empty: Path ≔ numbered(some)
-        let p2: Path ≔ numbered(empty)
-        let failing: code.Value ≔ code.Variable(n + 1)
-        let exit: code.Step ≔ code.Pick(code.Slot { id ≔ p2.numbers, ty ≔ names.Node("exit", [ty]) }, code.Variable(n + 2),
-            code.Side { steps ≔ [code.Make(code.Slot { id ≔ some.numbers, ty ≔ ty }, failing, [code.Variable(n + 3)])], value ≔ code.ExitWhole(some.numbers) },
-            code.Side { steps ≔ [code.Make(code.Slot { id ≔ empty.numbers, ty ≔ ty }, failing, [])], value ≔ code.ExitWhole(empty.numbers) })
-        let e: Exit ≔ Exit {
-            id ≔ p2.numbers, period ≔ ownPeriod(inner), has ≔ has.value, fails ≔ fails.value, given ≔ plainGot(ty, v.value, code.ExitValue(p2.numbers)), states ≔ [], terms ≔ []
-        }
-        let Typed(returns, p3) ≔ settle(inner, c.routine.returns, inputs, [], does(p2, exit))?
-        let One(y, p4) ≔ testOf(inner, e.given, returns, [names.Untyped], withSteps(p3, []))?
-        let One(fits, p5) ≔ whenever(code.ExitDefined(e.id), code.Truth(true), y.term, p3, p4)?
-        let One(all, p6) ≔ answeredFrom(inner, e, returns, fits.term, p5)?
+        let One(all, p6) ≔ answerTested(inner, ty, inputs, n + 1, p1)?
         let last: Path ≔ does(numbered(p6), code.Make(code.Slot { id ≔ p6.numbers + 1, ty ≔ truth }, code.Truth(false), [all.term]))
         Functions([code.Function {
             module ≔ r.about.module, name ≔ r.about.name, at ≔ r.about.at, public ≔ [], args ≔ answering(), entities ≔ [], inner ≔ false, opens ≔ false
             params ≔ slots(afterReceivers(inputs, s.effects, [])) ++ [code.Slot { id ≔ n + 1, ty ≔ truth }, code.Slot { id ≔ n + 2, ty ≔ truth }, code.Slot { id ≔ n + 3, ty ≔ ty }]
             returns ≔ truth, accepts ≔ [], known ≔ [], body ≔ code.Block { steps ≔ last.steps, end ≔ code.Return(last.numbers) }, owned ≔ [], outset ≔ []
         }] ++ last.lifted, [], [], last.wanted, [], [])
+}
+
+// 出口が型と契約に合うか。first 番から順に、異常かどうか、値があるか、値の変数がある。
+fn answerTested(inner: Context, ty: names.Term, inputs: Seq[Got], first: ℕ, p: Path): Step
+{
+    let has: facts.Valued ≔ facts.any(p.known)
+    let fails: facts.Valued ≔ facts.any(has.facts)
+    let v: facts.Valued ≔ facts.any(fails.facts)
+    let some: Path ≔ numbered(knowing(p, v.facts))
+    let empty: Path ≔ numbered(some)
+    let p2: Path ≔ numbered(empty)
+    let failing: code.Value ≔ code.Variable(first)
+    let exit: code.Step ≔ code.Pick(code.Slot { id ≔ p2.numbers, ty ≔ names.Node("exit", [ty]) }, code.Variable(first + 1),
+        code.Side { steps ≔ [code.Make(code.Slot { id ≔ some.numbers, ty ≔ ty }, failing, [code.Variable(first + 2)])], value ≔ code.ExitWhole(some.numbers) },
+        code.Side { steps ≔ [code.Make(code.Slot { id ≔ empty.numbers, ty ≔ ty }, failing, [])], value ≔ code.ExitWhole(empty.numbers) })
+    let e: Exit ≔ Exit {
+        id ≔ p2.numbers, period ≔ ownPeriod(inner), has ≔ has.value, fails ≔ fails.value, given ≔ plainGot(ty, v.value, code.ExitValue(p2.numbers)), states ≔ [], terms ≔ []
+    }
+    let Typed(returns, p3) ≔ settle(inner, inner.routine.returns, inputs, [], does(p2, exit))?
+    let One(y, p4) ≔ testOf(inner, e.given, returns, [names.Untyped], withSteps(p3, []))?
+    let One(fits, p5) ≔ whenever(code.ExitDefined(e.id), code.Truth(true), y.term, p3, p4)?
+    answeredFrom(inner, e, returns, fits.term, p5)
+}
+
+// 探索で選ぶ関数 x に、型 t の契約に合う答えかを調べる関数を結び付ける。外側の値は、その関数に渡しておく。
+fn testFunction(c: Context, x: Got, t: names.Term, p: Path): Step
+{
+    let at: source.Pos ≔ c.routine.about.at.at
+    if let want: Promised ≔ promisedBy(c, t, p) then
+        let skipped: Seq[Got] ≔ want.ahead ++ receivers(want.effects)
+        let truth: names.Term ≔ names.Word("Bool")
+        let Opened(inputs, q) ≔ anyInputs(c with { plain ≔ false, mode ≔ Running, within ≔ false }, want.values, p with { steps ≔ [], waiting ≔ [] }, skipped)?
+        let params: Seq[Got] ≔ [inputs[i] | i ∈ indices(inputs) ∧ i ≥ countGots(skipped)]
+        let shaped: layout.Shape ≔ layout.functionOf(x.ty)
+        let ty: names.Term ≔ shaped.returned
+        let first: ℕ ≔ q.numbers + 1
+        let place: names.Place ≔ names.Place { file ≔ c.file, at ≔ at }
+        let inner: Context ≔ keeping(withLocals(c with { plain ≔ false, mode ≔ Running, within ≔ false }, params), place, want, inputs, want.returns, q)
+        let answer: Seq[code.Slot] ≔ [code.Slot { id ≔ first, ty ≔ truth }, code.Slot { id ≔ first + 1, ty ≔ truth }, code.Slot { id ≔ first + 2, ty ≔ ty }]
+        let Next(ready) ≔ assumePremises(inner, numbered(numbered(numbered(q))) with { slots ≔ p.slots ++ slotsOf(params) ++ answer })?
+        let One(all, r) ≔ answerTested(inner, ty, inputs, first, ready)?
+        let last: Path ≔ does(numbered(r), code.Make(code.Slot { id ≔ r.numbers + 1, ty ≔ truth }, code.Truth(false), [all.term]))
+        let b: code.Block ≔ code.Block { steps ≔ last.steps, end ≔ code.Return(last.numbers) }
+        let held: Seq[code.Slot] ≔ [p.slots[i] | i ∈ indices(p.slots) ∧ walk.laterUses(b, 0, p.slots[i].id)]
+        let Next(_) ≔ onlyHeld(c, b, held, p.numbers, at, p)?
+        let made: Path ≔ numbered(resumed(p, last))
+        let args: Seq[names.Term] ≔ c.routine.args ++ [names.Word("answer"), names.Count(made.numbers)]
+        let f: code.Function ≔ code.Function {
+            module ≔ c.routine.about.module, name ≔ c.routine.about.name, at ≔ place, public ≔ [], args ≔ args, entities ≔ [], inner ≔ true, opens ≔ false
+            params ≔ held ++ slotsOf(params) ++ answer, returns ≔ truth, accepts ≔ [], known ≔ [], body ≔ b, owned ≔ [], outset ≔ []
+        }
+        let kind: names.Term ≔ names.Node("fn", [names.Node("", []), names.Node("", shaped.values ++ [truth, truth, ty]), truth])
+        let slot: code.Slot ≔ code.Slot { id ≔ made.numbers, ty ≔ kind }
+        let allowed: code.Allowed ≔ code.Allowed {
+            absent ≔ want.optional, failing ≔ ¬neverFails(want.contract.clauses), acts ≔ 0 ∈ indices(want.limit) ∨ 0 ∈ indices(want.effects)
+            limited ≔ (want.returns ≠ names.Word("ℕ") ∧ isRestricted(c with { whole ≔ c.whole with { sought ≔ [] } }, want.returns, ∅)) ∨ seqs.any(want.contract.clauses, k ↦ k.kind ∉ {"pre", "failed"})
+        }
+        One(truthOf(code.Binds(x.ty, x.term, code.Variable(slot.id), allowed)),
+            does(made with { lifted ≔ made.lifted ++ [f] }, code.Set(slot, code.Closure(kind, place, args, [code.Variable(held[i].id) | i ∈ indices(held)]))))
+    else unsupported(c, "this function type", at)
 }
 
 // test が真なら、s で続けて計算した x。偽なら other。計算の手順は p の後に続ける。

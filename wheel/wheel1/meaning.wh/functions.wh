@@ -162,6 +162,7 @@ fn calleeOf(f: Got, s: Promised, entities: Seq[ℕ]): Callee
 
 // 関数の値の呼び出し
 fn callValue(c: Context, x: typed.Expr, entities: Seq[ℕ], p: Path): Step
+    pre 0 ∈ indices(x.parts)
 {
     let One(f, q) ≔ eval(c, part(x, 0), p)?
     let k: facts.Class ≔ facts.classOf(q.known, f.value)
@@ -185,6 +186,7 @@ fn callValue(c: Context, x: typed.Expr, entities: Seq[ℕ], p: Path): Step
 
 // 契約の中の呼び出し。この経路で一度呼んだものは、止まって同じ値を渡すと分かっている。
 fn valueApplied(c: Context, x: typed.Expr, p: Path): Step
+    pre 0 ∈ indices(x.parts)
 {
     let One(f, q) ≔ eval(c, part(x, 0), p)?
     let k: facts.Class ≔ facts.classOf(q.known, f.value)
@@ -239,19 +241,18 @@ fn appliedHere(c: Context, x: typed.Expr, w: Waiting, given: Seq[Got], p: Path):
 {
     let d: Context ≔ if c.static then c else inMode(c, Proving(∅))
     match w.of.kind {
-        typed.Lambda(_) ↦ bodyValue(inside(w.within, w.within.file, w.within.locals ++ given, w.within.ended) with { mode ≔ d.mode, within ≔ false }, part(w.of, 0).parts, 0, x.at, p)
+        typed.Lambda(_) ↦ bodyValue(inside(w.within, w.within.file, w.within.locals ++ given, w.within.ended) with { mode ≔ d.mode, within ≔ false, depth ≔ c.depth }, part(w.of, 0).parts, 0, x.at, p)
         typed.FunctionOf(target) ↦
             let inner: Context ≔ withLocals(d with { locals ≔ [] }, given)
-            let args: Seq[typed.Expr] ≔ [expr(x.at, typed.LocalValue(i), given[i].ty) | i ∈ indices(given)]
+            let args: Seq[typed.Expr] ≔ [expr(x.at, typed.LocalValue(i), given[i].ty, []) | i ∈ indices(given)]
             callIn(inner, x with { kind ≔ typed.CallOf(target), parts ≔ args }, target, p)
         _ ↦ unsupported(c, "calling this function", x.at)
     }
 }
 
-fn expr(at: source.Pos, kind: typed.Kind, ty: names.Term): typed.Expr
-{
-    typed.Expr { at ≔ at, kind ≔ kind, ty ≔ ty, absent ≔ false, parts ≔ [], evidence ≔ [] }
-}
+fn expr(at: source.Pos, kind: typed.Kind, ty: names.Term, parts: Seq[typed.Expr]): typed.Expr
+    pre typed.isFormed(kind, parts)
+≔ typed.Expr { at ≔ at, kind ≔ kind, ty ≔ ty, absent ≔ false, parts ≔ parts, evidence ≔ [] }
 
 // 名前で選んだ関数の値
 fn functionNamed(c: Context, x: typed.Expr, target: names.Place, p: Path): Step
@@ -451,14 +452,11 @@ fn body(w: Waiting, x: Got, needs: Seq[names.Term], want: Promised, t: names.Ter
 
 // 取引 tx db as s { … }。本体は、開始中の取引を実体に取る関数に切り出し、自分の出口を持つ。
 // 本体が使う外側の値は引数で渡す。returns は、出口を受け取る型。確定の前に、値がこの型に属することを調べる。
-fn transacted(c: Context, x: typed.Expr, returns: names.Term, p: Path): Step
+fn transacted(c: Context, x: typed.Expr, owner: ℕ, session: ℕ, returns: names.Term, p: Path): Step
+    pre x.kind = typed.Transacts(owner, session)
 {
     let whole: typed.Expr ≔ part(x, 0)
     let place: names.Place ≔ names.Place { file ≔ c.file, at ≔ x.at }
-    let (owner: ℕ, session: ℕ) ≔ match x.kind {
-        typed.Transacts(i, j) ↦ (i, j)
-        _ ↦ (0, 0)
-    }
     if c.static ∨ c.plain ∨ owner ∉ indices(c.locals) then unsupported(c, "tx here", x.at)
     else
         let Next(state) ≔ anyState(c, c.locals[owner].ty, p)?
@@ -602,10 +600,7 @@ fn neverFails(xs: Seq[typed.Clause]): Bool
     ∨ (x.kind = "post" ∧ isNeverFailed(x.condition)))
 
 fn isNeverFailed(x: typed.Expr): Bool
-{
-    let y: typed.Expr ≔ part(x, 0)
-    x.kind = typed.Operator("¬") ∧ y.kind = typed.Literal("failed")
-}
+≔ x.kind = typed.Operator("¬") ∧ part(x, 0).kind = typed.Literal("failed")
 
 // 契約から出口について分かること。present なら、値がある出口についてさらに分かること。
 fn useContract(c: Context, contract: Contract, xs: Seq[Got], e: Exit, given: Bool, i: ℕ, p: Path): Step
@@ -614,7 +609,7 @@ fn useContract(c: Context, contract: Contract, xs: Seq[Got], e: Exit, given: Boo
     else
         let k: typed.Clause ≔ contract.clauses[i]
         let calls: Bool ≔ hasCall([k.condition])
-        let plain: Context ≔ inside(c, contract.file, xs, [e])
+        let plain: Context ≔ inside(c, contract.file, xs, [e]) with { waits ≔ given ∧ ¬c.sampled }
         let inner: Context ≔ if calls then atDepth(inMode(plain, Assuming), c.depth + 1) else plain
         // pre は、呼び出す前に調べた。呼び出しを含む節から導けないことは、使わないでおく。
         // 節の中の呼び出しの契約が、また呼び出しを含むことがある。二段より内側の契約は使わない。

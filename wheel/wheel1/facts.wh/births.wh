@@ -166,6 +166,12 @@ impl fn outside(f: Facts, v: ℕ, name: Text): Facts {
     if let own: Text ≔ caseOf(f, find(f, v)) then (if own = name then contradicted(g) else g) else g
 }
 
+impl fn hasCase(f: Facts, v: ℕ): Bool ≔ if let _: Text ≔ caseOf(f, find(f, v)) then true else false
+
+impl fn isOther(f: Facts, v: ℕ, name: Text): Bool {
+    if let own: Text ≔ caseOf(f, find(f, v)) then own ≠ name else isOutside(f, find(f, v), name)
+}
+
 fn caseOf(f: Facts, root: ℕ): Text or none
 {
     let i: ℕ ≔ madeOf(f, root, x ↦ match x.how {

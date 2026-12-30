@@ -19,6 +19,7 @@ impl fn childrenOf(x: code.Value): Seq[code.Value] {
         code.IsMember(_, a) ↦ [a]
         code.Group(_, xs) ↦ xs
         code.HasItem(_, a, b) ↦ [a, b]
+        code.Binds(_, a, b, _) ↦ [a, b]
         code.ValueAt(_, a, b) ↦ [a, b]
         code.KeysOf(_, a) ↦ [a]
         code.IndicesOf(_, a) ↦ [a]
@@ -59,6 +60,7 @@ impl fn rebuilt(x: code.Value, parts: Seq[code.Value]): code.Value {
         code.IsMember(ty, _) ↦ code.IsMember(ty, a)
         code.Group(ty, _) ↦ code.Group(ty, parts)
         code.HasItem(ty, _, _) ↦ code.HasItem(ty, a, b)
+        code.Binds(ty, _, _, allowed) ↦ code.Binds(ty, a, b, allowed)
         code.ValueAt(ty, _, _) ↦ code.ValueAt(ty, a, b)
         code.KeysOf(ty, _) ↦ code.KeysOf(ty, a)
         code.IndicesOf(ty, _) ↦ code.IndicesOf(ty, a)

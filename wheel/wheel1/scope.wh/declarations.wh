@@ -68,8 +68,7 @@ fn partsOf(x: names.Term): Seq[names.Term]
     }
 }
 
-fn requirements(xs: Seq[tree.Tree]): Seq[Bool]
-≔ seqs.map(xs, x ↦ isTyped(x))
+impl fn requirements(xs: Seq[tree.Tree]): Seq[Bool] ≔ seqs.map(xs, x ↦ isTyped(x))
 
 impl fn effective(clauses: Seq[tree.Tree], at: source.Pos): Seq[tree.Tree] {
     let failure: lexer.Token ≔ lexer.Token { kind ≔ lexer.Keyword, spelling ≔ "failed", start ≔ at, end ≔ at.byte }

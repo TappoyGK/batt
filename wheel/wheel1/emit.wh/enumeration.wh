@@ -27,7 +27,7 @@ fn searched(c: Context, p: meaning.Program, functions: Seq[code.Function], at: n
             if 0 ∈ indices(silent) then unwritten("trying every answer of type " ++ report.shown(silent[0].returns), silent[0].at)
             else
                 let ranks: Text ≔ ranksFrom(c, c.plan.kinds, line(rankHeads(c, c.plan.kinds, start ++ "\n"), 0, ""))
-                Written(trying(c, f, i, 0 ∈ indices(asked), seqs.reduce(asked, ranks, (out, x) ↦ answering(c, x, out))))
+                Written(trying(c, f, i, 0 ∈ indices(asked) ∨ holdsFunction(c.plan, slotTypes(f.params), 0), seqs.reduce(asked, ranks, (out, x) ↦ answering(c, x, out))))
     else unwritten("a search of this function", at)
 }
 
@@ -52,6 +52,8 @@ fn extentOf(c: Context, ty: names.Term, within: Set[names.Term]): Extent
         layout.Pairs(key, item) ↦ selections(extentOf(c, key, within ∪ {ty}), extentOf(c, item, within ∪ {ty}))
         layout.Members(xs) ↦ productOf(c, membersIn(xs), within ∪ {ty}, Finite(1))
         layout.Variants(xs) ↦ sumOf(c, xs, within ∪ {ty}, Finite(0))
+        // 関数の答えは、呼ばれたときに経路の番号から選ぶ。関数そのものの番号は一つでよい。
+        layout.Function ↦ if extentOf(c, layout.functionOf(ty).returned, within ∪ {ty}) = Uncounted then Uncounted else Finite(1)
         _ ↦ Uncounted
     }
 }
@@ -207,7 +209,7 @@ fn isEndless(x: Extent): Bool
 
 fn rankHead(c: Context, ty: names.Term): Text
 {
-    "[[maybe_unused]] static " ++ typeOf(c, ty) ++ " wh_rank_" ++ keyOf(c, ty) ++ "(uint64_t n)"
+    "[[maybe_unused]] static " ++ typeOf(c, ty) ++ " wh_rank_" ++ keyOf(c, ty) ++ "([[maybe_unused]] uint64_t n)"
 }
 
 fn isRanked(c: Context, k: layout.Kind): Bool
@@ -225,7 +227,7 @@ fn ranksFrom(c: Context, xs: Seq[layout.Kind], out: Text): Text
     seqs.reduce(xs, out, (out, x) ↦
         if ¬isRanked(c, x) then out
         else
-            let start: Text ≔ line(out, 0, rankHead(c, x.ty) ++ " {")
+            let start: Text ≔ line(if isChosen(c, x) then choosing(c, x, out) else out, 0, rankHead(c, x.ty) ++ " {")
             line(rankBody(c, x, start), 0, "}")
     )
 }
@@ -257,9 +259,51 @@ fn rankBody(c: Context, k: layout.Kind, out: Text): Text
                 // 番号の減らないケースは、段数の減るものにする。
                 let first: ℕ ≔ firstCase(c, k, xs)
                 line(endlessCases(c, k, xs, first, 0, split), 1, "wh_stop(\"no such value\");")
+        layout.Function ↦ line(out, 1, "return (" ++ typeNamed(k.key) ++ "){ (void (*)(void))wh_give_" ++ k.key ++ ", wh_function_new(sizeof(wh_chosen_" ++ k.key ++ ")) };")
         _ ↦ line(out, 1, "wh_stop(\"no such value\");")
     }
 }
+
+// 探索で選ぶ関数。答えは、初めて受け取った引数の組に番号を付けて選び、同じ引数にはまた同じ答えを渡す。
+// 引数の中の関数は比べられないので、答えはその関数によらないとする。この範囲に収まらない関数もあるので、尽くしたとは言わない。
+fn choosing(c: Context, k: layout.Kind, out: Text): Text
+{
+    let x: layout.Shape ≔ layout.functionOf(k.ty)
+    let ty: Text ≔ exitOf(c, x.returned)
+    let blind: Bool ≔ holdsFunction(c.plan, x.values, 0)
+    let truth: names.Term ≔ names.Word("Bool")
+    let given: Text ≔ "wh_told_" ++ k.key
+    let answer: Text ≔ "wh_answer_" ++ k.key
+    let size: Extent ≔ extentOf(c, x.returned, ∅)
+    let whole: Bool ≔ countOf(size) < 4611686018427387904 ∧ ¬isEndless(size)
+    let count: Text ≔ if whole then spelling.decimal(countOf(size)) ++ "u" else "0"
+    let same: Text ≔ seqs.reduceAt(x.values, "p->joined == joined", (out, i, t) ↦
+        if holdsFunction(c.plan, [t], 0) then out else out ++ " && wh_equal_" ++ keyOf(c, t) ++ "(p->x" ++ spelling.decimal(i) ++ ", x" ++ spelling.decimal(i) ++ ")")
+    let fields: Text ≔ seqs.reduceAt(x.values, "struct " ++ given ++ " *next; bool joined; ", (out, i, t) ↦ out ++ typeOf(c, t) ++ " x" ++ spelling.decimal(i) ++ "; ")
+    let args: Text ≔ listed("x", x.values, "")
+    let fit: Text ≔ "((" ++ exitOf(c, truth) ++ " (*)(" ++ runTypes(c, x.values ++ [truth, truth, x.returned], "const void *, bool") ++ "))f->to.fit.run)(f->to.fit.env, false, " ++ (if args = "" then "" else args ++ ", ") ++ "e.failed, e.defined, e.value).value"
+    let types: Text ≔ line(line(out ++ "\n", 0, "typedef struct " ++ given ++ " { " ++ fields ++ ty ++ " e; } " ++ given ++ ";"), 0, "typedef struct { wh_function to; " ++ given ++ " *given; } wh_chosen_" ++ k.key ++ ";")
+    let first: Text ≔ line(types, 0, "static " ++ ty ++ " " ++ answer ++ "(wh_function f, uint64_t n) {")
+    let absent: Text ≔ line(line(first, 1, "const uint64_t ways = f.failing ? 2 : 1;"), 1, "if (f.absent && n < ways) return (" ++ ty ++ "){ .failed = n == 1 };")
+    let some: Text ≔ line(line(absent, 1, "if (f.absent) n -= ways;"), 1, "return (" ++ ty ++ "){ .failed = n % ways == 1, .defined = true, .value = wh_rank_" ++ keyOf(c, x.returned) ++ "(n / ways) };")
+    let head: Text ≔ line(line(some, 0, "}"), 0, "static " ++ ty ++ " wh_give_" ++ k.key ++ "(const void *env, bool joined" ++ slotted(c, x.values, "x", holding(x.effects, "")) ++ ") {")
+    let start: Text ≔ line(line(head, 1, "wh_chosen_" ++ k.key ++ " *f = (wh_chosen_" ++ k.key ++ " *)env;"), 1, "if (!f->to.bound) wh_stop(\"a function whose answers are not known\");")
+    let open: Text ≔ if blind then line(start, 1, "wh_path.ways = UINT64_MAX;") else start
+    let looked: Text ≔ line(line(open, 1, "for (const " ++ given ++ " *p = f->given; p != nullptr && !f->to.acts; p = p->next) {"), 2, "if (!(" ++ same ++ ")) continue;")
+    let found: Text ≔ if blind then line(line(looked, 2, "const " ++ ty ++ " e = p->e;"), 2, "if (!" ++ fit ++ ") _longjmp(wh_refused, 1);") else looked
+    let old: Text ≔ line(line(found, 2, "return p->e;"), 1, "}")
+    let chosen: Text ≔ line(old, 1, "const uint64_t n = wh_choose(" ++ (if whole then "(f->to.failing ? 2 : 1) * (" ++ count ++ " + (f->to.absent ? 1 : 0))" else "0") ++ ");")
+    let made: Text ≔ line(line(chosen, 1, "wh_around = wh_last_born + 1;"), 1, "const " ++ ty ++ " e = " ++ answer ++ "(f->to, n);")
+    let fits: Text ≔ line(line(made, 1, "if (wh_nothing || !" ++ fit ++ ") _longjmp(wh_refused, 1);"), 1, "if (wh_last_born < wh_highest) wh_last_born = wh_highest;")
+    let kept: Text ≔ line(line(line(fits, 1, given ++ " *own = wh_alloc(sizeof *own);"), 1, "*own = (" ++ given ++ "){ f->given, joined, " ++ (if args = "" then "" else args ++ ", ") ++ "e };"), 1, "f->given = own;")
+    let told: Text ≔ line(line(kept, 1, "if (wh_telling) {"), 2, "wh_say_answer(&f->to);")
+    let asked: Text ≔ seqs.reduceAt(x.values, told, (out, i, t) ↦ line(line(line(out, 2, "printf(\"given \");"), 2, "wh_print_" ++ keyOf(c, t) ++ "(x" ++ spelling.decimal(i) ++ ");"), 2, "printf(\"\\n\");"))
+    let shown: Text ≔ line(line(asked, 2, "printf(\"gives%s%s\", e.failed ? \" failed\" : \"\", e.defined ? \" \" : \" none\");"), 2, "if (e.defined) wh_print_" ++ keyOf(c, x.returned) ++ "(e.value);")
+    line(line(line(line(shown, 2, "printf(\"\\n\");"), 1, "}"), 1, "return e;"), 0, "}")
+}
+
+fn isChosen(c: Context, k: layout.Kind): Bool
+≔ k.form = layout.Function ∧ isRanked(c, k)
 
 // 値が有限なら、キーごとに、値がないか、どの値かを一桁で決める。
 // 無限なら、次のキーまでの間隔、値、残りに番号を分ける。有限のキーからはみ出した番号は、どの値も表さない。
@@ -397,8 +441,8 @@ fn trying(c: Context, f: code.Function, i: ℕ, asks: Bool, out: Text): Text
         Finite(n) ↦ if n ≥ 18446744073709551615 then "WH_LARGE" else "WH_FINITE(" ++ spelling.decimal(n) ++ "u)"
         _ ↦ "WH_ENDLESS"
     }
-    let show: Text ≔ shownFrom(c, types, inputsOf(c, types, asks, line(out ++ "\n", 0, "static void wh_show([[maybe_unused]] uint64_t n) {")))
-    let try: Text ≔ inputsOf(c, types, asks, line(line(line(show, 0, "}"), 0, "static wh_tried wh_try([[maybe_unused]] uint64_t n) {"), 1, "wh_begin();"))
+    let show: Text ≔ shownFrom(c, types, inputsOf(c, types, asks, line(line(out ++ "\n", 0, "static void wh_show([[maybe_unused]] uint64_t n) {"), 1, "wh_functions = nullptr;")))
+    let try: Text ≔ inputsOf(c, types, asks, line(line(line(show, 0, "}"), 0, "static wh_tried wh_try([[maybe_unused]] uint64_t n) {"), 1, if seqs.any(c.plan.kinds, k ↦ isChosen(c, k)) then "wh_begin(), wh_gather();" else "wh_begin();"))
     let ready: Text ≔ line(line(try, 1, "if (wh_nothing) return wh_ended(false);"), 1, exitOf(c, f.returns) ++ " e;")
     let test: Text ≔ line(line(ready, 1, "wh_last_born = wh_highest;"), 1, "wh_trying = true;")
     let guarded: Text ≔ if asks then line(test, 1, "if (_setjmp(wh_refused) != 0) return wh_ended(false);") else test

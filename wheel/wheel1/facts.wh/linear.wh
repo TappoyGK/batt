@@ -137,8 +137,26 @@ impl fn multiplied(f: Facts, a: ℕ, b: ℕ): Valued {
         // 二乗と、負でない数どうしの積は、負でない。
         let natural: Bool ≔ if find(f, a) = find(f, b) then true else proves(f, AtLeast(x)) ∧ proves(f, AtLeast(y))
         let w: Facts ≔ if natural then asNatural(v.facts, v.value) else v.facts
-        let range: span.Span ≔ span.product(spanOf(f, x), spanOf(f, y))
-        Valued { value ≔ v.value, facts ≔ if range.finite then inSpan(w, v.value, range) else w }
+        let left: span.Span ≔ spanOf(f, x)
+        let right: span.Span ≔ spanOf(f, y)
+        let range: span.Span ≔ span.product(left, right)
+        Valued { value ≔ v.value, facts ≔ if range.finite then inSpan(w, v.value, range) else cornered(w, v.value, x, left, y, right) }
+}
+
+// 積 v = x × y の、片側だけの限りから分かる条件。例えば x ≥ m、y ≥ n なら (x − m) × (y − n) ≥ 0 なので、v ≥ n × x + m × y − m × n。
+fn cornered(f: Facts, v: ℕ, x: Linear, xs: span.Span, y: Linear, ys: span.Span): Facts
+{
+    // x と m、y と n の差の積の符号は、限りの向きで決まる。
+    fn corner(f: Facts, a: span.End, b: span.End, above: Bool): Facts
+    ≔ match (a, b) {
+        (span.At(m), span.At(n)) ↦
+            let plane: Linear ≔ combined(x, n ÷ 1, y, m ÷ 1)
+            let level: Linear ≔ plane with { plus ≔ plane.plus − m × n }
+            let own: Linear ≔ linear([partOf(f, v, 1.0)], 0.0)
+            withRow(f, if above then less(own, level) else less(level, own))
+        _ ↦ f
+    }
+    corner(corner(corner(corner(f, xs.low, ys.low, true), xs.high, ys.high, true), xs.low, ys.high, false), xs.high, ys.low, false)
 }
 
 impl fn quotient(f: Facts, a: ℕ, b: ℕ): Valued {

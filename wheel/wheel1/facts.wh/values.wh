@@ -322,6 +322,11 @@ impl fn relatedTo(f: Facts, how: How, i: ℕ, v: ℕ): Seq[ℕ] {
     )
 }
 
+impl fn madeWith(f: Facts, how: How, v: ℕ): Seq[Made] {
+    let used: Seq[ℕ] ≔ linksOf(f, find(f, v)).used
+    seqs.keep([f.made[used[i]] | i ∈ indices(used) ∧ used[i] ∈ indices(f.made)], x ↦ x.how = how)
+}
+
 impl fn makingsOf(f: Facts, v: ℕ): Seq[Made] {
     let xs: Seq[ℕ] ≔ linksOf(f, find(f, v)).made
     [f.made[xs[i]] | i ∈ indices(xs) ∧ xs[i] ∈ indices(f.made)]
