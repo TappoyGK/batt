@@ -260,6 +260,13 @@ fn depthsOf(ts: Seq[lexer.Token]): Seq[ℕ]
     out
 }
 
+// i の字句が括弧の中か
+fn isInside(ts: Seq[lexer.Token], i: ℕ): Bool
+{
+    let depths: Seq[ℕ] ≔ depthsOf(ts)
+    i ∈ indices(depths) ∧ depths[i] > 0
+}
+
 // 字句 t を読んだ後の、開いている括弧の数
 fn deeper(depth: ℕ, t: lexer.Token): ℕ
 ≔ if isOpening(t) then depth + 1 else if isClosing(t) ∧ depth > 0 then depth − 1 else depth
@@ -329,9 +336,9 @@ fn placeOf(p: Part): names.Place
 fn hasBody(p: Part): Bool
 ≔ p.kind ∈ {"fn", "proof"} ∧ ¬p.public
 
-// 本体に関数型か、部分型の条件を書いているか
+// 本体に関数型か、部分型の条件か、関数を呼ぶ型を書いているか
 fn promises(p: Part): Bool
-≔ hasBody(p) ∧ (∃i ∈ indices(p.tokens). i ≥ p.face ∧ ((isWord(p.tokens, i, {"fn"}) ∧ isAt(p.tokens, i + 1, "(")) ∨ isCondition(p, i)))
+≔ hasBody(p) ∧ (∃i ∈ indices(p.tokens). i ≥ p.face ∧ ((isWord(p.tokens, i, {"fn"}) ∧ isAt(p.tokens, i + 1, "(")) ∨ isCondition(p, i) ∨ isRegion(p, i)))
 
 // { x ∈ … | … } の始まりになり得る所。本体の始まりの { は除く。
 fn isCondition(p: Part, i: ℕ): Bool
@@ -468,13 +475,31 @@ fn judges(p: Part): Bool
 ≔ p.kind = "proof" ∨ (p.kind = "fn" ∧ (∃i ∈ indices(p.tokens). isJudging(p, i)))
 
 fn isJudging(p: Part, i: ℕ): Bool
-≔ isWord(p.tokens, i, {"pre", "post", "defined", "failed", "may", "trace", "created", "after", "before"}) ∨ isAt(p.tokens, i, "↓") ∨ isCondition(p, i)
+≔ isWord(p.tokens, i, {"pre", "post", "defined", "failed", "may", "trace", "created", "after", "before"}) ∨ isAt(p.tokens, i, "↓") ∨ isCondition(p, i) ∨ isRegion(p, i)
 
-// 見出しの契約、条件、計算で決まる項目が、関数を呼ぶか。operators は、関数として宣言した演算子
+// 型の中で呼ぶ関数の名前の所。その型への所属を調べるには、呼んだ結果が要る。
+fn isRegion(p: Part, i: ℕ): Bool
+≔ i ∈ indices(p.tokens) ∧ p.tokens[i].kind = lexer.Name ∧ isAt(p.tokens, i + 1, "(") ∧ i ≠ nameAt(p.tokens) ∧ (
+    if p.kind = "type" then isInside(p.tokens, i) else isTyping(p, i)
+)
+
+// i の字句が、手前の : から始まる型の中か。型は、≔ か本体の始まりで終わる。
+fn isTyping(p: Part, i: ℕ): Bool
+{
+    if i = 0 then false
+    else if isAt(p.tokens, i − 1, ":") then true
+    else if isAt(p.tokens, i − 1, "≔") ∨ isOpened(p, i − 1) then false
+    else isTyping(p, i − 1)
+}
+
+fn isOpened(p: Part, i: ℕ): Bool
+≔ isAt(p.tokens, i, "{") ∧ (i = p.face ∨ (i > 0 ∧ i − 1 ∈ indices(p.tokens) ∧ p.tokens[i − 1].kind = lexer.Newline))
+
+// 見出しの契約、条件、型、計算で決まる項目が、関数を呼ぶか。operators は、関数として宣言した演算子
 fn asks(p: Part, operators: Set[Text]): Bool
 {
     let from: ℕ ≔ seqs.position(p.tokens, t ↦ p.kind = "record" ∧ t.spelling = "≔") or seqs.position(judgedAt(p), b ↦ b) or sizeOf(p)
-    ∃i ∈ indices(p.tokens). from < i ∧ i < p.face ∧ (p.tokens[i].spelling ∈ operators ∨ (p.tokens[i].kind = lexer.Name ∧ isAt(p.tokens, i + 1, "(") ∧ p.tokens[i].spelling ∉ {"indices", "dom"}))
+    ∃i ∈ indices(p.tokens). (from < i ∨ isRegion(p, i)) ∧ i < p.face ∧ (p.tokens[i].spelling ∈ operators ∨ (p.tokens[i].kind = lexer.Name ∧ isAt(p.tokens, i + 1, "(") ∧ p.tokens[i].spelling ∉ {"indices", "dom"}))
 }
 
 fn judgedAt(p: Part): Seq[Bool]

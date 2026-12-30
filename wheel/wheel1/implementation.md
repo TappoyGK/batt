@@ -482,6 +482,18 @@ wheel1 のソースでは、一か所からしか呼ばない再帰の補助関�
 
 [本体の照合](check_bodies.py)の無作為な 1,500 件では、直す前に 55 件の誤りが見つかり、直した後は 16,000 件で 0 件だった。
 
+### 型の位置に書いた集合の式
+
+集合 `S` を型に使った位置の条件は `v ∈ S` である（05 章第4節）。`S` には、束縛や項目のほか、`e(n)`、`indices(h(xs))`、`dom(m(n))` のような集合を返す式を書ける。
+
+- 名前解決の段階では、式を検査する前に値の型の形が要る。`shape.wh/values.wh` は、式から値の型だけを求める。重ねた宣言は引数の型で選び、型引数は `solve` で決める。式の誤りは、後で型検査が調べる。
+- `typing.wh/names.wh` は、集合の式を型検査し、種類 `∈` の `Promise` として残す。意味層の `computedRegion` は、型を書いた場所の束縛でその式を評価する。`indices(xs)`、`dom(m)` と、束縛と項目は、式を残さず型から直接読む（`isPlainRegion`）。
+- 束縛を使えない所（`type` の別名やケースの中身）では、`closed` が式を部分型 `{ x ∈ T | x ∈ S }` に書き直す。
+- 型を決めるのにその型自身が要る書き方は `domain` で拒否する。
+- 所属の検査には呼んだ結果が要るので、`check --saved` は、型の中で関数を呼ぶ宣言を契約のある宣言と同じに扱う（`renewal.wh` の `isRegion`）。
+
+直す前の版は `indices(h(xs))` の `h` を無視して `indices(xs)` として調べ、正しい値を違反にしていた。`indices(n)`（`n` は整数）と `indices(s)`（`s` は集合）も受理していた。元の型を名前なしで書いた部分型 `{ x ∈ { y ∈ ℕ | y < 5 } | x > 1 }` に別名を付けると、実行時の検査から元の型の条件が抜けていた。例は features.py の「型の位置に書いた集合の式」と「元の型を名前なしで書いた部分型」にある。
+
 ## 1 公開宣言から検査を決める
 
 対象は [integerHeader と naturalHeader](../design/conformance/cases.json)。どちらも `client.wh` から `client.spec.wh` と `reading.spec.wh` を読む。実装を探しにファイルシステムへ出ない。
@@ -642,7 +654,7 @@ ret File(Unit { platform ≔ [], imports ≔ [], …
 | [package](../wheel1/package.wh) | ファイルの参照、`use` と `on`、宣言の一覧 |
 | [scope](../wheel1/scope.wh/) | 一ファイルの中の名前解決。型、契約、本体、証明 |
 | [grid](../wheel1/grid.wh) | 刻みの値 |
-| [shape](../wheel1/shape.wh) | 所属条件を外し、候補を区別する入力型 |
+| [shape](../wheel1/shape.wh/) | 所属条件を外し、候補を区別する入力型。`types.wh` が型、`values.wh` が型の位置に書いた値の式 |
 | [pairing](../wheel1/pairing.wh) | 重複、対応、シグネチャの一致 |
 | [host](../wheel1/host.wh) | ホストが読んだファイルを受け取る入口 |
 

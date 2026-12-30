@@ -167,6 +167,10 @@ TURN = "fn(j: port.Io; k: ℤ): ℤ !{j!get}"
 PICKED = "impl fn one(io: port.Io; n: ℤ): ℤ !{io!get} ≔ io!get(n)\nimpl fn two(io: port.Io; n: ℤ): ℤ !{io!get} ≔ io!get(n + 1)\n"
 
 
+# hidden は、値についての契約がないので、受け取る側に検査が残る。
+REGIONS = ("fn h(xs: Seq[ℕ]): Seq[ℕ]\n    failed ⇔ false\n≔ xs ++ [7, 8]\nfn e(n: ℕ): Set[ℕ]\n    failed ⇔ false\n≔ {n, n + 2}\n"
+           "fn hidden(k: ℕ): ℕ\n    failed ⇔ false\n≔ total({k})\nfn total(s: Set[ℕ]): ℕ\n    failed ⇔ false\n≔ ∑(x ∈ s) x\n")
+
 FALLS = "fn h(n: ℕ): ℕ\n    failed ⇔ n = 0\n≔ if n = 0 then fail 1 else n\n"
 LACKS = "fn h(n: ℕ): ℕ or none\n    failed ⇔ false\n≔ if n > 0 then n else none\n"
 
@@ -411,6 +415,22 @@ FEATURES = [
     ("05§2", "Eq を要求する型引数", [
         f("n: ℤ", "Bool", "same(n, 3)", ("3", "ret true"), more="fn same[T: Eq](a: T, b: T): Bool\n    failed ⇔ false\n≔ a = b\n")]),
     ("05§4", "ℕ の所属", [f("n: ℤ", "ℕ", "g(n)", ("3", "ret 3"), more="fn g(n: ℤ): ℤ\n    failed ⇔ false\n≔ n\n")]),
+    # 型の位置には、集合を返すどの式も書ける。「集合 S を型に使った位置」の条件は v ∈ S。
+    ("05§4", "型の位置に書いた集合の式", [
+        f("n: ℕ, k: ℕ", "ℕ", "{\n    let i: e(n) ≔ hidden(k)\n    i\n}", ("5, 7", "ret 7"), ("5, 6", "violation m.e($1)"), more=REGIONS),
+        f("n: ℕ, k: ℕ", "ℕ", "{\n    let i: indices(h([n])) ≔ hidden(k)\n    i\n}", ("5, 2", "ret 2"), ("5, 3", "violation indices(m.h(?))"), more=REGIONS),
+        f("n: ℕ, k: ℕ", "ℕ", "{\n    let i: { x ∈ indices([n] ++ [1]) | x > 0 } ≔ hidden(k)\n    i\n}", ("5, 1", "ret 1"), ("5, 0", "violation ?"), more=REGIONS),
+        f("n: ℕ, k: ℕ", "ℕ", "{\n    let i: dom({n + 1 ↦ true}) ≔ hidden(k)\n    i\n}", ("5, 6", "ret 6"), ("5, 5", "violation dom(?)"), more=REGIONS),
+        f("n: ℕ, k: ℕ", "ℕ", "{\n    let a: e(n) → ℕ ≔ {x ↦ x + 1 | x ∈ {n, k}}\n    a[n]\n}", ("5, 7", "ret 6"), ("5, 6", "violation m.e($1)→ℕ"), more=REGIONS),
+        f("n: ℕ, k: ℕ", "ℕ", "g(n, [hidden(k)])", ("5, 7", "ret 7"), ("5, 6", "violation Seq[m.e($1)]"), more=REGIONS + "fn g(n: ℕ, xs: Seq[e(n)]): ℕ\n    failed ⇔ false\n≔ if 0 ∈ indices(xs) then xs[0] else 0\n"),
+        f("n: ℕ, k: ℕ", "ℕ", "g({n ↦ 1}, hidden(k))", ("5, 5", "ret 5"), ("5, 6", "violation m.keys($1)"), more=REGIONS + "fn keys[T: Eq](m: T ⇀ ℕ): Set[T]\n    failed ⇔ false\n≔ dom(m)\nfn g[T: Eq](m: T ⇀ ℕ, x: keys(m)): T\n    failed ⇔ false\n≔ x\n"),
+        f("n: ℕ, k: ℕ", "ℕ", "{\n    fn go(a: ℕ): Set[ℕ]\n        failed ⇔ false\n    {\n        {a, n}\n    }\n    let i: go(3) ≔ hidden(k)\n    i\n}", ("5, 3", "ret 3"), ("5, 6", "violation ?(3)"), more=REGIONS),
+        f("n: ℕ, k: ℕ", "ℕ", "{\n    let i: Q ≔ hidden(k)\n    i\n}", ("5, 3", "ret 3"), ("5, 6", "violation m.Q"), ("5, 1", "violation m.Q"), more=REGIONS + "type Q ≔ { x ∈ e(1) | x > 1 }\n"),
+        f("n: ℕ, k: ℕ", "ℕ", "if k = 2 then g(x ↦ x, k) else k", ("0, 2", "ret 2"), ("0, 3", "ret 3"), more=REGIONS + "fn g(q: fn(x: e(2)): ℕ failed ⇔ false, k: ℕ): ℕ\n    failed ⇔ false\n    pre k = 2\n≔ q(k)\n")]
+        + [f("n: ℕ", "ℕ", "n", more=REGIONS + f"fn g(xs: Seq[ℕ], n: ℕ, i: {x}): ℕ\n    failed ⇔ false\n≔ 0\n", want="reject") for x in ("indices(n)", "indices(e(n))", "indices(xs + 1)", "h(xs)", "e(xs)", "dom(xs)")]),
+    ("05§4", "元の型を名前なしで書いた部分型", [
+        f("k: ℕ", "ℕ", "{\n    let i: Q ≔ hidden(k)\n    i\n}", ("3", "ret 3"), ("6", "violation m.Q"), ("1", "violation m.Q"), more=REGIONS + "type Q ≔ { x ∈ { y ∈ ℕ | y < 5 } | x > 1 }\n"),
+        f("k: ℤ", "ℕ", "{\n    let xs: Q ≔ [hidden(k)]\n    if 0 ∈ indices(xs) then xs[0] else 0\n}", ("3", "ret 3"), ("-3", "violation m.Q"), more=REGIONS.replace("hidden(k: ℕ): ℕ", "hidden(k: ℤ): ℤ").replace("total(s: Set[ℕ]): ℕ", "total(s: Set[ℤ]): ℤ") + "type Q ≔ { xs ∈ Seq[ℕ] | 0 ∈ indices(xs) }\n")]),
     ("05§4", "刻み d × ℤ の所属", [
         f("n: ℤ", "2 × ℤ", "n × 2", ("3", "ret 6")),
         f("n: ℤ", "2 × ℤ", "g(n)", ("4", "ret 4"), more="fn g(n: ℤ): ℤ\n    failed ⇔ false\n≔ n\n"),

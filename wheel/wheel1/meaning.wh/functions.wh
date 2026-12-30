@@ -390,10 +390,12 @@ fn anyInputs(c: Context, types: Seq[names.Term], p: Path, out: Seq[Got]): Step
         if i ∉ indices(types) then Opened(out, p)
         else
             let v: facts.Valued ≔ facts.any(p.known)
-            let Typed(t, r) ≔ settle(c, types[i], out, [], numbered(knowing(p, v.facts)))?
+            // 引数の番号を先に取る。型の中の集合の計算にも番号を使う。
+            let start: Path ≔ numbered(knowing(p, v.facts))
+            let Typed(t, r) ≔ settle(c, types[i], out, [], start)?
             let ty: names.Term ≔ shapeAmong(c, out, writtenIn(t))
             let Next(q) ≔ learn(c, v.value, t, r)?
-            go(i + 1, marked(q, q.reached ∧ isIndependent(c, ty) ∧ ¬q.known.impossible, q.asked), out ++ [plainGot(ty, v.value, code.Variable(r.numbers))])
+            go(i + 1, marked(q, q.reached ∧ isIndependent(c, ty) ∧ ¬q.known.impossible, q.asked), out ++ [plainGot(ty, v.value, code.Variable(start.numbers))])
     }
     go(0, p, out)
 }

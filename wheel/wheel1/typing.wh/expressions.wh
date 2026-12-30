@@ -478,6 +478,7 @@ fn field(c: Context, x: typed.Expr, name: Text, at: source.Pos, st: State): Step
     else match shape.ofField(c.linked.definitions, moduleOf(ty), nameOf(ty), name) {
         shape.One(s) ↦ simple(x.at, typed.FieldOf(name), solve.instantiate(s, argsOf(ty)), [x], st)
         shape.Undecided(_) ↦ unsupported(c, waitsFor(), at)
+        shape.Circular(_) ↦ unsupported(c, waitsFor(), at)
         _ ↦ unsupported(c, "this computed field", at)
     }
 }

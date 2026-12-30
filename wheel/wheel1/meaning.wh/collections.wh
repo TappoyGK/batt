@@ -1,6 +1,7 @@
 use code
 use facts
 use names
+use pairing
 use seqs
 use shape
 use solve
@@ -160,7 +161,8 @@ fn region(c: Context, t: names.Term, inputs: Seq[Got], self: Seq[Got], p: Path):
 
 fn regionValue(c: Context, t: names.Term, inputs: Seq[Got], self: Seq[Got], p: Path): Step
 {
-    match t {
+    if isNode(t, "call") ∧ ¬shape.isPlainRegion(t) then computedRegion(c, t, if 0 ∈ indices(self) then self else inputs, p)
+    else match t {
         names.Local(i) ↦ if i ∈ indices(inputs) then One(inputs[i], p) else unsupported(c, "this type", c.routine.about.at.at)
         names.Member(_, _, name) ↦
             if 0 ∈ indices(self) then memberValue(c, self[0], name, p) else unsupported(c, "this type", c.routine.about.at.at)
@@ -175,6 +177,18 @@ fn regionValue(c: Context, t: names.Term, inputs: Seq[Got], self: Seq[Got], p: P
                 One(if name = "dom" then domainOf(y, q) else indicesOf(y, q), collected(y, name, q))
         _ ↦ unsupported(c, "this type", c.routine.about.at.at)
     }
+}
+
+// 型の位置に書いた式が表す集合。all は、型を書いた場所の束縛
+fn computedRegion(c: Context, t: names.Term, all: Seq[Got], p: Path): Step
+{
+    let shapes: Seq[names.Term] ≔ seqs.map(all, x ↦ if x.lent then names.Untyped else x.ty)
+    let outer: Bool ≔ hasBinding(t) ∨ hasMember(t)
+    if let x: typed.Promise ≔ seqs.firstOf(c.whole.promises, x ↦ if outer then conditionOf([x], t, [shapes[i] | i ∈ indices(shapes) ∧ i < x.base]) else promiseAs(x, x.ty, t, t)) then
+        let about: pairing.Declared ≔ c.routine.about with { module ≔ x.module }
+        let inner: Context ≔ inside(c, x.file, all, []) with { routine ≔ c.routine with { about ≔ about } }
+        if 0 ∈ indices(x.clauses) then eval(inner, x.clauses[0].condition, p) else unsupported(c, "this type", c.routine.about.at.at)
+    else unsupported(c, "this type", c.routine.about.at.at)
 }
 
 fn wordIn(t: names.Term): Text

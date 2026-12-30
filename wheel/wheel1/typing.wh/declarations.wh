@@ -233,6 +233,7 @@ fn checkedShape(c: Context, x: shape.Shaped): Step
         shape.One(t) ↦ regular(c, t, c.within.about)
         shape.Unclear(what) ↦ wrong(c, names.Domain, what, c.within.about)
         shape.Undecided(_) ↦ unsupported(c, waitsFor(), c.within.about)
+        shape.Circular(_) ↦ unsupported(c, waitsFor(), c.within.about)
         shape.Many(_) ↦ wrong(c, names.Domain, "", c.within.about)
     }
 }
@@ -283,9 +284,9 @@ fn derivedFrom(linked: pairing.Linked, xs: Seq[Computing], out: Seq[Derived]): S
     else Computed(more, some)
 }
 
-// 型の決まっていない項目を使う式の問題の名前。順に決める間だけ使う。
+// 型の決まっていない値を使う式の問題の名前。計算で決まる項目では、ほかの項目の型が決まった後にもう一度調べる。
 fn waitsFor(): Text
-≔ "a computed field whose type is not decided"
+≔ "a value whose type is not decided"
 
 fn derivedOnce(linked: pairing.Linked, xs: Seq[Computing], rest: Seq[Computing], out: Seq[Derived], last: Seq[names.Problem]): Step
 {
@@ -300,7 +301,7 @@ fn derivedOnce(linked: pairing.Linked, xs: Seq[Computing], rest: Seq[Computing],
                 let c: Context ≔ plain(linked, xs[i].within, xs[i].owner.start)
                 let more: pairing.Linked ≔ linked with { definitions ≔ scope.indexed(linked.definitions.all ++ [scope.Definition {
                     module ≔ module, name ≔ name, field ≔ field, meaning ≔ scope.Inferred, body ≔ v.ty
-                }]) }
+                }], linked.definitions.functions) }
                 go(i + 1, more, rest, out ++ [Derived {
                     module ≔ module, name ≔ name, field ≔ field
                     at ≔ names.Place { file ≔ c.within.file.path, at ≔ place(c, xs[i].target) }, value ≔ v, circles ≔ false
@@ -334,6 +335,7 @@ fn derivedOne(linked: pairing.Linked, x: Computing): Step
             let start: State ≔ begin()
             let One(z, st) ≔ given(c, x.value, l, start with { solved ≔ solve.advance(start.solved, 1), held ≔ true }, names.Var(start.solved.next), false)?
             if solve.isOpen(known(st, z.ty)) then wrong(c, names.NeedType, fieldName(x.target), at) else finish(c, z, st)
+        shape.Circular(_) ↦ unsupported(c, waitsFor(), at)
         shape.Many(_) ↦ wrong(c, names.Domain, "", at)
     }
 }

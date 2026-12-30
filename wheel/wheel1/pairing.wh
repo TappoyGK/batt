@@ -34,16 +34,20 @@ impl fn resolve(files: Seq[package.File], roots: Seq[Text]): Resolution {
     match package.open(files, if all then paths(files) else roots) {
         package.Ready(p) ↦ resolved(linked(p, all))
         package.Wrong(x) ↦ Unresolved(x)
-        _ ↦ Resolved(Linked { scopes ≔ [], definitions ≔ scope.indexed([]), routines ≔ [], placed ≔ placedIn([]), nested ≔ [], named ≔ tableOf([]), pairs ≔ [], shared ≔ [], opened ≔ [] })
+        _ ↦ Resolved(nothing())
     }
 }
+
+// 宣言が一つもないパッケージ
+fn nothing(): Linked
+≔ Linked { scopes ≔ [], definitions ≔ scope.indexed([], functionsIn([])), routines ≔ [], placed ≔ placedIn([]), nested ≔ [], named ≔ tableOf([]), pairs ≔ [], shared ≔ [], opened ≔ [] }
 
 fn resolved(x: Stage): Resolution
 {
     match x {
         Whole(y) ↦ Resolved(y)
         Failed(problem) ↦ Unresolved(problem)
-        _ ↦ Resolved(Linked { scopes ≔ [], definitions ≔ scope.indexed([]), routines ≔ [], placed ≔ placedIn([]), nested ≔ [], named ≔ tableOf([]), pairs ≔ [], shared ≔ [], opened ≔ [] })
+        _ ↦ Resolved(nothing())
     }
 }
 
@@ -52,7 +56,9 @@ fn linked(p: package.Package, all: Bool): Stage
     let Choices(choices) ≔ choicesFrom(p, [])?
     let Scopes(scopes) ≔ scopesFrom(p, choices, [])?
     let Definitions(found) ≔ definitionsFrom(scopes, [])?
-    let definitions: scope.Definitions ≔ scope.indexed(found)
+    let functions: Text ⇀ (Text ⇀ Seq[scope.Signature]) ≔ functionsIn(scopes)
+    let written: scope.Definitions ≔ scope.indexed(found, functions)
+    let definitions: scope.Definitions ≔ scope.indexed(seqs.map(found, d ↦ if d.meaning = scope.Alias then d with { body ≔ shape.closed(written, d.body) } else d), functions)
     let Done ≔ grounded(scopes, definitions)?
     let Routines(routines) ≔ routinesFrom(scopes, definitions, [])?
     let Pairs(pairs) ≔ paired(p, all, routines)?
@@ -60,6 +66,37 @@ fn linked(p: package.Package, all: Bool): Stage
     Whole(Linked {
         scopes ≔ scopes, definitions ≔ definitions, routines ≔ routines, placed ≔ placedIn(routines), nested ≔ [], named ≔ tableOf(routines), pairs ≔ pairs, shared ≔ sharedNames(p, choices, []), opened ≔ opened
     })
+}
+
+// 関数の名前とシグネチャ
+record Titled {
+    module: Text
+    name: Text
+    signature: scope.Signature
+}
+
+// 名前で引く関数のシグネチャ。書き方の誤りは、宣言を順に調べるときに示す。
+fn functionsIn(scopes: Seq[scope.Scope]): Text ⇀ (Text ⇀ Seq[scope.Signature])
+{
+    let modules: Text ⇀ Seq[Titled] ≔ seqs.grouped(seqs.flat(scopes, s ↦ seqs.flat(s.file.unit.declarations, d ↦ functionIn(s, d))), x ↦ x.module)
+    { m ↦ signaturesIn(modules[m]) | m ∈ dom(modules) }
+}
+
+fn signaturesIn(xs: Seq[Titled]): Text ⇀ Seq[scope.Signature]
+{
+    let same: Text ⇀ Seq[Titled] ≔ seqs.grouped(xs, x ↦ x.name)
+    { n ↦ seqs.map(same[n], x ↦ x.signature) | n ∈ dom(same) }
+}
+
+fn functionIn(s: scope.Scope, d: tree.Tree): Seq[Titled]
+≔ match d {
+    tree.Routine(head, name, x, _, _) ↦
+        if head ∉ {tree.Fn, tree.ImplFn} then []
+        else match scope.sign(at(s, posOf(name)), x, []) {
+            scope.Signed(signature, _) ↦ [Titled { module ≔ s.file.module, name ≔ nameOf(name), signature ≔ signature }]
+            _ ↦ []
+        }
+    _ ↦ []
 }
 
 fn placedIn(all: Seq[Routine]): names.Place ⇀ Routine
@@ -379,7 +416,8 @@ fn shaped(definitions: scope.Definitions, r: Routine, out: Seq[Routine]): Stage
             // 操作の重なりは、パッケージを開くときに調べてある。
             if r.way = OperationWay then Routines(out ++ [known]) else added(known, out)
         shape.Unclear(what) ↦ failure(names.Domain, what, d.at, [])
-        shape.Undecided(_) ↦ failure(names.Unsupported, "a computed field of this kind as a type", d.at, [])
+        shape.Circular(what) ↦ failure(names.Domain, what, d.at, [])
+        shape.Undecided(_) ↦ failure(names.Unsupported, "this type", d.at, [])
         shape.Many(_) ↦ Done
     }
 }

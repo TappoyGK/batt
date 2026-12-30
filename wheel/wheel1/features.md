@@ -13,7 +13,7 @@ python3 -B wheel/wheel1/check_features.py tmp/wheel/wheel --write    # 表を書
 - 表の後には、処理系が未対応と答える理由のうち、例が触れていないものを並べる。推論で示せないだけのものと、通常は出ないものを含む。
 
 <!-- ここから check_features.py が書く -->
-規則 148 件のうち、通らない例がある未完成の規則は 0 件。残る 148 件は置いた例が通るだけで、完成とは限らない。例は 554 個のうち 554 個が通る。
+規則 150 件のうち、通らない例がある未完成の規則は 0 件。残る 150 件は置いた例が通るだけで、完成とは限らない。例は 572 個のうち 572 個が通る。
 
 | 仕様 | 規則 | 状態 | 通る例 | 足りないもの |
 | --- | --- | --- | --- | --- |
@@ -65,6 +65,8 @@ python3 -B wheel/wheel1/check_features.py tmp/wheel/wheel --write    # 表を書
 | [05§3](../design/spec/05-types.md) | 引数や演算の中で直接使う呼び出し | 例は通る | 5/5 |  |
 | [05§2](../design/spec/05-types.md) | Eq を要求する型引数 | 例は通る | 1/1 |  |
 | [05§4](../design/spec/05-types.md) | ℕ の所属 | 例は通る | 1/1 |  |
+| [05§4](../design/spec/05-types.md) | 型の位置に書いた集合の式 | 例は通る | 16/16 |  |
+| [05§4](../design/spec/05-types.md) | 元の型を名前なしで書いた部分型 | 例は通る | 2/2 |  |
 | [05§4](../design/spec/05-types.md) | 刻み d × ℤ の所属 | 例は通る | 14/14 |  |
 | [06§2](../design/spec/06-operations.md) | 分解能の型 | 例は通る | 11/11 |  |
 | [05§4](../design/spec/05-types.md) | 集合を型に使う位置 | 例は通る | 2/2 |  |
@@ -166,7 +168,7 @@ python3 -B wheel/wheel1/check_features.py tmp/wheel/wheel --write    # 表を書
 | [10§3](../design/spec/10-tests.md) | 作用を持つ関数の探索 | 例は通る | 1/1 |  |
 | [10§3](../design/spec/10-tests.md) | 個体を受け取る関数の探索 | 例は通る | 2/2 |  |
 
-例が触れていない未対応の理由は 63 種類ある。
+例が触れていない未対応の理由は 62 種類ある。
 
 - `) ++ `
 - `? in a call in a proof`
@@ -179,7 +181,6 @@ python3 -B wheel/wheel1/check_features.py tmp/wheel/wheel --write    # 表を書
 - `a call in a proof that no public proof of its module shows to end`
 - `a call that does not determine a type parameter`
 - `a check of this type`
-- `a computed field of this kind as a type`
 - `a condition of this type`
 - `a function as a value here`
 - `a function chosen by this expression`

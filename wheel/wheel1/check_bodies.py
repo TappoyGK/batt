@@ -69,7 +69,9 @@ class Function:
         return f"a{self.fresh}"
 
     def body(self, r, names, depth):
-        k = r.randrange(12) if depth else r.randrange(5)
+        k = r.randrange(14) if depth else r.randrange(5)
+        if k > 11:
+            return self.loop(r, names, depth)
         if k < 2:
             x, f = number(r, names)
             return [x], lambda e: (False, f(e))
@@ -125,6 +127,29 @@ class Function:
             out = called(e)
             return u(e) if out[1] is None else t({**e, a: out[1]})
         return [f"if let {a}: ℤ ≔ {g.name}({x}, {y}) then", *("    " + q for q in ys), "else", *("    " + q for q in zs)], choosing
+
+    def loop(self, r, names, depth):
+        """列を先頭からたどり、途中で関数を終えることもある反復"""
+        xs, go, i, o, z = (self.name_new() for _ in range(5))
+        items = [number(r, names) for _ in range(r.randrange(4))]
+        (start, f), (more, g) = number(r, names), number(r, names + [o, z])
+        c, p = condition(r, names + [o, z])
+        (ends, s), (stops, t) = self.body(r, names + [o], depth - 1), self.body(r, names + [o, z], depth - 1)
+        early = r.random() < 0.7
+        step = [f"if {c} then", *("    " + q for q in stops), "else", f"    {go}({i} + 1, {more})"] if early else [f"{go}({i} + 1, {more})"]
+        bound = [f"let {z}: ℤ ≔ {xs}[{i}]"] if used(z, step) == z else []
+        none = " or none" if self.optional else ""
+        lines = [f"let {xs}: Seq[ℤ] ≔ [{', '.join(x for x, _ in items)}]", f"fn {go}({i}: ℕ, {o}: ℤ): ℤ{none}", "    may fail", "{", f"    if {i} ∉ indices({xs}) then", *("        " + q for q in ends), "    else", *("        " + q for q in bound + step), "}", f"{go}(0, {start})"]
+
+        def run(e):
+            out = f(e)
+            for _, item in items:
+                inner = {**e, o: out, z: item(e)}
+                if early and p(inner):
+                    return t(inner)
+                out = g(inner)
+            return s({**e, o: out})
+        return lines, run
 
 
 def value(r, g):

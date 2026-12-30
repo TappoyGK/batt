@@ -575,13 +575,26 @@ fn subsetsFrom(c: Context, all: Seq[scope.Definition], out: Seq[code.Subset], us
             if all[i].meaning ≠ scope.Alias ∨ hasParameters(c, t) then go(i + 1, out, used)
             else if let r: Refined ≔ refinedOf(c, t, used) then
                 let v: facts.Valued ≔ facts.any(facts.nothing())
-                let Next(p) ≔ learn(c, v.value, r.base, numbered(knowing(continued(used), v.facts)))?
-                let One(y, q) ≔ conditionValue(c, r, plainGot(shapeOf(c, r.base), v.value, code.Variable(1)), p)?
-                go(i + 1, out ++ [code.Subset { ty ≔ t, base ≔ r.base, condition ≔ code.Side { steps ≔ q.steps, value ≔ y.term } }], q)
+                let start: Path ≔ numbered(knowing(continued(used), v.facts))
+                let x: Got ≔ plainGot(shapeOf(c, r.base), v.value, code.Variable(1))
+                // 元の型が名前だけで調べられる型なら、その検査を先に呼ぶ。ほかの型なら、条件と一緒に調べる。
+                let named: Bool ≔ isTestedByName(c, r.base)
+                let One(y, q) ≔ (if named then testKnown(c, x, r, start) else testRefined(c, x, r, [], start))?
+                go(i + 1, out ++ [code.Subset { ty ≔ t, base ≔ if named then r.base else x.ty, condition ≔ code.Side { steps ≔ q.steps, value ≔ y.term } }], q)
             else if let _: names.Term ≔ baseOf(c, t) then unsupported(c, "a condition of this type", c.routine.about.at.at)
             else go(i + 1, out, used)
     }
     go(0, out, used)
+}
+
+fn isTestedByName(c: Context, t: names.Term): Bool
+≔ t = names.Word("ℕ") ∨ isNamedSubset(c, t) ∨ isBare(c, t) ∨ (if let _: shape.Grid ≔ gridOf(c, t) then true else false)
+
+// 元の型に属すると分かっている値の条件
+fn testKnown(c: Context, x: Got, r: Refined, p: Path): Step
+{
+    let Next(q) ≔ learn(c, x.value, r.base, p)?
+    conditionValue(c, r, x, q)
 }
 
 impl fn program(files: Seq[package.File], roots: Seq[Text]): Meaning {

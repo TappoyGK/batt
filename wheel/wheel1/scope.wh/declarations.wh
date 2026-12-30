@@ -170,11 +170,12 @@ impl fn define(s: Scope, d: tree.Tree): Found {
     }
 }
 
-impl fn indexed(all: Seq[Definition]): Definitions {
+impl fn indexed(all: Seq[Definition], functions: Text ⇀ (Text ⇀ Seq[Signature])): Definitions {
     let owners: Set[Owner] ≔ { ownerOf(all[i]) | i ∈ indices(all) }
     Definitions {
         all ≔ all, owned ≔ { x ↦ seqs.keep(all, d ↦ ownerOf(d) = x) | x ∈ owners }
         cases ≔ seqs.keyed(seqs.keep(all, d ↦ d.meaning = CaseOf), d ↦ Owner { module ≔ d.module, name ≔ d.field }, (i, d) ↦ d)
+        functions ≔ functions, inner ≔ []
     }
 }
 
@@ -184,6 +185,18 @@ fn ownerOf(d: Definition): Owner
 impl fn ownOf(x: Definitions, module: Text, name: Text): Seq[Definition] {
     let own: Owner ≔ Owner { module ≔ module, name ≔ name }
     if own ∈ dom(x.owned) then x.owned[own] else []
+}
+
+impl fn caseOf(x: Definitions, module: Text, name: Text): Definition or none {
+    let own: Owner ≔ Owner { module ≔ module, name ≔ name }
+    if own ∈ dom(x.cases) then x.cases[own] else none
+}
+
+impl fn functionsOf(x: Definitions, module: Text, name: Text): Seq[Signature] {
+    if module ∉ dom(x.functions) then []
+    else
+        let own: Text ⇀ Seq[Signature] ≔ x.functions[module]
+        if name ∈ dom(own) then own[name] else []
 }
 
 fn parametersOf(s: Scope, name: Text, generics: Seq[tree.Tree]): Seq[Definition]

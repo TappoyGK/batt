@@ -1,3 +1,4 @@
+use lexer
 use names
 use pairing
 use scope
@@ -180,6 +181,7 @@ fn shapeOf(c: Context, l: Locals, t: names.Term, at: source.Pos): Step
         shape.One(x) ↦ regular(c, x, at)
         shape.Unclear(what) ↦ wrong(c, names.Domain, what, at)
         shape.Undecided(_) ↦ unsupported(c, waitsFor(), at)
+        shape.Circular(_) ↦ unsupported(c, waitsFor(), at)
         shape.Many(_) ↦ wrong(c, names.Domain, "", at)
     }
 }
@@ -256,7 +258,8 @@ fn conditionsIn(c: Context, x: tree.Tree, l: Locals, out: Seq[typed.Promise]): S
             let Shape(s) ≔ shapeOf(c, l, t, name.start)?
             let Finished(z) ≔ truth(c, y, introduce(l, name.spelling, [s], declaredFunction(s, t)))?
             let Shape(whole) ≔ resolved(c, scope.term(c.within, x, l.env, names.TypeName))?
-            Conditions(more ++ [promised(c, whole, l, [typed.Clause { at ≔ name.start, kind ≔ "∈", condition ≔ z }], [])])
+            let own: typed.Promise ≔ promised(c, whole, l, [typed.Clause { at ≔ name.start, kind ≔ "∈", condition ≔ z }], [])
+            Conditions(more ++ [own] ++ closedBy(c, l, own, shape.closed(c.linked.definitions, whole)))
         tree.Apply(_, xs) ↦ conditionsFrom(c, xs, l, out)
         tree.Tuple(xs) ↦ conditionsFrom(c, xs, l, out)
         tree.Binary(op, a, b) ↦ if op.spelling = "×" then Conditions(out) else conditionsFrom(c, [a, b], l, out)
@@ -265,9 +268,32 @@ fn conditionsIn(c: Context, x: tree.Tree, l: Locals, out: Seq[typed.Promise]): S
             let Promises(local, promises) ≔ promise(c, f, clauses, t, l)?
             let Conditions(more) ≔ signatureConditions(c, f, local)?
             Conditions(out ++ more ++ promises)
+        tree.Call(_, _) ↦ regionIn(c, x, l, out)
         _ ↦ Conditions(out)
     }
 }
+
+// 型の位置に書いた集合の式。束縛や項目から直接読めない集合は、意味層が計算できるように、調べた式を残す。
+fn regionIn(c: Context, x: tree.Tree, l: Locals, out: Seq[typed.Promise]): Step
+{
+    let at: source.Pos ≔ place(c, x)
+    let Shape(t) ≔ resolved(c, scope.term(c.within, x, l.env, names.TypeName))?
+    let Shape(item) ≔ shapeOf(c, l, t, at)?
+    let One(y, st) ≔ given(c, x, l, begin(), listOf("Set", item), false)?
+    let Finished(z) ≔ finish(c, y, st)?
+    let own: typed.Promise ≔ promised(c, t, l, [typed.Clause { at ≔ at, kind ≔ "∈", condition ≔ z }], [])
+    if shape.isPlainRegion(t) then Conditions(out)
+    else if l.env.next > 0 then Conditions(out ++ [own])
+    else
+        let name: lexer.Token ≔ lexer.Token { kind ≔ lexer.Name, spelling ≔ " item", start ≔ at, end ≔ at.byte }
+        // ソースに書けない名前なので、式の中の名前を隠さない。
+        let Finished(within) ≔ truth(c, tree.Binary(name with { kind ≔ lexer.Symbol, spelling ≔ "∈" }, tree.Leaf(name), x), introduce(l, name.spelling, [item], []))?
+        Conditions(out ++ [own] ++ closedBy(c, l, own with { clauses ≔ [typed.Clause { at ≔ at, kind ≔ "∈", condition ≔ within }] }, shape.closed(c.linked.definitions, t)))
+}
+
+// 束縛を一つも使えない所に書いた型なら、書き直した型 t にも同じ条件を付ける。
+fn closedBy(c: Context, l: Locals, own: typed.Promise, t: names.Term): Seq[typed.Promise]
+≔ if l.env.next > 0 ∨ t = own.ty then [] else [own with { ty ≔ t }]
 
 fn promised(c: Context, t: names.Term, l: Locals, clauses: Seq[typed.Clause], some: Seq[typed.Clause]): typed.Promise
 {

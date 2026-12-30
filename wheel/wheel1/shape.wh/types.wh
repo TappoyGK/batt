@@ -4,23 +4,24 @@ use seqs
 use solve
 use spelling
 
-// assigned は、先行する仮引数の形。
+// assigned は、先行する束縛の形。opened は、結果の型を求めている途中の関数。
 record Known {
     all: scope.Definitions
     assigned: Seq[names.Term]
+    opened: Seq[names.Term]
 }
 
 impl fn inputs(all: scope.Definitions, signature: scope.Signature): Shaped {
-    let Many(xs) ≔ arguments(Known { all ≔ all, assigned ≔ [] }, signature.effects, signature.values)?
+    let Many(xs) ≔ arguments(Known { all ≔ all, assigned ≔ [], opened ≔ [] }, signature.effects, signature.values)?
     One(names.Node("inputs", xs))
 }
 
 impl fn of(all: scope.Definitions, assigned: Seq[names.Term], t: names.Term): Shaped {
-    shape(Known { all ≔ all, assigned ≔ assigned }, t, [])
+    shape(Known { all ≔ all, assigned ≔ assigned, opened ≔ [] }, t, [])
 }
 
 impl fn ofField(all: scope.Definitions, module: Text, name: Text, field: Text): Shaped {
-    fieldType(Known { all ≔ all, assigned ≔ [] }, names.Member(module, name, field), names.Named(names.TypeName, module, name), field, [])
+    fieldType(Known { all ≔ all, assigned ≔ [], opened ≔ [] }, names.Member(module, name, field), names.Named(names.TypeName, module, name), field, [])
 }
 
 impl fn partsOf(x: names.Term): Seq[names.Term] {
@@ -79,7 +80,7 @@ fn isNamed(t: names.Term): Bool
 fn arguments(k: Known, effects: Seq[names.Term], values: Seq[names.Term]): Shaped
 {
     let Many(xs) ≔ argumentsFrom(k, effects, [])?
-    let Many(ys) ≔ argumentsFrom(Known { all ≔ k.all, assigned ≔ k.assigned ++ xs }, values, [])?
+    let Many(ys) ≔ argumentsFrom(k with { assigned ≔ k.assigned ++ xs }, values, [])?
     Many([names.Node("", xs), names.Node("", ys)])
 }
 
@@ -90,7 +91,7 @@ fn argumentsFrom(k: Known, items: Seq[names.Term], out: Seq[names.Term]): Shaped
         if i ∉ indices(items) then Many(out)
         else
             let One(x) ≔ shape(k, items[i], [])?
-            go(i + 1, Known { all ≔ k.all, assigned ≔ k.assigned ++ [x] }, out ++ [x])
+            go(i + 1, k with { assigned ≔ k.assigned ++ [x] }, out ++ [x])
     }
     go(0, k, out)
 }
@@ -129,7 +130,7 @@ fn element(k: Known, t: names.Term, seen: Seq[names.Term]): Shaped
     let One(x) ≔ valueType(k, t, seen)?
     match x {
         names.Node(tag, xs) ↦
-            if tag = "apply" ∧ 1 ∈ indices(xs) ∧ xs[0] = names.Word("Set") then One(xs[1]) else Unclear("set")
+            if tag = "apply" ∧ 1 ∈ indices(xs) ∧ xs[0] = names.Word("Set") then decided(xs[1]) else Unclear("set")
         _ ↦ Unclear("set")
     }
 }
@@ -147,7 +148,7 @@ fn nodeShape(k: Known, t: names.Term, tag: Text, xs: Seq[names.Term], seen: Seq[
     else if tag = "fn" then One(t)
     else if tag = "closed" ∧ 0 ∈ indices(xs) then shape(k, xs[0], seen)
     else if tag = "call" ∧ 1 ∈ indices(xs) ∧ xs[0] = names.Word("indices") then One(names.Word("ℤ"))
-    else if tag = "call" ∧ 1 ∈ indices(xs) ∧ xs[0] = names.Word("dom") then keys(k, xs[1])
+    else if tag = "call" then element(k, t, seen)
     else
         let Many(ys) ≔ shapes(k, xs, seen, [])?
         One(names.Node(if tag = "→" then "⇀" else tag, ys))
@@ -184,7 +185,7 @@ fn functionShape(k: Known, effects: Seq[names.Term], values: Seq[names.Term], re
     let given: Seq[names.Term] ≔ k.assigned ++ joinedParts(groups)
     if 0 ∉ indices(returned) then One(names.Node("fn", groups))
     else
-        let One(r) ≔ shape(Known { all ≔ k.all, assigned ≔ given }, present(returned[0]), [])?
+        let One(r) ≔ shape(k with { assigned ≔ given }, present(returned[0]), [])?
         One(names.Node("fn", groups ++ [r]))
 }
 
@@ -202,75 +203,12 @@ fn present(x: names.Term): names.Term
     }
 }
 
-fn keys(k: Known, x: names.Term): Shaped
+fn keys(k: Known, x: names.Term, seen: Seq[names.Term]): Shaped
 {
-    let One(t) ≔ valueType(k, x, [])?
+    let One(t) ≔ valueType(k, x, seen)?
     match t {
         names.Node(tag, xs) ↦ if tag = "⇀" ∧ 0 ∈ indices(xs) then One(xs[0]) else Unclear("map")
         _ ↦ Unclear("map")
-    }
-}
-
-// 型の位置に書いた値の型
-fn valueType(k: Known, x: names.Term, seen: Seq[names.Term]): Shaped
-{
-    if seenIn(seen, x) then Unclear("domain")
-    else match x {
-        names.Local(i) ↦ if i ∈ indices(k.assigned) then One(k.assigned[i]) else Unclear("domain")
-        names.Member(module, name, field) ↦ fieldType(k, x, names.Named(names.TypeName, module, name), field, seen)
-        names.Node(tag, xs) ↦
-            if tag = "." ∧ 1 ∈ indices(xs) then
-                let One(owner) ≔ valueType(k, xs[0], seen)?
-                fieldType(k, x, owner, wordOf(xs[1]), seen)
-            else Unclear("domain")
-        _ ↦ Unclear("domain")
-    }
-}
-
-fn wordOf(x: names.Term): Text
-{
-    match x {
-        names.Word(w) ↦ w
-        _ ↦ ""
-    }
-}
-
-fn fieldType(k: Known, x: names.Term, owner: names.Term, field: Text, seen: Seq[names.Term]): Shaped
-{
-    match owner {
-        names.Named(_, module, name) ↦
-            if let y: names.Term ≔ definitionOf(k.all, module, name, field, scope.Inferred) then One(y)
-            else if let y: names.Term ≔ definitionOf(k.all, module, name, field, scope.Computed) then
-                derivedType(k, y, field, seen ++ [x])
-            else if let y: names.Term ≔ definitionOf(k.all, module, name, field, scope.Stored) then shape(k, y, seen ++ [x])
-            else Unclear(field)
-        _ ↦ Unclear(field)
-    }
-}
-
-// 計算で決まる項目のうち、真偽を求める式と、同じレコードの項目から選んだ集合。後者は元の集合と同じ型
-fn derivedType(k: Known, x: names.Term, field: Text, seen: Seq[names.Term]): Shaped
-{
-    let xs: Seq[names.Term] ≔ partsOf(x)
-    let range: Seq[names.Term] ≔ if 1 ∈ indices(xs) ∧ xs[0] = names.Word("filter") then partsOf(xs[1]) else []
-    if 0 ∈ indices(range) ∧ 1 ∉ indices(range) ∧ isMember(range[0]) then valueType(k, range[0], seen)
-    else if isQuestion(x) then One(names.Word("Bool"))
-    else Undecided(field)
-}
-
-fn isQuestion(x: names.Term): Bool
-{
-    match x {
-        names.Node(tag, _) ↦ tag ∈ {"=", "≠", "<", "≤", ">", "≥", "∈", "∉", "⊆", "∧", "∨", "⇒", "⇔", "¬", "∀", "∃"}
-        _ ↦ false
-    }
-}
-
-fn isMember(x: names.Term): Bool
-{
-    match x {
-        names.Member(_, _, _) ↦ true
-        _ ↦ false
     }
 }
 

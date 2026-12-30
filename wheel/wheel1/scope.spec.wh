@@ -51,16 +51,28 @@ record Owner {
     name: Text
 }
 
+// 本体の中で宣言した関数の番号とシグネチャ
+record Inner {
+    index: ℕ
+    signature: Signature
+}
+
 // 宣言の全体。owned は、同じ型についての宣言を、書いた順に引く。
 record Definitions {
     all: Seq[Definition]
     owned: Owner ⇀ Seq[Definition]
     cases: Owner ⇀ Definition        // モジュールとケースの名前で引く
+    functions: Text ⇀ (Text ⇀ Seq[Signature])    // モジュールと名前で引く。同じ名前で重ねた関数は、書いた順に並べる
+    inner: Seq[Inner]                // 本体の中で宣言した関数。その本体を調べる間だけ入れる
 }
 
-fn indexed(all: Seq[Definition]): Definitions
+fn indexed(all: Seq[Definition], functions: Text ⇀ (Text ⇀ Seq[Signature])): Definitions
 
 fn ownOf(x: Definitions, module: Text, name: Text): Seq[Definition]
+
+fn caseOf(x: Definitions, module: Text, name: Text): Definition or none
+
+fn functionsOf(x: Definitions, module: Text, name: Text): Seq[Signature]
 
 type Found ≔ One(names.Term) | Many(Seq[names.Term]) | Scoped(names.Term, Env) | Opened(Env)
     | Given(Seq[names.Term], Env) | Pattern(names.Term, Seq[Text]) | Patterns(Seq[names.Term], Seq[Text])
