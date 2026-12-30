@@ -1,0 +1,120 @@
+use algebra
+use code
+use flow
+use seqs
+
+// 順序を保つ計算から命令へ。値の式から出る命令は、その式を使う計算のすぐ前に置く。
+
+record Blocked {
+    block: code.Block
+    next: ℕ
+}
+
+record Stepped {
+    steps: Seq[code.Step]
+    next: ℕ
+}
+
+record Sided {
+    side: code.Side
+    next: ℕ
+}
+
+fn blockOf(x: flow.Flow, next: ℕ): Blocked
+{
+    let a: Stepped ≔ actsFrom(x.acts, next)
+    match x.end {
+        flow.Onward(xs) ↦ closing(a, valuesOf(xs, a.next), ys ↦ code.Next(ys))
+        flow.Restarts(entities, xs) ↦ closing(a, valuesOf(xs, a.next), ys ↦ code.Again(entities, ys))
+        flow.Hands(n) ↦ Blocked { block ≔ code.Block { steps ≔ a.steps, end ≔ code.Return(n) }, next ≔ a.next }
+        flow.Fork(c, yes, no) ↦
+            let t: Lowered ≔ lowered(c, a.next)
+            let p: Blocked ≔ blockOf(yes, t.next)
+            let q: Blocked ≔ blockOf(no, p.next)
+            Blocked { block ≔ code.Block { steps ≔ a.steps ++ t.steps, end ≔ code.Branch(t.value, p.block, q.block) }, next ≔ q.next }
+    }
+}
+
+fn closing(a: Stepped, xs: Many, end: fn(ys: Seq[code.Value]): code.End): Blocked
+≔ Blocked { block ≔ code.Block { steps ≔ a.steps ++ xs.steps, end ≔ end(xs.values) }, next ≔ xs.next }
+
+fn valuesOf(xs: Seq[algebra.Term], next: ℕ): Many
+≔ loweredFrom(xs, Many { steps ≔ [], values ≔ [], next ≔ next })
+
+fn actsFrom(xs: Seq[flow.Act], next: ℕ): Stepped
+≔ seqs.reduce(xs, Stepped { steps ≔ [], next ≔ next }, (out, x) ↦
+    let y: Stepped ≔ stepsOf(x, out.next)
+    Stepped { steps ≔ out.steps ++ y.steps, next ≔ y.next }
+)
+
+fn sideOf(x: flow.Choice, next: ℕ): Sided
+{
+    let a: Stepped ≔ actsFrom(x.acts, next)
+    let t: Lowered ≔ lowered(x.value, a.next)
+    Sided { side ≔ code.Side { steps ≔ a.steps ++ t.steps, value ≔ t.value }, next ≔ t.next }
+}
+
+// 一つの式を使う計算
+fn using(t: algebra.Term, next: ℕ, step: fn(x: code.Value): code.Step): Stepped
+{
+    let a: Lowered ≔ lowered(t, next)
+    Stepped { steps ≔ a.steps ++ [step(a.value)], next ≔ a.next }
+}
+
+fn usingAll(xs: Seq[algebra.Term], next: ℕ, step: fn(xs: Seq[code.Value]): code.Step): Stepped
+{
+    let a: Many ≔ valuesOf(xs, next)
+    Stepped { steps ≔ a.steps ++ [step(a.values)], next ≔ a.next }
+}
+
+fn stepsOf(x: flow.Act, next: ℕ): Stepped
+{
+    match x {
+        flow.Names(slot, t) ↦ using(t, next, a ↦ code.Set(slot, a))
+        flow.Calls(slot, target, types, entities, xs) ↦ usingAll(xs, next, ys ↦ code.Call(slot, target, types, entities, ys))
+        flow.Bears(slot) ↦ Stepped { steps ≔ [code.Bear(slot)], next ≔ next }
+        flow.Makes(slot, abnormal, xs) ↦
+            let a: Lowered ≔ lowered(abnormal, next)
+            let y: Stepped ≔ usingAll(xs, a.next, ys ↦ code.Make(slot, a.value, ys))
+            y with { steps ≔ a.steps ++ y.steps }
+        flow.Takes(n, slot, absent) ↦
+            let all: Blocks ≔ seqs.reduce(absent, Blocks { blocks ≔ [], next ≔ next }, (out, y) ↦
+                let z: Blocked ≔ blockOf(y, out.next)
+                Blocks { blocks ≔ out.blocks ++ [z.block], next ≔ z.next }
+            )
+            Stepped { steps ≔ [code.Take(n, slot, all.blocks)], next ≔ all.next }
+        flow.Unless(c, y) ↦
+            let z: Blocked ≔ blockOf(y, next)
+            using(c, z.next, a ↦ code.Leave(a, z.block))
+        flow.Chooses(slot, c, yes, no) ↦
+            let p: Sided ≔ sideOf(yes, next)
+            let q: Sided ≔ sideOf(no, p.next)
+            using(c, q.next, a ↦ code.Pick(slot, a, p.side, q.side))
+        flow.Gathers(slot, kind, ty, range, y) ↦
+            let a: Stepped ≔ actsFrom(y.acts, next)
+            let xs: Many ≔ valuesOf(y.values, a.next)
+            using(range, xs.next, r ↦ code.Loop(slot, kind, ty, r, y.item, a.steps ++ xs.steps, xs.values))
+        flow.Tests(ty, t, at, exits) ↦ using(t, next, a ↦ code.Require(ty, a, at, exits))
+        flow.Keeps(n, word, t, at) ↦ using(t, next, a ↦ code.Keep(n, word, a, at))
+        flow.Marks(n, at) ↦ Stepped { steps ≔ [code.Here(n, at)], next ≔ next }
+        flow.Runs(y) ↦ passed(y, next)
+    }
+}
+
+record Blocks {
+    blocks: Seq[code.Block]
+    next: ℕ
+}
+
+fn passed(x: flow.Pass, next: ℕ): Stepped
+{
+    let range: Lowered ≔ lowered(x.range, next)
+    let start: Lowered ≔ lowered(x.start, range.next)
+    let begun: Many ≔ valuesOf(x.starts, start.next)
+    let step: Blocked ≔ blockOf(x.step, begun.next)
+    Stepped {
+        steps ≔ range.steps ++ start.steps ++ begun.steps
+            ++ [code.Fold(x.out, x.states, begun.values, x.over, range.value, x.item, code.Course { start ≔ start.value, pace ≔ x.pace }, step.block)]
+        next ≔ step.next
+    }
+}

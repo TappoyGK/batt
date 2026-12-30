@@ -8,6 +8,14 @@ fn knowing(p: Path, f: facts.Facts): Path
     p with { known ≔ f }
 }
 
+// 深い推論を続けてよい限りを、ここから数え直す。
+fn renewed(p: Path): Path
+≔ allowing(p, 1)
+
+// 限りを、ふだんの n 倍にして数え直す。
+fn allowing(p: Path, n: ℕ): Path
+≔ p with { budget ≔ p.numbers + 20 × n, room ≔ p.known.count + 401 × n }
+
 fn withSteps(p: Path, steps: Seq[code.Step]): Path
 {
     p with { steps ≔ steps }

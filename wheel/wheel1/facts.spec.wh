@@ -66,6 +66,7 @@ type How ≔
     | TotalOf                      // 写像の値の合計
     | FoldedAt(names.Place, Seq[names.Term])    // この場所の反復の結果。使う束縛、初期値、列
     | Gathered(ℕ)                  // 番号ごとに別の計算
+    | WitnessOf(ℕ)                 // 真と分かった存在の条件を満たす要素。番号は、その条件の値
 
 record Made {
     how: How

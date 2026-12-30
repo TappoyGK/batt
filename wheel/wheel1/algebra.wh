@@ -796,7 +796,7 @@ fn shownMove(x: Move): Text
         Ends(Breaks(t)) ↦ "fail " ++ shown(t)
         Ends(Lacks) ↦ "ret none"
         Ends(BreaksEmpty) ↦ "fail none"
-        Ends(Passes(f, xs)) ↦ "forward " ++ f.file ++ ":" ++ spelling.decimal(f.at.line) ++ "(" ++ shownFrom(xs, "") ++ ")"
+        Ends(Passes(f, xs)) ↦ "forward " ++ shownPlace(f) ++ "(" ++ shownFrom(xs, "") ++ ")"
         Fork(c, yes, no) ↦ "(if " ++ shown(c) ++ " then " ++ shownMove(yes) ++ " else " ++ shownMove(no) ++ ")"
     }
 }
@@ -808,9 +808,20 @@ fn shownLeaf(x: code.Value): Text
         code.Integer(negative, digits) ↦ if negative then "−" ++ digits else digits
         code.Truth(b) ↦ if b then "true" else "false"
         code.Quoted(word) ↦ word
+        code.Items(_, _) ↦ "[]"
+        code.Group(_, _) ↦ "∅"
+        code.CaseValue(_, label, _) ↦ label
+        code.Closure(_, target, _, _) ↦ shownPlace(target)
+        code.ExitValue(n) ↦ "$" ++ spelling.decimal(n) ++ ".value"
+        code.ExitDefined(n) ↦ "$" ++ spelling.decimal(n) ++ ".defined"
+        code.ExitFailed(n) ↦ "$" ++ spelling.decimal(n) ++ ".failed"
+        code.ExitWhole(n) ↦ "$" ++ spelling.decimal(n)
         _ ↦ "?"
     }
 }
+
+fn shownPlace(x: names.Place): Text
+≔ x.file ++ ":" ++ spelling.decimal(x.at.line)
 
 fn shownMade(x: code.Value, xs: Seq[Term]): Text
 {
@@ -830,7 +841,17 @@ fn shownMade(x: code.Value, xs: Seq[Term]): Text
         code.Minus(_) ↦ "−" ++ a
         code.Not(_) ↦ "¬" ++ a
         code.Fields(_, _) ↦ "(" ++ shownFrom(xs, "") ++ ")"
-        _ ↦ "?(" ++ shownFrom(xs, "") ++ ")"
+        code.Items(_, _) ↦ "[" ++ shownFrom(xs, "") ++ "]"
+        code.Group(_, _) ↦ "{" ++ shownFrom(xs, "") ++ "}"
+        code.CaseValue(_, label, _) ↦ label ++ "(" ++ shownFrom(xs, "") ++ ")"
+        code.IsCase(_, _, label) ↦ "(" ++ a ++ " is " ++ label ++ ")"
+        code.PayloadAt(_, _, label, i) ↦ a ++ "." ++ label ++ "." ++ spelling.decimal(i)
+        code.IsIndex(_, _, _) ↦ "(" ++ b ++ " ∈ indices(" ++ a ++ "))"
+        code.AsMany(_, _) ↦ "(size(" ++ a ++ ") = size(" ++ b ++ "))"
+        code.IsNew(_) ↦ "(" ++ a ++ " is new)"
+        code.Closure(_, target, _, _) ↦ shownPlace(target) ++ "(" ++ shownFrom(xs, "") ++ ")"
+        // 表し方だけを変える演算
+        _ ↦ a
     }
 }
 

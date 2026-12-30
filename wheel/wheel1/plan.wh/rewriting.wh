@@ -1,5 +1,6 @@
 use algebra
 use code
+use flow
 use meaning
 use names
 use narrow
@@ -50,7 +51,8 @@ fn withFunctions(p: meaning.Program, xs: Seq[code.Function]): meaning.Program
 
 fn functionsFrom(p: meaning.Program, out: Rewriting): Rewriting
 {
-    seqs.reduceAt(p.functions, out, (out, i, f) ↦
+    seqs.reduceAt(p.functions, out, (out, i, given) ↦
+        let f: code.Function ≔ throughFlow(p, given)
         let accepts: Seq[code.Side] ≔ if 0 ∈ indices(f.accepts) then [hoistedSide(p, f.params, f.accepts[0])] else []
         if ¬gathers(f.body) then
             Rewriting { functions ≔ out.functions ++ [withBody(f, accepts, f.body, [])], notes ≔ out.notes ++ recursionNotes(p, f, i) ++ acceptNotes(p, f, i) }
@@ -68,6 +70,15 @@ fn functionsFrom(p: meaning.Program, out: Rewriting): Rewriting
     )
 }
 
+// 反復を含む本体は、順序を保つ計算の式にしてから、命令に戻す。
+fn throughFlow(p: meaning.Program, f: code.Function): code.Function
+{
+    if ¬flow.runs(f.body) then f
+    else if let x: flow.Flow ≔ flow.flowOf(algebra.baseOf(p.definitions, p.functions, f.known), f.body) then
+        f with { body ≔ blockOf(x, walk.topOfBlock(f.body) + slotCount(f.params) + 1).block }
+    else f
+}
+
 // 自分を呼ぶ関数を、列の順の反復に直したか、再帰のまま残したか
 fn recursionNotes(p: meaning.Program, f: code.Function, i: ℕ): Seq[Note]
 {
@@ -81,12 +92,13 @@ fn recursionNotes(p: meaning.Program, f: code.Function, i: ℕ): Seq[Note]
     })
 }
 
-// 反復の式。途中の終わりも書く。
+// 反復の式。途中の終わりも書く。値だけの反復は、呼び出しを開いた一つの式にする。
 fn foldsIn(p: meaning.Program, f: code.Function): Text
 {
     let b: algebra.Base ≔ algebra.baseOf(p.definitions, p.functions, f.known)
     if let x: algebra.Folding ≔ algebra.passOf(b, f) then "; " ++ algebra.shownPass(x)
-    else "; a step also makes calls or tests that are not values, so it has no single expression"
+    else if let x: flow.Flow ≔ flow.flowOf(b, f.body) then "; in order: " ++ flow.shown(x)
+    else ""
 }
 
 // 外から受け取った引数の所属を、呼び出しの前に一度だけ調べる条件

@@ -37,6 +37,35 @@ HEALTH = "type Health ≔ Hp(ℕ)\ntype Damage ≔ Power(ℕ)\n"
 OUT = "type Reply ≔ Ok | Err(ℤ)\ntype Out ≔ Paid | Declined(ℤ)\n"
 SETTLE = "fn g(n: ℤ): Reply\n    may fail\n    post failed ⇔ result ≠ Ok\n{\n    if n < 0 then fail Err(n) else Ok\n}\n"
 FOUR = "fn g(n: ℤ): ℤ or none\n    may fail\n{\n    if n = 0 then fail none else if n = 1 then none else if n = 2 then fail n else n\n}\n"
+# 参照の行き先をたどり、入口を含み辺で閉じた最小の集合を返す。キーの存在は、要素ごとの和集合と pre から分かる。
+LINKS = """record R {
+    decls: ℕ ⇀ Set[ℕ]
+    uses ≔ ⋃(p ∈ dom(decls)) decls[p]
+    bound: uses ⇀ ℕ
+}
+
+fn grow(edges: ℕ ⇀ Set[ℕ], known: Set[dom(edges)]): Set[dom(edges)]
+    pre ∀p ∈ dom(edges). edges[p] ⊆ dom(edges)
+    failed ⇔ false
+    post known ⊆ result
+    post ∀p ∈ result. edges[p] ⊆ result
+    post ∀s ⊆ dom(edges). known ⊆ s ∧ (∀p ∈ s. edges[p] ⊆ s) ⇒ result ⊆ s
+{
+    let next: Set[dom(edges)] ≔ known ∪ ⋃(p ∈ known) edges[p]
+    if next = known then known else grow(edges, next)
+}
+
+fn f(r: R, start: Set[dom(r.decls)]): Set[dom(r.decls)]
+    pre %s
+    failed ⇔ false
+    post ∀p ∈ result. ∀u ∈ r.decls[p]. ∀q ∈ dom(r.decls). r.bound[u] = q ⇒ q ∈ result
+    post ∀s ⊆ dom(r.decls). %s(∀p ∈ s. ∀u ∈ r.decls[p]. ∀q ∈ dom(r.decls). r.bound[u] = q ⇒ q ∈ s) ⇒ result ⊆ s
+{
+    let edges: dom(r.decls) → Set[dom(r.decls)] ≔
+        { p ↦ { q ∈ dom(r.decls) | ∃u ∈ r.decls[p]. r.bound[u] = q } | p ∈ dom(r.decls) }
+    grow(edges, start)
+}
+"""
 TREE = "type Tree ≔ Leaf | Fork(Tree, ℤ, Tree)\n"
 OUTSIDE = {"port_effect": "effect Io\n\nfn Io!get(n: ℤ): ℤ\n    failed ⇔ false\nfn Io!put(n: ℤ): ℤ\n    failed ⇔ false\n",
            "sys_platform": "use port\n\nentry fn main(io: port.Io; n: ℤ): ℤ !{io!get, io!put}\n"}
@@ -502,6 +531,14 @@ FEATURES = [
         f("n: ℤ", "ℤ", "n", public="proof p(n: ℕ)\n    pre n > 2\n    post n × 2 > 4\n", more="impl proof p(n: ℕ) {\n    auto\n}\n"),
         f("n: ℤ", "ℤ", "n", public="proof p(n: ℕ)\n    post n > 2\n", more="impl proof p(n: ℕ) {\n    auto\n}\n", want="reject"),
         f("n: ℤ", "ℤ", "n", public="proof p(n: ℕ)\n    post n ≥ 0\n", more="impl proof p(n: ℕ) {\n    auto\n    assert n ≥ 0\n}\n", want="reject")]),
+    ("08§5", "存在、和集合、部分集合の全称から分かること", [
+        ({"m.spec.wh": "", "m.wh": "proof p(a: Set[ℕ], b: Set[ℕ], f: a → ℕ, q: ℕ)\n    pre ∀x ∈ a. f[x] ∈ b\n    pre ∃x ∈ a. f[x] = q\n    post q ∈ b\n{ auto }\n"}, (), "accept"),
+        ({"m.spec.wh": "", "m.wh": "proof p(a: Set[ℕ], b: Set[ℕ], f: a → ℕ, q: ℕ, r: ℕ)\n    pre ∀x ∈ a. f[x] ∈ b\n    pre ∃x ∈ a. f[x] = q\n    post r ∈ b\n{ auto }\n"}, (), "reject"),
+        ({"m.spec.wh": "", "m.wh": "proof p(a: Set[ℕ], e: a → Set[ℕ], s: Set[ℕ])\n    pre ⋃(x ∈ a) e[x] ⊆ s\n    post ∀x ∈ a. e[x] ⊆ s\n{ auto }\n"}, (), "accept"),
+        ({"m.spec.wh": "", "m.wh": "proof p(u: Set[ℕ], k: Set[u], t: Set[u], r: Set[ℕ])\n    pre ∀s ⊆ u. k ⊆ s ⇒ r ⊆ s\n    post ∀s ⊆ u. k ⊆ s ∧ t ⊆ s ⇒ r ⊆ s\n{ auto }\n"}, (), "accept"),
+        ({"m.spec.wh": "", "m.wh": LINKS % ("r.uses = dom(r.bound)", "start ⊆ s ∧ ")}, (), "accept"),
+        ({"m.spec.wh": "", "m.wh": LINKS % ("true", "start ⊆ s ∧ ")}, (), "reject"),
+        ({"m.spec.wh": "", "m.wh": LINKS % ("r.uses = dom(r.bound)", "")}, (), "reject")]),
     ("08§5", "一要素の所属で決まる集合の包含と等式", [
         f("a: Set[ℤ], b: Set[ℤ]", "Set[ℤ]", "a ∩ b", ("{1, 2}, {2}", "ret {2}"), contract=FAILS + "; pre b ⊆ a; post result = b; post b ∖ result = ∅"),
         f("a: Set[ℤ], b: Set[ℤ]", "Set[ℤ]", "a ∩ b", contract=FAILS + "; post result = b", want="reject")]),

@@ -1,0 +1,173 @@
+use algebra
+use code
+use names
+use report
+use seqs
+use spelling
+
+// 命令から式へ
+
+// 番号を元のまま使うので、変数を置き換える式は要らない。
+fn termIn(b: algebra.Base, x: code.Value): algebra.Term
+≔ algebra.termOf(b, algebra.Env { all ≔ [], next ≔ 0 }, x)
+
+fn termsIn(b: algebra.Base, xs: Seq[code.Value]): Seq[algebra.Term]
+≔ seqs.map(xs, x ↦ termIn(b, x))
+
+impl fn flowOf(b: algebra.Base, x: code.Block): Flow or none {
+    let acts: Seq[Act] ≔ actsOf(b, x.steps)?
+    let end: End ≔ endOf(b, x.end)?
+    Flow { acts ≔ acts, end ≔ end }
+}
+
+fn flowsOf(b: algebra.Base, xs: Seq[code.Block]): Seq[Flow] or none
+{
+    fn go(i: ℕ, out: Seq[Flow]): Seq[Flow] or none
+    {
+        if i ∉ indices(xs) then out
+        else
+            let y: Flow ≔ flowOf(b, xs[i])?
+            go(i + 1, out ++ [y])
+    }
+    go(0, [])
+}
+
+fn actsOf(b: algebra.Base, xs: Seq[code.Step]): Seq[Act] or none
+{
+    fn go(i: ℕ, out: Seq[Act]): Seq[Act] or none
+    {
+        if i ∉ indices(xs) then out
+        else
+            let y: Act ≔ actOf(b, xs[i])?
+            go(i + 1, out ++ [y])
+    }
+    go(0, [])
+}
+
+fn choiceOf(b: algebra.Base, x: code.Side): Choice or none
+{
+    let acts: Seq[Act] ≔ actsOf(b, x.steps)?
+    Choice { acts ≔ acts, value ≔ termIn(b, x.value) }
+}
+
+fn actOf(b: algebra.Base, x: code.Step): Act or none
+{
+    match x {
+        code.Set(slot, a) ↦ Names(slot, termIn(b, a))
+        code.Call(slot, target, types, entities, xs) ↦ Calls(slot, target, types, entities, termsIn(b, xs))
+        code.Bear(slot) ↦ Bears(slot)
+        code.Make(slot, a, xs) ↦ Makes(slot, termIn(b, a), termsIn(b, xs))
+        code.Take(n, slot, absent) ↦
+            let ys: Seq[Flow] ≔ flowsOf(b, absent)?
+            Takes(n, slot, ys)
+        code.Leave(a, y) ↦
+            let z: Flow ≔ flowOf(b, y)?
+            Unless(termIn(b, a), z)
+        code.Pick(slot, a, yes, no) ↦
+            let p: Choice ≔ choiceOf(b, yes)?
+            let q: Choice ≔ choiceOf(b, no)?
+            Chooses(slot, termIn(b, a), p, q)
+        code.Loop(slot, kind, ty, a, item, inner, xs) ↦
+            let acts: Seq[Act] ≔ actsOf(b, inner)?
+            Gathers(slot, kind, ty, termIn(b, a), Drawn { item ≔ item, acts ≔ acts, values ≔ termsIn(b, xs) })
+        code.Fold(slot, states, starts, ty, a, item, way, y) ↦
+            let step: Flow ≔ flowOf(b, y)?
+            Runs(Pass {
+                out ≔ slot, states ≔ states, starts ≔ termsIn(b, starts), over ≔ ty, range ≔ termIn(b, a), item ≔ item
+                start ≔ termIn(b, way.start), pace ≔ way.pace, step ≔ step
+            })
+        code.Require(ty, a, at, exits) ↦ Tests(ty, termIn(b, a), at, exits)
+        code.Keep(n, word, a, at) ↦ Keeps(n, word, termIn(b, a), at)
+        code.Here(n, at) ↦ Marks(n, at)
+        code.Refuse(_) ↦ none
+        code.Tally(_, _) ↦ none
+        code.Spread(_, _, _, _, _) ↦ none
+    }
+}
+
+fn endOf(b: algebra.Base, x: code.End): End or none
+{
+    match x {
+        code.Return(n) ↦ Hands(n)
+        code.Next(xs) ↦ Onward(termsIn(b, xs))
+        code.Again(entities, xs) ↦ Restarts(entities, termsIn(b, xs))
+        code.Branch(a, yes, no) ↦
+            let p: Flow ≔ flowOf(b, yes)?
+            let q: Flow ≔ flowOf(b, no)?
+            Fork(termIn(b, a), p, q)
+        code.Stop(_) ↦ none
+    }
+}
+
+impl fn runs(x: code.Block): Bool {
+    anyRuns(x.steps) ∨ (match x.end {
+        code.Branch(_, yes, no) ↦ runs(yes) ∨ runs(no)
+        _ ↦ false
+    })
+}
+
+fn anyRuns(xs: Seq[code.Step]): Bool
+≔ seqs.any(xs, x ↦ match x {
+    code.Fold(_, _, _, _, _, _, _, _) ↦ true
+    code.Pick(_, _, yes, no) ↦ anyRuns(yes.steps) ∨ anyRuns(no.steps)
+    code.Loop(_, _, _, _, _, inner, _) ↦ anyRuns(inner)
+    code.Take(_, _, absent) ↦ seqs.any(absent, y ↦ runs(y))
+    code.Leave(_, y) ↦ runs(y)
+    _ ↦ false
+})
+
+// 綴り
+
+fn variable(n: ℕ): Text
+≔ "$" ++ spelling.decimal(n)
+
+fn listed(xs: Seq[algebra.Term]): Text
+≔ spelling.joined(seqs.map(xs, x ↦ algebra.shown(x)), ", ")
+
+impl fn shown(x: Flow): Text {
+    let end: Text ≔ match x.end {
+        Onward(xs) ↦ "next(" ++ listed(xs) ++ ")"
+        Hands(n) ↦ "exit " ++ variable(n)
+        Restarts(_, xs) ↦ "again(" ++ listed(xs) ++ ")"
+        Fork(c, yes, no) ↦ "(if " ++ algebra.shown(c) ++ " then " ++ shown(yes) ++ " else " ++ shown(no) ++ ")"
+    }
+    shownActs(x.acts) ++ end
+}
+
+fn shownActs(xs: Seq[Act]): Text
+≔ seqs.flat(xs, x ↦ if let w: Text ≔ shownAct(x) then w ++ "; " else "")
+
+// 位置の印は、計算ではないので綴らない。
+fn shownAct(x: Act): Text or none
+{
+    match x {
+        Names(slot, t) ↦ variable(slot.id) ++ " ≔ " ++ algebra.shown(t)
+        Calls(slot, target, _, entities, xs) ↦
+            variable(slot.id) ++ " ≔ " ++ (if target.file = "" then "apply" else "call " ++ target.file ++ ":" ++ spelling.decimal(target.at.line))
+                ++ (if 0 ∈ indices(entities) then "!" else "") ++ "(" ++ listed(xs) ++ ")"
+        Bears(slot) ↦ variable(slot.id) ++ " ≔ fresh"
+        Makes(slot, abnormal, xs) ↦
+            let way: Text ≔ if abnormal = algebra.Leaf(code.Truth(true)) then "fail" else if abnormal = algebra.Leaf(code.Truth(false)) then "ret" else "(if " ++ algebra.shown(abnormal) ++ " then fail else ret)"
+            variable(slot.id) ++ " ≔ " ++ way ++ " " ++ (if 0 ∈ indices(xs) then listed(xs) else "none")
+        Takes(n, slot, absent) ↦
+            variable(slot.id) ++ " ≔ value of " ++ variable(n) ++ seqs.flat(absent, y ↦ " or (" ++ shown(y) ++ ")")
+        Unless(c, y) ↦ "unless " ++ algebra.shown(c) ++ " (" ++ shown(y) ++ ")"
+        Chooses(slot, c, yes, no) ↦ variable(slot.id) ++ " ≔ (if " ++ algebra.shown(c) ++ " then " ++ shownChoice(yes) ++ " else " ++ shownChoice(no) ++ ")"
+        Gathers(slot, kind, _, range, y) ↦
+            variable(slot.id) ++ " ≔ gather " ++ kind ++ "(" ++ variable(y.item.id) ++ " ∈ " ++ algebra.shown(range) ++ ") (" ++ shownActs(y.acts) ++ listed(y.values) ++ ")"
+        Tests(ty, t, _, _) ↦ "test " ++ report.shown(ty) ++ " by " ++ algebra.shown(t)
+        Keeps(_, word, t, _) ↦ "check " ++ word ++ " " ++ algebra.shown(t)
+        Marks(_, _) ↦ none
+        Runs(y) ↦ variable(y.out.id) ++ " ≔ " ++ shownPass(y)
+    }
+}
+
+fn shownChoice(x: Choice): Text
+≔ shownActs(x.acts) ++ algebra.shown(x.value)
+
+fn shownPass(x: Pass): Text
+{
+    let begun: Seq[Text] ≔ [variable(x.states[i].id) ++ " ≔ " ++ algebra.shown(x.starts[i]) | i ∈ indices(x.states) ∧ i ∈ indices(x.starts)]
+    let row: Text ≔ variable(x.item.id) ++ " from " ++ algebra.shown(x.start) ++ " by " ++ spelling.decimal(x.pace) ++ " in " ++ algebra.shown(x.range)
+    "fold(" ++ spelling.joined([row] ++ begun, ", ") ++ ") (" ++ shown(x.step) ++ ")"
+}

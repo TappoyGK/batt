@@ -199,6 +199,7 @@ fn describedMaking(f: facts.Facts, all: Seq[facts.Made], item: ℕ, place: ℕ, 
         let steady: Bool ≔ match x.how {
             facts.Echo(_) ↦ false
             facts.Gathered(_) ↦ false
+            facts.WitnessOf(_) ↦ false
             facts.BornIn(_, _) ↦ false
             _ ↦ true
         }

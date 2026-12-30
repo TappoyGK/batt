@@ -1,0 +1,66 @@
+use algebra
+use code
+use names
+
+// 順序を保つ計算。呼び出し、検査、契約、出口のように、行う順と回数を変えてはならないものを、値の式の間に並べる。
+// 反復 Pass は、一段と、完走した後の計算を持つ。途中で終わる一段は、完走した後の計算を通らない。
+// 変数と出口には、元の命令と同じ番号を使う。
+
+record Flow {
+    acts: Seq[Act]
+    end: End
+}
+
+type Act ≔
+    Names(code.Slot, algebra.Term)
+    | Calls(code.Slot, names.Place, Seq[names.Term], Seq[ℕ], Seq[algebra.Term])   // 出口、選んだ宣言、型引数、渡す実体、実引数
+    | Bears(code.Slot)
+    | Makes(code.Slot, algebra.Term, Seq[algebra.Term])       // 出口、異常かどうか、値
+    | Takes(ℕ, code.Slot, Seq[Flow])                          // 出口の値を受け取る。値がなければ、並べた計算で終わる
+    | Unless(algebra.Term, Flow)                              // 条件が偽なら、この計算で終わる
+    | Chooses(code.Slot, algebra.Term, Choice, Choice)
+    | Gathers(code.Slot, Text, names.Term, algebra.Term, Drawn)   // 結果、集め方、範囲の型と式。集め方は code.Loop と同じ
+    | Tests(names.Term, algebra.Term, names.Place, Seq[ℕ])    // 所属の検査。最後は値が属する出口
+    | Keeps(ℕ, Text, algebra.Term, names.Place)               // 出口に対する契約の節
+    | Marks(ℕ, names.Place)                                   // 次に決める変数の、ソースでの位置
+    | Runs(Pass)
+
+type End ≔
+    Onward(Seq[algebra.Term])                                 // 囲む反復の次の状態
+    | Hands(ℕ)                                                // 番号の出口で関数を終える
+    | Restarts(Seq[ℕ], Seq[algebra.Term])                     // 反復に直さなかった自分の呼び出し
+    | Fork(algebra.Term, Flow, Flow)
+
+record Choice {
+    acts: Seq[Act]
+    value: algebra.Term
+}
+
+// 範囲の要素ごとの計算
+record Drawn {
+    item: code.Slot
+    acts: Seq[Act]
+    values: Seq[algebra.Term]
+}
+
+// 列 range の要素を、添字 item が start から pace ずつ進む順に読む。out は完走した後の状態で、二つ以上なら組。
+record Pass {
+    out: code.Slot
+    states: Seq[code.Slot]
+    starts: Seq[algebra.Term]
+    over: names.Term
+    range: algebra.Term
+    item: code.Slot
+    start: algebra.Term
+    pace: ℕ
+    step: Flow
+}
+
+// 計画が選んだ命令を含む本体は none
+fn flowOf(b: algebra.Base, x: code.Block): Flow or none
+
+// 反復を含むか
+fn runs(x: code.Block): Bool
+
+// 記録に書く綴り
+fn shown(x: Flow): Text

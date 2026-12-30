@@ -295,16 +295,26 @@ fn applied(c: Context, d: Described, i: ℕ, x: ℕ, p: Path): Step
 fn isTooDeep(c: Context): Bool
 ≔ c.depth > 5
 
+// 条件から分かった値に、全称を当てはめる深さの限り
+fn sure(): ℕ
+≔ 4
+
 // 証明のための計算を、これ以上広げないか。枝分かれが重なると、深さの限りだけでは止まらない。
 fn isTired(c: Context, p: Path, deepest: ℕ): Bool
 ≔ c.depth > deepest ∨ (c.depth > 1 ∧ (p.numbers > p.budget ∨ p.known.count > p.room))
 
 // x は集合 s に属すると分かっている。
 fn enters(c: Context, x: ℕ, s: ℕ, p: Path): Step
+≔ entersTo(c, x, s, 1, p)
+
+// reach は、s についての全称を x に当てはめる深さの限り。
+// 内包表記の仮の要素に深く当てはめると、当てはめた条件の中の内包表記がまた当てはめ、入れ子に広がる。条件から分かった値なら、その場で一度で済む。
+fn entersTo(c: Context, x: ℕ, s: ℕ, reach: ℕ, p: Path): Step
 {
     let v: facts.Valued ≔ facts.build(p.known, facts.MemberOf, [x, s])
     let q: Path ≔ knowing(p, v.facts)
-    if isTrue(q, v.value) then Next(q)
+    // 前提が矛盾する経路には、加えることがない。
+    if q.known.impossible ∨ isTrue(q, v.value) then Next(q)
     else if isTired(c, q, 5) then
         // 添字の範囲は、計算を広げずに分かる。
         if let _: Seq[ℕ] ≔ facts.partsOf(q.known, s, facts.IndicesOf) then entersMade(c, x, s, holding(q, v.value)) else
@@ -316,15 +326,16 @@ fn enters(c: Context, x: ℕ, s: ℕ, p: Path): Step
             else Next(r)
     else
         let Next(r0) ≔ entersFrom(c, x, s, q.sets, holding(q, v.value))?
-        let Next(r) ≔ specialized(c, x, s, r0)?
-        let Next(t) ≔ entersMade(c, x, s, r)?
-        let k: facts.Class ≔ facts.classOf(t.known, s)
-        let Next(u) ≔ entersTypes(c, x, k.types, t)?
-        entersWider(c, x, facts.relatedTo(u.known, facts.SetJoin("⊆"), 0, s), u)
+        let Next(r) ≔ entersMade(c, x, s, r0)?
+        let k: facts.Class ≔ facts.classOf(r.known, s)
+        let Next(t) ≔ entersTypes(c, x, k.types, r)?
+        let Next(u) ≔ entersWider(c, x, facts.relatedTo(t.known, facts.SetJoin("⊆"), 0, s), t)?
+        // 全称の条件は、x を添字やキーに使う。使える範囲がすべて分かってから当てはめる。
+        specialized(c, x, s, reach, u)
 }
 
 // 範囲 s のすべての要素について成り立つ条件を、s に属する x に当てはめる。
-fn specialized(c: Context, x: ℕ, s: ℕ, p: Path): Step
+fn specialized(c: Context, x: ℕ, s: ℕ, reach: ℕ, p: Path): Step
 {
     let all: Seq[Described] ≔ seqs.keep(p.sets, d ↦ d.kind = "∀" ∧ isSame(p, d.range, s))
     fn go(i: ℕ, p: Path): Step
@@ -338,7 +349,7 @@ fn specialized(c: Context, x: ℕ, s: ℕ, p: Path): Step
             _ ↦ go(i + 1, p)
         }
     }
-    if isTired(c, p, 1) then Next(p) else go(0, p)
+    if isTired(c, p, reach) then Next(p) else go(0, p)
 }
 
 // s を含む集合にも属する。
@@ -431,6 +442,7 @@ fn entersMade(c: Context, x: ℕ, s: ℕ, p: Path): Step
         else
             let Holds(y, r) ≔ memberOf(x, xs[1], q)?
             Next(knowing(r, facts.assume(r.known, facts.negation(y))))
+    else if let xs: Seq[ℕ] ≔ facts.partsOf(p.known, s, facts.DomainOf) then learnFrom(c, x, 0, facts.classOf(p.known, xs[0]).types, p)
     else Next(p)
 }
 
@@ -462,13 +474,45 @@ fn follow(c: Context, x: facts.Formula, p: Path): Step
             else if let x: facts.Asking ≔ facts.askingOf(p.known, v) then learn(c, x.value, x.ty, p)
             else if let xs: Seq[ℕ] ≔ facts.ownPartsOf(p.known, v, facts.MemberOf) then
                 let Next(q) ≔ entersFrom(atDepth(c, c.depth + 1), xs[0], xs[1], p.sets, p)?
-                let Next(q1) ≔ specialized(c, xs[0], xs[1], q)?
-                let Next(r) ≔ entersMade(atDepth(c, c.depth + 1), xs[0], xs[1], q1)?
-                let k: facts.Class ≔ facts.classOf(r.known, xs[1])
-                entersTypes(c, xs[0], k.types, r)
+                let Next(q1) ≔ entersMade(atDepth(c, c.depth + 1), xs[0], xs[1], q)?
+                let k: facts.Class ≔ facts.classOf(q1.known, xs[1])
+                let Next(r) ≔ entersTypes(c, xs[0], k.types, q1)?
+                specialized(c, xs[0], xs[1], sure(), r)
+            else if let xs: Seq[ℕ] ≔ facts.ownPartsOf(p.known, v, facts.SetJoin("⊆")) then
+                if isTired(c, p, 2) then Next(p) else widened(atDepth(c, c.depth + 1), itemsOf(p, xs[0]), xs[1], p)
+            else if let d: Described ≔ seqs.first(p.sets, d ↦ d.kind ∈ {"∃", "∀"} ∧ d.value = v) then
+                if d.kind = "∃" then witnessed(atDepth(c, c.depth + 1), d, p) else spread(atDepth(c, c.depth + 1), d, itemsOf(p, d.range), p)
             else Next(p)
         _ ↦ Next(p)
     }
+}
+
+// 含まれると後から分かった集合の要素 xs を、広いほうの集合 s にも入れる。
+fn widened(c: Context, xs: Seq[ℕ], s: ℕ, p: Path): Step
+{
+    if 0 ∉ indices(xs) then Next(p)
+    else
+        let Next(q) ≔ enters(c, xs[0], s, p)?
+        widened(c, seqs.tail(xs), s, q)
+}
+
+// 真と分かった全称を、先に範囲へ入ると分かっていた値 ks に当てはめる。
+fn spread(c: Context, d: Described, ks: Seq[ℕ], p: Path): Step
+{
+    if 0 ∉ indices(ks) ∨ isTired(c, p, sure()) then Next(p)
+    else
+        let Next(q) ≔ instanced(c, d, ks[0], p)?
+        spread(c, d, seqs.tail(ks), q)
+}
+
+// 真と分かった ∃x ∈ S. P(x) から、S に属し P を満たす値を一つ置く。どの値と等しいか、違うかは分からない。
+fn witnessed(c: Context, d: Described, p: Path): Step
+{
+    if let _: ℕ ≔ facts.knownAs(p.known, facts.WitnessOf(d.value), []) then Next(p)
+    else
+        let k: facts.Valued ≔ facts.build(p.known, facts.WitnessOf(d.value), [])
+        let Next(q) ≔ entersTo(c, k.value, d.range, sure(), knowing(p, k.facts))?
+        instanced(c, d, k.value, q)
 }
 
 // x が集合 s に属すると示せるか
@@ -527,7 +571,17 @@ fn provedIn(c: Context, x: ℕ, s: ℕ, p: Path): Step
                 // x を書いた集合について分かっていることは、x についても成り立つ。
                 let sets: Seq[ℕ] ≔ [t.known.made[i].value | i ∈ indices(t.known.made) ∧ t.known.made[i].how = facts.SetOf ∧ isListed(t, x, t.known.made[i].value)]
                 let Next(u) ≔ entersAll(atDepth(c, c.depth + 1), x, sets, t)?
-                Proven(isTrue(u, v.value), u)
+                if isTrue(u, v.value) then Proven(true, u)
+                else proveInAny(atDepth(c, c.depth + 1), x, facts.relatedTo(u.known, facts.SetJoin("⊆"), 1, s), u)
+}
+
+// all のどれかの集合に x が属すると示せるか
+fn proveInAny(c: Context, x: ℕ, all: Seq[ℕ], p: Path): Step
+{
+    if 0 ∉ indices(all) then Proven(false, p)
+    else
+        let Proven(yes, q) ≔ proveIn(c, x, all[0], p)?
+        if yes then Proven(true, q) else proveInAny(c, x, seqs.tail(all), q)
 }
 
 fn entersAll(c: Context, x: ℕ, sets: Seq[ℕ], p: Path): Step
@@ -679,21 +733,22 @@ fn keyedAt(p: Path, m: ℕ): Described or none
 fn valueLearned(c: Context, ty: names.Term, m: ℕ, v: ℕ, p: Path): Step
 {
     let k: facts.Class ≔ facts.classOf(p.known, m)
-    let Next(q) ≔ learnValues(c, v, k.types, p)?
+    let Next(q) ≔ learnFrom(c, v, 1, k.types, p)?
     One(plainGot(ty, v, code.Variable(0)), q)
 }
 
-fn learnValues(c: Context, v: ℕ, types: Seq[names.Term], p: Path): Step
+// 写像の型 types のキー（i が 0）か値（i が 1）である v が、その型に属すること
+fn learnFrom(c: Context, v: ℕ, i: ℕ, types: Seq[names.Term], p: Path): Step
 {
-    fn go(i: ℕ, p: Path): Step
+    fn go(j: ℕ, p: Path): Step
     {
-        if i ∉ indices(types) then Next(p)
+        if j ∉ indices(types) then Next(p)
         else
-            let xs: Seq[names.Term] ≔ shape.partsOf(types[i])
-            if isMap(types[i]) ∧ 1 ∈ indices(xs) then
-                let Next(q) ≔ learn(c, v, xs[1], p)?
-                go(i + 1, q)
-            else go(i + 1, p)
+            let xs: Seq[names.Term] ≔ shape.partsOf(types[j])
+            if isMap(types[j]) ∧ i ∈ indices(xs) then
+                let Next(q) ≔ learn(c, v, xs[i], p)?
+                go(j + 1, q)
+            else go(j + 1, p)
     }
     go(0, p)
 }

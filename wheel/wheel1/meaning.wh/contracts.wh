@@ -467,7 +467,7 @@ record Claim {
 fn keepClause(c: Context, k: typed.Clause, e: Exit, p: Path): Step
 {
     // 停止を調べている間は、契約から呼ぶ同じモジュールの関数も、集めた呼び出しの全体で調べる。
-    let One(y, q) ≔ eval(if c.routine.stopping = ∅ then c else c with { counted ≔ true }, k.condition, p with { budget ≔ p.numbers + 20, room ≔ p.known.count + 401 })?
+    let One(y, q) ≔ eval(if c.routine.stopping = ∅ then c else c with { counted ≔ true }, k.condition, renewed(p))?
     let yes: facts.Valued ≔ facts.constant(q.known, facts.Truth(true))
     let v: ℕ ≔ if k.kind = "defined" then e.has else e.fails
     let One(z, r) ≔ condition(knowing(q, yes.facts), facts.Is(v, true), y.term)?

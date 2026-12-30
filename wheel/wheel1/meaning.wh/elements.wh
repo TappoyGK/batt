@@ -57,7 +57,9 @@ fn gather(given: Context, kind: Text, s: Got, exprs: Seq[typed.Expr], ty: names.
         let checked: facts.Formula ≔ if kind = "∀" ∧ 0 ∈ indices(ys) ∧ plain ≠ facts.Always(true) ∧ c.depth = 0 then
                 atPosition(c, s.value, v.value, p.sets, ys[0].formula, plain, inner)
             else plain
-        let split: facts.Formula ≔ if kind = "∀" ∧ checked ≠ facts.Always(true) ∧ c.depth = 0 ∧ holdsOnParts(c, s, item, exprs, p) then facts.Always(true) else checked
+        let split: facts.Formula ≔ if kind = "∀" ∧ checked ≠ facts.Always(true) ∧ c.depth = 0 ∧ holdsOnParts(c, s, item, exprs, p) then facts.Always(true)
+            else if kind = "∃" ∧ ¬isDecided(checked) ∧ c.depth < 2 ∧ hasWitness(c, item, exprs, itemsOf(p, s.value), p) then facts.Always(true)
+            else checked
         condition(extra, split, code.Variable(q.numbers))
     else
         let extra: Path ≔ if kind = "∑" ∧ c.static then counted(s.value, t) else t
@@ -67,6 +69,17 @@ fn gather(given: Context, kind: Text, s: Got, exprs: Seq[typed.Expr], ty: names.
         let final: Path ≔ knowing(whole, v.facts)
         let learned: Path ≔ if c.static ∧ kind = "Seq" ∧ 0 ∈ indices(exprs) then shorter(c, exprs[0], s.value, v.value, final) else final
         One(plainGot(ty, v.value, code.Variable(q.numbers)), learned)
+}
+
+// 範囲に属すると分かっている値 xs のどれかで、条件が成り立つと示せるか
+fn hasWitness(c: Context, item: names.Term, exprs: Seq[typed.Expr], xs: Seq[ℕ], p: Path): Bool
+{
+    fn holdsAs(v: ℕ): Bool
+    ≔ match evals(withLocals(atDepth(c, c.depth + 1), [plainGot(item, v, code.Truth(false))]), exprs, enter(p, facts.Always(true)), []) {
+        Many(ys, q) ↦ 0 ∈ indices(ys) ∧ facts.proves(q.known, ys[0].formula)
+        _ ↦ false
+    }
+    seqs.any(xs, v ↦ holdsAs(v))
 }
 
 // つないだ列の位置すべてについての条件を、つなぐ前の列ごとの位置に分けて示す。和集合の要素すべてについての条件も、集合ごとに分ける。
@@ -457,8 +470,11 @@ fn describeFrom(c: Context, d: Described, ty: names.Term, p: Path): Step
         else
             let v: facts.Valued ≔ facts.any(p.known)
             let Next(q) ≔ enters(c, v.value, d.range, knowing(p, v.facts))?
-            let Proven(yes, r) ≔ agree(all[i], d, v.value, 0, q)?
-            if yes then One(plainGot(ty, all[i].value, code.Variable(0)), apart(p, r)) else go(i + 1, apart(p, r))
+            // 本体は、集める所で調べてある。別の枝で作った説明は、ここでは計算できないことがある。そのときは同じとしない。
+            match agree(all[i], d, v.value, 0, q) {
+                Proven(yes, r) ↦ if yes then One(plainGot(ty, all[i].value, code.Variable(0)), apart(p, r)) else go(i + 1, apart(p, r))
+                _ ↦ go(i + 1, p)
+            }
     }
     go(0, p)
 }

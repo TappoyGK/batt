@@ -241,9 +241,9 @@ fn index(c: Context, x: typed.Expr, p: Path): Step
         let known: facts.Class ≔ facts.classOf(v.known, xs.value)
         let Next(t0) ≔ learnItems(c, v.value, known.types, knowing(s, v.known))?
         let range: facts.Valued ≔ facts.build(t0.known, facts.IndicesOf, [xs.value])
-        let Next(t1) ≔ specialized(atDepth(c, c.depth + 1), i.value, range.value, knowing(t0, range.facts))?
+        let Next(t1) ≔ specialized(atDepth(c, c.depth + 1), i.value, range.value, 1, knowing(t0, range.facts))?
         let own: facts.Valued ≔ facts.build(t1.known, facts.IndicesOf, [v.row])
-        let Next(t) ≔ (if v.row = xs.value then Next(t1) else specialized(atDepth(c, c.depth + 1), v.at, own.value, knowing(t1, own.facts)))?
+        let Next(t) ≔ (if v.row = xs.value then Next(t1) else specialized(atDepth(c, c.depth + 1), v.at, own.value, 1, knowing(t1, own.facts)))?
         One(plainGot(x.ty, v.value, code.IndexAt(xs.ty, zs, k)), t)
     else
         let d: facts.Valued ≔ facts.build(r.known, facts.DomainOf, [xs.value])
@@ -394,7 +394,7 @@ fn shortOf(c: Context, x: typed.Expr, w: Text, p: Path): Step
     let One(a, q) ≔ eval(c, part(x, 0), p)?
     let not: facts.Formula ≔ facts.negation(a.formula)
     let Next(start) ≔ follow(c, if w = "∨" then not else a.formula, taken(q, if w = "∨" then not else a.formula))?
-    let Next(guarded) ≔ (if w = "⇒" ∧ c.plain then withConsequences(c, part(x, 0), start) else Next(start))?
+    let Next(guarded) ≔ (if w = "⇒" then withConsequences(c, part(x, 0), start) else Next(start))?
     let One(b, inner) ≔ eval(c, part(x, 1), guarded)?
     // 左だけで決まると分かっていれば、右の呼び出しは起きない。
     // 条件が成り立てば右の値を使えることがあるので、右で作った集合の定義を残す。
@@ -523,7 +523,21 @@ fn operated(c: Context, x: typed.Expr, w: Text, a: Got, b: Got, r: Path): Step
                 let Holds(all, q) ≔ allMemberOf(xs, b.value, facts.Always(true), r)?
                 condition(q, all, y)
             else condition(knowing(r, v.facts), facts.Is(v.value, true), y)
-        else condition(knowing(r, v.facts), facts.Is(v.value, true), y)
+        else
+            let Proven(yes, q) ≔ holdsEach(c, a.value, b.value, r)?
+            if yes then condition(q, facts.Always(true), y) else condition(knowing(q, v.facts), facts.Is(v.value, true), y)
+}
+
+// a の任意の要素が b に属すると示せるか。要素ごとに作った和集合があるときと、a が内包表記のときだけ、一つ置いて、∀x ∈ a. x ∈ b と同じ深さで調べる。
+fn holdsEach(c: Context, a: ℕ, b: ℕ, p: Path): Step
+{
+    if c.depth > 1 ∨ ¬seqs.any(p.sets, d ↦ d.kind = "⋃" ∨ (d.kind ∈ {"filter", "Set"} ∧ isSame(p, d.value, a))) then Proven(false, p)
+    else
+        let k: facts.Valued ≔ facts.any(p.known)
+        let Next(q) ≔ enters(c, k.value, a, knowing(p, k.facts))?
+        let Proven(yes, r) ≔ proveIn(c, k.value, b, q)?
+        let Holds(y, t) ≔ memberOf(k.value, b, r)?
+        Proven(yes ∨ facts.proves(t.known, y), apart(p, t))
 }
 
 // 連結の単位元と結合則。等しさから際限なく分解せず、右辺の構築を高々六段たどる。
@@ -735,7 +749,10 @@ fn joinedItems(v: facts.Valued, op: Text, a: ℕ, b: ℕ): facts.Valued or none
 // 集合の等式。同じ要素を持つと分かるか、違うと分かれば、same の代わりにその真偽にする。
 fn sameSets(p: Path, a: ℕ, b: ℕ, same: facts.Formula): facts.Formula
 {
+    fn isEmptyWith(empty: ℕ, other: ℕ): Bool
+    ≔ (if let xs: Seq[ℕ] ≔ facts.partsOf(p.known, empty, facts.SetOf) then 0 ∉ indices(xs) else false) ∧ 0 ∈ indices(itemsOf(p, other))
     if isDecided(same) then same
+    else if isEmptyWith(a, b) ∨ isEmptyWith(b, a) then facts.Always(false)
     else if let left: Bool ≔ includesItems(p.known, a, b) then
         if let right: Bool ≔ includesItems(p.known, b, a) then facts.Always(left ∧ right) else same
     else if isPartOf(p, a, b) ∧ isPartOf(p, b, a) then facts.Always(true)

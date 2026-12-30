@@ -200,6 +200,8 @@ REASONS = [
     ("fn go(xs: Seq[ℤ], i: ℕ, n: ℤ): ℤ ≔ if i ∉ indices(xs) then n else if xs[i] < 0 then i else go(xs, i + 1, n + xs[i])", "(if ($1[$x0] < 0) then ret $x0 else next("),
     ("fn under(n: ℤ): ℤ ≔ if n > 5 then under(n − 1) else n\n"
      "fn go(xs: Seq[ℤ], i: ℕ, n: ℤ): ℤ ≔ if i ∉ indices(xs) then n else if xs[i] < 0 then under(n) else go(xs, i + 1, n + xs[i])", "then forward pair.wh:"),
+    ("fn small(n: ℤ): Bool ≔ n < 9\n"
+     "fn go(xs: Seq[ℤ], i: ℕ, n: { k ∈ ℤ | small(k) }): ℤ ≔ if i ∈ indices(xs) then go(xs, i + 1, n + xs[i]) else n", "in order: "),
     ("fn go(xs: Seq[ℤ], i: ℕ, n: ℤ): ℤ ≔ if i ∈ indices(xs) then n + go(xs, i + 1, n) else n", "something is left to do after it calls itself"),
     ("fn go(xs: Seq[ℤ], i: ℕ, n: ℤ): ℤ ≔ if i ∈ indices(xs) then go(xs ++ [], i + 1, n) else n", "reads an argument that changes"),
     ("fn go(xs: Seq[ℤ], i: ℕ, n: ℤ): ℤ ≔ if i ∈ indices(xs) then (if n > 3 then go(xs, i + 2, n) else go(xs, i + 1, n + 1)) else n", "differ in the stride"),

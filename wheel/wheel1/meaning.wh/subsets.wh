@@ -123,8 +123,12 @@ fn expands(c: Context, p: Path, x: ℕ, y: ℕ, depth: ℕ): Bool
         if let ys: Seq[ℕ] ≔ facts.partsOf(p.known, y, facts.SetJoin("∖")) then
             expands(c, p, xs[0], ys[0], depth + 1) ∧ expands(c, p, ys[1], xs[1], depth + 1)
         else expands(c, p, xs[0], y, depth + 1)
-    else seqs.any(p.sets, a ↦ ¬a.loose ∧ isSame(p, a.value, x) ∧ seqs.any(p.sets, b ↦ ¬b.loose ∧ expandsTo(c, p, a, b, y, depth + 1)))
+    else seqs.any(p.sets, a ↦ ¬a.loose ∧ isSame(p, a.value, x) ∧ seqs.any(p.sets, b ↦ isOpen(p, b) ∧ expandsTo(c, p, a, b, y, depth + 1)))
 }
+
+// ここで使ってよい説明か。枝の中で作った全称も、真と分かった所では、その枝の条件が成り立っている。
+fn isOpen(p: Path, d: Described): Bool
+≔ ¬d.loose ∨ (d.kind = "∀" ∧ isTrue(p, d.value))
 
 // 範囲から作った集合 a が、同じ作り方の集合 b か、∀ が示す上限 y に収まるか
 fn expandsTo(c: Context, p: Path, a: Described, b: Described, y: ℕ, depth: ℕ): Bool
@@ -310,13 +314,15 @@ fn boundedGuard(d: Described): Bool
         guard.kind = typed.Operator("⊆") ∧ callsOn(part(guard, 0), n) ∧ part(guard, 1).kind = typed.LocalValue(n)
 }
 
-// ∀s ⊆ u. P(s) ⇒ a ⊆ s を、同じ P(t) と t ⊆ u がある枝で具体化する。
+// 部分集合 t についての前件 guard が真の枝で、真と分かっている ∀s ⊆ u. P(s) を t に当てはめる。
+// 前件が同じ綴りなら後件をそのまま使い、違えば P(t) を計算して、示せた前件の後件を使う。
 fn withConsequences(c: Context, guard: typed.Expr, p: Path): Step
 {
     let all: Seq[Described] ≔ p.sets
     let locals: Seq[Got] ≔ c.locals
     let n: ℕ ≔ countGots(locals)
-    if n = 0 then Next(p)
+    // 当てはめる途中で、また当てはめ始めない。
+    if n = 0 ∨ c.depth > 0 then Next(p)
     else
         let t: ℕ ≔ locals[n − 1].value
         let here: Seq[Meant] ≔ [Settled(locals[j].value) | j ∈ indices(locals)]
@@ -325,12 +331,16 @@ fn withConsequences(c: Context, guard: typed.Expr, p: Path): Step
             if i ∉ indices(all) then Next(p)
             else
                 let d: Described ≔ all[i]
-                if d.loose ∨ d.kind ≠ "∀" ∨ ¬isTrue(p, d.value) ∨ 0 ∉ indices(d.exprs) ∨ ¬boundedGuard(d) then go(i + 1, p)
+                if d.kind ≠ "∀" ∨ ¬isTrue(p, d.value) ∨ 0 ∉ indices(d.exprs) then go(i + 1, p)
                 else if let xs: Seq[ℕ] ≔ facts.partsOf(p.known, d.range, facts.SubsetsOf) then
                     let goal: typed.Expr ≔ part(d.exprs[0], 1)
                     let there: Seq[Meant] ≔ [Settled(d.inner.locals[j].value) | j ∈ indices(d.inner.locals)] ++ [Settled(t)]
-                    if goal.kind ≠ typed.Operator("⊆") ∨ part(goal, 1).kind ≠ typed.LocalValue(countGots(d.inner.locals)) then go(i + 1, p)
-                    else if ¬expands(c, p, t, xs[0], 0) ∨ ¬agrees(c, p, Formed(guard, here, []), Formed(part(d.exprs[0], 0), there, []), 0) then go(i + 1, p)
+                    if ¬expands(c, p, t, xs[0], 0) then go(i + 1, p)
+                    else if ¬boundedGuard(d) then
+                        let Next(q) ≔ instanced(c, d, t, allowing(p, 40))?
+                        go(i + 1, q with { budget ≔ p.budget, room ≔ p.room })
+                    else if goal.kind ≠ typed.Operator("⊆") ∨ part(goal, 1).kind ≠ typed.LocalValue(countGots(d.inner.locals)) then go(i + 1, p)
+                    else if ¬agrees(c, p, Formed(guard, here, []), Formed(part(d.exprs[0], 0), there, []), 0) then go(i + 1, p)
                     else if ¬plainLocal(part(goal, 0)) ∧ part(goal, 0).kind ≠ typed.Literal("result") then go(i + 1, p)
                     else
                         let One(a, q) ≔ eval(withLocals(d.inner, [locals[n − 1]]), part(goal, 0), p)?
@@ -339,6 +349,13 @@ fn withConsequences(c: Context, guard: typed.Expr, p: Path): Step
                 else go(i + 1, p)
         }
         go(0, p)
+}
+
+// 真と分かった量化 d の条件を、範囲の値 t に当てはめて、分かることを加える。
+fn instanced(c: Context, d: Described, t: ℕ, p: Path): Step
+≔ match applied(c, d with { loose ≔ false }, 0, t, p) {
+    One(y, q) ↦ follow(c, y.formula, knowing(q, facts.assume(q.known, y.formula)))
+    _ ↦ Next(p)
 }
 
 // 契約を実行時に残す直前に、その節で追加した命令だけを調べる。

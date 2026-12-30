@@ -44,7 +44,7 @@ impl proof leastStops[T](u: Set[T], rule: fn(Set[u]): Set[u]) {
 
 **`reachable` だけを調べる手順**　[整数式コンパイラ](../design/examples/compiler/)の `syntax.spec.wh`、`syntax.wh`、`compiler.spec.wh`、`compiler.wh` を一時ディレクトリに写す。`compiler.wh` から `grow` を取り除き、`use helper` を追加して呼び出しを `helper.grow(edges, r.sites["main"])` に変える。`helper.spec.wh` に `use syntax` と元の `grow` の宣言・契約だけを置く。`tmp/wheel/wheel check --root syntax.wh --root compiler.wh` の末尾にそのディレクトリを指定する。これで `grow` の契約を前提に、利用側を独立に調べられる。
 
-この写しは [compiler.spec.wh の84行目](../design/examples/compiler/compiler.spec.wh#L84)の `r.bound[u]` で `unproven` になる。戻り型から `p ∈ result ⇒ p ∈ dom(r.decls)`。その p の本文の参照 u は、p を証拠として `r.uses` の和集合に入る。`pre` の `r.uses = dom(r.bound)` でキーの存在が分かる。この判定には `grow` の最小性を使わない。
+この写しも受理する。示すときの根拠は次のとおり。戻り型から `p ∈ result ⇒ p ∈ dom(r.decls)`。その p の本文の参照 u は、p を証拠として `r.uses` の和集合に入る。`pre` の `r.uses = dom(r.bound)` でキーの存在が分かる。この判定には `grow` の最小性を使わない。
 
 ## wheel1 との照合
 
@@ -64,7 +64,7 @@ python3 -B wheel/wheel1/check_pairing.py tmp/wheel/wheel
 - 2・9　`syntax` の公開証明3件を受理し、実行時検査は0件。全称の肯定13件、否定11件も一致する。
 - 6　3 件とも一致する。
 - 8　14 件とも一致する。
-- 10　単独の照合は8件中5件が一致。`arbitrary`、`witness`、`grow` の3件は受理すべきところで `unproven` になる。整数式コンパイラ全体では [compiler.wh](../design/examples/compiler/compiler.wh) の `grow` の第3の事後条件で止まる。`reachable` を切り離した場合の結果は上記のとおり。
+- 10　単独の照合は 8 件とも一致する。整数式コンパイラ全体も受理する。検査は約 33 秒。C にして動かした答えも、15 件のソースで [model.py](../design/examples/compiler/model.py) と一致する（[check_example.py](check_example.py)）。`reachable` の 2 番目の `post` など、契約の一部には実行時検査が残る。
 - 11　元の前提と、前提を弱めた対照例の両方が一致する。
 - 12　長い照合に wheel1 自身を含め、3,137件中モデルの停止による除外は0件。後の段階で扱う8件、複数の誤りのうち先に報告する理由が異なる20件がある。
 - 13　仕様05の `ok` と関数版 `total` は受理する。計算項目版 `total` は `cycle`、`ok` の左辺を整数にすると `type` で拒否する。

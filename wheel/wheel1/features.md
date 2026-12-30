@@ -13,7 +13,7 @@ python3 -B wheel/wheel1/check_features.py tmp/wheel/wheel --write    # 表を書
 - 表の後には、処理系が未対応と答える理由のうち、例が触れていないものを並べる。推論で示せないだけのものと、通常は出ないものを含む。
 
 <!-- ここから check_features.py が書く -->
-規則 129 件のうち、通らない例がある未完成の規則は 0 件。残る 129 件は置いた例が通るだけで、完成とは限らない。例は 450 個のうち 450 個が通る。
+規則 130 件のうち、通らない例がある未完成の規則は 0 件。残る 130 件は置いた例が通るだけで、完成とは限らない。例は 457 個のうち 457 個が通る。
 
 | 仕様 | 規則 | 状態 | 通る例 | 足りないもの |
 | --- | --- | --- | --- | --- |
@@ -100,6 +100,7 @@ python3 -B wheel/wheel1/check_features.py tmp/wheel/wheel --write    # 表を書
 | [08§5](../design/spec/08-contracts.md) | pre に書く停止の命題 | 例は通る | 1/1 |  |
 | [08§3](../design/spec/08-contracts.md) | 証明 proof と assert | 例は通る | 1/1 |  |
 | [03§6](../design/spec/03-declarations.md) | 手順のない証明 { auto } | 例は通る | 3/3 |  |
+| [08§5](../design/spec/08-contracts.md) | 存在、和集合、部分集合の全称から分かること | 例は通る | 7/7 |  |
 | [08§5](../design/spec/08-contracts.md) | 一要素の所属で決まる集合の包含と等式 | 例は通る | 2/2 |  |
 | [08§3](../design/spec/08-contracts.md) | 証明の let、if、match | 例は通る | 1/1 |  |
 | [08§3](../design/spec/08-contracts.md) | 型のすべての値についての前提 | 例は通る | 4/4 |  |
