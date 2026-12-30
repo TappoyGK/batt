@@ -356,7 +356,7 @@ fn acyclic(linked: pairing.Linked, xs: Seq[Derived]): Step
 ) or Next(begin())
 
 fn problemAt(d: Derived, reason: names.Reason, what: Text): Step
-≔ Wrong(names.Problem { reason ≔ reason, what ≔ what, at ≔ d.at, other ≔ [], given ≔ [] })
+≔ Wrong(names.Problem { reason ≔ reason, what ≔ what, at ≔ d.at, other ≔ [], given ≔ [], lacking ≔ [], through ≔ [] })
 
 // 式から項目 d の計算に戻るか。wide でなければ、同じレコードの値の項目だけをたどる。
 fn returns(linked: pairing.Linked, all: Seq[Derived], d: Derived, xs: Seq[typed.Expr], wide: Bool, seen: Seq[names.Place]): Bool

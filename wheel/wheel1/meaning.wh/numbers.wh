@@ -235,7 +235,7 @@ fn index(c: Context, x: typed.Expr, p: Path): Step
         let Many(both, r2) ≔ (if shows(r1, y) then Many([xs, i], r1) else storedAll(c, [xs, i], r1, []))?
         let zs: code.Value ≔ termAt(both, 0)
         let k: code.Value ≔ termAt(both, 1)
-        let Next(s) ≔ demanded(c, y, false, code.IsIndex(xs.ty, zs, k), Demand { kind ≔ "[]", doubt ≔ "deciding whether this index is one of the sequence" }, x.at, r2)?
+        let Next(s) ≔ lackingOf(c, if isTrial(c.whole) then belonging(c, part(x, 1), "indices", part(x, 0)) else [], demanded(c, y, false, code.IsIndex(xs.ty, zs, k), Demand { kind ≔ "[]", doubt ≔ "deciding whether this index is one of the sequence" }, x.at, r2))?
         let v: Spot ≔ spotIn(s.known, xs.value, i.value, 0)
         let known: facts.Class ≔ facts.classOf(v.known, xs.value)
         let Next(t0) ≔ learnItems(c, v.value, known.types, knowing(s, v.known))?
@@ -251,7 +251,7 @@ fn index(c: Context, x: typed.Expr, p: Path): Step
         let Many(both, s1) ≔ (if yes then Many([xs, i], s) else storedAll(c, [xs, i], s, []))?
         let m: code.Value ≔ termAt(both, 0)
         let k: code.Value ≔ termAt(both, 1)
-        let Next(s2) ≔ keyDemanded(c, yes, i.value, d.value, code.HasItem(setOf(keyType(xs.ty)), code.KeysOf(xs.ty, m), k), x.at, s1)?
+        let Next(s2) ≔ lackingOf(c, if isTrial(c.whole) then belonging(c, part(x, 1), "dom", part(x, 0)) else [], keyDemanded(c, yes, i.value, d.value, code.HasItem(setOf(keyType(xs.ty)), code.KeysOf(xs.ty, m), k), x.at, s1))?
         let One(v, t) ≔ lookup(c, x.ty, xs.value, i.value, s2)?
         One(plainGot(x.ty, v.value, code.ValueAt(xs.ty, m, k)), t)
 }
@@ -486,7 +486,7 @@ fn operated(c: Context, x: typed.Expr, w: Text, a: Got, b: Got, r: Path): Step
     let y: code.Value ≔ code.Operation(w, a.ty, a.term, b.term)
     let f: facts.Facts ≔ r.known
     if w = "÷" then
-        let Next(s) ≔ divisible(c, b, x.at, r)?
+        let Next(s) ≔ lackingOf(c, if isTrial(c.whole) then quotedIn(c.file, part(x, 1)) ++ [names.Said(" ≠ 0")] else [], divisible(c, b, x.at, r))?
         made(s, facts.quotient(s.known, a.value, b.value), x.ty, y)
     else if w = "+" then made(r, facts.sum(f, a.value, b.value, 1), x.ty, y)
     else if w = "−" then made(r, facts.sum(f, a.value, b.value, −1), x.ty, y)
@@ -508,7 +508,7 @@ fn operated(c: Context, x: typed.Expr, w: Text, a: Got, b: Got, r: Path): Step
     else if w = "≤" then condition(r, facts.atLeast(f, b.value, a.value, 0), y)
     else if w = ">" then condition(r, facts.above(f, a.value, b.value), y)
     else if w = "≥" then condition(r, facts.atLeast(f, a.value, b.value, 0), y)
-    else if isMap(a.ty) then united(c, a, b, x.at, r)
+    else if isMap(a.ty) then lackingOf(c, if isTrial(c.whole) then [names.Said("dom(")] ++ quotedIn(c.file, part(x, 0)) ++ [names.Said(") ∩ dom(")] ++ quotedIn(c.file, part(x, 1)) ++ [names.Said(") = ∅")] else [], united(c, a, b, x.at, r))
     else
         let v: facts.Valued ≔ facts.build(f, facts.SetJoin(w), [a.value, b.value])
         if w ≠ "⊆" then made(r, joinedItems(v, w, a.value, b.value) or v, x.ty, y)

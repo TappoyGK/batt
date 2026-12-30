@@ -19,7 +19,7 @@ fn searched(c: Context, p: meaning.Program, functions: Seq[code.Function], at: n
     if let i: ℕ ≔ seqs.position(functions, x ↦ isSought(c, x)) then
         let f: code.Function ≔ functions[i]
         let other: Seq[names.Term] ≔ uncountedIn(c, f.params)
-        if 0 ∈ indices(other) then Unwritten(names.Problem { reason ≔ names.Unproven, what ≔ "the function for any " ++ report.shown(other[0]) ++ ", whose values cannot be listed", at ≔ at, other ≔ [], given ≔ [] })
+        if 0 ∈ indices(other) then Unwritten(names.Problem { reason ≔ names.Unproven, what ≔ "the function for any " ++ report.shown(other[0]) ++ ", whose values cannot be listed", at ≔ at, other ≔ [], given ≔ [], lacking ≔ [], through ≔ [] })
         else if 0 ∉ indices(f.accepts) then unwritten("deciding which inputs of this function are allowed", at)
         else
             let asked: Seq[meaning.Boundary] ≔ seqs.keep(p.boundary, x ↦ x.operates ∧ isAsked(p, x))

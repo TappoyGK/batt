@@ -369,7 +369,7 @@ fn proofEach(c: Context, xs: Seq[typed.Expr], i: ℕ, ps: Seq[Path], out: Seq[Pa
     {
         if k ∉ indices(ps) then Paths(out)
         else
-            let Paths(more) ≔ proofFrom(c, xs, i, ps[k])?
+            let Paths(more) ≔ passing(c, ps[k].arms, proofFrom(c, xs, i, ps[k]))?
             go(k + 1, out ++ more)
     }
     go(0, out)
@@ -488,12 +488,12 @@ fn proofStep(c: Context, x: typed.Expr, p: Path): Step
         typed.Choose ↦
             let One(d, q) ≔ eval(c, part(x, 0), p)?
             let not: facts.Formula ≔ facts.negation(d.formula)
-            if facts.proves(q.known, d.formula) then proofStep(c, part(x, 1), q)
-            else if facts.proves(q.known, not) then proofStep(c, part(x, 2), q)
+            if facts.proves(q.known, d.formula) then proofStep(c, part(x, 1), entering(c, part(x, 1), q))
+            else if facts.proves(q.known, not) then proofStep(c, part(x, 2), entering(c, part(x, 2), q))
             else
-                let Next(start) ≔ follow(c, d.formula, assume(q, d.formula))?
+                let Next(start) ≔ follow(c, d.formula, entering(c, part(x, 1), assume(q, d.formula)))?
                 let Paths(yes) ≔ proofStep(c, part(x, 1), start)?
-                let Next(again) ≔ follow(c, not, assume(q, not))?
+                let Next(again) ≔ follow(c, not, entering(c, part(x, 2), assume(q, not)))?
                 let Paths(no) ≔ proofStep(c, part(x, 2), again)?
                 Paths(yes ++ no)
         typed.MatchOf(patterns) ↦
@@ -503,6 +503,9 @@ fn proofStep(c: Context, x: typed.Expr, p: Path): Step
     }
 }
 
+fn entering(c: Context, x: typed.Expr, p: Path): Path
+≔ p with { arms ≔ p.arms ++ [names.Place { file ≔ c.file, at ≔ x.at }] }
+
 fn proofArms(c: Context, x: typed.Expr, y: Got, patterns: Seq[typed.Pattern], p: Path, out: Seq[Path]): Step
 {
     fn go(i: ℕ, out: Seq[Path]): Step
@@ -511,7 +514,7 @@ fn proofArms(c: Context, x: typed.Expr, y: Got, patterns: Seq[typed.Pattern], p:
         else
             let Opened(more, q) ≔ opened(c, y, patterns[i], x.at, passedBy(y, patterns, i, p))?
             // 前の分岐と両立しない枝には届かない。
-            let Paths(ps) ≔ (if q.known.impossible ∧ ¬p.known.impossible then Paths([]) else proofStep(withLocals(c, more), part(x, i + 1), q))?
+            let Paths(ps) ≔ (if q.known.impossible ∧ ¬p.known.impossible then Paths([]) else proofStep(withLocals(c, more), part(x, i + 1), entering(c, part(x, i + 1), q)))?
             go(i + 1, out ++ ps)
     }
     go(0, out)

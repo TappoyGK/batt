@@ -2,6 +2,7 @@ use code
 use facts
 use names
 use pairing
+use report
 use scope
 use seqs
 use shape
@@ -560,7 +561,7 @@ fn receiveData(c: Context, x: Got, t: names.Term, kind: Text, at: source.Pos, ex
         let never: Bool ≔ facts.proves(q.known, facts.negation(y))
         if q.reached ∧ (free ∨ never) then wrong(c, names.Membership, kind, at)
         else if shows(q, y) then learn(c, x.value, t, q)
-        else if c.plain then unsupported(c, "deciding whether this value belongs to the type", at)
+        else if c.plain then lackingOf(c, if isTrial(c.whole) then [names.Said("the value ∈ " ++ report.shown(t))] else [], unsupported(c, "deciding whether this value belongs to the type", at))
         else
             let place: names.Place ≔ names.Place { file ≔ c.file, at ≔ at }
             let One(z, tested) ≔ testOf(c, x, t, [], doubting(c, q, y))?

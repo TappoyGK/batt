@@ -80,6 +80,25 @@ COPIED = {"k.spec.wh": "fn g[A](x: A, n: ℤ): ℤ\n", "k.wh": "impl fn g[A](x: 
 change("型引数のある関数の本体", COPIED, swapped(COPIED, "k.wh", "≔ n", "≔ n + 1"))
 change("型引数のある変わらない関数を使う側の本体", COPIED, swapped(COPIED, "m.wh", "k.g(n, n)", "k.g(n, n) + 1"))
 
+# 演算子は、使う所に名前もモジュールも書かない。直前の宣言は、使う側に関わらないものにする。
+ADDED = {
+    "k.spec.wh": "record V {\n    a: ℤ\n}\nfn other(n: ℤ): ℤ\nfn (+)(x: V, y: V): V\n" + FAILS,
+    "k.wh": "impl fn other(n: ℤ): ℤ ≔ n\nimpl fn (+)(x: V, y: V): V ≔ V { a ≔ x.a + y.a }\n",
+    "m.spec.wh": "use k\nfn f(x: k.V): k.V\n", "m.wh": "use k\nimpl fn f(x: k.V): k.V ≔ x + x\n"}
+change("演算子の契約", ADDED, {"k.spec.wh": ADDED["k.spec.wh"] + "    pre y.a × y.a × y.a ≠ 1000\n"})
+
+ENDING = {
+    "m.spec.wh": "record V {\n    a: ℤ\n}\nfn h(x: V): V\n" + FAILS + "    post result = x + x\nfn other(n: ℤ): ℤ\nfn (+)(x: V, y: V): V\n" + FAILS,
+    "m.wh": "impl fn h(x: V): V ≔ x\nimpl fn other(n: ℤ): ℤ ≔ n\nimpl fn (+)(x: V, y: V): V ≔ x\n"}
+change("契約が見る演算子の本体", ENDING, swapped(ENDING, "m.wh", "y: V): V ≔ x", "y: V): V ≔ x + y"))
+
+# 非公開の型は、同じモジュールの別のファイルからも使う。
+HIDDEN = {
+    "m.spec.wh": "fn f(n: ℤ): ℤ\n", "m.wh/types.wh": "record R {\n    v: ℤ\n    w: ℤ\n}\nfn made(n: ℤ): R ≔ R { v ≔ n, w ≔ 1 }\n",
+    "m.wh/uses.wh": "impl fn f(n: ℤ): ℤ ≔ made(n).v\n"}
+change("非公開の型の項目", HIDDEN, swapped(HIDDEN, "m.wh/types.wh", "    v: ℤ\n    w: ℤ", "    w: ℤ\n    v: ℤ"),
+       {"m.wh/types.wh": HIDDEN["m.wh/types.wh"].replace("v: ℤ", "v: Bool").replace("v ≔ n", "v ≔ n > 0")})
+
 # 契約と条件が見る本体
 GOOD = {
     "m.spec.wh": "type Good ≔ { n ∈ ℤ | g(n) }\nfn g(n: ℤ): Bool\n" + FAILS + "proof q(n: ℤ)\n    post g(n)↓\nfn f(n: ℤ): ℤ\n",

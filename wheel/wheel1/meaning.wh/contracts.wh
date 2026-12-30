@@ -71,7 +71,7 @@ fn covered(c: Context, contract: Contract, xs: Seq[Got], p: Path): Step
             if i ∉ indices(contract.clauses) then
                 if done = ∅ then Wrong(names.Problem {
                     reason ≔ names.Contract, what ≔ "by", at ≔ names.Place { file ≔ c.file, at ≔ e.at }
-                    other ≔ neededAt(contract) ++ concluded(c, part(e, 0), p), given ≔ []
+                    other ≔ neededAt(contract) ++ concluded(c, part(e, 0), p), given ≔ [], lacking ≔ [], through ≔ []
                 })
                 else Covered(done, p)
             else if contract.clauses[i].kind ≠ "pre" then go(i + 1, done, p)

@@ -45,10 +45,16 @@ type Reason ≔
 // Unused は、パターンで束縛した変数を一度も使わないこと。
 // NotPublic は、修飾したファイルがその名前を公開していないこと。
 // what は問題の名前。other は比べた相手の位置で、なければ空。given は反例の入力を一つずつ書いたもの。
+// lacking は示せなかった条件、through はそこまでに通った証明の枝か、関数の出口。explain のための調べ直しだけが入れ、ほかでは空。
 record Problem {
     reason: Reason
     what: Text
     at: Place
     other: Seq[Place]
     given: Seq[Text]
+    lacking: Seq[Shown]
+    through: Seq[Place]
 }
+
+// 条件を書き表す一片。Quoted は、ソースにある式の始まりと最後の部分の位置
+type Shown ≔ Said(Text) | Quoted(Place, Place)

@@ -124,20 +124,26 @@ fn renewed(files: Seq[package.File], part: typing.Renewal): Renewed
 
 fn check(files: Seq[package.File], roots: Seq[Text]): Verdict
 
-// 示せなかった条件 problem の説明。goal はまだ示せない部分、given はそこで使える条件。分からなければ空。
+// 示せなかった条件 problem の説明。goal はまだ示せない条件を書き表す片の並び、given はそこで使えること。分からなければ空。
 record Reason {
-    goal: Seq[Excerpt]
+    goal: Seq[Fragment]
     given: Seq[Excerpt]
     limit: Limit
 }
 
-// ソースの一部。at から、last のある行の終わりか until の前まで。denied なら、それが成り立たないこと。
+type Fragment ≔ Said(Text) | Part(Excerpt)
+
+// 引用した式の読み方。Denied は成り立たないこと、Absent は値がないこと、Gives は関数の結果であること
+type Sense ≔ Plainly | Denied | Absent | Gives
+
+// ソースの一部。at から、last のある行の終わりか until の前まで。introduced なら、at の前にある、値に名前を付ける部分から始める。
 record Excerpt {
     file: Text
     at: source.Pos
     last: ℕ
     until: Seq[ℕ]
-    denied: Bool
+    sense: Sense
+    introduced: Bool
 }
 
 // 推論の限りを増やして調べ直した答え。Same は同じ所で止まり、Moved は別の問題が出て、Enough は最後まで示せた。

@@ -598,7 +598,7 @@ fn selectFrom(c: Context, at: source.Pos, module: Text, name: Text, proves: Bool
     if 0 ∉ indices(found) then wrong(c, names.NoMatch, name, at)
     else if 1 ∈ indices(found) then Wrong(names.Problem {
         reason ≔ names.Ambiguous, what ≔ name, at ≔ names.Place { file ≔ c.within.file.path, at ≔ at }
-        other ≔ [found[0].about.at, found[1].about.at], given ≔ []
+        other ≔ [found[0].about.at, found[1].about.at], given ≔ [], lacking ≔ [], through ≔ []
     })
     else Chosen(found[0].about, st)
 }

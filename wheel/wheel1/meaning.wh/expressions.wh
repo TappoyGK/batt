@@ -238,7 +238,7 @@ fn combinedFrom(c: Context, x: typed.Expr, op: Text, more: Bool, p: Path): Step
     let term: Seq[typed.Expr] ≔ [part(x, if more then 2 else 1)]
     if op ≠ "⋂" then gather(c, op, s, term, x.ty, q)
     else
-        let One(t, r) ≔ occupied(c, s, x.at, q)?
+        let One(t, r) ≔ lackingOf(c, if ¬isTrial(c.whole) ∨ more then [] else quotedIn(c.file, part(x, 0)) ++ [names.Said(" ≠ ∅")], occupied(c, s, x.at, q))?
         gather(c, op, t, term, x.ty, r)
 }
 

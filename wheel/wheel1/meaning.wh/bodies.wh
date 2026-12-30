@@ -38,7 +38,7 @@ fn blockFrom(c: Context, xs: Seq[typed.Expr], p: Path): Step
             typed.Repeats(w) ↦
                 let Entered(d, q) ≔ folded(c with { goal ≔ [Goal { within ≔ c, lines ≔ xs, from ≔ i }] }, xs, i, w, Receiving, p)?
                 go(i + 1, d with { goal ≔ c.goal }, q)
-            typed.ExitOf(way) ↦ leaving(c, xs[i], way, p)
+            typed.ExitOf(way) ↦ passing(c, [names.Place { file ≔ c.file, at ≔ xs[i].at }], leaving(c, xs[i], way, p))
             _ ↦ unsupported(c, "this body", xs[i].at)
         }
     }

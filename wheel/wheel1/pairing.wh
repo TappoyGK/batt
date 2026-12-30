@@ -19,7 +19,7 @@ type Stage ≔ Scopes(Seq[scope.Scope]) | Bindings(Seq[scope.Binding]) | Choices
 
 fn failure(reason: names.Reason, what: Text, at: names.Place, other: Seq[names.Place]): Stage
 {
-    Failed(names.Problem { reason ≔ reason, what ≔ what, at ≔ at, other ≔ other, given ≔ [] })
+    Failed(names.Problem { reason ≔ reason, what ≔ what, at ≔ at, other ≔ other, given ≔ [], lacking ≔ [], through ≔ [] })
 }
 
 impl fn check(files: Seq[package.File], roots: Seq[Text]): Checked {

@@ -404,7 +404,7 @@ fn expanded(c: Context, x: typed.Expr, r: typing.Routine, xs: Seq[Got], p: Path)
             let yes: facts.Valued ≔ facts.constant(u.known, facts.Truth(true))
             let no: facts.Valued ≔ facts.constant(yes.facts, facts.Truth(false))
             let ended: Context ≔ inside(base, r.about.at.file, xs, [returning(y, yes.value, no.value)])
-            let Next(w) ≔ keepsAll(ended, r.clauses, x.at, knowing(u, no.facts))?
+            let Next(w) ≔ keepsAll(c, ended, r.clauses, x.at, knowing(u, no.facts))?
             // 真偽値なら、値が真であることを、その条件と結び付ける。
             let known: facts.Facts ≔ if x.ty = names.Word("Bool") ∧ ¬isValue(y) then facts.assume(w.known, facts.iff(facts.Is(y.value, true), y.formula)) else w.known
             // 本体の式と等しいことは、この枝で分かっていることによる。ほかの枝へ渡すのは、中身を決めない値にする。
@@ -464,7 +464,8 @@ fn bodyValue(c: Context, xs: Seq[typed.Expr], i: ℕ, at: source.Pos, p: Path): 
     }
 }
 
-fn keepsAll(c: Context, clauses: Seq[typed.Clause], at: source.Pos, p: Path): Step
+// 示せないときは、呼び出した側 from の位置 at を示す。
+fn keepsAll(from: Context, c: Context, clauses: Seq[typed.Clause], at: source.Pos, p: Path): Step
 {
     fn go(i: ℕ, p: Path): Step
     {
@@ -474,7 +475,9 @@ fn keepsAll(c: Context, clauses: Seq[typed.Clause], at: source.Pos, p: Path): St
             let One(y, q) ≔ eval(c, k.condition, p)?
             // 値を正常に渡したので、failed の条件は偽、pre を含むほかの条件は真でなければならない。
             if shows(q, if k.kind = "failed" then facts.negation(y.formula) else y.formula) then go(i + 1, q)
-            else unsupported(c, "a call in a proof of a function whose contract is not shown", at)
+            else
+                let found: Step ≔ unsupported(from, "a call in a proof of a function whose contract is not shown", at)
+                if k.kind = "failed" then lackingOf(c, if isTrial(c.whole) then [names.Said("not ")] ++ quotedIn(c.file, k.condition) else [], found) else located(c, k.condition, p, found)
     }
     go(0, p)
 }

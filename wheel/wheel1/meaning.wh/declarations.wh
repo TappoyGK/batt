@@ -25,7 +25,7 @@ fn begin(): Path
 {
     Path {
         known ≔ facts.nothing(), steps ≔ [], numbers ≔ 0, budget ≔ 200, room ≔ 2000, reached ≔ true, asked ≔ false, barred ≔ false, checks ≔ [], kept ≔ []
-        sets ≔ [], regions ≔ [], wanted ≔ [], slots ≔ [], waiting ≔ [], lifted ≔ [], calls ≔ [], doubts ≔ [], sites ≔ [], standing ≔ [], pledges ≔ [], turns ≔ [], claimed ≔ []
+        sets ≔ [], regions ≔ [], wanted ≔ [], slots ≔ [], waiting ≔ [], lifted ≔ [], calls ≔ [], doubts ≔ [], sites ≔ [], standing ≔ [], pledges ≔ [], turns ≔ [], claimed ≔ [], arms ≔ []
     }
 }
 
@@ -593,7 +593,7 @@ fn derivedFrom(c: Context, out: Seq[code.Derived], used: Path): Step
         if i ∉ indices(all) then Deriveds(out, used)
         else
             let ty: names.Term ≔ names.Named(names.TypeName, all[i].module, all[i].name)
-            if all[i].circles ∧ ¬isDerivedEnding(c, all[i]) then Wrong(names.Problem { reason ≔ names.Contract, what ≔ "↓", at ≔ all[i].at, other ≔ [], given ≔ [] })
+            if all[i].circles ∧ ¬isDerivedEnding(c, all[i]) then Wrong(names.Problem { reason ≔ names.Contract, what ≔ "↓", at ≔ all[i].at, other ≔ [], given ≔ [], lacking ≔ [], through ≔ [] })
             else if hasParameters(c, ty) then go(i + 1, out, used)
             else
                 let Deriveds(more, q) ≔ derivedOf(c, all[i], ty, out, used)?

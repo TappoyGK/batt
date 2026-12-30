@@ -54,7 +54,7 @@ type Step ≔ One(typed.Expr, State) | Many(Seq[typed.Expr], State) | Next(State
 fn wrong(c: Context, reason: names.Reason, what: Text, at: source.Pos): Step
 {
     Wrong(names.Problem {
-        reason ≔ reason, what ≔ what, at ≔ names.Place { file ≔ c.within.file.path, at ≔ at }, other ≔ [], given ≔ []
+        reason ≔ reason, what ≔ what, at ≔ names.Place { file ≔ c.within.file.path, at ≔ at }, other ≔ [], given ≔ [], lacking ≔ [], through ≔ []
     })
 }
 

@@ -253,25 +253,52 @@ fn reasoned(files: Seq[package.File], x: meaning.Reason): Text
         meaning.Enough ↦ "  limit: this can be shown with higher limits of the search, so it is not missing a premise\n"
         meaning.Moved(y) ↦ "  limit: with higher limits of the search, the next problem is " ++ report.explanation(y)
     }
-    seqs.flat(x.goal, y ↦ "  not shown: " ++ excerpted(files, y)) ++ seqs.flat(x.given, y ↦ "  given: " ++ excerpted(files, y)) ++ limit
+    (if 0 ∈ indices(x.goal) then "  not shown: " ++ placed(files, x.goal) ++ seqs.flat(x.goal, y ↦ pieceText(files, y)) ++ "\n" else "") ++ seqs.flat(x.given, y ↦ "  given: " ++ excerpted(files, y)) ++ limit
 }
 
 fn excerpted(files: Seq[package.File], x: meaning.Excerpt): Text
 {
-    let text: Text ≔ if let f: package.File ≔ seqs.first(files, f ↦ f.path = x.file) then textAt(f.bytes, x) else ""
-    x.file ++ ":" ++ spelling.decimal(x.at.line) ++ ":" ++ spelling.decimal(x.at.column) ++ ": " ++ (if x.denied then "not " else "") ++ text ++ "\n"
+    let sense: Text ≔ match x.sense {
+        meaning.Plainly ↦ ""
+        meaning.Denied ↦ "not "
+        meaning.Absent ↦ "no value from "
+        meaning.Gives ↦ "result = "
+    }
+    let some: Seq[lexer.Token] ≔ tokensOf(files, x)
+    startOf(x, some) ++ sense ++ textOf(some) ++ "\n"
+}
+
+// 引用した最初の式の位置。引用がなければ空
+fn placed(files: Seq[package.File], xs: Seq[meaning.Fragment]): Text
+≔ seqs.firstOf(xs, x ↦ match x {
+    meaning.Part(y) ↦ startOf(y, tokensOf(files, y))
+    _ ↦ none
+}) or ""
+
+fn pieceText(files: Seq[package.File], x: meaning.Fragment): Text
+≔ match x {
+    meaning.Said(s) ↦ s
+    meaning.Part(y) ↦ textOf(tokensOf(files, y))
+}
+
+fn startOf(x: meaning.Excerpt, some: Seq[lexer.Token]): Text
+{
+    let at: source.Pos ≔ if x.introduced ∧ 0 ∈ indices(some) then some[0].start else x.at
+    x.file ++ ":" ++ spelling.decimal(at.line) ++ ":" ++ spelling.decimal(at.column) ++ ": "
+}
+
+fn tokensOf(files: Seq[package.File], x: meaning.Excerpt): Seq[lexer.Token]
+{
+    let all: Seq[lexer.Token] ≔ if let f: package.File ≔ seqs.first(files, f ↦ f.path = x.file) then (match lexer.lex(f.bytes) {
+        lexer.Tokens(ts) ↦ seqs.keep(ts, t ↦ t.kind ≠ lexer.End)
+        _ ↦ []
+    }) else []
+    seqs.keep(withoutTail(within(all, x)), t ↦ t.kind ≠ lexer.Newline)
 }
 
 // 字句を元の間隔で並べる。途中の改行と字下げは、一つの空白にする。
-fn textAt(bytes: Seq[source.Byte], x: meaning.Excerpt): Text
-{
-    let all: Seq[lexer.Token] ≔ match lexer.lex(bytes) {
-        lexer.Tokens(ts) ↦ seqs.keep(ts, t ↦ t.kind ≠ lexer.End)
-        _ ↦ []
-    }
-    let some: Seq[lexer.Token] ≔ seqs.keep(withoutTail(within(all, x)), t ↦ t.kind ≠ lexer.Newline)
-    seqs.reduceAt(some, "", (out, i, t) ↦ out ++ (if i ≥ 1 ∧ i − 1 ∈ indices(some) ∧ some[i − 1].end < t.start.byte then " " else "") ++ t.spelling)
-}
+fn textOf(some: Seq[lexer.Token]): Text
+≔ seqs.reduceAt(some, "", (out, i, t) ↦ out ++ (if i ≥ 1 ∧ i − 1 ∈ indices(some) ∧ some[i − 1].end < t.start.byte then " " else "") ++ t.spelling)
 
 // 式の字句。始まりより前で開いた括弧が式の途中で閉じるなら、その括弧から始める。
 fn within(all: Seq[lexer.Token], x: meaning.Excerpt): Seq[lexer.Token]
@@ -283,13 +310,30 @@ fn within(all: Seq[lexer.Token], x: meaning.Excerpt): Seq[lexer.Token]
         else
             let t: lexer.Token ≔ all[i]
             let ended: Bool ≔ t.start.byte > x.last
-            if seqs.any(x.until, y ↦ t.start.byte ≥ y) ∨ ended ∧ open = 0 ∧ (t.kind = lexer.Newline ∨ isClosing(t)) then taken
+            if seqs.any(x.until, y ↦ t.start.byte ≥ y) ∨ ended ∧ open = 0 ∧ (t.kind = lexer.Newline ∨ isClosing(t) ∨ t.spelling = "{") then taken
             else if isOpening(t) then go(i + 1, from, open + 1)
             else if ¬isClosing(t) then go(i + 1, from, open)
             else if open > 0 then go(i + 1, from, open − 1)
             else go(i + 1, openingBefore(all, from), 0)
     }
-    if let i: ℕ ≔ seqs.position(all, t ↦ t.start = x.at) then go(i, i, 0) else []
+    if let i: ℕ ≔ seqs.position(all, t ↦ t.start = x.at) then (if x.introduced then go(i, introducedFrom(all, i), 0) else go(i, i, 0)) else []
+}
+
+// i の直前の、値に名前を付ける部分か、枝のパターンの始まり
+fn introducedFrom(all: Seq[lexer.Token], i: ℕ): ℕ
+{
+    fn go(k: ℕ, closed: ℕ, begun: Bool): ℕ
+    {
+        if k = 0 ∨ k − 1 ∉ indices(all) then k
+        else
+            let t: lexer.Token ≔ all[k − 1]
+            if ¬begun ∧ isTail(t) then go(k − 1, closed, false)
+            else if isClosing(t) then go(k − 1, closed + 1, true)
+            else if isOpening(t) then (if closed = 0 then k else go(k − 1, closed − 1, true))
+            else if closed = 0 ∧ (t.kind = lexer.Newline ∨ t.kind = lexer.Separator ∨ t.spelling ∈ {"|", "if"}) then k
+            else go(k − 1, closed, true)
+    }
+    go(i, 0, false)
 }
 
 // i より前で最も近い、閉じていない括弧。なければ i
@@ -310,9 +354,12 @@ fn openingBefore(all: Seq[lexer.Token], i: ℕ): ℕ
 fn withoutTail(xs: Seq[lexer.Token]): Seq[lexer.Token]
 {
     if let t: lexer.Token ≔ seqs.last(xs) then
-        if isOpening(t) ∨ t.kind = lexer.Newline ∨ t.kind = lexer.Separator ∨ t.spelling ∈ {"∧", "∨", "⇒", "then", "else"} then withoutTail([xs[i] | i ∈ indices(xs) ∧ i + 1 ∈ indices(xs)]) else xs
+        if isTail(t) then withoutTail([xs[i] | i ∈ indices(xs) ∧ i + 1 ∈ indices(xs)]) else xs
     else xs
 }
+
+fn isTail(t: lexer.Token): Bool
+≔ isOpening(t) ∨ t.kind = lexer.Newline ∨ t.kind = lexer.Separator ∨ t.spelling ∈ {"∧", "∨", "⇒", "¬", "=", "≠", "<", "≤", ">", "≥", "∈", "∉", "⊆", "+", "−", "×", "÷", "++", "∪", "∩", "∖", "≔", "↦", "|", "then", "else", "or", "if", "let", "match", "ret", "fail", "assert"}
 
 fn isOpening(t: lexer.Token): Bool
 ≔ t.kind = lexer.Symbol ∧ t.spelling ∈ {"(", "[", "{"}

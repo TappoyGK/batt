@@ -113,7 +113,7 @@ fn contextOf(l: layout.Layout, all: Seq[code.Function], sought: Seq[Goal]): Cont
 
 fn unwritten(what: Text, at: names.Place): Emitted
 {
-    Unwritten(names.Problem { reason ≔ names.Unsupported, what ≔ what, at ≔ at, other ≔ [], given ≔ [] })
+    Unwritten(names.Problem { reason ≔ names.Unsupported, what ≔ what, at ≔ at, other ≔ [], given ≔ [], lacking ≔ [], through ≔ [] })
 }
 
 fn arranged(p: meaning.Program, sought: Seq[Goal]): Emitted

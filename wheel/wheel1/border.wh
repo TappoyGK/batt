@@ -558,7 +558,7 @@ impl fn obstacle(p: meaning.Program, file: Text): names.Problem or none {
 
 fn unsupported(what: Text, at: names.Place): names.Problem
 {
-    names.Problem { reason ≔ names.Unsupported, what ≔ what, at ≔ at, other ≔ [], given ≔ [] }
+    names.Problem { reason ≔ names.Unsupported, what ≔ what, at ≔ at, other ≔ [], given ≔ [], lacking ≔ [], through ≔ [] }
 }
 
 impl fn isConditional(p: meaning.Program, ty: names.Term): Bool {

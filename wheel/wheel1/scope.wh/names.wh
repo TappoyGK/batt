@@ -19,7 +19,7 @@ fn vague(s: Scope, reason: names.Reason, what: Text): Found
 fn problem(s: Scope, reason: names.Reason, what: Text, at: source.Pos): Found
 {
     Wrong(names.Problem {
-        reason ≔ reason, what ≔ what, at ≔ names.Place { file ≔ s.file.path, at ≔ at }, other ≔ [], given ≔ []
+        reason ≔ reason, what ≔ what, at ≔ names.Place { file ≔ s.file.path, at ≔ at }, other ≔ [], given ≔ [], lacking ≔ [], through ≔ []
     })
 }
 

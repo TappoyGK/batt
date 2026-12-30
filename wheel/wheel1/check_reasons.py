@@ -32,9 +32,77 @@ CASES = [
     ("部分集合の全称", proof(SETS, ["a ⊆ c"], "∀s ⊆ c. b ⊆ s ⇒ a ⊆ s"),
      ["not shown: a ⊆ s", "given: a ⊆ c", "given: ∀s ⊆ c", "given: b ⊆ s", SAME]),
     ("関数の契約", "fn f(n: ℕ): Seq[ℕ]\n    pre n > 2\n    post ∀s ⊆ {1, 2}. n + 1 ∈ s ⇒ result = []\n{\n    [n]\n}\n",
-     ["not shown: result = []", "given: n > 2", "given: ∀s ⊆ {1, 2}", "given: n + 1 ∈ s", SAME]),
+     ["not shown: result = []", "given: n > 2", "given: result = [n]", "given: ∀s ⊆ {1, 2}", "given: n + 1 ∈ s", SAME]),
     ("pre の中では、前の pre だけを使える", "proof t(xs: Seq[ℕ], n: ℕ)\n    pre n > 2\n    pre xs[n] = 1\n    pre n < 9\n    post n > 1\n{ auto }\n",
-     ["given: n > 2", SAME]),
+     ["not shown: n ∈ indices(xs)", "given: n > 2", SAME]),
+    ("添字の条件は組み立てて示す", proof("xs: Seq[ℕ], n: ℕ", ["n > 2"], "∀i ∈ indices(xs). i > n ⇒ xs[i + n] = 1"),
+     ["not shown: i + n ∈ indices(xs)", "given: n > 2", "given: ∀i ∈ indices(xs)", "given: i > n", SAME]),
+    ("内包表記の中の、写像のキー", proof("xs: Seq[ℕ], m: ℕ ⇀ ℕ, n: ℕ", [], "[m[k + 1] | k ∈ indices(xs) ∧ k > n] = []"),
+     ["not shown: k + 1 ∈ dom(m)", "given: k ∈ indices(xs) ∧ k > n", SAME]),
+    ("割る数", proof("n: ℕ, d: ℚ", ["n > 2"], "1.0 ÷ d + 1.0 > 0.0"), ["not shown: d ≠ 0", "given: n > 2", SAME]),
+    ("呼び先の契約", "fn g(n: ℕ): ℕ\n    pre n > 5\n≔ n\n" + proof("n: ℕ", [], "g(n) = n"), ["not shown: n > 5", SAME]),
+    ("関数の出口までの let と枝", """type T ≔ A(Set[ℕ]) | B
+fn g(b: Set[ℕ]): Set[ℕ]
+    post b ⊆ result
+≔ b
+fn f(x: T, a: Set[ℕ], n: ℕ): Set[ℕ]
+    post ∀s ⊆ a. result ⊆ s
+{
+    let c: Set[ℕ] ≔ g(a)
+    match x {
+        A(s) ↦
+            if n > 3 then ∅
+            else
+                let d: Set[ℕ] ≔ c ∪ s
+                g(d)
+        B ↦ ∅
+    }
+}
+""", ["not shown: result ⊆ s", "given: let c: Set[ℕ] ≔ g(a)", "given: b ⊆ result", "given: match x", "given: A(s)", "given: not n > 3",
+      "given: let d: Set[ℕ] ≔ c ∪ s", "given: result = g(d)", "given: b ⊆ result", "given: ∀s ⊆ a", SAME]),
+    ("証明の枝を出た後の結論", """type T ≔ A(Set[ℕ]) | B
+proof l(a: Set[ℕ])
+    post a ⊆ a ∪ a
+{ auto }
+proof t(x: T, b: Set[ℕ])
+    post b ⊆ b
+    post b ⊆ {5}
+{
+    l(b)
+    match x {
+        A(s) ↦ assert s ⊆ s
+        B ↦ assert b ⊆ b
+    }
+}
+""", ["not shown: b ⊆ {5}", "given: b ⊆ b", "given: l(b)", "given: a ⊆ a ∪ a", "given: match x", "given: A(s)", "given: s ⊆ s", SAME]),
+    ("証明の枝の中の手順", """proof t(b: Set[ℕ], s: Set[ℕ], n: ℕ)
+    post b ⊆ b
+{
+    let k: ℕ ≔ n + 1
+    if k > 4 then assert b ⊆ b
+    else assert s ⊆ b
+}
+""", ["not shown: s ⊆ b", "given: let k: ℕ ≔ n + 1", "given: not k > 4", SAME]),
+    ("本体の中の関数", """fn f(a: Set[ℕ], n: ℕ): Set[ℕ]
+    pre n > 2
+{
+    let k: ℕ ≔ n + 1
+    fn g(b: Set[ℕ]): Set[ℕ]
+        pre k > 1
+        post ∀s ⊆ a. result ⊆ s
+    ≔ if n > 5 then b else ∅
+    g(a)
+}
+""", ["not shown: result ⊆ s", "given: n > 2", "given: let k: ℕ ≔ n + 1", "given: k > 1", "given: n > 5", "given: result = b", "given: ∀s ⊆ a", SAME]),
+    ("値がないときの枝", """fn h(n: ℕ): ℕ or none ≔ if n > 3 then n else none
+fn f(a: Set[ℕ], n: ℕ): Set[ℕ]
+    post ∀s ⊆ a. result ⊆ s
+{
+    if let r: ℕ ≔ h(n) then ∅
+    else if n > 9 then ∅
+    else a
+}
+""", ["not shown: result ⊆ s", "given: no value from h(n)", "given: not n > 9", "given: result = a", "given: ∀s ⊆ a", SAME]),
     ("推論の限り", proof("d: Set[ℕ], e: d → Set[ℕ], us: Set[ℕ], b: us → ℕ, g: d → Set[d], k: Set[d], r: Set[d]",
                      ["∀p ∈ d. g[p] = " + NEAR, "∀t ⊆ d. k ⊆ t ∧ (∀p ∈ t. g[p] ⊆ t) ⇒ r ⊆ t"],
                      "∀s ⊆ d. k ⊆ s ∧ (∀p ∈ s. ∀u ∈ e[p]. ∀q ∈ d. u ∈ us ∧ b[u] = q ⇒ q ∈ s) ⇒ r ⊆ s"),

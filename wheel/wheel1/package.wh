@@ -8,12 +8,12 @@ use tree
 
 fn wrong(reason: names.Reason, what: Text, at: names.Place): Opened
 {
-    Wrong(names.Problem { reason ≔ reason, what ≔ what, at ≔ at, other ≔ [], given ≔ [] })
+    Wrong(names.Problem { reason ≔ reason, what ≔ what, at ≔ at, other ≔ [], given ≔ [], lacking ≔ [], through ≔ [] })
 }
 
 fn clash(what: Text, at: names.Place, other: names.Place): Opened
 {
-    Wrong(names.Problem { reason ≔ names.Duplicate, what ≔ what, at ≔ at, other ≔ [other], given ≔ [] })
+    Wrong(names.Problem { reason ≔ names.Duplicate, what ≔ what, at ≔ at, other ≔ [other], given ≔ [], lacking ≔ [], through ≔ [] })
 }
 
 fn place(path: Text, at: source.Pos): names.Place

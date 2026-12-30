@@ -42,7 +42,8 @@ record Owned {
     name: Text
 }
 
-// 宣言を指す書き方。loose は型、項目、ケースで、どこに書いてもよい。own は自モジュールの関数、outer は点の後に書くほかのモジュールの関数。
+// 宣言を指す書き方。loose は公開の型と、その項目とケース、演算子で、どこに書いてもよい。own は自モジュールの関数と、非公開の型とその項目とケース。
+// outer は、点の後に書くほかのモジュールの関数。
 // all は、そのすべての綴り。
 record Names {
     all: Set[Text]
@@ -198,9 +199,13 @@ fn isOpening(t: lexer.Token): Bool
 fn isClosing(t: lexer.Token): Bool
 ≔ t.kind = lexer.Symbol ∧ t.spelling ∈ {")", "]", "}"}
 
-// 括弧の外で宣言を始める語。fn( は関数型。
+// 括弧の外で宣言を始める語。fn( は、演算子の宣言 fn (+) でなければ関数型。
 fn startsPart(ts: Seq[lexer.Token], i: ℕ): Bool
-≔ isWord(ts, i, {"fn", "impl", "proof", "record", "type", "entity"}) ∧ ¬isAt(ts, i + 1, "(") ∧ ¬(i ≥ 1 ∧ isWord(ts, i − 1, {"impl"}))
+≔ isWord(ts, i, {"fn", "impl", "proof", "record", "type", "entity"}) ∧ (¬isAt(ts, i + 1, "(") ∨ isOperator(ts, i + 1)) ∧ ¬(i ≥ 1 ∧ isWord(ts, i − 1, {"impl"}))
+
+// i から (+) か (−) と書いてあるか
+fn isOperator(ts: Seq[lexer.Token], i: ℤ): Bool
+≔ isAt(ts, i, "(") ∧ (isAt(ts, i + 1, "+") ∨ isAt(ts, i + 1, "−")) ∧ isAt(ts, i + 2, ")")
 
 fn isWord(ts: Seq[lexer.Token], i: ℤ, words: Set[Text]): Bool
 ≔ i ∈ indices(ts) ∧ ts[i].kind = lexer.Keyword ∧ ts[i].spelling ∈ words
@@ -210,11 +215,15 @@ fn isAt(ts: Seq[lexer.Token], i: ℤ, s: Text): Bool
 
 // 名前まで書いてある宣言か。書いていなければ構文の誤りで、どの範囲を調べても止まる。
 fn isNamed(ts: Seq[lexer.Token]): Bool
-≔ kindAt(ts) + 1 ∈ indices(ts)
+≔ nameAt(ts) ∈ indices(ts)
 
 // 宣言の種類を書いた字句の番号
 fn kindAt(ts: Seq[lexer.Token]): ℕ
 ≔ if isAt(ts, 0, "impl") then 1 else 0
+
+// 名前の字句の番号。演算子では、括弧の中の記号
+fn nameAt(ts: Seq[lexer.Token]): ℕ
+≔ kindAt(ts) + (if isOperator(ts, kindAt(ts) + 1) then 2 else 1)
 
 fn partOf(file: Text, ts: Seq[lexer.Token]): Part
     pre isNamed(ts)
@@ -223,8 +232,9 @@ fn partOf(file: Text, ts: Seq[lexer.Token]): Part
     let public: Bool ≔ spelling.ends(file, ".spec.wh")
     let makes: Bool ≔ ts[k].spelling ∈ {"fn", "proof"}
     let size: ℕ ≔ ∑(i ∈ indices(ts)) 1
+    let beyondName: ℕ ≔ nameAt(ts) + (if isOperator(ts, k + 1) then 2 else 1)
     Part {
-        file ≔ file, module ≔ spelling.moduleOf(file), public ≔ public, kind ≔ ts[k].spelling, name ≔ ts[k + 1], generic ≔ makes ∧ isAt(ts, k + 2, "["), tokens ≔ ts
+        file ≔ file, module ≔ spelling.moduleOf(file), public ≔ public, kind ≔ ts[k].spelling, name ≔ ts[nameAt(ts)], generic ≔ makes ∧ isAt(ts, beyondName, "["), tokens ≔ ts
         face ≔ if public ∨ ¬makes then size else bodyFrom(ts) or size
     }
 }
@@ -338,11 +348,17 @@ fn ownedBy(p: Part): Owned
 // 宣言した名前。型引数のある関数は、使う型ごとの実体も使う側で調べるので、公開していなくても外の名前に入れる。
 fn namesOf(ps: Seq[Part]): Names
 ≔ seqs.reduce(ps, nothing(), (out, p) ↦
-    if p.kind ∈ {"fn", "proof"} then both(out, Names { all ≔ {p.name.spelling}, loose ≔ ∅, own ≔ {ownedBy(p)}, outer ≔ if p.public ∨ p.generic then {p.name.spelling} else ∅ })
+    // 演算子は、使う所にモジュールの名前を書かない。
+    if p.name.spelling ∈ operatorNames() then both(out, Names { all ≔ {p.name.spelling}, loose ≔ {p.name.spelling}, own ≔ ∅, outer ≔ ∅ })
+    else if p.kind ∈ {"fn", "proof"} then both(out, Names { all ≔ {p.name.spelling}, loose ≔ ∅, own ≔ {ownedBy(p)}, outer ≔ if p.public ∨ p.generic then {p.name.spelling} else ∅ })
     else
         let some: Set[Text] ≔ {p.name.spelling} ∪ { p.tokens[i].spelling | i ∈ indices(p.tokens) ∧ isMember(p.tokens, i) }
-        both(out, Names { all ≔ some, loose ≔ some, own ≔ ∅, outer ≔ ∅ })
+        // 非公開の型の値は、ほかのモジュールへ渡せない。
+        both(out, if p.public then Names { all ≔ some, loose ≔ some, own ≔ ∅, outer ≔ ∅ } else Names { all ≔ some, loose ≔ ∅, own ≔ { Owned { module ≔ p.module, name ≔ x } | x ∈ some }, outer ≔ ∅ })
 )
+
+fn operatorNames(): Set[Text]
+≔ {"+", "−"}
 
 // 項目かケースの名前の所。入れ子の型の中のものも含める。
 fn isMember(ts: Seq[lexer.Token], i: ℕ): Bool
@@ -358,9 +374,9 @@ fn provedBy(ps: Seq[Part]): Names
 fn wordsIn(ts: Seq[lexer.Token]): Set[Text]
 ≔ { ts[i].spelling | i ∈ indices(ts) }
 
-// 宣言 p の先頭から end 個の字句に、names のどれかを指すものがあるか
+// 宣言 p の先頭から end 個の字句に、names のどれかを指すものがあるか。「名前:」は新しい名前の宣言で、ほかの宣言を指さない。
 fn mentions(p: Part, end: ℕ, x: Names): Bool
-≔ x.all ≠ ∅ ∧ (∃i ∈ indices(p.tokens). i < end ∧ p.tokens[i].spelling ∈ x.all ∧ (p.tokens[i].spelling ∈ x.loose
+≔ x.all ≠ ∅ ∧ (∃i ∈ indices(p.tokens). i < end ∧ p.tokens[i].spelling ∈ x.all ∧ ¬isAt(p.tokens, i + 1, ":") ∧ (p.tokens[i].spelling ∈ x.loose
     ∨ (p.tokens[i].spelling ∈ x.outer ∧ isAt(p.tokens, i − 1, ".")) ∨ Owned { module ≔ p.module, name ≔ p.tokens[i].spelling } ∈ x.own))
 
 // found を見出しで使う宣言の名前を、増えなくなるまで加える。through なら、型引数のある関数の本体もたどる。
@@ -388,9 +404,10 @@ fn scopeOf(parts: Seq[Part], touched: Seq[names.Place], changed: Names, every: B
 {
     let bodied: Seq[Part] ≔ seqs.keep(parts, p ↦ hasBody(p))
     // 調べるときに関数の計算が要る宣言と、それを見出しで使う宣言
-    let asked: Names ≔ namesOf(seqs.keep(parts, p ↦ asks(p)))
+    let operators: Set[Text] ≔ { parts[i].name.spelling | i ∈ indices(parts) } ∩ operatorNames()
+    let asked: Names ≔ namesOf(seqs.keep(parts, p ↦ asks(p, operators)))
     let asking: Names ≔ spread(parts, asked, asked, false)
-    let askers: Seq[Part] ≔ seqs.keep(parts, p ↦ asks(p) ∨ mentions(p, p.face, asking))
+    let askers: Seq[Part] ≔ seqs.keep(parts, p ↦ asks(p, operators) ∨ mentions(p, p.face, asking))
     let words: Set[Text] ≔ ⋃(i ∈ indices(askers)) wordsIn(faceOf(askers[i]))
     let claimed: Seq[Part] ≔ seqs.keep(parts, p ↦ p.public ∧ judges(p))
     let owners: Set[Owned] ≔ { ownedBy(claimed[i]) | i ∈ indices(claimed) }
@@ -448,11 +465,11 @@ fn judges(p: Part): Bool
 fn isJudging(p: Part, i: ℕ): Bool
 ≔ isWord(p.tokens, i, {"pre", "post", "defined", "failed", "may", "trace", "created", "after", "before"}) ∨ isAt(p.tokens, i, "↓") ∨ isCondition(p, i)
 
-// 見出しの契約、条件、計算で決まる項目が、関数を呼ぶか
-fn asks(p: Part): Bool
+// 見出しの契約、条件、計算で決まる項目が、関数を呼ぶか。operators は、関数として宣言した演算子
+fn asks(p: Part, operators: Set[Text]): Bool
 {
     let from: ℕ ≔ seqs.position(p.tokens, t ↦ p.kind = "record" ∧ t.spelling = "≔") or seqs.position(judgedAt(p), b ↦ b) or sizeOf(p)
-    ∃i ∈ indices(p.tokens). from < i ∧ i < p.face ∧ p.tokens[i].kind = lexer.Name ∧ isAt(p.tokens, i + 1, "(") ∧ p.tokens[i].spelling ∉ {"indices", "dom"}
+    ∃i ∈ indices(p.tokens). from < i ∧ i < p.face ∧ (p.tokens[i].spelling ∈ operators ∨ (p.tokens[i].kind = lexer.Name ∧ isAt(p.tokens, i + 1, "(") ∧ p.tokens[i].spelling ∉ {"indices", "dom"}))
 }
 
 fn judgedAt(p: Part): Seq[Bool]
@@ -512,12 +529,13 @@ fn joinedLines(last: Text, old: Seq[Part], out: Text, at: Placing, order: Seq[na
 fn linesFrom(out: Text, from: Seq[Part], at: Placing, settled: Bool): Seq[Line] or none
 {
     let all: Seq[Text] ≔ seqs.keep(spelling.linesIn(out), x ↦ x ≠ "accept")
+    let files: Set[Text] ≔ { from[i].file | i ∈ indices(from) }
     fn go(i: ℕ, out: Seq[Line]): Seq[Line] or none
     {
         if i ∉ indices(all) then out
         else
             let some: Seq[Part] ≔ writing(at.writers, all[i])
-            let x: Placed ≔ placedIn(from, all[i])?
+            let x: Placed ≔ placedIn(files, all[i])?
             let p: Part ≔ holding(from, x)?
             let q: Seq[Part] ≔ if settled then sameAs(at.parts, p) else [p]
             // 前の出力なら、消えた関数の行と、調べ直した関数の行を除く。
@@ -574,14 +592,15 @@ fn ownerOf(p: Part, at: Placing): names.Place or none
 fn holding(all: Seq[Part], x: Placed): Part or none
 ≔ seqs.last(seqs.keep(all, p ↦ p.file = x.file ∧ 0 ∈ indices(p.tokens) ∧ p.tokens[0].start.byte ≤ x.byte))
 
-// 行の終わりの、ファイルとバイト
-fn placedIn(all: Seq[Part], line: Text): Placed or none
+// 行の終わりの、ファイルとバイト。files は、行を書いた版のファイル。名前には空白があってもよい。
+fn placedIn(files: Set[Text], line: Text): Placed or none
 {
-    let end: ℕ ≔ seqs.last([i | i ∈ indices(line) ∧ line[i] = " "[0]])?
+    let gaps: Seq[ℕ] ≔ [i | i ∈ indices(line) ∧ line[i] = " "[0]]
+    let end: ℕ ≔ seqs.last(gaps)?
     let start: Text ≔ [line[i] | i ∈ indices(line) ∧ i < end]
     let byte: ℕ ≔ numberIn([line[i] | i ∈ indices(line) ∧ i > end])?
-    let p: Part ≔ seqs.first(all, p ↦ spelling.ends(start, " " ++ p.file))?
-    Placed { start ≔ start ++ " ", file ≔ p.file, byte ≔ byte }
+    let file: Text ≔ seqs.first(seqs.map(gaps, k ↦ [start[i] | i ∈ indices(start) ∧ i > k]), x ↦ x ∈ files)?
+    Placed { start ≔ start ++ " ", file ≔ file, byte ≔ byte }
 }
 
 fn numberIn(s: Text): ℕ or none

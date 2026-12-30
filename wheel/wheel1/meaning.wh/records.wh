@@ -242,6 +242,8 @@ record Path {
     turns: Seq[Turn]
     // 反復の状態の型から分かること
     claimed: Seq[code.Claim]
+    // 証明の中で、ここまでに入った枝
+    arms: Seq[names.Place]
 }
 
 // 先頭の全称を外す前の条件と、それを読む場所
@@ -286,7 +288,7 @@ type Step ≔ Entered(Context, Path) | One(Got, Path) | Many(Seq[Got], Path) | N
 fn wrong(c: Context, reason: names.Reason, what: Text, at: source.Pos): Step
 {
     Wrong(names.Problem {
-        reason ≔ reason, what ≔ what, at ≔ names.Place { file ≔ c.file, at ≔ at }, other ≔ [], given ≔ []
+        reason ≔ reason, what ≔ what, at ≔ names.Place { file ≔ c.file, at ≔ at }, other ≔ [], given ≔ [], lacking ≔ [], through ≔ []
     })
 }
 
