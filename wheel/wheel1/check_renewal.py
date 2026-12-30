@@ -1,0 +1,158 @@
+"""変わらない関数を調べ直さない check --saved が、すべてを調べる check と同じ答えを出すかを調べる。
+
+    python3 -B wheel/wheel1/check_renewal.py <wheel1 の実行ファイル>
+
+通るソースを一度調べて保存し、字句を一つ変える、宣言を消す、足す、入れ替える、位置をずらすなどした版を両方で調べて、
+終了コード、出力、誤りの説明を比べる。変えた版も通れば、そこからさらに元へ戻した版も調べる。
+題材は、規則ごとの例と、wheel1 のモジュールを参照先ごと切り出したもの。
+"""
+from collections import Counter
+from concurrent.futures import ThreadPoolExecutor
+import os
+from pathlib import Path
+import random
+import re
+import shutil
+import sys
+import tempfile
+
+HERE = Path(__file__).resolve().parent
+sys.path.insert(0, str(HERE))
+import amount  # noqa: E402
+from features import FEATURES  # noqa: E402
+
+COMPILER = Path(sys.argv[1]).resolve()
+WRONG = []
+WORD = re.compile(r'//[^\n]*|"(?:[^"\\]|\\.)*"|[^\W\d]\w*|\d+(?:\.\d+)?|[^\s\w]')
+SWAPS = ["< ≤ > ≥ = ≠", "+ −", "∧ ∨", "∈ ∉", "∀ ∃", "true false", "ℕ ℤ", "pre post", "then else", "⇒ ⇔", "∪ ∩"]
+OTHERS = {x: [y for y in row.split() if y != x] for row in SWAPS for x in row.split()}
+HEAD = re.compile(r"^(?=(?:impl )?(?:fn|proof|record|type|entity)\b)", re.M)
+# 調べるのに時間のかからないモジュール
+MODULES = ["descent", "sets", "seqs", "source", "lexer", "ratio", "table", "spelling", "grid", "solve"]
+
+
+def answer(folder, *options):
+    done = amount.run([str(x) for x in (COMPILER, "check", *options, folder)], capture_output=True, text=True)
+    return done.returncode, done.stdout, done.stderr
+
+
+def changed(rng, texts):
+    """一か所だけ変えた版"""
+    path = rng.choice(sorted(texts))
+    text = texts[path]
+    parts = HEAD.split(text)
+    way = rng.choice(["word"] * 6 + ["name"] * 3 + ["drop", "line", "add", "swap", "shift", "use"])
+    words = [m for m in WORD.finditer(text) if not m[0].startswith("//")]
+    if way == "word":
+        some = [m for m in words if m[0] in OTHERS or m[0].isdecimal()]
+        if not some:
+            return None
+        m = rng.choice(some)
+        new = rng.choice(OTHERS[m[0]]) if m[0] in OTHERS else str(max(0, int(m[0]) + rng.choice([-1, 1, 7])))
+        text = text[:m.start()] + new + text[m.end():]
+    elif way == "name":
+        some = [m for m in words if m[0][0].isalpha()]
+        if not some:
+            return None
+        m = rng.choice(some)
+        text = text[:m.start()] + rng.choice(some)[0] + text[m.end():]
+    elif way == "drop" and len(parts) > 1:
+        del parts[rng.randrange(1, len(parts))]
+        text = "".join(parts)
+    elif way == "swap" and len(parts) > 2:
+        i = rng.randrange(1, len(parts) - 1)
+        parts[i], parts[i + 1] = parts[i + 1].rstrip("\n") + "\n\n", parts[i].rstrip("\n") + "\n"
+        text = "".join(parts)
+    elif way == "add" and len(parts) > 1:
+        i = rng.randrange(1, len(parts))
+        name = re.match(r"(?:impl )?\w+ (\w+)", parts[i])
+        if name is None:
+            return None
+        parts.insert(i, parts[i].replace(name[1], name[1] + "2").rstrip("\n") + "\n\n")
+        text = "".join(parts)
+    elif way == "line":
+        rows = text.split("\n")
+        some = [i for i, x in enumerate(rows) if x.startswith("    ")]
+        if not some:
+            return None
+        del rows[rng.choice(some)]
+        text = "\n".join(rows)
+    elif way == "shift":
+        i = rng.randrange(1, len(parts)) if len(parts) > 1 else 0
+        parts[i] = "// ずらす\n" + parts[i]
+        text = "".join(parts)
+    elif way == "use":
+        text = "\n".join(x for x in text.split("\n") if not x.startswith("use ")) if rng.random() < .3 else text.replace("use ", "use  ", 1)
+    return way, texts | {path: text}
+
+
+def write(folder, texts):
+    shutil.rmtree(folder, ignore_errors=True)
+    for path, text in texts.items():
+        (folder / path).parent.mkdir(parents=True, exist_ok=True)
+        (folder / path).write_text(text)
+
+
+def tried(job):
+    name, texts, seed, n = job
+    rng, seen, first = random.Random(f"{seed} {name}"), Counter(), texts
+    with tempfile.TemporaryDirectory() as d:
+        d = Path(d)
+
+        def same(what, texts):
+            write(d / "in", texts)
+            want, got = answer(d / "in"), answer(d / "in", "--saved", d / "s")
+            if want != got:
+                WRONG.append((f"{name} {what}", want, got, first, texts))
+            return want[0]
+
+        if same("最初", texts) != 0 or not (d / "s").exists():
+            return seen
+        shutil.copy(d / "s", d / "first")
+        for k in range(n):
+            x = changed(rng, texts)
+            if x is None or x[1] == texts:
+                continue
+            shutil.copy(d / "first", d / "s")
+            code = same(f"{k} {x[0]}", x[1])
+            seen["通る" if code == 0 else "未対応" if code == 3 else "拒否"] += 1
+            if code == 0 and rng.random() < .3:
+                same(f"{k} {x[0]} の後で戻す", texts)
+    return seen
+
+
+def closed(names):
+    """モジュールと、その参照先の公開宣言と実装"""
+    all_, found = amount.texts(), {}
+    todo = list(names)
+    while todo:
+        m = todo.pop()
+        for path, text in all_.items():
+            if (path in (f"{m}.spec.wh", f"{m}.wh") or path.startswith(f"{m}.wh/")) and path not in found:
+                found[path] = text
+                todo += re.findall(r"^use (\w+)", text, re.M)
+    return found
+
+
+def main():
+    jobs = [(f"{number} {title} {k}", x[0], 1, 2 if amount.QUICK else 30) for number, title, xs in FEATURES for k, x in enumerate(xs)]
+    assert all(isinstance(x[1], dict) for x in jobs)
+    jobs = [(m, closed([m]), 1, 4 if amount.QUICK else 100) for m in MODULES] + jobs
+    seen = Counter()
+    with ThreadPoolExecutor(amount.CORES) as pool:
+        for x in pool.map(tried, jobs):
+            seen += x
+    if WRONG:
+        keep = Path(tempfile.gettempdir()) / "renewal"
+        shutil.rmtree(keep, ignore_errors=True)
+        for i, (name, want, got, first, texts) in enumerate(WRONG[:20]):
+            write(keep / str(i) / "first", first)
+            write(keep / str(i) / "in", texts)
+            print(f"{i} {name}\n  全部: {want}\n  一部: {got}"[:900])
+        sys.exit(f"違い {len(WRONG)} 件。{keep}")
+    assert seen["通る"] and seen["拒否"]
+    print(f"wheel1 renewal: 題材 {len(jobs)} 件、変えた版 {dict(seen)}、違い 0")
+
+
+if __name__ == "__main__":
+    main()

@@ -1,0 +1,15 @@
+use names
+use package
+use source
+
+// 前に全部を調べて通った版と、そのときの出力
+record Version {
+    files: Seq[package.File]
+    out: Text
+}
+
+type Checked ≔ Accepted(Text) | Stopped(names.Problem)
+
+// 前の版から変わらず、変わったものの影響も受けない関数を除いて、すべて調べたときと同じ答えを出す。
+// old のファイルが空なら、すべてを調べる。
+fn check(old: Version, files: Seq[package.File]): Checked

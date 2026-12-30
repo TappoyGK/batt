@@ -1,0 +1,508 @@
+use lexer
+use meaning
+use names
+use package
+use report
+use seqs
+use source
+use spelling
+use typing
+
+// 調べ直す範囲は、字句に書いてある名前だけから決める。名前の解決はしないので、範囲は広い方に外れる。
+//
+// 一つの関数を調べた結果は、次のものだけで決まる。
+//   自分の字句と、そこから名前でたどれる宣言の見出し。型の宣言は全体、関数は本体を除いた部分
+//   契約、部分型の条件、証明に関わる関数では、名前でたどれる同じモジュールの関数の本体。
+//   部分型の条件と計算で決まる項目は、型を宣言したモジュールの規則で調べるので、そこからたどれるモジュールの本体も
+// 二つ目の範囲は typing.Renewal の sights に渡し、検査の中でもその外の本体を見せない。範囲の数え漏れは、
+// 古い結果を使う誤りにはならず、示せないという答えになる。
+
+// 宣言一つ。face は見出しの字句の数で、本体のない宣言では全体。
+record Part {
+    file: Text
+    module: Text
+    public: Bool
+    kind: Text
+    name: lexer.Token
+    generic: Bool
+    tokens: Seq[lexer.Token]
+    face: ℕ
+}
+
+// ファイル一つ。head は、最初の宣言より前の use。
+record Cut {
+    file: Text
+    head: Seq[lexer.Token]
+    parts: Seq[Part]
+}
+
+record Owned {
+    module: Text
+    name: Text
+}
+
+// 宣言を指す書き方。loose は型、項目、ケースで、どこに書いてもよい。own は自モジュールの関数、outer は点の後に書くほかのモジュールの関数。
+// all は、そのすべての綴り。
+record Names {
+    all: Set[Text]
+    loose: Set[Text]
+    own: Set[Owned]
+    outer: Set[Text]
+}
+
+impl fn check(old: Version, files: Seq[package.File]): Checked {
+    if let now: Seq[Cut] ≔ plainly(files) then renewed(old, files, now) or allOf(files, partsOf(now)) else whole(files)
+}
+
+// 宣言に分けた版。一部だけを調べる規則が使えなければ none
+fn plainly(files: Seq[package.File]): Seq[Cut] or none
+{
+    let all: Seq[Cut] ≔ cutAll(files)?
+    if isPlain(all) then all else none
+}
+
+fn partsOf(all: Seq[Cut]): Seq[Part]
+≔ seqs.flat(all, x ↦ x.parts)
+
+// 規則を使わずに、すべてを調べる。
+fn whole(files: Seq[package.File]): Checked
+{
+    match meaning.program(files, []) {
+        meaning.Sound(p) ↦ Accepted(report.accepted(p))
+        meaning.Unsound(problem) ↦ Stopped(problem)
+    }
+}
+
+// 変わった所だけを調べた答え。前の版からは決められなければ none
+fn renewed(last: Version, files: Seq[package.File], now: Seq[Cut]): Checked or none
+{
+    let old: Seq[Cut] ≔ plainly(last.files)?
+    let x: Change ≔ changeOf(old, now)?
+    let parts: Seq[Part] ≔ partsOf(now)
+    let some: typing.Renewal ≔ renewalOf(parts, x.touched, x.faces, false)
+    match meaning.renewed(files, some) {
+        meaning.Failed(problem) ↦ Stopped(problem)
+        meaning.Partly(p, order, supplies) ↦
+            let at: Placing ≔ Placing { parts ≔ parts, supplies ≔ supplies, settled ≔ some.settled }
+            let out: Text ≔ joinedLines(last.out, partsOf(old), report.accepted(p), at, order)?
+            Accepted(out)
+    }
+}
+
+// すべてを調べる。次に使い回せるように、見せる本体の範囲は同じ規則で決める。
+fn allOf(files: Seq[package.File], parts: Seq[Part]): Checked
+{
+    match meaning.renewed(files, renewalOf(parts, [], nothing(), true)) {
+        meaning.Partly(p, _, _) ↦ Accepted(report.accepted(p))
+        meaning.Failed(problem) ↦ Stopped(problem)
+    }
+}
+
+// 宣言に分ける
+
+// 途中まで読んだファイル。open は、読んでいる宣言。
+record Reading {
+    head: Seq[lexer.Token]
+    done: Seq[Seq[lexer.Token]]
+    open: Seq[lexer.Token]
+    depth: ℕ
+}
+
+fn cutAll(files: Seq[package.File]): Seq[Cut] or none
+{
+    fn go(i: ℕ, out: Seq[Cut]): Seq[Cut] or none
+    {
+        if i ∉ indices(files) then out
+        else
+            let one: Cut ≔ cut(files[i])?
+            go(i + 1, out ++ [one])
+    }
+    go(0, [])
+}
+
+fn cut(f: package.File): Cut or none
+{
+    match lexer.lex(f.bytes) {
+        lexer.Invalid(_, _) ↦ none
+        lexer.Tokens(all) ↦
+            let ts: Seq[lexer.Token] ≔ seqs.keep(all, t ↦ t.kind ∉ {lexer.Newline, lexer.End})
+            let start: Reading ≔ Reading { head ≔ [], done ≔ [], open ≔ [], depth ≔ 0 }
+            let r: Reading ≔ seqs.reduceAt(ts, start, (r, i, t) ↦
+                let depth: ℕ ≔ deeper(r.depth, t)
+                if r.depth = 0 ∧ startsPart(ts, i) then r with { done ≔ finished(r), open ≔ [t], depth ≔ depth }
+                else if 0 ∈ indices(r.open) then r with { open ≔ r.open ++ [t], depth ≔ depth }
+                else r with { head ≔ r.head ++ [t], depth ≔ depth }
+            )
+            Cut { file ≔ f.path, head ≔ r.head, parts ≔ seqs.map(seqs.keep(finished(r), xs ↦ isNamed(xs)), xs ↦ partOf(f.path, xs)) }
+    }
+}
+
+fn finished(r: Reading): Seq[Seq[lexer.Token]]
+≔ if 0 ∈ indices(r.open) then r.done ++ [r.open] else r.done
+
+fn isOpening(t: lexer.Token): Bool
+≔ t.kind = lexer.Symbol ∧ t.spelling ∈ {"(", "[", "{"}
+
+fn isClosing(t: lexer.Token): Bool
+≔ t.kind = lexer.Symbol ∧ t.spelling ∈ {")", "]", "}"}
+
+// 括弧の外で宣言を始める語。fn( は関数型。
+fn startsPart(ts: Seq[lexer.Token], i: ℕ): Bool
+≔ isWord(ts, i, {"fn", "impl", "proof", "record", "type", "entity"}) ∧ ¬isAt(ts, i + 1, "(") ∧ ¬(i ≥ 1 ∧ isWord(ts, i − 1, {"impl"}))
+
+fn isWord(ts: Seq[lexer.Token], i: ℤ, words: Set[Text]): Bool
+≔ i ∈ indices(ts) ∧ ts[i].kind = lexer.Keyword ∧ ts[i].spelling ∈ words
+
+fn isAt(ts: Seq[lexer.Token], i: ℤ, s: Text): Bool
+≔ i ∈ indices(ts) ∧ ts[i].spelling = s
+
+// 名前まで書いてある宣言か。書いていなければ構文の誤りで、どの範囲を調べても止まる。
+fn isNamed(ts: Seq[lexer.Token]): Bool
+≔ kindAt(ts) + 1 ∈ indices(ts)
+
+// 宣言の種類を書いた字句の番号
+fn kindAt(ts: Seq[lexer.Token]): ℕ
+≔ if isAt(ts, 0, "impl") then 1 else 0
+
+fn partOf(file: Text, ts: Seq[lexer.Token]): Part
+    pre isNamed(ts)
+{
+    let k: ℕ ≔ kindAt(ts)
+    let public: Bool ≔ spelling.ends(file, ".spec.wh")
+    let makes: Bool ≔ ts[k].spelling ∈ {"fn", "proof"}
+    let size: ℕ ≔ ∑(i ∈ indices(ts)) 1
+    Part {
+        file ≔ file, module ≔ spelling.moduleOf(file), public ≔ public, kind ≔ ts[k].spelling, name ≔ ts[k + 1], generic ≔ makes ∧ isAt(ts, k + 2, "["), tokens ≔ ts
+        face ≔ if public ∨ ¬makes then size else bodyFrom(ts) or size
+    }
+}
+
+// 括弧の外の最初の ≔ か、なければ括弧の外で最後に開いた { から後が本体
+fn bodyFrom(ts: Seq[lexer.Token]): ℕ or none
+{
+    let depths: Seq[ℕ] ≔ depthsOf(ts)
+    let outside: Seq[ℕ] ≔ [i | i ∈ indices(depths) ∧ depths[i] = 0]
+    seqs.first(outside, i ↦ isAt(ts, i, "≔")) or seqs.last(seqs.keep(outside, i ↦ isAt(ts, i, "{")))
+}
+
+// 字句ごとの、その手前で開いている括弧の数
+fn depthsOf(ts: Seq[lexer.Token]): Seq[ℕ]
+{
+    let (out: Seq[ℕ], _: ℕ) ≔ seqs.reduce(ts, ([], 0), (r, t) ↦
+        let (out: Seq[ℕ], depth: ℕ) ≔ r
+        (out ++ [depth], deeper(depth, t))
+    )
+    out
+}
+
+// 字句 t を読んだ後の、開いている括弧の数
+fn deeper(depth: ℕ, t: lexer.Token): ℕ
+≔ if isOpening(t) then depth + 1 else if isClosing(t) ∧ depth > 0 then depth − 1 else depth
+
+// 取引と外部の操作はプログラムの全体に影響し、by の循環は全体で調べるので、使っていれば一部だけを調べない。
+fn isPlain(all: Seq[Cut]): Bool
+≔ seqs.all(all, x ↦ ¬seqs.any([".entry.wh", ".platform.wh", ".effect.wh", ".tx.wh"], y ↦ spelling.ends(x.file, y))
+    ∧ seqs.all(x.parts, y ↦ ¬seqs.any(y.tokens, t ↦ t.kind = lexer.Keyword ∧ t.spelling ∈ {"by", "tx"})))
+
+// 変わった宣言
+
+// touched は、字句の変わった関数の今の位置。faces は、見出しが変わったか、なくなったか、加わった宣言を指す名前
+record Change {
+    touched: Seq[names.Place]
+    faces: Names
+}
+
+// 中身か位置の変わったファイル
+record Edited {
+    old: Cut
+    now: Cut
+}
+
+// 全体を調べ直すしかなければ none
+fn changeOf(old: Seq[Cut], now: Seq[Cut]): Change or none
+{
+    if ¬seqs.agree(old, now, (x, y) ↦ x.file = y.file) then none
+    else
+        let some: Seq[Edited] ≔ [Edited { old ≔ old[i], now ≔ now[i] } | i ∈ indices(old) ∧ i ∈ indices(now) ∧ old[i] ≠ now[i]]
+        let added: Seq[Part] ≔ seqs.flat(some, z ↦ missingFrom(z.now, z.old))
+        let gone: Seq[Part] ≔ seqs.flat(some, z ↦ missingFrom(z.old, z.now))
+        // 本体に書いた関数型の契約と部分型の条件は、同じ形の型を使うほかの関数からも引く。
+        if seqs.any(added ++ gone, x ↦ promises(x)) then none
+        else
+            // use が変わったファイルでは、同じ見出しでも指すものが変わり得る。
+            let moved: Seq[Part] ≔ seqs.flat(some, z ↦ if bare(z.old.head) = bare(z.now.head) then [] else z.old.parts ++ z.now.parts)
+            let faced: Seq[Part] ≔ moved ++ withoutFaces(added, gone) ++ withoutFaces(gone, added)
+            Change {
+                touched ≔ seqs.map(added, x ↦ placeOf(x))
+                faces ≔ both(both(namesOf(faced), namesOf(seqs.keep(added ++ gone, x ↦ x.generic))), provedBy(faced))
+            }
+}
+
+// x の宣言のうち、y に同じ字句のものがないもの
+fn missingFrom(x: Cut, y: Cut): Seq[Part]
+{
+    let same: Set[Seq[lexer.Token]] ≔ if bare(x.head) = bare(y.head) then { bare(y.parts[i].tokens) | i ∈ indices(y.parts) } else ∅
+    seqs.keep(x.parts, z ↦ bare(z.tokens) ∉ same)
+}
+
+fn withoutFaces(xs: Seq[Part], ys: Seq[Part]): Seq[Part]
+{
+    let same: Set[(Text, Seq[lexer.Token])] ≔ { (ys[i].file, bare(faceOf(ys[i]))) | i ∈ indices(ys) }
+    seqs.keep(xs, x ↦ (x.file, bare(faceOf(x))) ∉ same)
+}
+
+// 位置を除いた字句
+fn bare(ts: Seq[lexer.Token]): Seq[lexer.Token]
+≔ seqs.map(ts, t ↦ t with { start ≔ source.start(), end ≔ 0 })
+
+fn faceOf(p: Part): Seq[lexer.Token]
+≔ [p.tokens[i] | i ∈ indices(p.tokens) ∧ i < p.face]
+
+fn placeOf(p: Part): names.Place
+≔ names.Place { file ≔ p.file, at ≔ p.name.start }
+
+fn hasBody(p: Part): Bool
+≔ p.kind ∈ {"fn", "proof"} ∧ ¬p.public
+
+// 本体に関数型か、部分型の条件を書いているか
+fn promises(p: Part): Bool
+≔ hasBody(p) ∧ (∃i ∈ indices(p.tokens). i ≥ p.face ∧ ((isWord(p.tokens, i, {"fn"}) ∧ isAt(p.tokens, i + 1, "(")) ∨ isCondition(p, i)))
+
+// { x ∈ … | … } の始まりになり得る所。本体の始まりの { は除く。
+fn isCondition(p: Part, i: ℕ): Bool
+≔ isAt(p.tokens, i, "{") ∧ (i ≠ p.face ∨ ¬hasBody(p)) ∧ isAt(p.tokens, i + 2, "∈") ∧ i + 1 ∈ indices(p.tokens) ∧ p.tokens[i + 1].kind = lexer.Name
+
+// 名前
+
+fn nothing(): Names
+≔ Names { all ≔ ∅, loose ≔ ∅, own ≔ ∅, outer ≔ ∅ }
+
+fn both(x: Names, y: Names): Names
+≔ Names { all ≔ x.all ∪ y.all, loose ≔ x.loose ∪ y.loose, own ≔ x.own ∪ y.own, outer ≔ x.outer ∪ y.outer }
+
+fn ownedBy(p: Part): Owned
+≔ Owned { module ≔ p.module, name ≔ p.name.spelling }
+
+// 宣言した名前。型引数のある関数は、使う型ごとの実体も使う側で調べるので、公開していなくても外の名前に入れる。
+fn namesOf(ps: Seq[Part]): Names
+≔ seqs.reduce(ps, nothing(), (out, p) ↦
+    if p.kind ∈ {"fn", "proof"} then both(out, Names { all ≔ {p.name.spelling}, loose ≔ ∅, own ≔ {ownedBy(p)}, outer ≔ if p.public ∨ p.generic then {p.name.spelling} else ∅ })
+    else
+        let some: Set[Text] ≔ {p.name.spelling} ∪ { p.tokens[i].spelling | i ∈ indices(p.tokens) ∧ isMember(p.tokens, i) }
+        both(out, Names { all ≔ some, loose ≔ some, own ≔ ∅, outer ≔ ∅ })
+)
+
+// 項目かケースの名前の所。入れ子の型の中のものも含める。
+fn isMember(ts: Seq[lexer.Token], i: ℕ): Bool
+≔ i ∈ indices(ts) ∧ ts[i].kind = lexer.Name ∧ (isAt(ts, i + 1, ":") ∨ isAt(ts, i + 1, "≔") ∨ isAt(ts, i − 1, "|") ∨ (isAt(ts, i − 1, "≔") ∧ lexer.isCaseName(ts[i].spelling) ∧ ¬isAt(ts, i + 1, "[")))
+
+// 公開した証明は、名前を書かなくても、結論にある関数の停止を示すのに使う。
+fn provedBy(ps: Seq[Part]): Names
+≔ seqs.reduce(seqs.keep(ps, p ↦ p.kind = "proof"), nothing(), (out, p) ↦
+    let some: Set[Text] ≔ wordsIn(faceOf(p))
+    both(out, Names { all ≔ some, loose ≔ ∅, own ≔ { Owned { module ≔ p.module, name ≔ p.tokens[i].spelling } | i ∈ indices(p.tokens) }, outer ≔ some })
+)
+
+fn wordsIn(ts: Seq[lexer.Token]): Set[Text]
+≔ { ts[i].spelling | i ∈ indices(ts) }
+
+// 宣言 p の先頭から end 個の字句に、names のどれかを指すものがあるか
+fn mentions(p: Part, end: ℕ, x: Names): Bool
+≔ x.all ≠ ∅ ∧ (∃i ∈ indices(p.tokens). i < end ∧ p.tokens[i].spelling ∈ x.all ∧ (p.tokens[i].spelling ∈ x.loose
+    ∨ (p.tokens[i].spelling ∈ x.outer ∧ isAt(p.tokens, i − 1, ".")) ∨ Owned { module ≔ p.module, name ≔ p.tokens[i].spelling } ∈ x.own))
+
+// found を見出しで使う宣言の名前を、増えなくなるまで加える。through なら、型引数のある関数の本体もたどる。
+fn spread(all: Seq[Part], found: Names, new: Names, through: Bool): Names
+{
+    let more: Names ≔ namesOf(seqs.keep(all, p ↦ mentions(p, if through ∧ p.generic then sizeOf(p) else p.face, new)))
+    if more.loose ⊆ found.loose ∧ more.own ⊆ found.own ∧ more.outer ⊆ found.outer then found
+    else spread(all, both(found, more), more, through)
+}
+
+fn sizeOf(p: Part): ℕ
+≔ ∑(i ∈ indices(p.tokens)) 1
+
+// 調べ直す範囲
+
+// every なら、すべてを調べる。
+fn renewalOf(parts: Seq[Part], touched: Seq[names.Place], changed: Names, every: Bool): typing.Renewal
+{
+    let bodied: Seq[Part] ≔ seqs.keep(parts, p ↦ hasBody(p))
+    // 調べるときに関数の計算が要る宣言と、それを見出しで使う宣言
+    let asked: Names ≔ namesOf(seqs.keep(parts, p ↦ asks(p)))
+    let asking: Names ≔ spread(parts, asked, asked, false)
+    let askers: Seq[Part] ≔ seqs.keep(parts, p ↦ asks(p) ∨ mentions(p, p.face, asking))
+    let words: Set[Text] ≔ ⋃(i ∈ indices(askers)) wordsIn(faceOf(askers[i]))
+    let claimed: Seq[Part] ≔ seqs.keep(parts, p ↦ p.public ∧ judges(p))
+    let owners: Set[Owned] ≔ { ownedBy(claimed[i]) | i ∈ indices(claimed) }
+    let judging: Seq[Part] ≔ seqs.keep(bodied, p ↦ judges(p) ∨ ownedBy(p) ∈ owners ∨ mentions(p, sizeOf(p), asking))
+    let common: Set[names.Place] ≔ if seqs.any(askers, p ↦ p.kind ∉ {"fn", "proof"}) then sighted(parts, words) else ∅
+    let sights: names.Place ⇀ Set[names.Place] ≔ { placeOf(judging[i]) ↦ common ∪ sightOf(parts, judging[i], words) | i ∈ indices(judging) }
+    let news: Set[names.Place] ≔ { touched[i] | i ∈ indices(touched) }
+    let wide: Names ≔ spread(parts, changed, changed, true)
+    // 証明どうしの循環と、型引数の伸び方は、全体で調べる。
+    let renewing: Seq[Part] ≔ seqs.keep(bodied, p ↦ every ∨ p.kind = "proof" ∨ p.generic ∨ placeOf(p) ∈ news
+        ∨ mentions(p, sizeOf(p), wide) ∨ seenFrom(sights, placeOf(p)) ∩ news ≠ ∅)
+    // 同じ名前の宣言は一緒に調べる。
+    let again: Set[Owned] ≔ { ownedBy(renewing[i]) | i ∈ indices(renewing) }
+    let some: Seq[Part] ≔ seqs.keep(bodied, p ↦ ownedBy(p) ∈ again)
+    let settled: Set[names.Place] ≔ placesOf(bodied) ∖ placesOf(some)
+    let seen: Set[names.Place] ≔ common ∪ placesOf(seqs.keep(bodied, p ↦ promises(p))) ∪ ⋃(i ∈ indices(some)) seenFrom(sights, placeOf(some[i]))
+    typing.Renewal { untyped ≔ settled ∖ seen, settled ≔ settled, sights ≔ sights, common ≔ common }
+}
+
+fn placesOf(ps: Seq[Part]): Set[names.Place]
+≔ { placeOf(ps[i]) | i ∈ indices(ps) }
+
+fn seenFrom(sights: names.Place ⇀ Set[names.Place], at: names.Place): Set[names.Place]
+≔ if at ∈ dom(sights) then sights[at] else ∅
+
+// 契約、部分型の条件、証明を自分で書いているか
+fn judges(p: Part): Bool
+≔ p.kind = "proof" ∨ (p.kind = "fn" ∧ (∃i ∈ indices(p.tokens). isJudging(p, i)))
+
+fn isJudging(p: Part, i: ℕ): Bool
+≔ isWord(p.tokens, i, {"pre", "post", "defined", "failed", "may", "trace", "created", "after", "before"}) ∨ isAt(p.tokens, i, "↓") ∨ isCondition(p, i)
+
+// 見出しの契約、条件、計算で決まる項目が、関数を呼ぶか
+fn asks(p: Part): Bool
+{
+    let from: ℕ ≔ seqs.position(p.tokens, t ↦ p.kind = "record" ∧ t.spelling = "≔") or seqs.position(judgedAt(p), b ↦ b) or sizeOf(p)
+    ∃i ∈ indices(p.tokens). from < i ∧ i < p.face ∧ p.tokens[i].kind = lexer.Name ∧ isAt(p.tokens, i + 1, "(") ∧ p.tokens[i].spelling ∉ {"indices", "dom"}
+}
+
+fn judgedAt(p: Part): Seq[Bool]
+≔ [isJudging(p, i) | i ∈ indices(p.tokens)]
+
+// p を調べるときに本体を見る関数。words は、契約や条件に書いてある名前。
+fn sightOf(all: Seq[Part], p: Part, words: Set[Text]): Set[names.Place]
+{
+    let own: Seq[Part] ≔ seqs.keep(all, x ↦ x.module = p.module)
+    let faces: Seq[Part] ≔ seqs.keep(own, x ↦ x.name.spelling = p.name.spelling)
+    sighted(own, words ∪ wordsIn(p.tokens) ∪ ⋃(i ∈ indices(faces)) wordsIn(faceOf(faces[i])))
+}
+
+// words から本体の名前をたどって届く関数
+fn sighted(all: Seq[Part], words: Set[Text]): Set[names.Place]
+{
+    let near: Seq[Part] ≔ seqs.keep(all, x ↦ x.name.spelling ∈ words)
+    let more: Set[Text] ≔ words ∪ ⋃(i ∈ indices(near)) wordsIn(near[i].tokens)
+    if more = words then placesOf(seqs.keep(near, x ↦ hasBody(x))) else sighted(all, more)
+}
+
+// 出力の行
+
+// 出力の一行。owner は、その行を書かせた関数の位置。
+record Line {
+    owner: names.Place
+    word: Text
+    text: Text
+}
+
+record Placing {
+    parts: Seq[Part]
+    supplies: names.Place ⇀ names.Place
+    settled: Set[names.Place]
+}
+
+// 位置で終わる行
+record Placed {
+    start: Text
+    file: Text
+    byte: ℕ
+}
+
+// 調べ直さなかった関数の行を前の出力から写し、すべて調べたときと同じ順に並べる。写せない行があれば none
+fn joinedLines(last: Text, old: Seq[Part], out: Text, at: Placing, order: Seq[names.Place]): Text or none
+{
+    let kept: Seq[Line] ≔ linesFrom(last, old, at, true)?
+    let news: Seq[Line] ≔ linesFrom(out, at.parts, at, false)?
+    let all: Seq[Line] ≔ kept ++ news
+    let owners: Set[names.Place] ≔ { all[i].owner | i ∈ indices(all) }
+    let some: Seq[names.Place] ≔ seqs.keep(order, x ↦ x ∈ owners)
+    "accept\n" ++ seqs.flat(["check", "contract", "proof", "effect", "fresh"], w ↦ seqs.flat(some, x ↦ seqs.flat(seqs.keep(all, y ↦ y.word = w ∧ y.owner = x), y ↦ y.text)))
+}
+
+// 出力 out の行のうち、settled の関数のもの、または settled でない関数のもの。from は、その出力を書いた版の宣言
+fn linesFrom(out: Text, from: Seq[Part], at: Placing, settled: Bool): Seq[Line] or none
+{
+    let all: Seq[Text] ≔ seqs.keep(spelling.linesIn(out), x ↦ x ≠ "accept")
+    fn go(i: ℕ, out: Seq[Line]): Seq[Line] or none
+    {
+        if i ∉ indices(all) then out
+        else
+            let some: Seq[Part] ≔ writersOf(at.parts, all[i])
+            let x: Placed ≔ placedIn(from, all[i])?
+            let p: Part ≔ holding(from, x)?
+            let q: Seq[Part] ≔ if settled then sameAs(at.parts, p) else [p]
+            // 前の出力なら、消えた関数の行と、調べ直した関数の行を除く。
+            if ¬settled ∧ 0 ∉ indices(some) then none
+            else if ¬seqs.any(some, y ↦ (placeOf(y) ∈ at.settled) = settled) then go(i + 1, out)
+            else
+                let owner: names.Place ≔ (if 1 ∉ indices(some) then placeOf(some[0]) else if 0 ∈ indices(q) then ownerAmong(some, q[0], at) else none)?
+                let k: ℕ ≔ seqs.position(p.tokens, t ↦ t.start.byte = x.byte)?
+                if (owner ∈ at.settled) ≠ settled then go(i + 1, out)
+                else if 0 ∉ indices(q) ∨ k ∉ indices(q[0].tokens) ∨ (q[0].face ≤ k ∧ bare(q[0].tokens) ≠ bare(p.tokens)) then none
+                else go(i + 1, out ++ [Line { owner ≔ owner, word ≔ wordOf(all[i], 0), text ≔ x.start ++ spelling.decimal(q[0].tokens[k].start.byte) ++ "\n" }])
+    }
+    go(0, [])
+}
+
+// その行を書かせた関数。行にあるのはその名前か、本体の中で宣言した関数の名前。
+// 位置は、呼び出し先の契約を指すことがあるので使わない。候補が複数あれば、すべて返す。
+fn writersOf(all: Seq[Part], line: Text): Seq[Part]
+{
+    let name: Text ≔ wordOf(line, 1)
+    seqs.keep(all, p ↦ hasBody(p) ∧ seqs.any(madeBy(p), x ↦ p.module ++ "." ++ x = name))
+}
+
+fn madeBy(p: Part): Seq[Text]
+≔ [p.name.spelling] ++ [p.tokens[i].spelling | i ∈ indices(p.tokens) ∧ i > p.face ∧ isWord(p.tokens, i − 1, {"fn"})]
+
+// 前の版の宣言 p にあたる今の宣言。本体だけが変わったものも、見出しの位置を写すのに使う。
+fn sameAs(all: Seq[Part], p: Part): Seq[Part]
+{
+    let near: Seq[Part] ≔ seqs.keep(all, q ↦ q.file = p.file ∧ q.name.spelling = p.name.spelling ∧ bare(faceOf(q)) = bare(faceOf(p)))
+    let same: Seq[Part] ≔ seqs.keep(near, q ↦ bare(q.tokens) = bare(p.tokens))
+    if 0 ∈ indices(same) then same else near
+}
+
+// 宣言 p の持ち主が some の中にあれば、それ
+fn ownerAmong(some: Seq[Part], p: Part, at: Placing): names.Place or none
+{
+    let own: names.Place ≔ ownerOf(p, at)?
+    if own ∈ placesOf(some) then own else none
+}
+
+fn ownerOf(p: Part, at: Placing): names.Place or none
+≔ if hasBody(p) then placeOf(p) else if placeOf(p) ∈ dom(at.supplies) then at.supplies[placeOf(p)] else none
+
+// その位置を含む宣言
+fn holding(all: Seq[Part], x: Placed): Part or none
+≔ seqs.last(seqs.keep(all, p ↦ p.file = x.file ∧ 0 ∈ indices(p.tokens) ∧ p.tokens[0].start.byte ≤ x.byte))
+
+// 行の終わりの、ファイルとバイト
+fn placedIn(all: Seq[Part], line: Text): Placed or none
+{
+    let end: ℕ ≔ seqs.last([i | i ∈ indices(line) ∧ line[i] = " "[0]])?
+    let start: Text ≔ [line[i] | i ∈ indices(line) ∧ i < end]
+    let byte: ℕ ≔ numberIn([line[i] | i ∈ indices(line) ∧ i > end])?
+    let p: Part ≔ seqs.first(all, p ↦ spelling.ends(start, " " ++ p.file))?
+    Placed { start ≔ start ++ " ", file ≔ p.file, byte ≔ byte }
+}
+
+fn numberIn(s: Text): ℕ or none
+{
+    fn go(i: ℕ, out: ℕ): ℕ or none
+    {
+        if i ∉ indices(s) then out
+        else
+            let d: ℕ ≔ seqs.position("0123456789", c ↦ c = s[i])?
+            go(i + 1, 10 × out + d)
+    }
+    if s = "" then none else go(0, 0)
+}
+
+// 空白で区切った n 番の語
+fn wordOf(line: Text, n: ℕ): Text
+≔ [line[i] | i ∈ indices(line) ∧ line[i] ≠ " "[0] ∧ (∑(k ∈ indices(line) | k < i ∧ line[k] = " "[0]) 1) = n]

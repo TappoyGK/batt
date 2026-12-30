@@ -24,5 +24,8 @@ fn codeOf(c: Char): ℕ
 // 本体を持つファイルから見たモジュールの名前。入口は公開ヘッダーを持たないので、ファイル名から作る。
 fn bodyOf(module: Text, file: Text): Text
 
+// 改行で分けた行。改行で終わらない最後の行も含める。
+fn linesIn(s: Text): Seq[Text]
+
 // xs を、間に between を置いてつなぐ。
 fn joined(xs: Seq[Text], between: Text): Text

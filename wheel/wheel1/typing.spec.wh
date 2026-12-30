@@ -68,7 +68,24 @@ record Program {
     borrows: Bool
     // explain が、示せない理由を調べ直しているときだけ持つ。
     trial: Seq[Trial]
+    extent: Extent
+    sight: Sight
 }
+
+// 前に調べた版から変わらない関数を除いて調べる範囲。関数は本体のある宣言の位置で表す。
+// settled は調べ終えている関数で、そのうち untyped は本体の型も調べない。
+// sights は、関数を調べる間に本体を見てよいほかの関数。ない関数からは見えない。common は、型の宣言を調べる間に見てよいもの。
+record Renewal {
+    untyped: Set[names.Place]
+    settled: Set[names.Place]
+    sights: names.Place ⇀ Set[names.Place]
+    common: Set[names.Place]
+}
+
+type Extent ≔ All | Renewing(Renewal)
+
+// 今調べている関数から本体の見える関数
+type Sight ≔ Everything | Only(Set[names.Place])
 
 // routine だけを調べる。eased なら、推論の限りを増やす。
 record Trial {
@@ -107,6 +124,9 @@ type Typed ≔ Whole(Program) | Unfit(names.Problem)
 fn check(files: Seq[package.File], roots: Seq[Text]): Verdict
 
 fn program(files: Seq[package.File], roots: Seq[Text]): Typed
+
+// part の untyped の関数は、宣言だけを調べる。
+fn renewed(files: Seq[package.File], part: Renewal): Typed
 
 // 型引数に Eq を要求する関数に渡せる型か
 fn isComparable(p: Program, ty: names.Term): Bool

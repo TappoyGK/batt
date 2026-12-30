@@ -14,6 +14,9 @@ record Answer {
 
 fn report(paths: Seq[source.Byte], contents: Seq[Seq[source.Byte]], roots: Seq[source.Byte]): Answer or none
 
+// report と同じ答え。last の三つは、前に全部を調べて通ったファイルと、そのときの out。変わらない関数は調べ直さない。
+fn again(paths: Seq[source.Byte], contents: Seq[Seq[source.Byte]], lastPaths: Seq[source.Byte], lastContents: Seq[Seq[source.Byte]], lastOut: Seq[source.Byte]): Answer or none
+
 // out は、runtime.c の後に続ける C
 fn emit(paths: Seq[source.Byte], contents: Seq[Seq[source.Byte]], roots: Seq[source.Byte]): Answer or none
 

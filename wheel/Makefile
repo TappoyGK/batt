@@ -2,6 +2,7 @@
 #
 #   make             種から今のソースのコンパイラを作る。tmp/wheel/wheel
 #   make quick       変更を試すためのコンパイラを、種から急いで作る。tmp/wheel/quick
+#   make check       今のソースを、種で検査する。前に通った版から変わらない関数は調べ直さない。tmp/wheel/checked
 #   make selfhost    自分で作り直しても同じ C が出ることを確かめる
 #   make update-bootstrap
 #                    selfhost を通った今のコンパイラを次の種にする
@@ -14,7 +15,7 @@ PARTED := $(patsubst %/.,%,$(wildcard wheel1/*.wh/.))
 SOURCES := $(sort $(filter-out $(PARTED),$(wildcard wheel1/*.wh)) $(wildcard wheel1/*.wh/*.wh))
 HOST = wheel1/host.c wheel1/runtime.c wheel1/search.c wheel1/app.c
 
-.PHONY: all quick selfhost update-bootstrap clean
+.PHONY: all quick check selfhost update-bootstrap clean
 .DELETE_ON_ERROR:
 
 all: $(OUT)/wheel
@@ -54,6 +55,11 @@ $(OUT)/quick.c: $(SOURCES) | $(OUT)/seed
 
 $(OUT)/quick: $(OUT)/quick.c $(HOST)
 	$(CC) $(CFLAGS) -O0 -gline-tables-only -DWHEEL_HOST -include $< -o $@ wheel1/host.c -Wl,-stack_size,0x10000000
+
+# 答えは、すべてを調べる wheel check と同じ。保存は通ったときだけ書き換わり、種が変われば使わない。
+check: $(OUT)/seed
+	@$(OUT)/seed check --saved $(OUT)/checked wheel1 > $(OUT)/checked.out || { cat $(OUT)/checked.out; exit 1; }
+	@head -1 $(OUT)/checked.out
 
 selfhost: $(OUT)/next.c
 	cmp $(OUT)/wheel.c $(OUT)/next.c

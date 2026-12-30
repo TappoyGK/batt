@@ -99,6 +99,16 @@ impl fn bodyOf(module: Text, file: Text): Text {
 fn isEntry(path: Text): Bool
 ≔ ends(path, ".entry.wh")
 
+impl fn linesIn(s: Text): Seq[Text] {
+    fn go(i: ℕ, line: Text, out: Seq[Text]): Seq[Text]
+    {
+        if i ∉ indices(s) then (if line = "" then out else out ++ [line])
+        else if s[i] = "\n"[0] then go(i + 1, "", out ++ [line])
+        else go(i + 1, line ++ [s[i]], out)
+    }
+    go(0, "", [])
+}
+
 impl fn joined(xs: Seq[Text], between: Text): Text {
     seqs.reduceAt(xs, "", (out, i, x) ↦ out ++ (if i = 0 then "" else between) ++ x)
 }

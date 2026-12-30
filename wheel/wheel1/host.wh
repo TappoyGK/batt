@@ -6,6 +6,7 @@ use names
 use package
 use pairing
 use plan
+use renewal
 use report
 use seqs
 use source
@@ -19,11 +20,28 @@ impl fn report(paths: Seq[source.Byte], contents: Seq[Seq[source.Byte]], roots: 
     let files: Seq[package.File] ≔ filesOf(paths, contents)?
     match meaning.check(files, some) {
         meaning.Accepted(p) ↦ Answer { status ≔ 0, out ≔ report.accepted(p), err ≔ "" }
-        meaning.Rejected(problem) ↦
-            let y: Answer ≔ stopped(problem)
-            y with { err ≔ y.err ++ (if problem.reason = names.Contract then quoted(files, problem.other) else "") }
+        meaning.Rejected(problem) ↦ rejected(files, problem)
         meaning.Unsupported(problem) ↦ stopped(problem)
     }
+}
+
+impl fn again(paths: Seq[source.Byte], contents: Seq[Seq[source.Byte]], lastPaths: Seq[source.Byte], lastContents: Seq[Seq[source.Byte]], lastOut: Seq[source.Byte]): Answer or none {
+    let files: Seq[package.File] ≔ filesOf(paths, contents)?
+    let old: Seq[package.File] ≔ filesOf(lastPaths, lastContents)?
+    let out: Text ≔ match source.decode(lastOut) {
+        source.Valid(s) ↦ s
+        source.Broken(_) ↦ ret none
+    }
+    match renewal.check(renewal.Version { files ≔ old, out ≔ out }, files) {
+        renewal.Accepted(s) ↦ Answer { status ≔ 0, out ≔ s, err ≔ "" }
+        renewal.Stopped(problem) ↦ rejected(files, problem)
+    }
+}
+
+fn rejected(files: Seq[package.File], problem: names.Problem): Answer
+{
+    let y: Answer ≔ stopped(problem)
+    y with { err ≔ y.err ++ (if problem.reason = names.Contract then quoted(files, problem.other) else "") }
 }
 
 impl fn emit(paths: Seq[source.Byte], contents: Seq[Seq[source.Byte]], roots: Seq[source.Byte]): Answer or none {
@@ -277,21 +295,9 @@ fn filesOf(paths: Seq[source.Byte], contents: Seq[Seq[source.Byte]]): Seq[packag
 fn lines(bytes: Seq[source.Byte]): Seq[Text] or none
 {
     match source.decode(bytes) {
-        source.Valid(src) ↦ linesFrom(src, "", [])
+        source.Valid(src) ↦ spelling.linesIn(src)
         source.Broken(_) ↦ none
     }
-}
-
-fn linesFrom(src: Text, line: Text, out: Seq[Text]): Seq[Text]
-{
-    fn go(i: ℕ, line: Text, out: Seq[Text]): (Text, Seq[Text])
-    {
-        if i ∉ indices(src) then (line, out)
-        else if src[i] = "\n"[0] then go(i + 1, "", out ++ [line])
-        else go(i + 1, line ++ [src[i]], out)
-    }
-    let (line: Text, out: Seq[Text]) ≔ go(0, line, out)
-    (if line = "" then out else out ++ [line])
 }
 
 fn filesFrom(all: Seq[Text], contents: Seq[Seq[source.Byte]]): Seq[package.File] or none

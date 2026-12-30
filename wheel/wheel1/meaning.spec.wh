@@ -4,6 +4,7 @@ use package
 use repetition
 use scope
 use source
+use typing
 
 // 実行時に残す所属の検査。kind は値を受け取る場所で、let、argument、field、tail、ret、fail のどれか。
 record Check {
@@ -113,6 +114,11 @@ type Verdict ≔ Accepted(Program) | Rejected(names.Problem) | Unsupported(names
 // 証明の手順と結論をすべて静的に示し、型の条件、契約、出口が守られるかを経路ごとに調べ、示せないものを実行時の検査として残す。
 // 呼び出し先は公開宣言だけを使い、反例になる入力が必ず届く違反は拒否する。
 fn program(files: Seq[package.File], roots: Seq[Text]): Meaning
+
+// part の settled の関数は調べ終えたものとし、結果にも入れない。order は宣言した順の関数の位置、supplies は公開宣言から実装を引く。
+type Renewed ≔ Partly(Program, Seq[names.Place], names.Place ⇀ names.Place) | Failed(names.Problem)
+
+fn renewed(files: Seq[package.File], part: typing.Renewal): Renewed
 
 fn check(files: Seq[package.File], roots: Seq[Text]): Verdict
 

@@ -184,9 +184,10 @@ fn proofsFrom(whole: typing.Program, out: Seq[Proof], uses: Seq[Use]): Step
     fn proved(r: typing.Routine, own: names.Place, first: Step, n: ℕ): Step
     {
         let c: Context ≔ nowhere(whole, r.about)
+        let seen: typing.Program ≔ watching(whole, r.about.at)
         if ¬isWrong(first) ∨ n ≥ 64 ∨ isTrial(whole) then first
         else if let samples: Seq[Sample] ≔ sampled(seqs.map(r.about.signature.values, x ↦ samplesOf(c, x)), n) then
-            let x: Step ≔ proving(whole, r, own, samples)
+            let x: Step ≔ proving(seen, r, own, samples)
             match x {
                 Wrong(problem) ↦
                     if problem.reason = names.Unsupported then proved(r, own, first, n + 1)
@@ -206,7 +207,7 @@ fn proofsFrom(whole: typing.Program, out: Seq[Proof], uses: Seq[Use]): Step
             let r: typing.Routine ≔ whole.routines[i]
             let public: Seq[names.Place] ≔ publicOf(whole, r.about.at)
             let own: names.Place ≔ if 0 ∈ indices(public) then public[0] else r.about.at
-            let Next(p) ≔ proved(r, own, proving(whole, r, own, []), 0)?
+            let Next(p) ≔ proved(r, own, proving(watching(whole, r.about.at), r, own, []), 0)?
             go(i + 1, out ++ [Proof { module ≔ r.about.module, name ≔ r.about.name, at ≔ own }], usesFrom(own, r.about, p.wanted, uses))
     }
     go(0, out, uses)
@@ -556,7 +557,7 @@ fn meets(c: Context, r: typing.Routine, xs: Seq[Got], at: source.Pos, p: Path): 
 
 fn relying(c: Context, target: names.Place, sizes: Seq[descent.Shrink], at: source.Pos, p: Path): Step
 {
-    if let _: typing.Routine ≔ implementationOf(c.whole, target) then Next(withWanted(p, p.wanted ++ [Instance { target ≔ target, args ≔ [], sizes ≔ sizes }]))
+    if let _: typing.Routine ≔ implementationOf(unwatched(c.whole), target) then Next(withWanted(p, p.wanted ++ [Instance { target ≔ target, args ≔ [], sizes ≔ sizes }]))
     else wrong(c, names.Unproven, "a proof whose steps are not checked here", at)
 }
 

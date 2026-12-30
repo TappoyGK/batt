@@ -51,10 +51,10 @@ fn functionsFrom(whole: typing.Program, out: Seq[code.Function], checks: Seq[Che
         else
             let inner: Bool ≔ i ∈ indices(whole.linked.routines) ∧ whole.linked.routines[i].way = pairing.Within
             // 本体の中で宣言した関数は、宣言した位置で調べる。
-            if inner ∨ 0 ∉ indices(whole.routines[i].body) ∨ whole.routines[i].proves ∨ ¬isTried(whole, whole.routines[i]) then go(i + 1, out, checks, kept, wanted, edges)
+            if inner ∨ 0 ∉ indices(whole.routines[i].body) ∨ whole.routines[i].proves ∨ ¬isTried(whole, whole.routines[i]) ∨ isSettled(whole, whole.routines[i].about.at) then go(i + 1, out, checks, kept, wanted, edges)
             else
                 let open: Bool ≔ 0 ∈ indices(whole.routines[i].about.signature.generics)
-                let Functions(one, some, held, more, _, _) ≔ examined(whole, whole.routines[i], whole.routines[i].body[0])?
+                let Functions(one, some, held, more, _, _) ≔ examined(watching(whole, whole.routines[i].about.at), whole.routines[i], whole.routines[i].body[0])?
                 // 型引数のある関数は、どの型でも成り立つことをここで一度調べ、使う型ごとに後で作る。
                 go(i + 1, if open then out else out ++ one, checks ++ some, kept ++ held, if open then wanted else wanted ++ more, if open then edges ++ edgesOf(whole, whole.routines[i].about.at, more) else edges)
     }
@@ -67,9 +67,8 @@ fn isWanted(xs: Seq[Instance], x: Instance, end: ℕ): Bool
 // target の宣言か、それを実装する宣言のうち、本体のあるもの
 fn implementationOf(whole: typing.Program, target: names.Place): typing.Routine or none
 {
-    if let r: typing.Routine ≔ writtenAt(whole, target) then r
-    else if target ∈ dom(whole.places.supplies) then writtenAt(whole, whole.places.supplies[target])
-    else none
+    let r: typing.Routine ≔ (writtenAt(whole, target) or (if target ∈ dom(whole.places.supplies) then writtenAt(whole, whole.places.supplies[target]) else none))?
+    if isSeen(whole, r.about.at) then r else none
 }
 
 fn writtenAt(whole: typing.Program, at: names.Place): typing.Routine or none
@@ -105,7 +104,7 @@ fn instancesFrom(whole: typing.Program, grown: Seq[uniform.Spot], i: ℕ, out: S
                 let r: typing.Routine ≔ generic.routineWith(d, wanted[i].args)
                 if 0 ∉ indices(r.body) then instancesFrom(whole, grown, i + 1, out, checks, kept, wanted)
                 else
-                    let Functions(one, _, _, more, _, _) ≔ function(whole, r, r.body[0], wanted[i].args, [], ∅)?
+                    let Functions(one, _, _, more, _, _) ≔ function(watching(whole, r.about.at), r, r.body[0], wanted[i].args, [], ∅)?
                     instancesFrom(whole, grown, i + 1, out ++ one, checks, kept, wanted ++ unified(grown, more))
         else instancesFrom(whole, grown, i + 1, out, checks, kept, wanted)
 }
@@ -694,7 +693,7 @@ fn subsets(whole: typing.Program, recursions: Seq[repetition.Judgement]): Meanin
         entities ≔ if 0 ∈ indices(whole.linked.scopes) then entitiesFrom(whole.linked.definitions, whole.linked.scopes[0].whole.symbols) else []
         endless ≔ [], recursions ≔ recursions
     }
-    match functions(withEndings(whole), nowhere(whole, outsideRoutines(whole)), empty) {
+    match functions(withEndings(whole), nowhere(watchingTypes(whole), outsideRoutines(whole)), empty) {
         Assembled(p) ↦ Sound(p)
         Wrong(problem) ↦ Unsound(judged(problem))
         _ ↦ Sound(empty)
@@ -718,7 +717,7 @@ fn functions(whole: typing.Program, c: Context, empty: Program): Step
         let Deriveds(derived, r) ≔ (if seqs.any(c.whole.derived, d ↦ hasParameters(c, names.Named(names.TypeName, d.module, d.name)))
             then recordsFrom(c, usedTypes(c, x, subsets), x.derived, q) else Deriveds(x.derived, q))?
         let done: ℕ ≔ ∑(i ∈ indices(x.wanted)) 1
-        let Functions(functions, _, _, wanted, _, _) ≔ instancesFrom(c.whole, x.grown, done, x.functions ++ r.lifted, [], [], unified(x.grown, r.wanted))?
+        let Functions(functions, _, _, wanted, _, _) ≔ instancesFrom(unwatched(c.whole), x.grown, done, x.functions ++ r.lifted, [], [], unified(x.grown, r.wanted))?
         let more: Assembly ≔ Assembly { functions ≔ functions, subsets ≔ subsets, derived ≔ derived, wanted ≔ wanted, grown ≔ x.grown }
         if round > 200 then unsupported(c, "so each types for one function", c.routine.about.at.at)
         else if more = x then Completed(x) else completed(more, round + 1)
@@ -784,6 +783,56 @@ fn isUnproven(what: Text): Bool
     "a call in a proof of a recursive function",
     "a proof given with by that uses the function it is given in",
     "a call in a proof of a function whose contract is not shown"
+}
+
+impl fn renewed(files: Seq[package.File], part: typing.Renewal): Renewed {
+    match typing.renewed(files, part) {
+        typing.Unfit(problem) ↦ Failed(judged(problem))
+        typing.Whole(whole) ↦
+            let x: repetition.Recovered ≔ repetition.recovered(whole)
+            match subsets(x.program, x.judgements) {
+                Sound(p) ↦ Partly(p, seqs.map(whole.linked.routines, r ↦ r.about.at), whole.places.supplies)
+                Unsound(problem) ↦ Failed(problem)
+            }
+    }
+}
+
+// at の関数を調べる間は、決めた範囲の本体だけを見せる。
+fn watching(whole: typing.Program, at: names.Place): typing.Program
+{
+    match whole.extent {
+        typing.All ↦ whole
+        typing.Renewing(x) ↦ whole with { sight ≔ typing.Only({at} ∪ (if at ∈ dom(x.sights) then x.sights[at] else ∅)) }
+    }
+}
+
+// 型の宣言を調べる間に見せる本体
+fn watchingTypes(whole: typing.Program): typing.Program
+{
+    match whole.extent {
+        typing.All ↦ whole
+        typing.Renewing(x) ↦ whole with { sight ≔ typing.Only(x.common) }
+    }
+}
+
+fn unwatched(whole: typing.Program): typing.Program
+≔ whole with { sight ≔ typing.Everything }
+
+fn isSettled(whole: typing.Program, at: names.Place): Bool
+{
+    match whole.extent {
+        typing.All ↦ false
+        typing.Renewing(x) ↦ at ∈ x.settled
+    }
+}
+
+fn isSeen(whole: typing.Program, at: names.Place): Bool
+{
+    match whole.sight {
+        typing.Everything ↦ true
+        // 本体の中で宣言した関数は、囲む関数の一部。
+        typing.Only(xs) ↦ at ∈ xs ∨ (if let r: pairing.Routine ≔ linkedAt(whole, at) then r.way = pairing.Within else false)
+    }
 }
 
 impl fn check(files: Seq[package.File], roots: Seq[Text]): Verdict {

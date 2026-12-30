@@ -39,14 +39,21 @@ impl fn check(files: Seq[package.File], roots: Seq[Text]): Verdict {
 
 impl fn program(files: Seq[package.File], roots: Seq[Text]): Typed {
     match pairing.resolve(files, roots) {
-        pairing.Resolved(linked) ↦ declared(linked, false)
+        pairing.Resolved(linked) ↦ declared(linked, false, All)
+        pairing.Unresolved(problem) ↦ Unfit(problem)
+    }
+}
+
+impl fn renewed(files: Seq[package.File], part: Renewal): Typed {
+    match pairing.resolve(files, []) {
+        pairing.Resolved(linked) ↦ declared(linked, false, Renewing(part))
         pairing.Unresolved(problem) ↦ Unfit(problem)
     }
 }
 
 impl fn partial(files: Seq[package.File]): Typed {
     match pairing.resolve(files, []) {
-        pairing.Resolved(linked) ↦ declared(linked, true)
+        pairing.Resolved(linked) ↦ declared(linked, true, All)
         pairing.Unresolved(problem) ↦ Unfit(problem)
     }
 }
@@ -59,9 +66,9 @@ fn directoryOf(x: pairing.Linked): Directory
     supplies ≔ { x.pairs[i].public ↦ x.pairs[i].supplied | i ∈ indices(x.pairs) }
 }
 
-fn declared(open: pairing.Linked, part: Bool): Typed
+fn declared(open: pairing.Linked, part: Bool, extent: Extent): Typed
 {
-    let start: Program ≔ Program { linked ≔ open, routines ≔ [], places ≔ directoryOf(open), derived ≔ [], promises ≔ [], sought ≔ [], given ≔ [], asked ≔ [], ended ≔ [], failing ≔ ∅, risky ≔ false, joining ≔ ∅, borrows ≔ false, trial ≔ [] }
+    let start: Program ≔ Program { linked ≔ open, routines ≔ [], places ≔ directoryOf(open), derived ≔ [], promises ≔ [], sought ≔ [], given ≔ [], asked ≔ [], ended ≔ [], failing ≔ ∅, risky ≔ false, joining ≔ ∅, borrows ≔ false, trial ≔ [], extent ≔ extent, sight ≔ Everything }
     let (linked: pairing.Linked, derived: Seq[Derived]) ≔ match derivedFrom(open, computedIn(open), []) {
         Computed(linked, xs) ↦ (linked, xs)
         Wrong(problem) ↦
@@ -77,7 +84,7 @@ fn declared(open: pairing.Linked, part: Bool): Typed
         Wrong(problem) ↦ ret Unfit(problem)
         _ ↦ ret Whole(start)
     }
-    match routinesFrom(linked, part, []) {
+    match routinesFrom(linked, part, extent, []) {
         Routines(xs) ↦
             let inner: Seq[typed.Nested] ≔ nestedIn(xs)
             let all: pairing.Linked ≔ linked with { routines ≔ linked.routines ++ seqs.map(inner, x ↦ x.routine) }
@@ -373,14 +380,14 @@ fn usedIn(xs: Seq[typed.Expr], wide: Bool, out: Seq[Used]): Seq[Used]
 
 // 関数
 
-fn routinesFrom(linked: pairing.Linked, part: Bool, out: Seq[Routine]): Step
+fn routinesFrom(linked: pairing.Linked, part: Bool, extent: Extent, out: Seq[Routine]): Step
 {
     fn go(i: ℕ, out: Seq[Routine]): Step
     {
         if i ∉ indices(linked.routines) then Routines(out)
         else
-            let one: Step ≔ routine(linked, linked.routines[i], out)
             let r: pairing.Routine ≔ linked.routines[i]
+            let one: Step ≔ routine(linked, if isUntyped(extent, r) then r with { body ≔ [] } else r, out)
             let more: Seq[Routine] ≔ match one {
                 Routines(xs) ↦ xs
                 Wrong(problem) ↦
@@ -391,6 +398,14 @@ fn routinesFrom(linked: pairing.Linked, part: Bool, out: Seq[Routine]): Step
             go(i + 1, more)
     }
     go(0, out)
+}
+
+fn isUntyped(extent: Extent, r: pairing.Routine): Bool
+{
+    match extent {
+        All ↦ false
+        Renewing(x) ↦ r.about.at ∈ x.untyped
+    }
 }
 
 fn routine(linked: pairing.Linked, r: pairing.Routine, out: Seq[Routine]): Step

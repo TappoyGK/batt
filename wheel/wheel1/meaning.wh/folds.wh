@@ -722,8 +722,12 @@ fn traced(c: Context, f: Folding, turns: Seq[Turn], row: Got, xs: Seq[Got], p: P
         let one: Seq[Piece] ≔ if 0 ∈ indices(first) ∧ seqs.all(turns, t ↦ t.pieces = first) then first else []
         let some: Seq[Lent] ≔ if 0 ∈ indices(one) then one[0].entities else []
         let e: Event ≔ Event { caller ≔ OfEach(one), args ≔ [], entities ≔ some, answer ≔ v.value }
-        gathered(f, xs, { i ∈ indices(xs) | ∀k ∈ indices(turns). i ∈ turns[k].rows }, v.value, q with { calls ≔ q.calls ++ [e] }, [])
+        gathered(f, xs, commonRows(turns, xs), v.value, q with { calls ≔ q.calls ++ [e] }, [])
 }
+
+// どの場合にも計算する行
+fn commonRows(turns: Seq[Turn], xs: Seq[Got]): Set[ℕ]
+≔ { i | i ∈ indices(xs) ∧ seqs.all(turns, t ↦ i ∈ t.rows) }
 
 fn gathered(f: Folding, xs: Seq[Got], rows: Set[ℕ], v: ℕ, p: Path, out: Seq[Got]): Step
 {

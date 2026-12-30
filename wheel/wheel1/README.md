@@ -7,11 +7,12 @@ wheel1 は、wheel で書いた wheel のコンパイラである。保存した
 ```sh
 make -C wheel                       # tmp/wheel/wheel を作る
 make -C wheel quick                 # 変更を試すための、最適化しないコンパイラ tmp/wheel/quick を急いで作る
+make -C wheel check                 # 今のソースを検査する。変わらない関数は調べ直さない
 make -C wheel selfhost              # 自分で作り直しても同じ C が出ることを確かめる
 make -C wheel update-bootstrap      # 今のコンパイラを次の種にする
 tmp/wheel/wheel check <フォルダー>
 tmp/wheel/wheel explain <フォルダー>  # unproven なら、示せない部分と使える条件も出す
-python3 -B wheel/wheel1/check_all.py --quick tmp/wheel/wheel    # 日常の検査。全種類を 10 秒以内で流す
+python3 -B wheel/wheel1/check_all.py --quick tmp/wheel/wheel    # 日常の検査。約 20 秒
 python3 -B wheel/wheel1/check_all.py tmp/wheel/wheel            # リリース前の検査
 ```
 

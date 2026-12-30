@@ -6,6 +6,10 @@
 // wheel1.c は、このフォルダを emit した C である。wheel/Makefile が種から順に作る。
 #include <dirent.h>
 #include <sys/stat.h>
+#include <unistd.h>
+#ifdef __APPLE__
+#include <mach-o/dyld.h>
+#endif
 
 static const unsigned char runtime[] = {
 #embed "runtime.c"
@@ -23,6 +27,9 @@ static const char usage[] =
     "usage: wheel1 <command>\n\n"
     "commands:\n"
     "  check [--root <file>]... <dir>  check the package in <dir>, or only these files of it\n"
+    "  check --saved <file> <dir>      give the same answer as check <dir>, but check again only what a change\n"
+    "                                  since the last accepted check with this <file> can affect; an accepted\n"
+    "                                  check replaces <file>\n"
     "  emit [--direct] <dir>           print the package as a C23 program that calls a public function;\n"
     "                                  with --direct, as it is written, without optimization\n"
     "  app [--direct] <dir>            print the package as C23 to compile and link with a platform and\n"
@@ -134,6 +141,78 @@ static wh_bytes lines(const list *all) {
     return wh_bytes_from(b.at, b.len);
 }
 
+// 前に通った版の保存。先頭に、保存したコンパイラを区別する値を置く。続く部分は、長さの行と中身。
+// ファイル名の並び、各ファイルの中身、出力の順に並べる。
+
+// 自分の実行ファイルから作る値。読めなければ空で、そのときは保存を使わない。
+static buffer self(void) {
+    buffer name = {}, all = {}, out = {};
+#ifdef __APPLE__
+    uint32_t size = 0;
+    _NSGetExecutablePath(nullptr, &size);
+    name.at = grown(nullptr, name.size = size);
+    if (_NSGetExecutablePath((char *)name.at, &size) != 0) return out;
+#else
+    put(&name, "/proc/self/exe", 15);
+#endif
+    if (!load((const char *)name.at, &all)) return out;
+    uint64_t h = 14695981039346656037u;
+    for (size_t i = 0; i < all.len; i++) h = (h ^ all.at[i]) * 1099511628211u;
+    char line[64];
+    put(&out, line, (size_t)snprintf(line, sizeof line, "wheel check 1 %016llx %zu\n", (unsigned long long)h, all.len));
+    free(all.at);
+    return out;
+}
+
+static void put_part(buffer *b, const void *from, size_t len) {
+    char line[32];
+    put(b, line, (size_t)snprintf(line, sizeof line, "%zu\n", len));
+    put(b, from, len);
+}
+
+static bool take_part(const buffer *b, size_t *i, buffer *out) {
+    size_t n = 0, k = *i;
+    for (; k < b->len && b->at[k] >= '0' && b->at[k] <= '9'; k++) {
+        if (n > b->len) return false;
+        n = 10 * n + (size_t)(b->at[k] - '0');
+    }
+    if (k == *i || k == b->len || b->at[k++] != '\n' || n > b->len - k) return false;
+    *out = (buffer){ .len = n, .at = b->at + k };
+    *i = k + n;
+    return true;
+}
+
+typedef struct {
+    buffer paths, out;
+    wh_files contents;
+} version;
+
+// 保存がないか、ほかのコンパイラのものか、壊れていれば、空の版
+static version restored(const char *path, const buffer *me) {
+    buffer all = {};
+    version v = {}, none = {};
+    if (me->len == 0 || !load(path, &all) || all.len < me->len || memcmp(all.at, me->at, me->len) != 0) return none;
+    size_t i = me->len, count = 0;
+    if (!take_part(&all, &i, &v.paths)) return none;
+    for (size_t k = 0; k < v.paths.len; k++) count += v.paths.at[k] == '\n';
+    for (size_t k = 0; k < count; k++) {
+        buffer b;
+        if (!take_part(&all, &i, &b)) return none;
+        v.contents = wh_files_and(v.contents, wh_bytes_from(b.at, b.len));
+    }
+    return take_part(&all, &i, &v.out) && i == all.len ? v : none;
+}
+
+// 書き終えてから名前を付ける。
+static bool save(const char *path, const buffer *b) {
+    char *part = joined(path, ".new", "");
+    FILE *f = fopen(part, "wb");
+    if (f == nullptr) return false;
+    bool ok = fwrite(b->at, 1, b->len, f) == b->len;
+    ok = fclose(f) == 0 && ok;
+    return ok && rename(part, path) == 0;
+}
+
 int main(int argc, char **argv) {
     if (argc < 2) return fputs(usage, stderr), 2;
     if (strcmp(argv[1], "help") == 0) return fputs(usage, stdout), 0;
@@ -145,7 +224,9 @@ int main(int argc, char **argv) {
     int i = 2;
     bool direct = (emits || searches || links) && i < argc && strcmp(argv[i], "--direct") == 0;
     i += direct;
-    for (; checks && i + 1 < argc && strcmp(argv[i], "--root") == 0; i += 2) {
+    const char *saved = nullptr;
+    if (checks && i + 1 < argc && strcmp(argv[i], "--saved") == 0) saved = argv[i + 1], i += 2;
+    for (; checks && saved == nullptr && i + 1 < argc && strcmp(argv[i], "--root") == 0; i += 2) {
         if (!ends_with(argv[i + 1], ".wh") || contains(&roots, argv[i + 1])) return wrong("bad or repeated file", argv[i + 1]);
         add(&roots, argv[i + 1]);
     }
@@ -164,11 +245,35 @@ int main(int argc, char **argv) {
     for (size_t k = 0; (checks || heads) && k < roots.len; k++)
         if (!contains(&files, roots.at[k])) return unreadable(joined(dir, "/", roots.at[k]));
     wh_files contents = {};
+    buffer me = saved == nullptr ? (buffer){} : self(), now = {};
+    put(&now, me.at, me.len);
+    if (saved != nullptr) {
+        buffer names = {};
+        for (size_t k = 0; k < files.len; k++) put(&names, files.at[k], strlen(files.at[k])), put(&names, "\n", 1);
+        put_part(&now, names.at, names.len);
+    }
     for (size_t k = 0; k < files.len; k++) {
         buffer b = {};
         char *path = joined(dir, "/", files.at[k]);
         if (!load(path, &b)) return unreadable(path);
         contents = wh_files_and(contents, wh_bytes_from(b.at, b.len));
+        if (saved != nullptr) put_part(&now, b.at, b.len);
+    }
+    if (saved != nullptr) {
+        version last = restored(saved, &me);
+        auto e = wheel_host_again(lines(&files), contents, wh_bytes_from(last.paths.at, last.paths.len), last.contents, wh_bytes_from(last.out.at, last.out.len));
+        if (!e.defined) return fprintf(stderr, "error: the name of a file in %s is not UTF-8\n", dir), 4;
+        char *text = nullptr;
+        size_t size = 0;
+        FILE *f = open_memstream(&text, &size);
+        if (f == nullptr) wh_stop("out of memory");
+        wh_write_text(f, e.value.p1.items, e.value.p1.len);
+        if (fclose(f) != 0) wh_stop("out of memory");
+        fwrite(text, 1, size, stdout);
+        wh_write_text(stderr, e.value.p2.items, e.value.p2.len);
+        put_part(&now, text, size);
+        if (e.value.p0.small == 0 && me.len > 0 && !save(saved, &now)) return fprintf(stderr, "error: cannot write %s\n", saved), 4;
+        return fflush(stdout) == 0 && !ferror(stdout) ? (int)e.value.p0.small : 4;
     }
     auto run = links ? (direct ? wheel_host_appDirect : wheel_host_app) : heads ? wheel_host_header : searches ? (direct ? wheel_host_searchDirect : wheel_host_search) : direct ? wheel_host_direct : emits ? wheel_host_emit : explains ? wheel_host_explain : wheel_host_report;
     auto e = run(lines(&files), contents, lines(&roots));
