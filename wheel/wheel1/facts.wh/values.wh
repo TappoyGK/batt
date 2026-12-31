@@ -219,7 +219,22 @@ fn equalForms(f: Facts, a: Linear, b: Linear): Facts
 }
 
 impl fn unite(f: Facts, a: ℕ, b: ℕ): Facts {
-    if find(f, a) = find(f, b) then f else united(f, a, b)
+    if find(f, a) = find(f, b) then f
+    // 条件は、まとめた後の代表の番号で書く。呼び出しの結果を代表にすると、その呼び出しをした枝の外では条件の意味が分からなくなる。
+    else if isAnswer(f, a) ∧ ¬isAnswer(f, b) ∧ ¬hasForm(f, b) then united(f, b, a)
+    else united(f, a, b)
+}
+
+// 呼び出しの結果だということしか分かっていない値か
+fn isAnswer(f: Facts, v: ℕ): Bool
+≔ ¬hasForm(f, v) ∧ anyMade(f, find(f, v), x ↦ isOfCall(x.how)) ∧ ¬anyMade(f, find(f, v), x ↦ ¬isOfCall(x.how))
+
+fn isOfCall(how: How): Bool
+≔ match how {
+    Called(_) ↦ true
+    Outcome(_, _) ↦ true
+    Promised(_, _, _) ↦ true
+    _ ↦ false
 }
 
 // 違う値だった二つをまとめ、そこから分かる等しさも加える。同じケース、同じレコード、書いた列の値なら、部分も等しい。

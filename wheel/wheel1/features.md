@@ -13,7 +13,7 @@ python3 -B wheel/wheel1/check_features.py tmp/wheel/wheel --write    # 表を書
 - 表の後には、処理系が未対応と答える理由のうち、例が触れていないものを並べる。推論で示せないだけのものと、通常は出ないものを含む。
 
 <!-- ここから check_features.py が書く -->
-規則 173 件のうち、通らない例がある未完成の規則は 0 件。残る 173 件は置いた例が通るだけで、完成とは限らない。例は 723 個のうち 723 個が通る。
+規則 174 件のうち、通らない例がある未完成の規則は 0 件。残る 174 件は置いた例が通るだけで、完成とは限らない。例は 727 個のうち 727 個が通る。
 
 | 仕様 | 規則 | 状態 | 通る例 | 足りないもの |
 | --- | --- | --- | --- | --- |
@@ -122,6 +122,7 @@ python3 -B wheel/wheel1/check_features.py tmp/wheel/wheel --write    # 表を書
 | [07§4](../design/spec/07-evaluation.md) | 呼び出し以外を受ける if let | 例は通る | 1/1 |  |
 | [08§2](../design/spec/08-contracts.md) | pre | 例は通る | 2/2 |  |
 | [08§2](../design/spec/08-contracts.md) | defined ⇔ と failed ⇔ | 例は通る | 1/1 |  |
+| [08§2](../design/spec/08-contracts.md) | ∧ の右で呼んだ関数の契約から分かることを、後の条件で使う | 例は通る | 4/4 |  |
 | [08§2](../design/spec/08-contracts.md) | 契約の中の呼び出し | 例は通る | 2/2 |  |
 | [08§2](../design/spec/08-contracts.md) | 型の条件の中の呼び出し | 例は通る | 2/2 |  |
 | [08§5](../design/spec/08-contracts.md) | pre に書く停止の命題 | 例は通る | 1/1 |  |

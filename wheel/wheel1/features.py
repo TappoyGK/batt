@@ -775,6 +775,12 @@ FEATURES = [
     ("08§2", "pre", [f("n: ℤ", "ℕ", "n", ("3", "ret 3"), contract="pre n ≥ 0; " + FAILS),
                       f("n: ℤ", "ℤ", "g(n)", ("3", "ret 3"), more="fn h(n: ℤ): ℤ\n    failed ⇔ false\n≔ n\nfn g(n: ℤ): ℤ\n    failed ⇔ false\n{\n    let a: ℤ ≔ h(n)\n    k(a)\n}\nfn k(n: ℤ): ℤ\n    pre n > 0\n    failed ⇔ false\n≔ n\n")]),
     ("08§2", "defined ⇔ と failed ⇔", [f("n: ℤ", "ℤ or none", "{\n    if n > 0 then n else fail none\n}", ("1", "ret 1"), ("0", "fail none"), contract="defined ⇔ n > 0; failed ⇔ n ≤ 0")]),
+    ("08§2", "∧ の右で呼んだ関数の契約から分かることを、後の条件で使う", [
+        f("xs: Seq[ℤ], k: ℤ", "Bool", "k = 1 ∧ count(xs) > 1 ∧ xs[1] = 2", ("[5, 2], 1", "ret true"), ("[5], 1", "ret false"), more="fn count(xs: Seq[ℤ]): ℕ\n    post result = ∑(i ∈ indices(xs)) 1\n≔ ∑(i ∈ indices(xs)) 1\n"),
+        f("xs: Seq[ℤ], k: ℤ", "ℤ", "if k = 1 ∧ count(xs) > 1 then xs[1] else 0", ("[5, 2], 1", "ret 2"), ("[5, 2], 0", "ret 0"), more="fn count(xs: Seq[ℤ]): ℕ\n    post result = ∑(i ∈ indices(xs)) 1\n≔ ∑(i ∈ indices(xs)) 1\n"),
+        f("n: ℤ, k: ℤ", "ℤ", "if k = 1 ∧ same(n) > 1 then g(n) else 0", ("3, 1", "ret 3"), ("1, 1", "ret 0"),
+          more="fn same(n: ℤ): ℤ\n    post result = n\n≔ n\nfn g(n: ℤ): ℤ\n    pre n > 1\n≔ n\n"),
+        f("xs: Seq[ℤ], k: ℤ", "Bool", "k = 1 ∧ count(xs) > 0 ∧ xs[1] = 2", want="reject", more="fn count(xs: Seq[ℤ]): ℕ\n    post result = ∑(i ∈ indices(xs)) 1\n≔ ∑(i ∈ indices(xs)) 1\n")]),
     ("08§2", "契約の中の呼び出し", [
         f("n: ℤ", "ℤ", "n + 1", ("1", "ret 2"), contract=FAILS + "; post result = g(n)", public=f"fn g(n: ℤ): ℤ\n    {FAILS}\n    post result = n + 1\n", more="impl fn g(n: ℤ): ℤ ≔ n + 1\n"),
         f("n: ℕ", "ℕ", "g(n)", ("2", "ret 2"), contract=FAILS + "; post result = g(n)", public=f"fn g(n: ℕ): ℕ\n    {FAILS}\n", more="impl fn g(n: ℕ): ℕ ≔ if n = 0 then 0 else g(n − 1) + 1\n")]),
