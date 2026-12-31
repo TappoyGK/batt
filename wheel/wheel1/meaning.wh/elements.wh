@@ -638,7 +638,16 @@ fn updated(c: Context, x: typed.Expr, p: Path): Step
     let One(y, q) ≔ eval(c, part(x, 0), p)?
     let One(base, r) ≔ stored(c, y, q)?
     let Many(targets, s) ≔ targetsFrom(c, x.parts, base, 1, r, [])?
-    let Many(values, t) ≔ changedFrom(c, x.parts, base, targets, 1, s, [])?
+    match changedIn(c, x, base, targets, false, s) {
+        Wrong(problem) ↦ if isOutOfTurn(problem) then changedIn(c, x, base, targets, true, s) else Wrong(problem)
+        z ↦ z
+    }
+}
+
+// early なら、関数の項目の新しい値も、ほかの項目が決まる前に書いた順に計算する。
+fn changedIn(c: Context, x: typed.Expr, base: Got, targets: Seq[Got], early: Bool, s: Path): Step
+{
+    let Many(values, t) ≔ changedFrom(c, x.parts, base, targets, early, 1, s, [])?
     let fields: Seq[Text] ≔ fieldNames(c.definitions, x.ty, [])
     let Many(first, u0) ≔ fieldsAfter(c, x, base, fields, targets, values, t, [])?
     if ¬seqs.any(fields, w ↦ isLate(c, fieldType(c, x.ty, w))) then
@@ -648,7 +657,7 @@ fn updated(c: Context, x: typed.Expr, p: Path): Step
     else
         // 関数の項目の契約が読むレコードの値を先に決め、項目がそろってから結び付ける。
         let v: facts.Valued ≔ facts.any(u0.known)
-        let Many(all, u) ≔ lateChanged(c, x, base, fields, first, v.value, s, knowing(u0, v.facts))?
+        let Many(all, u) ≔ lateChanged(c, x, base, fields, first, v.value, early, s, knowing(u0, v.facts))?
         let built: facts.Valued ≔ facts.build(u.known, facts.RecordOf(moduleOf(x.ty), nameOf(x.ty)), valuesOf(all))
         let ready: Path ≔ knowing(u, facts.unite(built.facts, v.value, built.value))
         changedWhole(c, x, fields, all, v.value, ready with { regions ≔ seqs.keep(ready.regions, r ↦ r.value ≠ v.value) })
@@ -769,7 +778,7 @@ fn declaredField(c: Context, base: Got, x: typed.Expr, p: Path): names.Term
     }
 }
 
-fn changedFrom(c: Context, xs: Seq[typed.Expr], base: Got, targets: Seq[Got], from: ℕ, p: Path, out: Seq[Got]): Step
+fn changedFrom(c: Context, xs: Seq[typed.Expr], base: Got, targets: Seq[Got], early: Bool, from: ℕ, p: Path, out: Seq[Got]): Step
 {
     fn go(i: ℕ, p: Path, out: Seq[Got]): Step
     {
@@ -780,7 +789,11 @@ fn changedFrom(c: Context, xs: Seq[typed.Expr], base: Got, targets: Seq[Got], fr
             let target: Got ≔ targets[i − 1]
             let t: names.Term ≔ declaredField(c, base, xs[i], p)
             let value: typed.Expr ≔ if let v: typed.Expr ≔ valueWritten(xs[i]) then v else ret unsupported(c, "this update", xs[i].at)
-            if isWay(xs[i], typed.Whole) ∧ isLate(c, t) then
+            if isWay(xs[i], typed.Whole) ∧ isLate(c, t) ∧ early ∧ ¬isMade(value) then
+                let One(y, q) ≔ computedEarly(c, value, p)?
+                let One(z, r) ≔ stored(c, y, q)?
+                go(i + 1, r, out ++ [z])
+            else if isWay(xs[i], typed.Whole) ∧ isLate(c, t) then
                 // ほかの項目が決まってから計算する。
                 let v: facts.Valued ≔ facts.any(p.known)
                 go(i + 1, knowing(p, v.facts), out ++ [plainGot(xs[i].ty, v.value, code.Truth(false))])
@@ -869,19 +882,21 @@ fn fieldsAfter(c: Context, x: typed.Expr, base: Got, fields: Seq[Text], targets:
 // 後で受け取る関数の項目の値。Written は書いた変更、Held は変えずに残した値
 type Late ≔ Written(typed.Expr) | Held(Got)
 
-fn lateOf(c: Context, x: typed.Expr, base: Got, name: Text, value: Got, p: Path): Late or none
+fn lateOf(c: Context, x: typed.Expr, base: Got, name: Text, value: Got, early: Bool, p: Path): Late or none
 ≔ if let k: ℕ ≔ changeAt(x.parts, name) then
-    (if k ∈ indices(x.parts) ∧ isWay(x.parts[k], typed.Whole) ∧ isLate(c, declaredField(c, base, x.parts[k], p)) then Written(x.parts[k]) else none)
+    if k ∉ indices(x.parts) ∨ ¬isWay(x.parts[k], typed.Whole) ∨ ¬isLate(c, declaredField(c, base, x.parts[k], p)) then none
+    else if early ∧ ¬(if let y: typed.Expr ≔ valueWritten(x.parts[k]) then isMade(y) else false) then Held(value)
+    else Written(x.parts[k])
   else if isLate(c, fieldType(c, x.ty, name)) then Held(value)
   else none
 
 // ほかの項目の値が要る関数の項目を、ほかの項目を変えた後の値で受け取る。values は変えた後の項目で、start は右辺を計算する前
-fn lateChanged(c: Context, x: typed.Expr, base: Got, fields: Seq[Text], values: Seq[Got], v: ℕ, start: Path, p: Path): Step
+fn lateChanged(c: Context, x: typed.Expr, base: Got, fields: Seq[Text], values: Seq[Got], v: ℕ, early: Bool, start: Path, p: Path): Step
     pre indices(fields) = indices(values)
 {
-    let silent: Bool ≔ isSilent([p.steps[k] | k ∈ indices(p.steps) ∧ k ∉ indices(start.steps)])
-    let late: Seq[ℕ] ≔ [i | i ∈ indices(fields) ∧ (if let _: Late ≔ lateOf(c, x, base, fields[i], values[i], start) then true else false)]
-    let kept: Seq[Filled] ≔ [Filled { name ≔ fields[i], value ≔ values[i], silent ≔ silent } | i ∈ indices(fields) ∧ ¬seqs.any(late, k ↦ k = i)]
+    let silent: Bool ≔ isSilentSince(start, p)
+    let late: Seq[ℕ] ≔ [i | i ∈ indices(fields) ∧ (if let _: Late ≔ lateOf(c, x, base, fields[i], values[i], early, start) then true else false)]
+    let rest: Seq[ℕ] ≔ [i | i ∈ indices(fields) ∧ ¬seqs.any(late, k ↦ k = i)]
     fn go(rest: Seq[ℕ], skipped: ℕ, done: Seq[Filled], p: Path): Step
     {
         if 0 ∉ indices(rest) then Many(seqs.flat(fields, w ↦ seqs.map(seqs.keep(done, y ↦ y.name = w), y ↦ y.value)), p)
@@ -891,23 +906,28 @@ fn lateChanged(c: Context, x: typed.Expr, base: Got, fields: Seq[Text], values: 
             let t: names.Term ≔ fieldType(c, x.ty, name)
             let ready: Bool ≔ isReady(c, x.ty, name, t, done)
             if ¬ready ∧ skipped + 1 ∈ indices(rest) then go(seqs.tail(rest) ++ [rest[0]], skipped + 1, done, p)
-            else if let from: Late ≔ lateOf(c, x, base, name, values[rest[0]], start) then
+            else if let from: Late ≔ lateOf(c, x, base, name, values[rest[0]], early, start) then
                 let One(y, q) ≔ (match from {
                     Written(change) ↦
-                        if ¬ready then unsupported(c, "a function chosen by this expression", change.at)
+                        if ¬ready then unsupported(c, outOfTurn(), change.at)
                         else if let value: typed.Expr ≔ valueWritten(change) then lateReceived(c, x.ty, v, value, declaredField(c, base, change, start), done, p)
                         else unsupported(c, "this update", change.at)
                     // 決まっていない項目を使うなら、レコードができてから調べる。
                     Held(old) ↦ if ready then lateHeld(c, x.ty, v, old, t, x.at, done, p) else One(old, p)
                 })?
-                let own: Bool ≔ isSilent([q.steps[k] | k ∈ indices(q.steps) ∧ k ∉ indices(p.steps)])
-                if ¬own ∧ ¬silent then unsupported(c, "a function chosen by this expression", x.at)
+                let own: Bool ≔ isSilentSince(p, q)
+                if ¬own ∧ (¬silent ∨ seqs.any(done, z ↦ ¬z.silent)) then unsupported(c, outOfTurn(), x.at)
                 else
                     let one: Filled ≔ Filled { name ≔ name, value ≔ y, silent ≔ own }
                     go(seqs.tail(rest), 0, done ++ [one], filling(v, one, q))
             else Many([], p)
     }
-    if 0 ∉ indices(late) then Many(values, p) else go(late, 0, kept, seqs.reduce(kept, p, (p, y) ↦ filling(v, y, p)))
+    if 0 ∉ indices(late) then Many(values, p)
+    else
+        // 関数の契約は、決めた項目を変数から読む。
+        let Many(ys, q) ≔ storedAll(c, [values[rest[k]] | k ∈ indices(rest) ∧ rest[k] ∈ indices(values)], p, [])?
+        let kept: Seq[Filled] ≔ [Filled { name ≔ fields[rest[k]], value ≔ ys[k], silent ≔ silent } | k ∈ indices(rest) ∧ k ∈ indices(ys) ∧ rest[k] ∈ indices(fields)]
+        go(late, 0, kept, seqs.reduce(kept, q, (p, y) ↦ filling(v, y, p)))
 }
 
 // 変えた項目と、ほかの項目に依存する型の項目

@@ -84,12 +84,47 @@ fn lateType(c: Context, ty: names.Term, v: ℕ, given: names.Term, t: names.Term
     settle(c, receivedType(t, keyType(given)), [], [self], start)
 }
 
+// ほかの項目が決まる前に計算した、項目の関数の値。place は書いた順の位置
+record Early {
+    place: ℕ
+    value: Got
+    silent: Bool
+}
+
+// 関数を作るだけの式か。ほかには何も計算しないので、いつ計算しても違反の順は変わらない。
+fn isMade(x: typed.Expr): Bool
+≔ match x.kind {
+    typed.Lambda(_) ↦ true
+    typed.FunctionOf(_) ↦ true
+    _ ↦ false
+}
+
+// 受け取る型の契約が決まる前に、関数の値を計算する。契約は、値を受け取るときに調べる。
+fn computedEarly(c: Context, x: typed.Expr, p: Path): Step
+≔ plainlyReceived(c, x, p)
+
+// 計算を後に回すと、先に示す違反が変わるか
+fn isOutOfTurn(x: names.Problem): Bool
+≔ x.reason = names.Unsupported ∧ x.what = outOfTurn()
+
+fn outOfTurn(): Text
+≔ "a function chosen by this expression"
+
 // 書いた順の項目の値。v は、組み立てているレコードの値
+// 受け取る型が分かってから関数の値を計算すると、選んだ枝ごとに契約を示せる。それで違反の順が変わるなら、書いた順に計算する。
 fn filled(c: Context, x: typed.Expr, written: Seq[Text], v: ℕ, p: Path): Step
+    pre indices(written) = indices(x.parts)
+≔ match filledIn(c, x, written, v, false, p) {
+    Wrong(problem) ↦ if isOutOfTurn(problem) then filledIn(c, x, written, v, true, p) else Wrong(problem)
+    y ↦ y
+}
+
+// early なら、関数を作るだけではない式を、書いた順に計算する。
+fn filledIn(c: Context, x: typed.Expr, written: Seq[Text], v: ℕ, early: Bool, p: Path): Step
     pre indices(written) = indices(x.parts)
 {
     // skipped は、続けて後に回した項目の数
-    fn go(rest: Seq[ℕ], skipped: ℕ, done: Seq[Filled], p: Path): Step
+    fn go(rest: Seq[ℕ], skipped: ℕ, held: Seq[Early], done: Seq[Filled], p: Path): Step
     {
         if 0 ∉ indices(rest) then Many(seqs.flat(written, w ↦ seqs.map(seqs.keep(done, y ↦ y.name = w), y ↦ y.value)), p)
         else if rest[0] ∉ indices(written) then Many([], p)
@@ -98,18 +133,32 @@ fn filled(c: Context, x: typed.Expr, written: Seq[Text], v: ℕ, p: Path): Step
             let t: names.Term ≔ fieldType(c, wantedAs(c, x.ty), written[i])
             let late: Bool ≔ isLate(c, t)
             let ready: Bool ≔ late ∧ isReady(c, x.ty, written[i], t, done)
-            if late ∧ ¬ready ∧ skipped + 1 ∈ indices(rest) then go(seqs.tail(rest) ++ [i], skipped + 1, done, p)
+            let isHeld: Bool ≔ seqs.any(held, y ↦ y.place = i)
+            if early ∧ late ∧ ¬ready ∧ ¬isHeld ∧ ¬isMade(x.parts[i]) then
+                let One(y, q) ≔ computedEarly(c, x.parts[i], p)?
+                let One(z, r) ≔ stored(c, y, q)?
+                go(seqs.tail(rest) ++ [i], 0, held ++ [Early { place ≔ i, value ≔ z, silent ≔ isSilentSince(p, r) }], done, r)
+            else if late ∧ ¬ready ∧ skipped + 1 ∈ indices(rest) then go(seqs.tail(rest) ++ [i], skipped + 1, held, done, p)
             else
-                let One(y, q) ≔ (if ready then lateReceived(c, x.ty, v, x.parts[i], t, done, p) else keptField(c, x.parts[i], t, p))?
-                let silent: Bool ≔ isSilent([q.steps[k] | k ∈ indices(q.steps) ∧ k ∉ indices(p.steps)])
+                let One(y, q) ≔ (if let old: Early ≔ seqs.first(held, y ↦ y.place = i) then
+                        // 決まっていない項目を使うなら、レコードができてから調べる。
+                        if ready then lateHeld(c, x.ty, v, old.value, t, x.parts[i].at, done, p) else One(old.value, p)
+                    else if ready then lateReceived(c, x.ty, v, x.parts[i], t, done, p)
+                    else keptField(c, x.parts[i], t, p))?
+                let silent: Bool ≔ isSilentSince(p, q)
                 // 書いた順に計算したときと、先に示す違反が変わらないこと
-                if ¬silent ∧ seqs.any(done, z ↦ ¬z.silent ∧ isAfter(written, z.name, i)) then unsupported(c, "a function chosen by this expression", x.parts[i].at)
+                if ¬silent ∧ (seqs.any(done, z ↦ ¬z.silent ∧ isAfter(written, z.name, i)) ∨ seqs.any(held, z ↦ ¬z.silent ∧ z.place > i)) then
+                    unsupported(c, outOfTurn(), x.parts[i].at)
                 else
                     let one: Filled ≔ Filled { name ≔ written[i], value ≔ y, silent ≔ silent }
-                    go(seqs.tail(rest), 0, done ++ [one], filling(v, one, q))
+                    go(seqs.tail(rest), 0, held, done ++ [one], filling(v, one, q))
     }
-    go([i | i ∈ indices(written)], 0, [], p)
+    go([i | i ∈ indices(written)], 0, [], [], p)
 }
+
+// p から q までに加えた手順が、違反にも異常終了にもならないか
+fn isSilentSince(p: Path, q: Path): Bool
+≔ isSilent([q.steps[k] | k ∈ indices(q.steps) ∧ k ∉ indices(p.steps)])
 
 fn keptField(c: Context, x: typed.Expr, t: names.Term, p: Path): Step
 {

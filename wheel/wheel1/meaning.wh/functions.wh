@@ -87,10 +87,35 @@ fn closing(c: Context, t: names.Term, inputs: Seq[Got], p: Path): Step
     else Typed(t, p)
 }
 
+// 値の型の形 t を、fn(ℤ): ℤ のように契約の節を書かない関数の型として書いた型。失敗も作用もなく、必ず値を渡す。
+fn writtenForm(t: names.Term): names.Term
+≔ match t {
+    names.Node(tag, xs) ↦
+        let ys: Seq[names.Term] ≔ seqs.map(xs, x ↦ writtenForm(x))
+        if tag = "fn" ∧ 2 ∈ indices(ys) then names.Node("fn", [ys[0], ys[1], names.Node("", [ys[2]]), names.Node("", [names.Node("failed", [names.Word("false")])])]) else names.Node(tag, ys)
+    _ ↦ t
+}
+
+// 関数の入った値を作る式 x を、契約の節を書かない型で受け取る。失敗や作用があるか、値を渡さないことがある関数なら、型は付けない。
+fn plainlyReceived(c: Context, x: typed.Expr, p: Path): Step
+≔ match receivedAs(c, x, writtenForm(x.ty), [], "field", Pure, p) {
+    Wrong(problem) ↦ if problem.reason ∈ {names.Effects, names.NoAbsence} ∨ (problem.reason = names.Contract ∧ problem.what = "failed") then eval(c, x, p) else Wrong(problem)
+    y ↦ y
+}
+
+// 式の型から決まり、どこにも書いていない関数型
+fn unwritten(c: Context, t: names.Term): typed.Promise or none
+≔ if isNode(t, "fn") ∧ t = writtenForm(shapeOf(c, t)) then
+    let never: typed.Expr ≔ expr(c.routine.about.at.at, typed.Literal("false"), names.Word("Bool"), [])
+    typed.Promise {
+        ty ≔ t, module ≔ c.routine.about.module, file ≔ c.file, shapes ≔ [], clauses ≔ [typed.Clause { at ≔ never.at, kind ≔ "failed", condition ≔ never }], traces ≔ []
+    }
+  else none
+
 fn promisedBy(c: Context, t: names.Term, p: Path): Promised or none
 {
     let ty: names.Term ≔ writtenIn(t)
-    let x: typed.Promise ≔ (promiseOf(c.whole.promises, ty) or promiseWith(c.whole.promises, ty))?
+    let x: typed.Promise ≔ (promiseOf(c.whole.promises, ty) or (promiseWith(c.whole.promises, ty) or unwritten(c, ty)))?
     let groups: Seq[names.Term] ≔ shape.partsOf(ty)
     let held: Seq[names.Term] ≔ shape.partsOf(t)
     let dummy: Got ≔ plainGot(names.Untyped, 0, code.Truth(false))

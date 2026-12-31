@@ -83,6 +83,11 @@ fn receivedAs(c: Context, x: typed.Expr, t: names.Term, env: Seq[Got], kind: Tex
         let One(z, s) ≔ stored(c, y, r)?
         let Next(v) ≔ learn(c, z.value, f, s)?
         One(z, v)
+    else if hasArrow(t) then
+        // 契約が使う値を先に決め、書いた集まりの要素にも届ける。
+        let Typed(u, q) ≔ settle(c, t, env, [], p)?
+        let One(y, r) ≔ reached(hoping(c, u), x, reach, q)?
+        receivedOne(c, y, u, kind, x.at, r)
     else
         let One(y, q0) ≔ reached(hoping(c, t), x, reach, p)?
         let Typed(u, q) ≔ settle(c, t, env, [], q0)?

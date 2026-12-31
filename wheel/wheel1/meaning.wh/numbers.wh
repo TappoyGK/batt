@@ -272,11 +272,19 @@ fn fieldValue(c: Context, y: Got, name: Text, p: Path): facts.Valued
     if 0 ∈ indices(own) then facts.Valued { value ≔ own[0], facts ≔ p.known } else facts.build(p.known, facts.FieldOf(name), [y.value])
 }
 
+// 選んだ要素を受け取る型から、選ぶ前の集まりを受け取る型を決める。書いた集まりの関数は、要素ごとに受け取る。
+fn pickingFrom(c: Context, x: typed.Expr): Context
+≔ match x.kind {
+    typed.SequenceOf ↦ if hasArrow(c.hoped) then hoping(c, sequence(c.hoped)) else hoping(c, names.Untyped)
+    typed.MapOf ↦ if hasArrow(c.hoped) then hoping(c, names.Node("⇀", [keyType(x.ty), c.hoped])) else hoping(c, names.Untyped)
+    _ ↦ hoping(c, names.Untyped)
+}
+
 fn index(c: Context, x: typed.Expr, p: Path): Step
     pre 1 ∈ indices(x.parts)
 {
-    let One(xs, q) ≔ eval(c, part(x, 0), p)?
-    let One(i, r) ≔ eval(c, part(x, 1), q)?
+    let One(xs, q) ≔ eval(pickingFrom(c, part(x, 0)), part(x, 0), p)?
+    let One(i, r) ≔ eval(hoping(c, names.Untyped), part(x, 1), q)?
     if let _: names.Term ≔ itemOf(xs.ty) then
         let Holds(y, r1) ≔ inRange(r, i.value, xs.value)?
         let Many(both, r2) ≔ (if shows(r1, y) then Many([xs, i], r1) else storedAll(c, [xs, i], r1, []))?

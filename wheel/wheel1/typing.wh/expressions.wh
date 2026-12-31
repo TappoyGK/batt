@@ -59,12 +59,12 @@ fn chosen(outer: Context, x: tree.Tree, l: Locals, st: State, want: names.Term, 
                 tree.List(_, _) ↦
                     let One(y, st1) ≔ given(awaiting(c, listOf("Seq", own)), a, l, st, listOf("Seq", want), false)?
                     let One(z, st2) ≔ given(c, b, l, st1, word("ℤ"), false)?
-                    simple(place(c, x), typed.IndexOf, want, [takenAs(y, listOf("Seq", own), []), z], st2)
+                    simple(place(c, x), typed.IndexOf, want, [y, z], st2)
                 tree.Map(_) ↦
                     let key: names.Term ≔ names.Var(st.solved.next)
                     let One(y, st1) ≔ given(awaiting(c, names.Node("⇀", [key, own])), a, l, unknowns(st, 1, place(c, x)), names.Node("⇀", [key, want]), false)?
                     let One(z, st2) ≔ given(c, b, l, st1, key, false)?
-                    simple(place(c, x), typed.IndexOf, want, [takenAs(y, names.Node("⇀", [known(st2, key), own]), []), z], st2)
+                    simple(place(c, x), typed.IndexOf, want, [y, z], st2)
                 _ ↦ passedOn(c, own, x, l, st, want, omit)
             }
         tree.Tuple(xs) ↦
@@ -122,7 +122,6 @@ fn passedOn(c: Context, own: names.Term, x: tree.Tree, l: Locals, st: State, wan
 fn isWhole(t: names.Term): Bool
 ≔ t ≠ names.Untyped ∧ seqs.all(shape.partsOf(t), x ↦ isWhole(x))
 
-// ケースでない関数の名前なら、その宣言元の名前
 // 関数の名前、匿名関数と、それを枝の末尾、要素、書いた値に持つ式
 fn choosesFunction(c: Context, x: tree.Tree, l: Locals): Bool
 {
@@ -134,6 +133,9 @@ fn choosesFunction(c: Context, x: tree.Tree, l: Locals): Bool
         tree.Exit(_, _, y) ↦ choosesFunction(c, y, l)
         tree.Lambda(_, _) ↦ true
         tree.List(_, xs) ↦ seqs.any(xs, y ↦ choosesFunction(c, y, l))
+        // 書いた列か写像から選ぶ関数の型も、受け取る場所で決まる。
+        tree.Index(tree.List(at, xs), _) ↦ choosesFunction(c, tree.List(at, xs), l)
+        tree.Index(tree.Map(xs), _) ↦ choosesFunction(c, tree.Map(xs), l)
         tree.Tuple(xs) ↦ seqs.any(xs, y ↦ choosesFunction(c, y, l))
         tree.Map(xs) ↦ seqs.any(xs, y ↦ choosesFunction(c, y, l))
         tree.Pair(_, y) ↦ choosesFunction(c, y, l)

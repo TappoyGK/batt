@@ -419,6 +419,7 @@ FEATURES = [
     ("05§3", "型の位置に書いた、総称レコードの値の項目", [
         f("xs: Seq[ℤ], n: ℤ", "Bool", "xs ∈ Seq[R { v ≔ {n} }.v]", more="record R[T] {\n    v: T\n}\n"),
         f("xs: Seq[ℤ]", "Bool", "xs ∈ Seq[∑(x ∈ {1, 2}) x]", want="reject"),
+        f("xs: Seq[ℤ]", "Bool", "xs ∈ Seq[indices(xs) with { a ≔ 1 }]", want="reject"),
         f("xs: Seq[ℤ]", "Bool", "xs ∈ Seq[∀x ∈ ℕ. x ≥ 0]", want="reject")]),
     ("09§2", "値の中の関数型の契約が、型を書いた場所の値を使うこと", [
         f("n: ℤ", "ℤ", "us(n, [x ↦ n + 1])", ("-2", "ret -1"), ("3", "ret 4"), more=HELD),
@@ -644,6 +645,9 @@ FEATURES = [
         f("n: ℤ", "Bool", "n ∈ Even", ("3", "ret false"), types="type Even ≔ 2 × ℤ\n"),
         f("n: ℤ", "Bool", "n ∈ Few", ("3", "ret true"), types="type Few ≔ { n ∈ ℕ | n < 9 }\n"),
         f("s: Text, xs: Seq[ℤ]", "Bool", "xs ∈ Seq[indices(s)]", ('"ab", [0, 1]', "ret true")),
+        f("n: ℤ", "ℤ", "{\n    let p: P ≔ P { run ≔ [up, up][0], k ≔ n }\n    p.k + p.run(1)\n}", ("4", "ret 105"), ("200", "violation post"), more="record P {\n    run: fn(x: ℤ): ℤ\n        post result ≥ k\n    k: ℤ\n}\nfn up(x: ℤ): ℤ ≔ x × x + 100\n"),
+        f("n: ℤ", "ℤ", "{\n    let p: P ≔ P { run ≔ up, k ≔ 0 } with { k ≔ n − 1 }\n    p.k + p.run(1)\n}", ("4", "ret 104"), more="record P {\n    run: fn(x: ℤ): ℤ\n        post result ≥ k\n    k: ℤ\n}\nfn up(x: ℤ): ℤ ≔ x × x + 100\n"),
+        f("n: ℤ", "ℤ", "app([x ↦ x × x, x ↦ x × x + 1][1], n)", ("4", "ret 17"), more="fn app(g: fn(ℤ): ℤ, x: ℤ): ℤ ≔ g(x)\n"),
         f("p: Pair", "Bool", "p ∈ Good", types="record Pair {\n    a: ℤ\n}\ntype Good ≔ { p ∈ Pair | p.a > 0 }\n")]),
     ("05§5", "示せない所属に検査を残す", [
         # 途中で終わる二つの枝の後で、届かない道の状態を違反に数えない。

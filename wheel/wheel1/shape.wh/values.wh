@@ -105,7 +105,11 @@ fn operated(k: Known, x: names.Term, tag: Text, xs: Seq[names.Term], seen: Seq[n
     else if tag = "index" ∧ 1 ∈ indices(xs) then
         let One(whole) ≔ valueType(k, xs[0], seen)?
         itemOf(whole)
-    else if tag ∈ {"with", "by"} then valueType(k, xs[0], seen)
+    else if tag = "by" then valueType(k, xs[0], seen)
+    else if tag = "with" then
+        let One(t) ≔ valueType(k, xs[0], seen)?
+        // 型引数の値は、使う所で決まる型がレコードかどうかを型検査が調べる。
+        if isBuilt(t) ∧ ¬hasFields(k, t) ∨ t ∈ {names.Word("ℤ"), names.Word("ℚ"), names.Word("Bool"), names.Word("Char")} then Unclear("with") else One(t)
     else if tag = "record" then
         let One(t) ≔ shape(k, xs[0], seen)?
         recorded(k, t, restOf(xs, 1), seen)
@@ -142,6 +146,12 @@ fn operated(k: Known, x: names.Term, tag: Text, xs: Seq[names.Term], seen: Seq[n
         // 和と積は数なので、集合や列にはならない。
         if tag ∈ {"∑", "∏"} ∧ isBuilt(t) then Unclear(tag) else One(t)
     else Undecided("")
+}
+
+fn hasFields(k: Known, t: names.Term): Bool
+≔ match headOf(t) {
+    names.Named(_, module, name) ↦ seqs.any(scope.ownOf(k.all, module, name), x ↦ x.meaning ∈ {scope.Stored, scope.Computed})
+    _ ↦ false
 }
 
 // 型引数や部品から組み立てた型か

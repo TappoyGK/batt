@@ -147,8 +147,9 @@ fn takenValue(c: Context, x: typed.Expr, t: names.Term, p: Path): Step
 {
     if isChoosing(part(x, 0)) then receivedAs(c, part(x, 0), t, c.locals, "let", Pure, p)
     else
-        let One(y, q) ≔ eval(c, part(x, 0), p)?
-        let Typed(ty, r) ≔ settle(c, t, c.locals, [], q)?
+        // 書いた集まりの中の関数を、別の型で包まずに、この型で受け取る。
+        let Typed(ty, q) ≔ settle(c, t, c.locals, [], p)?
+        let One(y, r) ≔ eval(hoping(c, ty), part(x, 0), q)?
         receivedOne(c, y, ty, "let", x.at, r)
 }
 
@@ -209,12 +210,22 @@ fn isTestable(c: Context, t: names.Term): Bool
 ≔ t = names.Word("ℕ") ∨ isNamedSubset(c, t) ∨ isBare(c, t)
   ∨ (if let _: shape.Grid ≔ gridOf(c, t) then true else if let item: names.Term ≔ itemOf(t) or elementOf(t) then isTestable(c, item) else false)
 
+// 集まりを作る式の型 ty の、要素か値を受け取る型。その集まりを受け取る場所でなければ、型は決まらない。
+fn hopedItem(c: Context, ty: names.Term): names.Term
+≔ if names.same(shapeOf(c, c.hoped), ty) then heldIn(c, c.hoped) else names.Untyped
+
+// 要素の関数がどれも型 t の要素の契約を満たすと分かっているなら、集まり y も型 t に属する。
+fn gatheredAs(c: Context, y: Got, t: names.Term, p: Path): Path
+≔ if hasArrow(y.ty) ∧ isTaken(c, y.value, t, p) then knowing(p, facts.asMember(p.known, y.value, t)) else p
+
 fn sequenceWritten(c: Context, x: typed.Expr, p: Path): Step
 {
-    let Many(xs, q) ≔ (if hasArrow(x.ty) then partsWritten(c, x.parts, seqs.map(x.parts, y ↦ heldIn(c, c.hoped)), p) else evals(hoping(c, heldIn(c, c.hoped)), x.parts, p, []))?
+    let item: names.Term ≔ hopedItem(c, x.ty)
+    let Many(xs, q) ≔ (if hasArrow(x.ty) then partsWritten(c, x.parts, seqs.map(x.parts, y ↦ item), p) else evals(hoping(c, item), x.parts, p, []))?
     let v: facts.Valued ≔ facts.build(q.known, facts.ListOf, valuesOf(xs))
     let n: facts.Valued ≔ facts.constant(v.facts, facts.integer(count(x.parts)))
-    One(plainGot(x.ty, v.value, code.Items(x.ty, codesOf(xs))), knowing(q, withLength(n.facts, v.value, n.value)))
+    let y: Got ≔ plainGot(x.ty, v.value, code.Items(x.ty, codesOf(xs)))
+    One(y, gatheredAs(c, y, if item = names.Untyped then writtenForm(x.ty) else sequence(item), knowing(q, withLength(n.facts, v.value, n.value))))
 }
 
 fn matchedValue(c: Context, x: typed.Expr, patterns: Seq[typed.Pattern], p: Path): Step
@@ -327,7 +338,8 @@ fn partsWritten(c: Context, xs: Seq[typed.Expr], types: Seq[names.Term], p: Path
     {
         if i ∉ indices(xs) then Many(out, p)
         else
-            let One(y, q) ≔ receivedHere(c, xs[i], if i ∈ indices(types) then types[i] else names.Untyped, p)?
+            let t: names.Term ≔ if i ∈ indices(types) then types[i] else names.Untyped
+            let One(y, q) ≔ (if t = names.Untyped ∧ ¬c.plain ∧ hasArrow(xs[i].ty) then plainlyReceived(c, xs[i], p) else receivedHere(c, xs[i], t, p))?
             go(i + 1, q, out ++ [y])
     }
     go(0, p, [])
@@ -343,16 +355,17 @@ fn tupleWritten(c: Context, x: typed.Expr, p: Path): Step
 
 fn setWritten(c: Context, x: typed.Expr, p: Path): Step
 {
-    let Many(xs, q) ≔ evals(hoping(c, heldIn(c, c.hoped)), x.parts, p, [])?
+    let Many(xs, q) ≔ evals(hoping(c, hopedItem(c, x.ty)), x.parts, p, [])?
     made(q, facts.build(q.known, facts.SetOf, valuesOf(xs)), x.ty, code.Group(x.ty, codesOf(xs)))
 }
 
 fn mapWritten(c: Context, x: typed.Expr, p: Path): Step
 {
-    // 鍵に関数は置けないので、値の型だけを届ける。形の違う型は使われない。
-    let item: names.Term ≔ heldIn(c, c.hoped)
+    // 鍵に関数は置けないので、値の型だけを届ける。
+    let item: names.Term ≔ hopedItem(c, x.ty)
     let Many(xs, q) ≔ (if hasArrow(x.ty) then partsWritten(c, x.parts, seqs.map(x.parts, y ↦ if hasArrow(y.ty) then item else names.Untyped), p) else evals(hoping(c, item), x.parts, p, []))?
-    pairsOf(c, x, xs, q)
+    let One(y, r) ≔ pairsOf(c, x, xs, q)?
+    One(y, gatheredAs(c, y, if item = names.Untyped then writtenForm(x.ty) else names.Node("⇀", [keyType(x.ty), item]), r))
 }
 
 fn builtFrom(c: Context, x: typed.Expr, kind: Text, more: Bool, p: Path): Step
