@@ -389,6 +389,26 @@ fn mayEnd(c: Context, f: Callee): Bool
 fn endsSafely(whole: typing.Program, at: names.Place): Bool
 ≔ seqs.any(whole.ended, x ↦ x.at = at ∧ x.ends ∧ x.safe)
 
+// 実装 r の契約の条件。公開した関数の契約は、公開宣言にだけある。
+fn conditionsOf(whole: typing.Program, r: typing.Routine): Seq[typed.Expr]
+≔ seqs.reduce(publicOf(whole, r.about.at), seqs.map(r.clauses, x ↦ x.condition), (out, at) ↦
+    if let d: typing.Routine ≔ routineAt(whole, at) then out ++ seqs.map(d.clauses, x ↦ x.condition) else out
+)
+
+// from の関数から、本体と契約の呼び出しをたどると、at に着くか
+fn callsBack(whole: typing.Program, at: names.Place, from: Seq[names.Place]): Bool
+{
+    fn reach(all: Seq[names.Place], i: ℕ): Bool
+    {
+        if i ∉ indices(all) then false
+        else if all[i] = at then true
+        else if let r: typing.Routine ≔ implementationOf(whole, all[i]) then
+            r.about.at = at ∨ reach(callees(r.body ++ conditionsOf(whole, r), all), i + 1)
+        else reach(all, i + 1)
+    }
+    reach(from, 0)
+}
+
 // at から順に呼ぶ関数が、どれも合わせて limit 個までに収まるか
 fn isSmall(whole: typing.Program, at: names.Place, limit: ℕ): Bool
 {
@@ -421,7 +441,7 @@ fn withEndings(whole: typing.Program): typing.Program
         if let r: typing.Routine ≔ implementationOf(whole, target) then
             if r.about.at ∈ v.seen ∨ r.proves then v
             else
-                let next: Seq[names.Place] ≔ callees(r.body ++ seqs.map(r.clauses, x ↦ x.condition), [])
+                let next: Seq[names.Place] ≔ callees(r.body ++ conditionsOf(whole, r), [])
                 let w: Visit ≔ seqs.reduce(next, v with { seen ≔ v.seen ∪ {r.about.at} }, (w, x) ↦ visited(x, w))
                 w with { all ≔ w.all ++ [target] }
         else v

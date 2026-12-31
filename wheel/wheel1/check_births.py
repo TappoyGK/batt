@@ -78,7 +78,7 @@ CASES = [
      "impl fn two(n: ℕ): ℕ { n + n }\nimpl fn f(n: ℕ): ℕ { two(n) }\n", 0, [("3", "ret 6")]),
     ("a broken promise about it", "fn two(n: ℕ): ℕ\n" + N + "fn h(n: ℕ): ℕ\n" + N + "fn f(n: ℕ): ℕ\n" + N + "    post result = two(n)\n",
      "impl fn two(n: ℕ): ℕ { n + n }\nimpl fn h(n: ℕ): ℕ { n × n }\nimpl fn f(n: ℕ): ℕ { h(n) }\n", 0, [("2", "ret 4"), ("3", None)]),
-    ("a promise that asks itself", "fn f(n: ℕ): ℕ\n" + N + "    post result = f(n)\n", "impl fn f(n: ℕ): ℕ { n }\n", None, []),
+    ("a promise that asks itself", "fn f(n: ℕ): ℕ\n" + N + "    post result = f(n)\n", "impl fn f(n: ℕ): ℕ { n }\n", 1, []),
     # 型引数の付いた型
     ("a type with arguments", "record Box[T] {\n    x: T\n    xs: Seq[T]\n}\ntype Opt[T] ≔ No | Yes(T)\nfn f(n: ℕ): Box[ℕ]\n" + N + "    post result.x = n\nfn g(n: ℕ): ℕ\n" + N,
      "impl fn f(n: ℕ): Box[ℕ] { Box { x ≔ n, xs ≔ [n, n] } }\nfn h(n: ℕ): Opt[ℕ]\n" + N + "{\n    if n = 0 then No else Yes(n)\n}\n"

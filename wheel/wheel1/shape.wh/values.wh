@@ -344,7 +344,9 @@ fn called(k: Known, f: names.Term, args: Seq[names.Term], seen: Seq[names.Term])
             // 本体の中で宣言した関数は、捕捉した値を先頭の引数に取る。
             if let i: ℕ ≔ scope.innerIn(f) then
                 let held: Seq[names.Term] ≔ seqs.map(restOf(partsOf(f), 1), x ↦ typeOr(valueType(k, x, seen)))
-                returned(k, [k.all.inner[j].signature | j ∈ indices(k.all.inner) ∧ k.all.inner[j].index = i], held ++ given)
+                let self: names.Term ≔ names.Node("inner", [names.Count(i)])
+                if seenIn(k.opened, self) then Circular("")
+                else returned(k with { opened ≔ k.opened ++ [self] }, [k.all.inner[j].signature | j ∈ indices(k.all.inner) ∧ k.all.inner[j].index = i], held ++ given)
             else Undecided("")
     }
 }

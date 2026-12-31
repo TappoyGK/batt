@@ -434,8 +434,8 @@ fn calledPlainly(c: Context, x: typed.Expr, target: names.Place, p: Path): Step
             let Next(r) ≔ noticing(c, x, k.routine.about, xs, q)?
             // 同じ経路で終わった同じ呼び出しは、その値を使う。
             if let v: ℕ ≔ facts.knownAs(r.known, facts.Called(target), valuesOf(xs)) then One(plainGot(x.ty, v, code.Truth(false)), r)
-            // 調べている呼び出しの輪に入らず、止まると分かっている関数は、値も計算する。
-            else if isEnding(c, target, ∅) then
+            // 調べている呼び出しの輪に入らず、止まると分かっている関数は、値も計算する。契約の検査から戻る呼び出しも輪に入る。
+            else if isEnding(c, target, ∅) ∧ ¬callsBack(c.whole, c.routine.about.at, [target]) then
                 let One(y, t) ≔ valueCalled(c with { counted ≔ false }, x, target, r)?
                 One(y, t with { sites ≔ r.sites })
             else assumed(c, x, k.routine, xs, r)

@@ -24,9 +24,11 @@ fn keepPremises(c: Context, contract: Contract, xs: Seq[Got], done: Set[ℕ], at
     {
         if i ∉ indices(contract.clauses) then Next(p)
         else if contract.clauses[i].kind ≠ "pre" then go(i + 1, p)
+        // この pre を計算している途中の呼び出し。調べるには、また同じ pre が要る。
+        else if isReadingClause(c, contract.file, contract.clauses[i]) then unsupported(c, "a call in a contract that is not known to end", at)
         else if i ∈ done then
             // 証明で示した pre。値を計算できるなら、この先でも使う。
-            match eval(inside(c, contract.file, xs, [notYet() with { states ≔ contract.states }]), contract.clauses[i].condition, p) {
+            match eval(readingClause(inside(c, contract.file, xs, [notYet() with { states ≔ contract.states }]), contract.clauses[i]), contract.clauses[i].condition, p) {
                 One(y, q) ↦
                     let Next(r) ≔ granted(c, y.formula, withSteps(q, p.steps))?
                     go(i + 1, r)
@@ -34,7 +36,7 @@ fn keepPremises(c: Context, contract: Contract, xs: Seq[Got], done: Set[ℕ], at
             }
         else
             let k: typed.Clause ≔ contract.clauses[i]
-            let asking: Context ≔ inside(c, contract.file, xs, [notYet() with { states ≔ contract.states }])
+            let asking: Context ≔ readingClause(inside(c, contract.file, xs, [notYet() with { states ≔ contract.states }]), k)
             let asked: Step ≔ eval(asking, k.condition, p)
             // すべての値についての前提は、実行時に調べられない。示せなければ拒否する。
             let One(y, q) ≔ (if isPledged(k.condition) ∧ isUndecided(asked) then wrong(c, names.Contract, "pre", at) else asked)?
@@ -452,7 +454,10 @@ fn readingClause(c: Context, k: typed.Clause): Context
 
 // 契約の節のどれかを、計算している途中か
 fn isReading(c: Context, x: Contract): Bool
-≔ seqs.any(x.clauses, k ↦ names.Place { file ≔ x.file, at ≔ k.at } ∈ c.opened)
+≔ seqs.any(x.clauses, k ↦ isReadingClause(c, x.file, k))
+
+fn isReadingClause(c: Context, file: Text, k: typed.Clause): Bool
+≔ names.Place { file ≔ file, at ≔ k.at } ∈ c.opened
 
 // 関数がこの出口で終わる。given なら post、そうでなければ defined と failed を示すか、検査として残す。
 // 値のある出口では post を、どの出口でも defined、failed の順に調べる。同じ種類の節は書いた順になる。
@@ -481,6 +486,13 @@ fn keepKind(c: Context, e: Exit, kind: Text, p: Path): Step
     go(0, p)
 }
 
+// 実行時に残す節 k の検査が、節から呼ぶ関数をたどって今の関数に戻り、終わるとは分からないこと
+fn checksForever(c: Context, k: typed.Clause): Bool
+{
+    let own: names.Place ≔ c.routine.about.at
+    c.routine.stopping = ∅ ∧ callsBack(c.whole, own, callees([k.condition], [])) ∧ ¬endingOf(c, own).ends
+}
+
 // x と y が同じ値で、formula が成り立つこと
 record Claim {
     x: ℕ
@@ -499,13 +511,14 @@ fn keepClause(c: Context, k: typed.Clause, e: Exit, p: Path): Step
     let f: facts.Facts ≔ r.known
     let same: facts.Relation ≔ facts.compare(f, claim.x, claim.y)
     // 示し終えた節の途中の値は、次の節へ持ち越さない。
-    if same = facts.Equal ∨ f.impossible then Next(apart(p, r))
+    // 停止を調べている間は、相手の契約を仮定して示しているので、節からの呼び出しの記録は残す。
+    if same = facts.Equal ∨ f.impossible then Next(apart(p, r) with { sites ≔ r.sites })
     else if facts.proves(f, claim.formula) ∨ showsPressed(r, claim.formula) then
         // 状態の節は、前の節が示したことを使って書ける。
         if k.kind = "post" ∧ 0 ∈ indices(e.states) then
             let Next(s) ≔ granted(c, claim.formula, withSteps(r, p.steps))?
             Next(withSteps(s, p.steps))
-        else Next(apart(p, r))
+        else Next(apart(p, r) with { sites ≔ r.sites })
     else if r.reached ∧ (same = facts.Different ∨ (¬isDerived(f, claim.x) ∧ ¬isDerived(f, claim.y) ∧ f.free) ∨ keepsReached(f, facts.negation(claim.formula)) ∨ facts.proves(f, facts.negation(claim.formula))) then
         wrong(c, names.Contract, k.kind, k.at)
     else if enumerates(r.steps, p.steps) then located(c, k.condition, renewed(c, p), wrong(c, names.Unproven, "a contract over subsets or every value of a type", k.at))
@@ -513,6 +526,7 @@ fn keepClause(c: Context, k: typed.Clause, e: Exit, p: Path): Step
         // 操作に渡したキーどうしが同じ場合と違う場合を、分けて調べる。
         if holdsByCases(c, k, 0, r) then granted(c, claim.formula, withSteps(r, p.steps))
         else unsupported(c, "a proof about the state of an effect", k.at)
+    else if checksForever(c, k) then unsupported(c, "a call in a contract that is not known to end", k.at)
     else
         let at: names.Place ≔ names.Place { file ≔ c.file, at ≔ k.at }
         let s: Path ≔ does(doubting(c, r, claim.formula), code.Keep(e.id, k.kind, y.term, at))
