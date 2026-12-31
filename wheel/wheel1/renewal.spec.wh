@@ -15,9 +15,10 @@ type Checked ≔ Accepted(Text) | Stopped(names.Problem)
 // old のファイルが空なら、すべてを調べる。
 fn check(old: Version, files: Seq[package.File]): Checked
 
-// Units の program は、作り直す C に要る関数だけを持つ。units は C にする実装のファイルのすべて、続く列はそのうち作り直すもの
-type Made ≔ Units(meaning.Program, Seq[Text], Seq[Text]) | Unmade(names.Problem)
+// Units の program は、作り直す C に要る関数だけを持つ。units は C にする実装のファイルのすべて、続く列はそのうち作り直すもの。
+// 最後の列は、検査の残った関数の「実装のファイル check 関数」の行
+type Made ≔ Units(meaning.Program, Seq[Text], Seq[Text], Seq[Text]) | Unmade(names.Problem)
 
 // 実装のファイルごとに分けた C のうち、前の版と変わり得るものを決める。
-// old の out は「実装のファイル ソースのファイル」の行で、その C の検査が示すソースのファイルを並べたもの。
+// old の out は「実装のファイル ソースのファイル」の行で、その C の検査が示すソースのファイルを並べたものと、前の版の「実装のファイル check 関数」の行。
 fn made(old: Version, files: Seq[package.File]): Made

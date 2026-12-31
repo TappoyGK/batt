@@ -221,6 +221,7 @@ fn isCall(how: How): Bool
         Promised(_, _, _) ↦ true
         // 枝の中でだけ分かること
         OutsideCase(_) ↦ true
+        Learnt(_, _) ↦ true
         _ ↦ false
     }
 }

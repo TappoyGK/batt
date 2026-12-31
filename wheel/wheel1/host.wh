@@ -72,9 +72,9 @@ impl fn parts(paths: Seq[source.Byte], contents: Seq[Seq[source.Byte]], lastPath
     let old: renewal.Version ≔ versionOf(lastPaths, lastContents, lastMarks)?
     match renewal.made(old, files) {
         renewal.Unmade(problem) ↦ Parts { answer ≔ stopped(problem), written ≔ [], kept ≔ [] }
-        renewal.Units(p, units, renewed) ↦
+        renewal.Units(p, units, renewed, open) ↦
             let kept: Seq[Text] ≔ seqs.keep(units, u ↦ seqs.lacks(renewed, u))
-            let marks: Seq[Text] ≔ seqs.keep(spelling.linesIn(old.out), x ↦ seqs.any(kept, u ↦ startsWith(x, u ++ " ")))
+            let marks: Seq[Text] ≔ marksOf(kept, spelling.linesIn(old.out)) ++ marksOf(renewed, open)
             let start: Parts ≔ Parts {
                 answer ≔ Answer { status ≔ 0, out ≔ seqs.flat(marks, x ↦ x ++ "\n"), err ≔ "" }
                 written ≔ [Written { name ≔ "_main", text ≔ emit.joint(units) }], kept ≔ seqs.map(kept, u ↦ emit.nameOf(u))
@@ -82,6 +82,10 @@ impl fn parts(paths: Seq[source.Byte], contents: Seq[Seq[source.Byte]], lastPath
             partsFrom(p, renewed, start)
     }
 }
+
+// 印の行のうち、some のファイルのもの
+fn marksOf(some: Seq[Text], lines: Seq[Text]): Seq[Text]
+≔ seqs.keep(lines, x ↦ seqs.any(some, u ↦ startsWith(x, u ++ " ")))
 
 // some のファイルの C を加える。
 fn partsFrom(p: meaning.Program, some: Seq[Text], start: Parts): Parts

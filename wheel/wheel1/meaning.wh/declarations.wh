@@ -878,7 +878,7 @@ fn watching(whole: typing.Program, at: names.Place): typing.Program
 {
     match whole.extent {
         typing.All ↦ whole
-        typing.Renewing(x) ↦ whole with { sight ≔ typing.Only({at} ∪ (if at ∈ dom(x.sights) then x.sights[at] else ∅)) }
+        typing.Renewing(x) ↦ whole with { sight ≔ if at ∈ dom(x.sights) then typing.Only({at} ∪ x.sights[at]) else typing.Everything }
     }
 }
 

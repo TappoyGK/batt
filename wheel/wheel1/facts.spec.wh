@@ -60,6 +60,7 @@ type How ≔
     | SizeOf                       // 集合の要素の数
     | MemberOf                     // 要素と集合。真偽値
     | Belonging(names.Term)        // この型に属するか。真偽値
+    | Learnt(names.Term, Bool)     // この部分型の条件から分かることを、もう加えた値。値は引数そのもの。浅い推論で加えたか
     | DomainOf | ValueAt | IndicesOf
     | SetOf | PairsOf              // 書いた要素。PairsOf はキーと値が交互に並ぶ
     | SetJoin(Text)                // 二つの集合の演算か、キーの重ならない二つの写像の ∪

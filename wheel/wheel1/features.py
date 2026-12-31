@@ -207,6 +207,20 @@ LENGTHS = {
 }
 
 
+def fields(body, want="proved"):
+    """種類ごとに要素の数が決まるレコードの項目を読む。"""
+    formed = "fn formed(k: K, xs: Seq[ℕ]): Bool\n    post result = (match k {\n        A ↦ true\n        B ↦ 0 ∈ indices(xs)\n        C ↦ 1 ∈ indices(xs)\n    })\n≔ match k {\n    A ↦ true\n    B ↦ 0 ∈ indices(xs)\n    C ↦ 1 ∈ indices(xs)\n}\n"
+    types = "type K ≔ A | B | C\nrecord E {\n    kind: K\n    parts: { ps ∈ Seq[ℕ] | formed(kind, ps) }\n}\n"
+    return ({"m.spec.wh": "", "m.wh": types + formed + f"fn f(e: E, n: ℕ): ℕ\n{'' if body[0] == '{' else '≔ '}{body}\n"}, (), want)
+
+
+def taking(body, *runs):
+    """型引数の結果を、契約のある関数型で受け取る。first は最初の要素。"""
+    return ({"m.spec.wh": "fn first[T](xs: Seq[T]): T or none\n    defined ⇔ 0 ∈ indices(xs)\nfn f(n: ℤ): ℤ\n",
+             "m.wh": "impl fn first[T](xs: Seq[T]): T or none ≔ if 0 ∈ indices(xs) then xs[0] else none\nfn up(x: ℤ): ℤ\n≔ x + 1\n"
+                     f"impl fn f(n: ℤ): ℤ {body}\n"}, runs, "accept")
+
+
 def loop(body, *runs, state="", want="accept"):
     """空でない列では go の値を返す関数。go は末尾で自分を呼び、反復になる。"""
     more = ", a: ℤ" if state else ""
@@ -1217,6 +1231,19 @@ FEATURES = [
           types="type H ≔ L | R | J\nrecord Q {\n    a: ℕ\n    nums: Seq[ℕ]\n}\n",
           more="fn formed(h: H, xs: Seq[ℕ]): Bool\n    post result = (match h {\n        L ↦ 0 ∈ indices(xs)\n        J ↦ 5 ∈ indices(xs)\n        _ ↦ true\n    })\n≔ match h {\n    L ↦ 0 ∈ indices(xs)\n    J ↦ 5 ∈ indices(xs)\n    _ ↦ true\n}\n"
                "fn found(n: ℕ, h: H): Seq[ℕ] or none\n    post formed(h, result)\n≔ if n = 3 then [1, 2, 3, 4, 5, 6, 7] else none\n")]),
+    ("05§3", "読んだ項目の条件は、枝の中で一度使った後も、枝の外と後の枝で使える", [
+        fields("if n > 3 then (if 0 ∈ indices(e.parts) then 1 else 0) + (match e.kind {\n    B ↦ e.parts[0]\n    _ ↦ 0\n}) else match e.kind {\n    B ↦ e.parts[0]\n    C ↦ e.parts[1]\n    A ↦ 0\n}"),
+        fields("{\n    let k: ℕ ≔ if n > 3 then ∑(i ∈ indices(e.parts)) 1 else 0\n    match e.kind {\n        C ↦ e.parts[1] + k\n        _ ↦ k\n    }\n}"),
+        fields("if n > 3 then (match e.kind {\n    B ↦ e.parts[0]\n    _ ↦ 0\n}) else e.parts[0]", want="reject")]),
+    ("05§3", "if let と or の左辺の型引数も、受け取る場所に書いた関数型から決める", [
+        taking("≔ if let g: (fn(x: ℤ): ℤ) ≔ first([up]) then g(n) else 0", ("3", "ret 4")),
+        taking("≔ if let g: (fn(x: ℤ): ℤ) ≔ first([]) then g(n) else 0", ("3", "ret 0")),
+        taking("≔ if let g: (fn(x: ℤ): ℤ) ≔ first([x ↦ x + n]) then g(n) else 0", ("3", "ret 6")),
+        taking("{\n    let k: ℤ ≔ if let g: (fn(x: ℤ): ℤ) ≔ first([up]) then g(n) else 0\n    k + 1\n}", ("3", "ret 5")),
+        taking("{\n    let g: (fn(x: ℤ): ℤ) ≔ first([up]) or up\n    g(n)\n}", ("3", "ret 4")),
+        taking("{\n    let g: (fn(x: ℤ): ℤ) ≔ first([]) or up\n    g(n)\n}", ("3", "ret 4")),
+        taking("{\n    let g: (fn(x: ℤ): ℤ) ≔ first([x ↦ x + 2, up]) or up\n    g(n)\n}", ("3", "ret 5")),
+        taking("≔ if let gs: Seq[fn(x: ℤ): ℤ] ≔ first([[up]]) then (if 0 ∈ indices(gs) then gs[0](n) else 1) else 0", ("3", "ret 4"))]),
     ("05§2", "契約の等式は、同じ値だと示せれば比較を求めない。示せなければ、Eq のない型では拒否する", [
         ({"m.spec.wh": FIRST, "m.wh": "impl fn first[T](xs: Seq[T]): T or none ≔ if 0 ∈ indices(xs) then xs[0] else none\n"}, (), "proved"),
         ({"m.spec.wh": FIRST, "m.wh": "impl fn first[T](xs: Seq[T]): T or none {\n    if 0 ∉ indices(xs) then none\n    else\n        let a: T ≔ xs[0]\n        a\n}\n"}, (), "proved"),

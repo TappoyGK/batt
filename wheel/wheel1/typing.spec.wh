@@ -74,7 +74,7 @@ record Program {
 
 // 前に調べた版から変わらない関数を除いて調べる範囲。関数は本体のある宣言の位置で表す。
 // settled は調べ終えている関数で、そのうち untyped は本体の型も調べない。
-// sights は、関数を調べる間に本体を見てよいほかの関数。ない関数からは見えない。common は、型の宣言を調べる間に見てよいもの。
+// sights は、関数を調べる間に本体を見てよいほかの関数。ない関数からは、型まで調べた本体がすべて見える。common は、型の宣言を調べる間に見てよいもの。
 record Renewal {
     untyped: Set[names.Place]
     settled: Set[names.Place]

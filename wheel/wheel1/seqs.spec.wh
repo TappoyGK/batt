@@ -42,6 +42,7 @@ fn last[A](xs: Seq[A]): A or none
 // 最初の要素
 fn head[A](xs: Seq[A]): A or none
     defined ⇔ hasItems(xs)
+    post result = xs[0]
 
 // 最初の要素を除いた残り
 fn tail[A](xs: Seq[A]): Seq[A]

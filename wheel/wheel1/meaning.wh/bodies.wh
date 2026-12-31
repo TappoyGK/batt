@@ -613,7 +613,7 @@ fn chooseValue(c: Context, x: typed.Expr, pattern: typed.Pattern, p: Path): Step
         let Opened(more, s) ≔ opened(c, z, pattern, x.at, r)?
         block(withLocals(c, more), part(x, 1), s)
     else
-        let Called(y, q) ≔ exitOf(unhoped(c), subject, Receiving, p)?
+        let Called(y, q) ≔ exitOf(hoping(c, declaredType(pattern) or names.Untyped), subject, Receiving, p)?
         let Opened(more, r) ≔ openedThere(c, x, y, pattern, presentAfter(y, withSteps(q, [])))?
         let Done(yes, s) ≔ block(withLocals(c, more), part(x, 1), r)?
         let Done(other, t) ≔ block(c, part(x, 2), absentAfter(y, resumed(q, s)))?

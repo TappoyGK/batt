@@ -246,7 +246,7 @@ fn pickValue(c: Context, x: typed.Expr, pattern: typed.Pattern, whole: Bool, rea
         let Opened(more, s) ≔ opened(c, z, pattern, x.at, r)?
         restOf(withLocals(c, more), x, Body(part(x, 1)), whole, reach, s)
     else
-        let Called(y, q) ≔ exitOf(calm(c), subject, reach, p)?
+        let Called(y, q) ≔ exitOf(hoping(calm(c), declaredType(pattern) or names.Untyped), subject, reach, p)?
         let Opened(more, r) ≔ openedThere(c, x, y, pattern, if c.plain ∧ isThereIn(y, q) then q else enter(q, facts.Always(true)))?
         if c.plain ∧ isThereIn(y, q) then restOf(withLocals(c, more), x, Body(part(x, 1)), whole, reach, r)
         else if c.plain ∧ isGone(y, q) then restOf(c, x, Body(part(x, 2)), whole, reach, withoutAnswer(y, q))
@@ -293,7 +293,8 @@ fn isGone(y: Asked, p: Path): Bool
 fn orElse(c: Context, x: typed.Expr, whole: Bool, reach: Reach, p: Path): Step
     pre seqs.len(x.parts) ≥ 2
 {
-    let Called(y, q) ≔ exitOf(hoping(calm(c), c.hoped), part(x, 0), reach, p)?
+    // 受け取る型が決まっていれば、左辺の呼び出しの型引数もその型から決める。
+    let Called(y, q) ≔ exitOf(hoping(calm(c), seqs.head(c.awaited) or c.hoped), part(x, 0), reach, p)?
     let start: Path ≔ enter(q, facts.Always(true))
     // 条件の中では、値があるかどうかが分かっていれば、使う方だけを計算する。
     if c.plain ∧ isThereIn(y, q) then (if whole then Called(present(y), q) else takenAs(c, present(y), x.at, q))

@@ -145,3 +145,15 @@ INNER_LINES = {
             "fn c(n: ℤ): ℤ {\n    fn q(x: ℤ): ℤ ≔ need(x)\n    q(n) + need(n)\n}\nfn q(n: ℤ): ℤ ≔ need(n)\nfn z(n: ℤ): ℤ ≔ n\n"
             "impl fn f(n: ℤ): ℤ ≔ a(n) + p(n) + c(n) + q(n) + z(n)\n"}
 change("本体の中の関数の行", INNER_LINES, swapped(INNER_LINES, "m.wh", "fn z(n: ℤ): ℤ ≔ n", "fn z(n: ℤ): ℤ ≔ n + 1"))
+
+# 検査の残る f に反例を挙げられるかは、f が呼ぶ関数が必ず終わるかで決まる。
+CALLED = {
+    "m.spec.wh": "fn f(n: ℤ): ℤ\n",
+    "m.wh": "fn low(n: ℤ): ℤ ≔ if n = 0 then 0 else low(n)\nfn h(x: ℤ): ℤ ≔ low(x)\nfn g(x: ℕ): ℤ ≔ x\n"
+            "impl fn f(n: ℤ): ℤ {\n    let y: ℤ ≔ h(n)\n    g(n)\n}\n"}
+change("検査の残る関数が呼ぶ関数", CALLED, swapped(CALLED, "m.wh", "else low(n)", "else 1"), swapped(CALLED, "m.wh", "≔ low(x)", "≔ x"))
+
+ASIDE = {
+    "m.spec.wh": "fn f(n: ℤ): ℤ\n",
+    "m.wh": "fn h(x: ℤ): ℤ ≔ x + 1\nfn g(x: ℤ): ℤ ≔ x\nimpl fn f(n: ℤ): ℤ {\n    let y: ℤ ≔ h(n)\n    g(n)\n}\n"}
+change("呼ぶ関数の仮引数の型を狭める", ASIDE, swapped(ASIDE, "m.wh", "g(x: ℤ)", "g(x: ℕ)"))

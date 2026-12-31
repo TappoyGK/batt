@@ -476,8 +476,29 @@ fn calledPlainly(c: Context, x: typed.Expr, target: names.Place, p: Path): Step
 
 fn valueCalled(c: Context, x: typed.Expr, target: names.Place, p: Path): Step
 {
-    let Called(y, q) ≔ call(c, x, target, p)?
-    valued(c, x, y, q)
+    if let k: Defining ≔ meaningOf(c, x, target) then
+        let Many(xs, q) ≔ received(c, x.parts, k.routine.about.signature.values, "argument", p, [])?
+        eval(readingClause(c, contractOf(k.routine), xs, notYet(), true), k.value, q)
+    else
+        let Called(y, q) ≔ call(c, x, target, p)?
+        valued(c, x, y, q)
+}
+
+// 契約が結果を一つの式で決め、ほかに何も言わない関数と、その式
+record Defining {
+    routine: typing.Routine
+    value: typed.Expr
+}
+
+// 呼び出しの意味が、引数を入れた式と同じになる関数。出口を作らずに、式だけを計算できる。
+fn meaningOf(c: Context, x: typed.Expr, target: names.Place): Defining or none
+{
+    let r: typing.Routine ≔ routineAt(c.whole, target)?
+    let said: Seq[typed.Clause] ≔ seqs.keep(r.clauses, k ↦ ¬neverFails([k]))
+    let only: typed.Clause ≔ seqs.head(said)?
+    let value: typed.Expr ≔ definition(only)?
+    let plain: Bool ≔ x.kind = typed.CallOf(target) ∧ seqs.isEmpty(x.evidence) ∧ x.ty = names.Word("Bool") ∧ ¬isInner(c, target)
+    if plain ∧ seqs.len(said) = 1 ∧ neverFails(r.clauses) ∧ ¬isOptional(r.about) ∧ ¬isActing(r.about) ∧ ¬branches([value]) then Defining { routine ≔ r, value ≔ value } else none
 }
 
 // 契約の中で使う値。正常に終わり、値があると示せるものに限る。

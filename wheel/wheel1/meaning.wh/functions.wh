@@ -786,6 +786,9 @@ fn useContract(c: Context, contract: Contract, xs: Seq[Got], e: Exit, given: Boo
         // 節の中の呼び出しの契約が、また呼び出しを含むなら、二段より内側の契約は使わない。
         // 正常に戻った後の状態は、値のある出口を調べるときに使う。
         if k.kind = "pre" ∨ (c.depth ≥ 2 ∧ callsOnward(c, [k.condition])) ∨ (¬given ∧ k.kind = "post" ∧ asksState([k.condition])) then useContract(c, contract, xs, e, given, i + 1, p)
+        // 結果が、ほかの真偽値そのものなら、同じ値にする。場合に分けて結び付けるより、後の推論が軽い。
+        else if let same: ℕ ≔ (if given ∧ defines(k) then sameTruth(e.given) else none) then
+            useContract(c, contract, xs, e, given, i + 1, knowing(p, facts.unite(p.known, e.given.value, same)))
         else
             // 値を決める式は、もう計算してある。
             let y0: Step ≔ if given ∧ e.given.formula ≠ facts.Is(e.given.value, true) ∧ defines(k)
@@ -794,6 +797,13 @@ fn useContract(c: Context, contract: Contract, xs: Seq[Got], e: Exit, given: Boo
             // 値のない出口では、値がその型に属することは分からない。
             if (calls ∨ ¬given) ∧ isUnsupported(y0) then useContract(c, contract, xs, e, given, i + 1, p)
             else useClause(c, contract, xs, e, given, i, k.kind, y0, p)
+}
+
+// x の条件が、x とは別の真偽値が真であることなら、その値
+fn sameTruth(x: Got): ℕ or none
+≔ match x.formula {
+    facts.Is(v, b) ↦ if b ∧ v ≠ x.value then v else none
+    _ ↦ none
 }
 
 // 呼び出す関数の契約が、また呼び出しを含むか

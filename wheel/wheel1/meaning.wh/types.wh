@@ -346,19 +346,32 @@ fn learn(c: Context, v: ℕ, t: names.Term, p: Path): Step
             allLearnt(c, shape.partsOf(t), xs, r)
         else if let base: names.Term ≔ baseOf(c, t) then
             let Next(r) ≔ learn(c, v, base, q)?
-            if isOpened(c, t, r) then Next(r)
+            if isOpened(c, t, r) ∨ isLearnt(c, v, t, p) then Next(r)
             else
                 let Holds(x, s) ≔ subsetCondition(c with { waits ≔ ¬c.sampled }, plainGot(shapeOf(c, t), v, code.Truth(false)), t, r)?
                 let Next(u) ≔ follow(c, x, knowing(s, facts.assume(s.known, x)))?
-                followMade(c, r, u)
+                let Next(w) ≔ followMade(c, r, u)?
+                Next(if withinLimit(w) then knowing(w, facts.remember(w.known, facts.Learnt(t, c.depth < 2), [v], v)) else w)
         else Next(q)
 }
+
+// 部分型の条件を、この値についてもう加えてあるか。深い推論の中で加えたものは、浅いところでは使わない。そこでは、もっと多くのことが分かり得る。
+fn isLearnt(c: Context, v: ℕ, t: names.Term, p: Path): Bool
+{
+    fn has(shallow: Bool): Bool
+    ≔ if let _: ℕ ≔ facts.knownAs(p.known, facts.Learnt(t, shallow), [v]) then true else false
+    has(true) ∨ (c.depth ≥ 2 ∧ has(false))
+}
+
+// 推論の限りに届いていないか
+fn withinLimit(p: Path): Bool
+≔ p.numbers ≤ p.budget ∧ p.known.count ≤ p.room
 
 // 値を受け取る場所での条件。関数の途中で推論の限りに届いていて示せなければ、限りを数え直してもう一度調べる。
 fn membershipHere(c: Context, x: Got, t: names.Term, p: Path): Step
 {
     let Holds(y, q) ≔ membership(c, x, t, p)?
-    if y = facts.Always(true) ∨ c.plain ∨ (p.numbers ≤ p.budget ∧ p.known.count ≤ p.room) then Holds(y, q)
+    if y = facts.Always(true) ∨ c.plain ∨ withinLimit(p) then Holds(y, q)
     else
         let Holds(z, r) ≔ membership(c, x, t, renewed(c, p))?
         if z = facts.Always(true) then Holds(z, r with { budget ≔ p.budget, room ≔ p.room }) else Holds(y, q)
