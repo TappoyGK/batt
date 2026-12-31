@@ -113,20 +113,20 @@ fn eachFrom(c: Context, out: Text): Text
 
 fn itemMember(c: Context, ty: names.Term): Text
 {
-    if let item: names.Term ≔ layout.itemOf(ty) then member(c, item, "a.items[i]") else "missing"
+    if let item: names.Term ≔ names.itemOf(ty) then member(c, item, "a.items[i]") else "missing"
 }
 
 // 入口
 
 fn bytesType(): names.Term
 {
-    sequenceOf(names.Word("ℤ"))
+    names.SeqOf(names.Integer)
 }
 
 fn readers(c: Context, all: Seq[code.Function], out: Text): Text
 {
     let bytes: layout.Kind ≔ layout.kindOf(c.plan, bytesType())
-    let files: layout.Kind ≔ layout.kindOf(c.plan, sequenceOf(bytesType()))
+    let files: layout.Kind ≔ layout.kindOf(c.plan, names.SeqOf(bytesType()))
     let loads: Text ≔
         if bytes.form = layout.Missing then out
         else
@@ -304,7 +304,7 @@ fn isReadable(c: Context, xs: Seq[code.Slot]): Bool
 fn isFile(c: Context, key: Text): Bool
 {
     let bytes: layout.Kind ≔ layout.kindOf(c.plan, bytesType())
-    let files: layout.Kind ≔ layout.kindOf(c.plan, sequenceOf(bytesType()))
+    let files: layout.Kind ≔ layout.kindOf(c.plan, names.SeqOf(bytesType()))
     key = bytes.key ∨ key = files.key
 }
 

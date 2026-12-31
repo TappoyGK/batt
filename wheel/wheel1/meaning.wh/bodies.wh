@@ -103,14 +103,13 @@ fn isNeverFailing(c: Context, target: names.Place): Bool
 // let の行 x が、右辺 from の値を受け取る。
 fn binding(c: Context, x: typed.Expr, from: typed.Expr, pattern: typed.Pattern, passes: Bool, reach: Reach, p: Path): Step
 {
-    if ¬passes ∧ isChoosing(from) ∧ hasArrow(from.ty) ∧ (if let _: names.Term ≔ declaredType(pattern) then true else false) then
-        if let t: names.Term ≔ declaredType(pattern) then
-            let One(y, q) ≔ receivedAs(c, from, t, c.locals, "let", reach, p)?
-            match pattern {
-                typed.Declared(types, _, _) ↦ if seqs.len(types) ≥ 2 then opened(c, y, pattern, x.at, q) else opened(c, y, typed.Named, x.at, q)
-                _ ↦ opened(c, y, typed.Named, x.at, q)
-            }
-        else unsupported(c, "this pattern", x.at)
+    if passes ∨ ¬isChoosing(from) ∨ ¬hasArrow(from.ty) then bindingValue(c, x, from, pattern, passes, reach, p)
+    else if let t: names.Term ≔ declaredType(pattern) then
+        let One(y, q) ≔ receivedAs(c, from, t, c.locals, "let", reach, p)?
+        match pattern {
+            typed.Declared(types, _, _) ↦ if seqs.len(types) ≥ 2 then opened(c, y, pattern, x.at, q) else opened(c, y, typed.Named, x.at, q)
+            _ ↦ opened(c, y, typed.Named, x.at, q)
+        }
     else bindingValue(c, x, from, pattern, passes, reach, p)
 }
 
@@ -118,7 +117,7 @@ fn binding(c: Context, x: typed.Expr, from: typed.Expr, pattern: typed.Pattern, 
 fn declaredType(pattern: typed.Pattern): names.Term or none
 {
     match pattern {
-        typed.Declared(types, _, _) ↦ if seqs.len(types) ≥ 2 then names.Node("tuple", types) else seqs.head(types)
+        typed.Declared(types, _, _) ↦ if seqs.len(types) ≥ 2 then names.TupleOf(types) else seqs.head(types)
         _ ↦ none
     }
 }
@@ -137,7 +136,7 @@ fn openedAs(c: Context, x: typed.Expr, y: Got, asked: Seq[Asked], pattern: typed
             if seqs.len(types) ≥ 2 then
                 let One(y1, q1) ≔ (if ¬hasArrow(y.ty) then One(y, q)
                     else
-                        let Typed(whole, s) ≔ settle(c, names.Node("tuple", types), c.locals, [], q)?
+                        let Typed(whole, s) ≔ settle(c, names.TupleOf(types), c.locals, [], q)?
                         match functionsTaken(c, y.value, whole, x.at, s) {
                             Next(taken) ↦ One(y, taken)
                             Wrong(problem) ↦ if isUnfit(problem) then recast(c, y, whole, x.at, s) or Wrong(problem) else Wrong(problem)
@@ -182,7 +181,7 @@ fn fits(c: Context, ty: names.Term, x: code.Value, pattern: typed.Pattern): code
         typed.OfCase(module, name, one, ps) ↦
             let here: code.Value ≔ if hasOther(c.definitions, module, name, one) then code.IsCase(ty, x, one) else code.Truth(true)
             fitsParts(c, ty, x, facts.CaseOf(module, name, one), payload(c, ty, module, name, one), ps, here)
-        typed.OfTuple(ps) ↦ fitsParts(c, ty, x, facts.RecordOf("", "tuple"), shape.partsOf(ty), ps, code.Truth(true))
+        typed.OfTuple(ps) ↦ fitsParts(c, ty, x, facts.TupleOf, names.partsOf(ty), ps, code.Truth(true))
         _ ↦ code.Truth(true)
     }
 }
@@ -316,8 +315,8 @@ fn opened(c: Context, x: Got, pattern: typed.Pattern, at: source.Pos, p: Path): 
         typed.Named ↦ Opened([x], p)
         typed.Declared(types, flags, _) ↦
             if seqs.len(types) ≥ 2 then
-                let Many(xs, q1) ≔ partsOf(c, x, facts.RecordOf("", "tuple"), types, p)?
-                let Next(q) ≔ functionsLearnt(c, x, xs, facts.RecordOf("", "tuple"), q1)?
+                let Many(xs, q1) ≔ partsOf(c, x, facts.TupleOf, types, p)?
+                let Next(q) ≔ functionsLearnt(c, x, xs, facts.TupleOf, q1)?
                 let Next(r) ≔ allReceived(c, xs, types, at, q)?
                 Opened(named(xs, flags, []), r)
             else if seqs.isEmpty(types) ∨ seqs.isEmpty(flags) then unsupported(c, "this pattern", at)
@@ -334,9 +333,9 @@ fn opened(c: Context, x: Got, pattern: typed.Pattern, at: source.Pos, p: Path): 
             let Next(q) ≔ functionsLearnt(c, x, xs, facts.CaseOf(module, ty, name), q1)?
             openedAll(c, xs, types, ps, at, q, [])
         typed.OfTuple(ps) ↦
-            let types: Seq[names.Term] ≔ shape.partsOf(x.ty)
-            let Many(xs, q1) ≔ partsOf(c, x, facts.RecordOf("", "tuple"), types, p)?
-            let Next(q) ≔ functionsLearnt(c, x, xs, facts.RecordOf("", "tuple"), q1)?
+            let types: Seq[names.Term] ≔ names.partsOf(x.ty)
+            let Many(xs, q1) ≔ partsOf(c, x, facts.TupleOf, types, p)?
+            let Next(q) ≔ functionsLearnt(c, x, xs, facts.TupleOf, q1)?
             openedAll(c, xs, types, ps, at, q, [])
         typed.Excluded(inner) ↦
             // 契約から届かないと分からなければ、枝が足りない。
@@ -357,7 +356,7 @@ fn functionsLearnt(c: Context, x: Got, xs: Seq[Got], how: facts.How, p: Path): S
             let t: names.Term ≔ all[i]
             let own: Seq[names.Term] ≔ match how {
                 facts.CaseOf(_, _, one) ↦ if moduleOf(t) = moduleOf(x.ty) ∧ nameOf(t) = nameOf(x.ty) then payload(c, t, moduleOf(t), nameOf(t), one) else []
-                _ ↦ if isNode(t, "tuple") then shape.partsOf(t) else []
+                _ ↦ if names.isTuple(t) then names.partsOf(t) else []
             }
             let Next(q) ≔ eachLearnt(c, xs, own, p)?
             go(i + 1, q)

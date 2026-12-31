@@ -11,7 +11,7 @@ impl fn argumentsOf(d: pairing.Declared, given: Seq[names.Term], returned: names
     let n: ℕ ≔ seqs.len(d.signature.generics)
     let start: solve.Solved ≔ solve.Solved { all ≔ [], next ≔ 0 }
     let vars: Seq[names.Term] ≔ solve.variables(start, n)
-    let groups: Seq[names.Term] ≔ shape.partsOf(d.inputs)
+    let groups: Seq[names.Term] ≔ names.partsOf(d.inputs)
     let inputs: names.Term ≔ if seqs.len(groups) ≥ 2 then groups[1] else names.Node("", [])
     let some: solve.Solved ≔ solve.unify(solve.advance(start, n), names.Node("", given), solve.instantiate(inputs, vars))?
     if let all: Seq[names.Term] ≔ solved(some, d.signature, vars, []) then all
@@ -19,7 +19,7 @@ impl fn argumentsOf(d: pairing.Declared, given: Seq[names.Term], returned: names
     else
         // 実引数から決まらない型引数は、受け取る型から決める。
         let t: names.Term ≔ d.signature.returned[0]
-        let xs: Seq[names.Term] ≔ shape.partsOf(t)
+        let xs: Seq[names.Term] ≔ names.partsOf(t)
         let held: names.Term ≔ match t {
             names.Node(tag, _) ↦ if tag = "or" ∧ seqs.hasItems(xs) then xs[0] else t
             _ ↦ t
@@ -79,7 +79,7 @@ fn genericsIn(xs: Seq[names.Term], most: ℕ): ℕ
     seqs.reduce(xs, most, (most, x) ↦
         match x {
             names.Generic(k) ↦ if k ≥ most then k + 1 else most
-            _ ↦ genericsIn(shape.partsOf(x), most)
+            _ ↦ genericsIn(names.partsOf(x), most)
         }
     )
 }

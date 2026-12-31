@@ -24,28 +24,21 @@ impl fn ofField(all: scope.Definitions, module: Text, name: Text, field: Text): 
     fieldType(Known { all ≔ all, assigned ≔ [], opened ≔ [] }, names.Member(module, name, field), names.Named(names.TypeName, module, name), field, [])
 }
 
-impl fn partsOf(x: names.Term): Seq[names.Term] {
-    match x {
-        names.Node(_, xs) ↦ xs
-        _ ↦ []
-    }
-}
-
 impl fn labelAt(all: scope.Definitions, ty: names.Term, label: Text): ℕ or none {
     let labels: Seq[Text] ≔ match headOf(ty) {
         names.Named(_, module, name) ↦ seqs.map(seqs.keep(scope.ownOf(all, module, name), x ↦ x.meaning = scope.Stored), x ↦ x.field)
-        _ ↦ [spelling.decimal(i) | i ∈ indices(partsOf(ty))]
+        _ ↦ [spelling.decimal(i) | i ∈ indices(names.partsOf(ty))]
     }
     seqs.position(labels, x ↦ x = label)
 }
 
 impl fn headOf(t: names.Term): names.Term {
-    let xs: Seq[names.Term] ≔ partsOf(t)
+    let xs: Seq[names.Term] ≔ names.partsOf(t)
     if isApplied(t) ∧ seqs.hasItems(xs) then xs[0] else t
 }
 
 impl fn argumentsOf(t: names.Term): Seq[names.Term] {
-    if isApplied(t) then restOf(partsOf(t), 1) else []
+    if isApplied(t) then restOf(names.partsOf(t), 1) else []
 }
 
 fn restOf(xs: Seq[names.Term], from: ℕ): Seq[names.Term]
@@ -58,7 +51,7 @@ impl fn isLimit(x: scope.Signature, i: ℕ): Bool {
 }
 
 fn hasLimit(xs: Seq[names.Term], x: names.Term): Bool
-≔ seqs.any(xs, y ↦ y = x ∨ hasLimit(partsOf(y), x))
+≔ seqs.any(xs, y ↦ y = x ∨ hasLimit(names.partsOf(y), x))
 
 fn isApplied(t: names.Term): Bool
 {
@@ -104,14 +97,27 @@ impl fn definitionOf(all: scope.Definitions, module: Text, name: Text, field: Te
 fn shape(k: Known, t: names.Term, seen: Seq[names.Term]): Shaped
 {
     match t {
-        names.Word(w) ↦ One(if w = "ℕ" then names.Word("ℤ") else t)
-        names.Grid(base, _) ↦ One(names.Word(base))
+        names.Natural ↦ One(names.Integer)
+        names.Grid(base, _) ↦ One(base)
         names.Named(_, module, name) ↦ expanded(k, t, module, name, seen)
         names.Local(_) ↦ element(k, t, seen)
         names.Member(_, _, _) ↦ element(k, t, seen)
         names.Node(tag, xs) ↦ nodeShape(k, t, tag, xs, seen)
+        names.SeqOf(_) ↦ shapedWithin(k, t, seen)
+        names.SetOf(_) ↦ shapedWithin(k, t, seen)
+        names.TupleOf(_) ↦ shapedWithin(k, t, seen)
+        names.PartialMap(_, _) ↦ shapedWithin(k, t, seen)
+        // 形では、どのキーにも値があるかを区別しない。
+        names.TotalMap(key, item) ↦ shapedWithin(k, names.PartialMap(key, item), seen)
         _ ↦ One(t)
     }
+}
+
+// 中の型を、それぞれの形に替えた型
+fn shapedWithin(k: Known, t: names.Term, seen: Seq[names.Term]): Shaped
+{
+    let Many(xs) ≔ shapes(k, names.partsOf(t), seen, [])?
+    One(names.withParts(t, xs))
 }
 
 fn expanded(k: Known, t: names.Term, module: Text, name: Text, seen: Seq[names.Term]): Shaped
@@ -126,8 +132,7 @@ fn element(k: Known, t: names.Term, seen: Seq[names.Term]): Shaped
 {
     let One(x) ≔ valueType(k, t, seen)?
     match x {
-        names.Node(tag, xs) ↦
-            if tag = "apply" ∧ seqs.len(xs) ≥ 2 ∧ xs[0] = names.Word("Set") then (if isOpen(xs[1]) then Loose("set") else One(xs[1])) else Unclear("set")
+        names.SetOf(item) ↦ if isOpen(item) then Loose("set") else One(item)
         _ ↦ Unclear("set")
     }
 }
@@ -139,14 +144,12 @@ fn nodeShape(k: Known, t: names.Term, tag: Text, xs: Seq[names.Term], seen: Seq[
         if seqs.contains(seen, t) then Unclear("type") else shape(k, solve.instantiate(aliasOf(k, xs[0]), restOf(xs, 1)), seen ++ [t])
     else if tag = "in" ∧ seqs.len(xs) ≥ 2 then One(xs[1])
     else if tag ∈ {"subset", "where"} ∧ seqs.hasItems(xs) then shape(k, xs[0], seen)
-    else if tag = "fn" ∧ seqs.len(xs) ≥ 4 then functionShape(k, partsOf(xs[0]), partsOf(xs[1]), partsOf(xs[2]))
+    else if tag = "fn" ∧ seqs.len(xs) ≥ 4 then functionShape(k, names.partsOf(xs[0]), names.partsOf(xs[1]), names.partsOf(xs[2]))
     // 契約を除いた後の形
     else if tag = "fn" then One(t)
     else if tag = "closed" ∧ seqs.hasItems(xs) then shape(k, xs[0], seen)
-    else if tag = "call" ∧ seqs.len(xs) ≥ 2 ∧ xs[0] = names.Word("indices") then One(names.Word("ℤ"))
-    else if tag ∈ {"", "apply", "⇀", "→", "tuple", "or", "case", "active", "inputs", "returns", "effects", "variable"} then
-        let Many(ys) ≔ shapes(k, xs, seen, [])?
-        One(names.Node(if tag = "→" then "⇀" else tag, ys))
+    else if tag = "call" ∧ seqs.len(xs) ≥ 2 ∧ xs[0] = names.Word("indices") then One(names.Integer)
+    else if tag ∈ {"", "apply", "or", "case", "active", "inputs", "returns", "effects", "variable"} then shapedWithin(k, t, seen)
     // 残りは値の式。値が集合なら、その要素の型として使う。
     else element(k, t, seen)
 }
@@ -188,7 +191,7 @@ fn functionShape(k: Known, effects: Seq[names.Term], values: Seq[names.Term], re
 
 fn joinedParts(groups: Seq[names.Term]): Seq[names.Term]
 {
-    if seqs.len(groups) ≥ 2 then partsOf(groups[0]) ++ partsOf(groups[1]) else []
+    if seqs.len(groups) ≥ 2 then names.partsOf(groups[0]) ++ names.partsOf(groups[1]) else []
 }
 
 // or none を外した型
@@ -203,10 +206,7 @@ fn present(x: names.Term): names.Term
 fn keys(k: Known, x: names.Term, seen: Seq[names.Term]): Shaped
 {
     let One(t) ≔ valueType(k, x, seen)?
-    match t {
-        names.Node(tag, xs) ↦ if tag = "⇀" ∧ seqs.hasItems(xs) then One(xs[0]) else Unclear("map")
-        _ ↦ Unclear("map")
-    }
+    if let key: names.Term ≔ names.keyOf(t) then One(key) else Unclear("map")
 }
 
 impl fn gridOf(all: scope.Definitions, t: names.Term): Grid or none {
@@ -233,16 +233,11 @@ impl fn isVast(t: names.Term): Bool {
 fn roomAfter(t: names.Term, left: ℕ): ℕ
 {
     if left = 0 then 0
-    else match t {
-        names.Node(_, xs) ↦ seqs.reduce(xs, left − 1, (n, x) ↦ roomAfter(x, n))
-        _ ↦ left − 1
-    }
+    else seqs.reduce(names.partsOf(t), left − 1, (n, x) ↦ roomAfter(x, n))
 }
 
 fn isDeep(t: names.Term, depth: ℕ): Bool
 {
-    match t {
-        names.Node(_, xs) ↦ depth = 0 ∨ seqs.any(xs, x ↦ isDeep(x, depth − 1))
-        _ ↦ false
-    }
+    let xs: Seq[names.Term] ≔ names.partsOf(t)
+    seqs.hasItems(xs) ∧ (depth = 0 ∨ seqs.any(xs, x ↦ isDeep(x, depth − 1)))
 }

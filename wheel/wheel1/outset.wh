@@ -331,7 +331,7 @@ fn isEverywhere(x: Checks, k: ℕ): Bool
     if k ∉ indices(x.steps) then false
     else match x.steps[k] {
         code.Loop(_, _, _, a, _, inner, xs) ↦
-            let body: code.Step ≔ code.Loop(code.Slot { id ≔ 0, ty ≔ names.Word("Bool") }, "∀", names.Word("Bool"), code.Truth(true), code.Slot { id ≔ 0, ty ≔ names.Word("Bool") }, inner, xs)
+            let body: code.Step ≔ code.Loop(code.Slot { id ≔ 0, ty ≔ names.Boolean }, "∀", names.Boolean, code.Truth(true), code.Slot { id ≔ 0, ty ≔ names.Boolean }, inner, xs)
             isWhole(x, a) ∧ seqs.hasItems(xs) ∧ (x.root = 0 ∨ (¬walk.stepUses(body, x.root) ∧ areApart(x, neededFor(x.steps, body, []))))
         _ ↦ false
     }
@@ -369,19 +369,16 @@ fn isApart(definitions: scope.Definitions, x: code.Step): Bool
 fn holdsNoMap(definitions: scope.Definitions, ty: names.Term): Bool
 {
     match ty {
-        names.Word(_) ↦ true
-        names.Node(tag, xs) ↦
-            if tag = "apply" ∧ seqs.len(xs) ≥ 2 ∧ xs[0] = names.Word("Set") then isPlain(definitions, xs[1]) else false
-        _ ↦ false
+        names.SetOf(item) ↦ isPlain(definitions, item)
+        _ ↦ names.isScalar(ty)
     }
 }
 
 fn isPlain(definitions: scope.Definitions, ty: names.Term): Bool
 {
     match ty {
-        names.Word(_) ↦ true
         names.Named(_, module, name) ↦ ¬isDefined(definitions, module, name)
-        _ ↦ false
+        _ ↦ names.isScalar(ty)
     }
 }
 

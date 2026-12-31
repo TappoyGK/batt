@@ -8,7 +8,7 @@ use spelling
 use uniform
 
 impl fn arrange(definitions: scope.Definitions, subsets: Seq[code.Subset], derived: Seq[code.Derived], functions: Seq[code.Function]): Arranged {
-    let known: Seq[Kind] ≔ [builtin("ℤ", "int"), builtin("ℚ", "ratio"), builtin("Bool", "bool"), builtin("Char", "char")]
+    let known: Seq[Kind] ≔ [builtin(names.Integer, "int"), builtin(names.Rational, "ratio"), builtin(names.Boolean, "bool"), builtin(names.Character, "char")]
     let start: Layout ≔ Layout {
         definitions ≔ definitions, subsets ≔ subsets, derived ≔ derived, kinds ≔ known, count ≔ 0, literals ≔ [], tests ≔ [], closures ≔ []
         grown ≔ uniform.grownTypes(definitions), recasts ≔ [], boxes ≔ []
@@ -27,9 +27,9 @@ fn derivedFrom(xs: Seq[code.Derived], l: Layout): Layout
     )
 }
 
-fn builtin(name: Text, key: Text): Kind
+fn builtin(ty: names.Term, key: Text): Kind
 {
-    Kind { ty ≔ names.Word(name), key ≔ key, form ≔ Plain, own ≔ false }
+    Kind { ty ≔ ty, key ≔ key, form ≔ Plain, own ≔ false }
 }
 
 fn subsetsFrom(xs: Seq[code.Subset], l: Layout): Layout
@@ -100,7 +100,7 @@ fn add(l: Layout, ty: names.Term): Layout
 {
     if let inner: names.Term ≔ exitOf(ty) then add(l, inner)
     else if hasKind(l.kinds, ty) then l
-    else if ty = uniform.anything() then withKind(l, builtin("any", "any"))
+    else if ty = uniform.anything() then withKind(l, builtin(ty, "any"))
     else if ¬names.same(uniform.canonical(l.grown, ty), ty) then
         let whole: names.Term ≔ uniform.canonical(l.grown, ty)
         let more: Layout ≔ add(l, whole)
@@ -135,7 +135,7 @@ fn parts(l: Layout, form: Form): Layout
     match form {
         Items(item) ↦ add(l, item)
         Elements(item) ↦ add(l, item)
-        Pairs(key, item) ↦ add(add(add(l, key), item), setOf(key))
+        Pairs(key, item) ↦ add(add(add(l, key), item), names.SetOf(key))
         Members(xs) ↦ membersFrom(l, xs)
         Variants(xs) ↦ variantsFrom(l, xs)
         _ ↦ l
@@ -153,17 +153,15 @@ fn typesFrom(l: Layout, xs: Seq[names.Term]): Layout
 
 fn formOf(l: Layout, ty: names.Term): Form
 {
-    if let item: names.Term ≔ itemOf(ty) then Items(item)
+    if let item: names.Term ≔ names.itemOf(ty) then Items(item)
     else match shape.headOf(ty) {
         names.Named(_, module, name) ↦
             // 定義のない型は個体の種類
             if isDefined(l.definitions, module, name) then declared(l.definitions, shape.argumentsOf(ty), module, name, [], []) else Plain
-        names.Node(tag, xs) ↦
-            if tag = "tuple" then Members(positioned(xs, []))
-            else if tag = "⇀" ∧ seqs.len(xs) ≥ 2 then Pairs(xs[0], xs[1])
-            else if tag = "apply" ∧ seqs.len(xs) ≥ 2 ∧ xs[0] = names.Word("Set") then Elements(xs[1])
-            else if tag = "fn" then Function
-            else Missing
+        names.Node(tag, _) ↦ if tag = "fn" then Function else Missing
+        names.TupleOf(xs) ↦ Members(positioned(xs, []))
+        names.PartialMap(key, item) ↦ Pairs(key, item)
+        names.SetOf(item) ↦ Elements(item)
         _ ↦ Missing
     }
 }
@@ -176,22 +174,11 @@ fn positioned(xs: Seq[names.Term], out: Seq[Member]): Seq[Member]
     out ++ [Member { label ≔ spelling.decimal(i), ty ≔ xs[i] } | i ∈ indices(xs)]
 }
 
-impl fn setOf(item: names.Term): names.Term {
-    names.Node("apply", [names.Word("Set"), item])
-}
-
 fn fieldShape(all: scope.Definitions, d: scope.Definition): names.Term
 {
     match shape.ofField(all, d.module, d.name, d.field) {
         shape.One(t) ↦ t
         _ ↦ d.body
-    }
-}
-
-impl fn itemOf(ty: names.Term): names.Term or none {
-    match ty {
-        names.Node(tag, xs) ↦ if tag = "apply" ∧ seqs.len(xs) ≥ 2 ∧ xs[0] = names.Word("Seq") then xs[1] else none
-        _ ↦ none
     }
 }
 
@@ -208,7 +195,7 @@ fn declared(all: scope.Definitions, args: Seq[names.Term], module: Text, name: T
             go(i + 1, fields ++ [Member { label ≔ own[i].field, ty ≔ solve.instantiate(fieldShape(all, own[i]), args) }], cases)
         else if own[i].meaning ∈ {scope.Computed, scope.Inferred} then go(i + 1, fields, cases)
         else if own[i].meaning = scope.CaseOf then
-            go(i + 1, fields, cases ++ [Variant { label ≔ own[i].field, parts ≔ shape.partsOf(solve.instantiate(own[i].body, args)) }])
+            go(i + 1, fields, cases ++ [Variant { label ≔ own[i].field, parts ≔ names.partsOf(solve.instantiate(own[i].body, args)) }])
         else Missing
     }
     go(0, fields, cases)
@@ -238,12 +225,12 @@ fn tested(l: Layout, ty: names.Term): Layout
     // 形のほかに、実行時に調べる条件がある。
     fn isTested(ty: names.Term): Bool
     {
-        if ty = names.Word("ℕ") ∨ isGrid(l, ty) then true
+        if ty = names.Natural ∨ isGrid(l, ty) then true
         else if let _: ℕ ≔ subsetAt(l, ty) then true
-        else if let item: names.Term ≔ itemOf(ty) then isTested(item)
+        else if let item: names.Term ≔ names.itemOf(ty) then isTested(item)
         else false
     }
-    if let item: names.Term ≔ itemOf(ty) then
+    if let item: names.Term ≔ names.itemOf(ty) then
         if ¬isTested(item) then l
         else if let _: ℕ ≔ testAt(l, ty) then l
         else
@@ -308,7 +295,7 @@ fn boxed(l: Layout, ty: names.Term): Layout
 fn visit(l: Layout, x: code.Value): Layout
 {
     match x {
-        code.Quoted(word) ↦ withLiteral(add(l, sequenceOf("Char")), word)
+        code.Quoted(word) ↦ withLiteral(add(l, names.SeqOf(names.Character)), word)
         code.Minus(a) ↦ visit(l, a)
         code.Not(a) ↦ visit(l, a)
         code.Operation(_, ty, a, b) ↦ visit(visit(if ty = names.Word("int64") then l else add(l, ty), a), b)
@@ -328,7 +315,7 @@ fn visit(l: Layout, x: code.Value): Layout
         code.KeysOf(ty, a) ↦ visit(add(l, ty), a)
         code.SubsetsOf(ty, a) ↦ visit(add(l, ty), a)
         code.AsMany(a, b) ↦ visit(visit(l, a), b)
-        code.IndicesOf(ty, a) ↦ visit(add(add(l, ty), setOf(names.Word("ℤ"))), a)
+        code.IndicesOf(ty, a) ↦ visit(add(add(l, ty), names.SetOf(names.Integer)), a)
         code.Replaced(ty, a, b) ↦ visit(visit(add(l, ty), a), b)
         code.Given(a) ↦ visit(l, a)
         code.NumberOf(a) ↦ visit(l, a)
@@ -342,9 +329,9 @@ fn visit(l: Layout, x: code.Value): Layout
 }
 
 impl fn functionOf(ty: names.Term): Shape {
-    let xs: Seq[names.Term] ≔ shape.partsOf(ty)
+    let xs: Seq[names.Term] ≔ names.partsOf(ty)
     Shape {
-        effects ≔ if seqs.isEmpty(xs) then [] else shape.partsOf(xs[0]), values ≔ if seqs.len(xs) ≥ 2 then shape.partsOf(xs[1]) else []
+        effects ≔ if seqs.isEmpty(xs) then [] else names.partsOf(xs[0]), values ≔ if seqs.len(xs) ≥ 2 then names.partsOf(xs[1]) else []
         returned ≔ if seqs.len(xs) ≥ 3 then xs[2] else names.Untyped
     }
 }
@@ -352,11 +339,6 @@ impl fn functionOf(ty: names.Term): Shape {
 fn withClosure(l: Layout, x: code.Value): Layout
 {
     if seqs.contains(l.closures, x) then l else l with { closures ≔ l.closures ++ [x] }
-}
-
-fn sequenceOf(item: Text): names.Term
-{
-    names.Node("apply", [names.Word("Seq"), names.Word(item)])
 }
 
 fn visitAll(l: Layout, xs: Seq[code.Value]): Layout

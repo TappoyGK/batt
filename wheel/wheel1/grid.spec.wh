@@ -2,7 +2,7 @@ use names
 use tree
 
 // 刻みの基底型と大きさ
-type Step ≔ Exact(Text, names.Size) | ZeroDivisor | NotPositive
+type Step ≔ Exact(names.Term, names.Size) | ZeroDivisor | NotPositive
 
 fn read(size: tree.Tree): Step
 

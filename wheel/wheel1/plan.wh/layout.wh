@@ -219,7 +219,7 @@ fn usedFrom(x: Placing, xs: Seq[code.Value], wanted: Seq[ℕ]): Placing
 fn obstacles(x: Placing, xs: Seq[code.Value], wanted: Seq[ℕ], past: Seq[code.Step], i: ℕ): Text or none
 ≔ seqs.firstOf(wanted, k ↦
     if k ∉ indices(xs) then "an argument is missing"
-    else obstacle(x, xs[k], seqs.map(without(xs, k, []), y ↦ code.Set(code.Slot { id ≔ 0, ty ≔ names.Word("ℤ") }, y)), past, i)
+    else obstacle(x, xs[k], seqs.map(without(xs, k, []), y ↦ code.Set(code.Slot { id ≔ 0, ty ≔ names.Integer }, y)), past, i)
 )
 
 fn without(xs: Seq[code.Value], n: ℕ, out: Seq[code.Value]): Seq[code.Value]
@@ -315,19 +315,11 @@ fn aliases(xs: Seq[code.Step], hidden: Seq[code.Value], out: Seq[ℕ]): Seq[ℕ]
 fn isNumber(x: code.Step): Bool
 {
     match x {
-        code.Set(slot, _) ↦ isScalar(slot.ty)
-        code.Take(_, slot, _) ↦ isScalar(slot.ty)
-        code.Pick(slot, _, _, _) ↦ isScalar(slot.ty)
-        code.Loop(slot, _, _, _, _, _, _) ↦ isScalar(slot.ty)
+        code.Set(slot, _) ↦ names.isScalar(slot.ty)
+        code.Take(_, slot, _) ↦ names.isScalar(slot.ty)
+        code.Pick(slot, _, _, _) ↦ names.isScalar(slot.ty)
+        code.Loop(slot, _, _, _, _, _, _) ↦ names.isScalar(slot.ty)
         code.Here(_, _) ↦ true
-        _ ↦ false
-    }
-}
-
-fn isScalar(ty: names.Term): Bool
-{
-    match ty {
-        names.Word(_) ↦ true
         _ ↦ false
     }
 }

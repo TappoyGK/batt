@@ -126,16 +126,16 @@ fn placeAmong(me: Own, k: ℕ): ℕ or none
 
 fn shapesOf(me: Own): Seq[names.Term]
 {
-    let groups: Seq[names.Term] ≔ shape.partsOf(me.about.inputs)
-    if seqs.len(groups) ≥ 2 then shape.partsOf(groups[1]) else []
+    let groups: Seq[names.Term] ≔ names.partsOf(me.about.inputs)
+    if seqs.len(groups) ≥ 2 then names.partsOf(groups[1]) else []
 }
 
 // 状態の全体の型。状態がなければ、使わない真偽値を置く。
 fn wholeOf(types: Seq[names.Term]): names.Term
-≔ if seqs.isEmpty(types) then names.Word("Bool") else if seqs.len(types) < 2 then types[0] else names.Node("tuple", types)
+≔ if seqs.isEmpty(types) then names.Boolean else if seqs.len(types) < 2 then types[0] else names.TupleOf(types)
 
 fn isPlainIndex(types: Seq[names.Term], k: ℕ): Bool
-≔ k ∈ indices(types) ∧ types[k] ∈ {names.Word("ℕ"), names.Word("ℤ")}
+≔ k ∈ indices(types) ∧ types[k] ∈ {names.Natural, names.Integer}
 
 // 本体の全体が、添字の範囲を調べる if か
 fn guarded(body: typed.Expr): Guard or none

@@ -409,8 +409,8 @@ fn tallying(w: Work, start: algebra.Env, b: code.Block, i: ℕ, e: Entries, x: a
     if ¬hasSum(w.base, inside, e.inner, x.sum) then Fails("the sum is not computed where the target is known")
     else
         let id: ℕ ≔ w.next
-        let map: names.Term ≔ names.Node("→", [e.item.ty, names.Word("ℤ")])
-        let keys: names.Term ≔ names.Node("apply", [names.Word("Set"), e.item.ty])
+        let map: names.Term ≔ names.TotalMap(e.item.ty, names.Integer)
+        let keys: names.Term ≔ names.SetOf(e.item.ty)
         let y: Built ≔ rowsOf(x, id + 1)
         let inner: Seq[code.Step] ≔ readFrom(w.base, inside, e.inner, x.sum, code.ValueAt(map, code.Variable(id), code.Variable(e.item.id)), [])
         let loop: code.Step ≔ code.Loop(e.slot, "→", keys, code.KeysOf(map, code.Variable(id)), e.item, inner, e.values)
@@ -440,7 +440,7 @@ fn readFrom(b: algebra.Base, env: algebra.Env, xs: Seq[code.Step], sum: algebra.
         else
             let more: algebra.Env ≔ algebra.following(b, env, xs[i])
             let next: code.Step ≔ if let id: ℕ ≔ walk.definedBy(xs[i]) then
-                if isLoop(xs[i]) ∧ isKnownAs(more, xs[i], sum) then code.Set(code.Slot { id ≔ id, ty ≔ names.Word("ℤ") }, new) else xs[i]
+                if isLoop(xs[i]) ∧ isKnownAs(more, xs[i], sum) then code.Set(code.Slot { id ≔ id, ty ≔ names.Integer }, new) else xs[i]
                 else xs[i]
             go(i + 1, more, out ++ [next])
     }

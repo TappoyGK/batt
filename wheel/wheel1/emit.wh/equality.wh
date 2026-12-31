@@ -298,7 +298,7 @@ fn definition(c: Context, k: layout.Kind, out: Text): Text
             if keyOf(c, item) = "int" then line(set, 0, "WH_INDICES(" ++ k.key ++ ")") else set
         layout.Pairs(key, item) ↦
             line(out, 0, "WH_MAP(" ++ k.key ++ ", " ++ typeOf(c, key) ++ ", " ++ keyOf(c, key) ++ ", " ++ typeOf(c, item) ++ ", "
-                ++ keyOf(c, item) ++ ", " ++ keyOf(c, layout.setOf(key)) ++ ")")
+                ++ keyOf(c, item) ++ ", " ++ keyOf(c, names.SetOf(key)) ++ ")")
                 ++ (if keyOf(c, item) = "int" then "WH_TALLY(" ++ k.key ++ ")\n" else "")
         layout.Members(xs) ↦
             let equal: Text ≔ equalFields(c, typesOf(xs), "a.", "b.", 1, equalHead(k.key, out))

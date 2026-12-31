@@ -106,10 +106,7 @@ fn testing(out: Reach, ty: names.Term): Reach
     if ty ∈ out.tested.seen then out
     else
         let own: Reach ≔ out with { tested ≔ added(out.tested, ty) }
-        match ty {
-            names.Node(_, xs) ↦ seqs.reduce(xs, own, (out, x) ↦ testing(out, x))
-            _ ↦ own
-        }
+        seqs.reduce(names.partsOf(ty), own, (out, x) ↦ testing(out, x))
 }
 
 // 切り出す

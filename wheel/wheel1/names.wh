@@ -3,8 +3,12 @@ use seqs
 impl fn same(a: Term, b: Term): Bool {
     match (a, b) {
         (Node(tag, xs), Node(other, ys)) ↦ tag = other ∧ allSame(xs, ys)
+        (SeqOf(x), SeqOf(y)) ↦ same(x, y)
+        (SetOf(x), SetOf(y)) ↦ same(x, y)
+        (TupleOf(xs), TupleOf(ys)) ↦ allSame(xs, ys)
+        (PartialMap(k, x), PartialMap(l, y)) ↦ same(k, l) ∧ same(x, y)
+        (TotalMap(k, x), TotalMap(l, y)) ↦ same(k, l) ∧ same(x, y)
         (Unordered(tag, xs), Unordered(other, ys)) ↦ tag = other ∧ within(xs, ys) ∧ within(ys, xs)
-
         _ ↦ a = b
     }
 }
@@ -23,3 +27,96 @@ fn within(a: Seq[Term], b: Seq[Term]): Bool
 
 fn holds(xs: Seq[Term], x: Term): Bool
 ≔ seqs.any(xs, y ↦ same(y, x))
+
+impl fn partsOf(t: Term): Seq[Term]
+≔ match t {
+    Node(_, xs) ↦ xs
+    Unordered(_, xs) ↦ xs
+    SeqOf(x) ↦ [x]
+    SetOf(x) ↦ [x]
+    TupleOf(xs) ↦ xs
+    PartialMap(k, x) ↦ [k, x]
+    TotalMap(k, x) ↦ [k, x]
+    _ ↦ []
+}
+
+impl fn mapped(t: Term, f: fn(x: Term): Term): Term
+≔ match t {
+    Node(tag, xs) ↦ Node(tag, seqs.map(xs, f))
+    Unordered(tag, xs) ↦ Unordered(tag, seqs.map(xs, f))
+    SeqOf(x) ↦ SeqOf(f(x))
+    SetOf(x) ↦ SetOf(f(x))
+    TupleOf(xs) ↦ TupleOf(seqs.map(xs, f))
+    PartialMap(k, x) ↦ PartialMap(f(k), f(x))
+    TotalMap(k, x) ↦ TotalMap(f(k), f(x))
+    _ ↦ t
+}
+
+impl fn withParts(t: Term, xs: Seq[Term]): Term
+≔ match t {
+    Node(tag, _) ↦ Node(tag, xs)
+    Unordered(tag, _) ↦ Unordered(tag, xs)
+    SeqOf(x) ↦ SeqOf(partAt(xs, 0, x))
+    SetOf(x) ↦ SetOf(partAt(xs, 0, x))
+    TupleOf(_) ↦ TupleOf(xs)
+    PartialMap(k, x) ↦ PartialMap(partAt(xs, 0, k), partAt(xs, 1, x))
+    TotalMap(k, x) ↦ TotalMap(partAt(xs, 0, k), partAt(xs, 1, x))
+    _ ↦ t
+}
+
+fn partAt(xs: Seq[Term], i: ℕ, other: Term): Term
+≔ if i ∈ indices(xs) then xs[i] else other
+
+impl fn isAlike(a: Term, b: Term): Bool
+≔ mapped(a, x ↦ Untyped) = mapped(b, x ↦ Untyped)
+
+impl fn itemOf(t: Term): Term or none
+≔ match t {
+    SeqOf(x) ↦ x
+    _ ↦ none
+}
+
+impl fn elementOf(t: Term): Term or none
+≔ match t {
+    SetOf(x) ↦ x
+    _ ↦ none
+}
+
+impl fn isRow(t: Term): Bool
+≔ if let _: Term ≔ itemOf(t) then true else false
+
+impl fn isSet(t: Term): Bool
+≔ if let _: Term ≔ elementOf(t) then true else false
+
+impl fn isTuple(t: Term): Bool
+≔ match t {
+    TupleOf(_) ↦ true
+    _ ↦ false
+}
+
+impl fn isMap(t: Term): Bool
+≔ if let _: Term ≔ keyOf(t) then true else false
+
+impl fn isTotalMap(t: Term): Bool
+≔ match t {
+    TotalMap(_, _) ↦ true
+    _ ↦ false
+}
+
+impl fn keyOf(t: Term): Term or none
+≔ match t {
+    PartialMap(k, _) ↦ k
+    TotalMap(k, _) ↦ k
+    _ ↦ none
+}
+
+impl fn scalarNamed(word: Text): Term or none
+≔ if word = "ℤ" then Integer
+  else if word = "ℕ" then Natural
+  else if word = "ℚ" then Rational
+  else if word = "Bool" then Boolean
+  else if word = "Char" then Character
+  else none
+
+impl fn isScalar(t: Term): Bool
+≔ t ∈ {Integer, Natural, Rational, Boolean, Character}

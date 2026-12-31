@@ -14,7 +14,7 @@ use typing
 
 // 有理数の定数
 fn fraction(x: ℚ, p: Path): Step
-≔ made(p, facts.constant(p.known, facts.Number(x)), names.Word("ℚ"), code.Fraction(x))
+≔ made(p, facts.constant(p.known, facts.Number(x)), names.Rational, code.Fraction(x))
 
 fn integer(w: Text, out: ℤ): ℤ
 {
@@ -38,7 +38,7 @@ fn isPromised(c: Context, t: names.Term, p: Path): Bool
     if ¬hasArrow(t) then true
     else if let u: names.Term ≔ functionType(c, t) then (if let _: Promised ≔ promisedBy(c, u, p) then true else false)
     else if let u: names.Term ≔ aliasOf(c, t) or baseOf(c, t) then isPromised(c, u, p)
-    else seqs.all(if seqs.isEmpty(shape.argumentsOf(t)) then shape.partsOf(t) else shape.argumentsOf(t), x ↦ isPromised(c, x, p))
+    else seqs.all(if seqs.isEmpty(shape.argumentsOf(t)) then names.partsOf(t) else shape.argumentsOf(t), x ↦ isPromised(c, x, p))
 }
 
 fn keptFrom(c: Context, xs: Seq[typed.Expr], types: Seq[names.Term], p: Path, out: Seq[Got]): Step
@@ -70,7 +70,7 @@ fn received(c: Context, xs: Seq[typed.Expr], types: Seq[names.Term], kind: Text,
 fn payload(c: Context, whole: names.Term, module: Text, ty: Text, name: Text): Seq[names.Term]
 {
     if let x: names.Term ≔ shape.definitionOf(c.definitions, module, ty, name, scope.CaseOf) then
-        shape.partsOf(solve.instantiate(x, shape.argumentsOf(whole)))
+        names.partsOf(solve.instantiate(x, shape.argumentsOf(whole)))
     else []
 }
 
@@ -270,8 +270,8 @@ fn fieldValue(c: Context, y: Got, name: Text, p: Path): facts.Valued
 // 選んだ要素を受け取る型から、選ぶ前の集まりを受け取る型を決める。書いた集まりの関数は、要素ごとに受け取る。
 fn pickingFrom(c: Context, x: typed.Expr): Context
 ≔ match x.kind {
-    typed.SequenceOf(_) ↦ if hasArrow(c.hoped) then hoping(c, sequence(c.hoped)) else hoping(c, names.Untyped)
-    typed.MapOf(_) ↦ if hasArrow(c.hoped) then hoping(c, names.Node("⇀", [keyType(x.ty), c.hoped])) else hoping(c, names.Untyped)
+    typed.SequenceOf(_) ↦ if hasArrow(c.hoped) then hoping(c, names.SeqOf(c.hoped)) else hoping(c, names.Untyped)
+    typed.MapOf(_) ↦ if hasArrow(c.hoped) then hoping(c, names.PartialMap(keyType(x.ty), c.hoped)) else hoping(c, names.Untyped)
     _ ↦ hoping(c, names.Untyped)
 }
 
@@ -280,7 +280,7 @@ fn index(c: Context, x: typed.Expr, row: typed.Expr, place: typed.Expr, p: Path)
 {
     let One(xs, q) ≔ eval(pickingFrom(c, row), row, p)?
     let One(i, r) ≔ eval(hoping(c, names.Untyped), place, q)?
-    if let _: names.Term ≔ itemOf(xs.ty) then
+    if let _: names.Term ≔ names.itemOf(xs.ty) then
         let Holds(y, r1) ≔ inRange(r, i.value, xs.value)?
         let Many(both, r2) ≔ (if shows(r1, y) then Many([xs, i], r1) else storedAll(c, [xs, i], r1, []))?
         let zs: code.Value ≔ termAt(both, 0)
@@ -294,7 +294,7 @@ fn index(c: Context, x: typed.Expr, row: typed.Expr, place: typed.Expr, p: Path)
         let Many(both, s1) ≔ (if yes then Many([xs, i], s) else storedAll(c, [xs, i], s, []))?
         let m: code.Value ≔ termAt(both, 0)
         let k: code.Value ≔ termAt(both, 1)
-        let Next(s2) ≔ lackingOf(c, if isTrial(c.whole) then belonging(c, place, "dom", row) else [], keyDemanded(c, yes, i.value, d.value, code.HasItem(setOf(keyType(xs.ty)), code.KeysOf(xs.ty, m), k), x.at, s1))?
+        let Next(s2) ≔ lackingOf(c, if isTrial(c.whole) then belonging(c, place, "dom", row) else [], keyDemanded(c, yes, i.value, d.value, code.HasItem(names.SetOf(keyType(xs.ty)), code.KeysOf(xs.ty, m), k), x.at, s1))?
         let One(v, t) ≔ lookup(c, x.ty, xs.value, i.value, s2)?
         One(plainGot(x.ty, v.value, code.ValueAt(xs.ty, m, k)), t)
 }
@@ -316,7 +316,7 @@ fn itemRead(c: Context, ty: names.Term, row: ℕ, i: ℕ, term: code.Value, p: P
 // 長さの同じ列は、どの位置の要素も同じなら等しい。
 fn rowsMatched(c: Context, a: Got, b: Got, p: Path): Path
 {
-    let item: names.Term ≔ itemOf(a.ty) or names.Word("Char")
+    let item: names.Term ≔ names.itemOf(a.ty) or names.Character
     // 位置 i の要素が同じか。i がつないだ列のどちらにあるか、書いた列の何番かが分からなければ、場合を分ける。
     fn agreesAt(i: ℕ, depth: ℕ, p: Path): Bool
     {
@@ -335,7 +335,7 @@ fn rowsMatched(c: Context, a: Got, b: Got, p: Path): Path
     }
     let m: facts.Valued ≔ length(p.known, a.value)
     let n: facts.Valued ≔ length(m.facts, b.value)
-    if ¬c.plain ∨ c.depth > 0 ∨ ¬isRow(a.ty) ∨ isSame(p, a.value, b.value) ∨ ¬facts.proves(n.facts, facts.Same(m.value, n.value, true, true)) then p
+    if ¬c.plain ∨ c.depth > 0 ∨ ¬names.isRow(a.ty) ∨ isSame(p, a.value, b.value) ∨ ¬facts.proves(n.facts, facts.Same(m.value, n.value, true, true)) then p
     else
         let range: facts.Valued ≔ facts.build(n.facts, facts.IndicesOf, [a.value])
         let i: facts.Valued ≔ facts.any(range.facts)
@@ -428,7 +428,7 @@ fn itemMade(c: Context, ty: names.Term, x: Spot, p: Path): Step
     ≔ match applied(c, d, 0, k, q) {
         One(y, r) ↦
             let same: facts.Facts ≔ facts.unite(r.known, x.value, y.value)
-            Next(knowing(r, if ty = names.Word("Bool") ∧ ¬isValue(y) then facts.assume(same, facts.iff(facts.Is(x.value, true), y.formula)) else same))
+            Next(knowing(r, if ty = names.Boolean ∧ ¬isValue(y) then facts.assume(same, facts.iff(facts.Is(x.value, true), y.formula)) else same))
         // 別の枝で作った式は、ここでは計算できないことがある。
         _ ↦ Next(p)
     }
@@ -475,7 +475,7 @@ fn learnItems(c: Context, v: ℕ, types: Seq[names.Term], p: Path): Step
     fn go(i: ℕ, p: Path): Step
     {
         if i ∉ indices(types) then Next(p)
-        else if let item: names.Term ≔ itemOf(types[i]) then
+        else if let item: names.Term ≔ names.itemOf(types[i]) then
             let Next(q) ≔ learn(c, v, item, p)?
             go(i + 1, q)
         else go(i + 1, p)
@@ -500,9 +500,9 @@ fn charOf(c: Context, x: typed.Expr, number: typed.Expr, p: Path): Step
     let One(n, q) ≔ eval(c, number, p)?
     let Holds(y, q1) ≔ scalar(q, n.value)?
     let One(m, q2) ≔ (if shows(q1, y) then One(n, q1) else stored(c, n, q1))?
-    let within: code.Value ≔ code.Operation("∧", names.Word("Bool"), limit("≥", m, "0"), limit("≤", m, "1114111"))
-    let gap: code.Value ≔ code.Operation("∨", names.Word("Bool"), limit("≤", m, "55295"), limit("≥", m, "57344"))
-    let Next(r) ≔ demanded(c, y, false, code.Operation("∧", names.Word("Bool"), within, gap),
+    let within: code.Value ≔ code.Operation("∧", names.Boolean, limit("≥", m, "0"), limit("≤", m, "1114111"))
+    let gap: code.Value ≔ code.Operation("∨", names.Boolean, limit("≤", m, "55295"), limit("≥", m, "57344"))
+    let Next(r) ≔ demanded(c, y, false, code.Operation("∧", names.Boolean, within, gap),
         Demand { kind ≔ "Code", doubt ≔ "deciding whether this is the number of a Char" }, x.at, q2)?
     made(r, facts.build(r.known, facts.CharOf, [n.value]), x.ty, code.CharOf(m.term))
 }
@@ -516,14 +516,14 @@ fn numberOf(x: Got, p: Path): Step
 {
     let v: facts.Valued ≔ facts.build(p.known, facts.NumberOf, [x.value])
     let Holds(y, q) ≔ scalar(knowing(p, facts.asNatural(v.facts, v.value)), v.value)?
-    One(plainGot(names.Word("ℤ"), v.value, code.NumberOf(x.term)), knowing(q, facts.assume(q.known, y)))
+    One(plainGot(names.Integer, v.value, code.NumberOf(x.term)), knowing(q, facts.assume(q.known, y)))
 }
 
 fn unary(c: Context, x: typed.Expr, w: Text, of: typed.Expr, p: Path): Step
 {
     let One(y, q) ≔ eval(c, of, p)?
     if w = "¬" then condition(q, facts.negation(y.formula), code.Not(y.term))
-    else if y.ty = names.Word("ℚ") then
+    else if y.ty = names.Rational then
         let One(zero, r) ≔ fraction(0.0, q)?
         made(r, facts.sum(r.known, zero.value, y.value, −1), x.ty, code.Operation("−", y.ty, zero.term, y.term))
     else
@@ -575,12 +575,12 @@ fn shortOf(c: Context, w: Text, first: typed.Expr, second: typed.Expr, p: Path):
     let y: facts.Formula ≔ if w = "∧" then facts.both(a.formula, right)
         else if w = "∨" then facts.either(a.formula, right)
         else facts.either(not, right)
-    if seqs.isEmpty(inner.steps) then condition(r, y, code.Operation(w, names.Word("Bool"), a.term, b.term))
+    if seqs.isEmpty(inner.steps) then condition(r, y, code.Operation(w, names.Boolean, a.term, b.term))
     else
         let s: Path ≔ numbered(r)
         let taken: code.Side ≔ code.Side { steps ≔ inner.steps, value ≔ b.term }
         let other: code.Side ≔ code.Side { steps ≔ [], value ≔ code.Truth(w ≠ "∧") }
-        let slot: code.Slot ≔ code.Slot { id ≔ s.numbers, ty ≔ names.Word("Bool") }
+        let slot: code.Slot ≔ code.Slot { id ≔ s.numbers, ty ≔ names.Boolean }
         let step: code.Step ≔ if w = "∨" then code.Pick(slot, a.term, other, taken) else code.Pick(slot, a.term, taken, other)
         condition(does(s, step), y, code.Variable(s.numbers))
 }
@@ -630,7 +630,7 @@ fn among(c: Context, x: Got, xs: Seq[typed.Expr], positive: Bool, p: Path): Step
                 facts.Different ↦ facts.Always(false)
                 facts.Open ↦ sameAs(x, y)
             }
-            go(i + 1, facts.either(found, one), code.Operation("∨", names.Word("Bool"), out, code.Operation("=", x.ty, x.term, y.term)), q)
+            go(i + 1, facts.either(found, one), code.Operation("∨", names.Boolean, out, code.Operation("=", x.ty, x.term, y.term)), q)
     }
     go(0, facts.Always(false), code.Truth(false), p)
 }
@@ -642,7 +642,7 @@ fn binary(c: Context, x: typed.Expr, w: Text, left: typed.Expr, right: typed.Exp
     let One(a, q) ≔ (if holds then receivedAs(calm(c), left, seqs.head(c.awaited) or x.ty, [], "argument", Pure, p) else eval(c, left, p))?
     let One(b, r) ≔ (if holds then receivedAs(calm(c), right, seqs.head(c.awaited) or x.ty, [], "argument", Pure, q) else eval(c, right, q))?
     let f: facts.Facts ≔ r.known
-    if (a.ty = names.Word("ℤ") ∧ b.ty = names.Word("ℚ")) ∨ (a.ty = names.Word("ℚ") ∧ b.ty = names.Word("ℤ")) ∨ (w = "÷" ∧ a.ty = names.Word("ℤ")) then
+    if (a.ty = names.Integer ∧ b.ty = names.Rational) ∨ (a.ty = names.Rational ∧ b.ty = names.Integer) ∨ (w = "÷" ∧ a.ty = names.Integer) then
         // 有理数の中で使う整数は、整数と分かっている値にする。
         let more: Path ≔ knowing(r, asWhole(asWhole(f, a), b))
         operated(c, x, w, left, right, rational(a), rational(b), more)
@@ -651,17 +651,17 @@ fn binary(c: Context, x: typed.Expr, w: Text, left: typed.Expr, right: typed.Exp
 
 fn asWhole(f: facts.Facts, x: Got): facts.Facts
 {
-    if x.ty = names.Word("ℤ") then facts.inDomain(f, x.value, facts.Whole) else f
+    if x.ty = names.Integer then facts.inDomain(f, x.value, facts.Whole) else f
 }
 
 fn rational(x: Got): Got
 {
-    if x.ty = names.Word("ℤ") then plainGot(names.Word("ℚ"), x.value, code.RationalOf(x.term)) else x
+    if x.ty = names.Integer then plainGot(names.Rational, x.value, code.RationalOf(x.term)) else x
 }
 
 // 数の等しさを調べる前に、両辺の積を展開する。
 fn balanced(a: Got, b: Got, p: Path): Path
-≔ if a.ty ∈ {names.Word("ℕ"), names.Word("ℤ"), names.Word("ℚ")} then knowing(p, facts.balanced(p.known, a.value, b.value)) else p
+≔ if a.ty ∈ {names.Natural, names.Integer, names.Rational} then knowing(p, facts.balanced(p.known, a.value, b.value)) else p
 
 // 左辺 left の値 a と、右辺 right の値 b の演算
 fn operated(c: Context, x: typed.Expr, w: Text, left: typed.Expr, right: typed.Expr, a: Got, b: Got, r: Path): Step
@@ -683,18 +683,18 @@ fn operated(c: Context, x: typed.Expr, w: Text, left: typed.Expr, right: typed.E
     else if w ∈ {"=", "⇔"} then
         let s: Path ≔ rowsMatched(c, a, b, matched(c, a, b, sameIndices(a.value, b.value, balanced(a, b, r))))
         let same: facts.Formula ≔ equal(s.known, a, b)
-        if let _: names.Term ≔ elementOf(a.ty) then condition(s, sameSets(s, a.value, b.value, same), y) else condition(s, same, y)
+        if names.isSet(a.ty) then condition(s, sameSets(s, a.value, b.value, same), y) else condition(s, same, y)
     else if w = "≠" then
         let s: Path ≔ sameIndices(a.value, b.value, balanced(a, b, r))
         let same: facts.Formula ≔ equal(s.known, a, b)
-        if let _: names.Term ≔ elementOf(a.ty) then condition(s, facts.negation(sameSets(s, a.value, b.value, same)), y) else condition(s, facts.negation(same), y)
+        if names.isSet(a.ty) then condition(s, facts.negation(sameSets(s, a.value, b.value, same)), y) else condition(s, facts.negation(same), y)
     else if w ∈ {"<", "≤", ">", "≥"} then
         let s: Path ≔ boundedSizes(c, r)
         condition(s, if w = "<" then facts.above(s.known, b.value, a.value)
             else if w = "≤" then facts.atLeast(s.known, b.value, a.value, 0)
             else if w = ">" then facts.above(s.known, a.value, b.value)
             else facts.atLeast(s.known, a.value, b.value, 0), y)
-    else if isMap(a.ty) then lackingOf(c, if isTrial(c.whole) then [names.Said("dom(")] ++ quotedIn(c.file, left) ++ [names.Said(") ∩ dom(")] ++ quotedIn(c.file, right) ++ [names.Said(") = ∅")] else [], united(c, a, b, x.at, r))
+    else if names.isMap(a.ty) then lackingOf(c, if isTrial(c.whole) then [names.Said("dom(")] ++ quotedIn(c.file, left) ++ [names.Said(") ∩ dom(")] ++ quotedIn(c.file, right) ++ [names.Said(") = ∅")] else [], united(c, a, b, x.at, r))
     else
         let v: facts.Valued ≔ facts.build(f, facts.SetJoin(w), [a.value, b.value])
         if w ≠ "⊆" then made(r, joinedItems(v, w, a.value, b.value) or v, x.ty, y)
@@ -999,7 +999,7 @@ fn rowSize(f: facts.Facts, s: ℕ): facts.Valued or none
 // 元の範囲の要素の数は超えない。同じ範囲を二つの条件で絞ったら、条件どうしの関係から数を比べる。
 fn boundedSizes(c: Context, p: Path): Path
 {
-    let used: Seq[Described] ≔ seqs.keep(p.sets, d ↦ d.kind = "filter" ∧ seqs.hasItems(d.exprs) ∧ ¬d.loose ∧ (if let _: ℕ ≔ facts.knownAs(p.known, facts.SizeOf, [d.value]) then true else false))
+    let used: Seq[Described] ≔ seqs.keep(p.sets, d ↦ d.kind = "filter" ∧ seqs.hasItems(d.exprs) ∧ ¬d.loose ∧ facts.isKnown(p.known, facts.SizeOf, [d.value]))
     let within: Path ≔ seqs.reduce(used, p, (p, d) ↦
         let whole: facts.Valued ≔ sizeOf(p.known, d.range)
         let kept: facts.Valued ≔ sizeOf(whole.facts, d.value)
@@ -1051,8 +1051,7 @@ fn pushedTerm(t: names.Term, from: ℕ): names.Term
 {
     match t {
         names.Local(i) ↦ names.Local(next(i, from))
-        names.Node(tag, xs) ↦ names.Node(tag, seqs.map(xs, x ↦ pushedTerm(x, from)))
-        _ ↦ t
+        _ ↦ names.mapped(t, x ↦ pushedTerm(x, from))
     }
 }
 
@@ -1078,7 +1077,7 @@ fn quantify(c: Context, x: typed.Expr, k: typed.Quantifier, p: Path): Step
     match r.kind {
         typed.TypeRange(t, _) ↦
             let Typed(u, q) ≔ settle(c, t, there.locals, [], p)?
-            everyValue(c, k.word, if k.among = "⊆" then setOf(u) else u, inner, x.at, q)
+            everyValue(c, k.word, if k.among = "⊆" then names.SetOf(u) else u, inner, x.at, q)
         _ ↦
             let One(s, q) ≔ eval(there, r, p)?
             if k.among = "⊆" then eachSubset(c, k.word, s, inner, x.ty, q) else gather(c, k.word, s, [inner], x.ty, q)
@@ -1106,9 +1105,9 @@ fn everyValue(c: Context, op: Text, t: names.Term, x: typed.Expr, at: source.Pos
 fn overAll(c: Context, op: Text, t: names.Term, x: typed.Expr, at: source.Pos, p: Path): Step
 {
     let all: facts.Valued ≔ facts.build(p.known, facts.Everything(t), [])
-    let ty: names.Term ≔ setOf(shapeOf(c, t))
-    let known: facts.Facts ≔ facts.asMember(all.facts, all.value, setOf(t))
-    let One(y, q) ≔ gather(c with { plain ≔ true }, op, plainGot(ty, all.value, code.Everything(t)), [x], names.Word("Bool"), knowing(p, known))?
+    let ty: names.Term ≔ names.SetOf(shapeOf(c, t))
+    let known: facts.Facts ≔ facts.asMember(all.facts, all.value, names.SetOf(t))
+    let One(y, q) ≔ gather(c with { plain ≔ true }, op, plainGot(ty, all.value, code.Everything(t)), [x], names.Boolean, knowing(p, known))?
     if c.plain then One(y, q)
     else if shows(q, y.formula) then truth(apart(p, q), true, code.Truth(true))
     else unsupported(c, undecided(), at)
@@ -1117,18 +1116,18 @@ fn overAll(c: Context, op: Text, t: names.Term, x: typed.Expr, at: source.Pos, p
 // 型 t の値を一つずつ挙げて調べる。挙げられなければ other。部分集合の全部を調べる検査は、契約には残さない。
 fn eachValue(c: Context, op: Text, t: names.Term, x: typed.Expr, other: Step, p: Path): Step
 {
-    let subsets: Bool ≔ (if let _: names.Term ≔ elementOf(t) then true else false)
-    let Spanned(all, q) ≔ extentOf(c, elementOf(t) or t, [], p)?
+    let subsets: Bool ≔ names.isSet(t)
+    let Spanned(all, q) ≔ extentOf(c, names.elementOf(t) or t, [], p)?
     match all {
         EachOf(xs) ↦
-            let One(range, r) ≔ groupOf(c, elementOf(t) or t, xs, q)?
-            if subsets then eachSubset(c, op, range, x, names.Word("Bool"), r) else gather(c, op, range, [x], names.Word("Bool"), r)
+            let One(range, r) ≔ groupOf(c, names.elementOf(t) or t, xs, q)?
+            if subsets then eachSubset(c, op, range, x, names.Boolean, r) else gather(c, op, range, [x], names.Boolean, r)
         // 属する値を選ぶ条件も、一つずつ調べる。
         Within(xs) ↦
             if subsets then other
             else
                 let One(range, r) ≔ groupOf(c, t, xs, q)?
-                gather(c, op, range, [amongType(c, op, t, x)], names.Word("Bool"), r)
+                gather(c, op, range, [amongType(c, op, t, x)], names.Boolean, r)
         _ ↦ other
     }
 }
@@ -1137,14 +1136,14 @@ fn eachValue(c: Context, op: Text, t: names.Term, x: typed.Expr, other: Step, p:
 fn groupOf(c: Context, t: names.Term, xs: Seq[Got], p: Path): Step
 {
     let every: facts.Valued ≔ facts.build(p.known, facts.SetOf, valuesOf(xs))
-    let ty: names.Term ≔ setOf(shapeOf(c, t))
+    let ty: names.Term ≔ names.SetOf(shapeOf(c, t))
     One(plainGot(ty, every.value, code.Group(ty, seqs.map(xs, x ↦ x.term))), knowing(p, every.facts))
 }
 
 // 型 t に属する値についてだけ調べる条件。∀ なら t に属するときに x、∃ なら t に属して x
 fn amongType(c: Context, op: Text, t: names.Term, x: typed.Expr): typed.Expr
 {
-    let bool: names.Term ≔ names.Word("Bool")
+    let bool: names.Term ≔ names.Boolean
     let value: typed.Expr ≔ x with { kind ≔ typed.LocalValue(seqs.len(c.locals)), ty ≔ shapeOf(c, t), absent ≔ false, evidence ≔ [] }
     let belongs: typed.Expr ≔ x with { kind ≔ typed.Belongs("∈", t, [], value), ty ≔ bool, absent ≔ false, evidence ≔ [] }
     x with { kind ≔ typed.Binary(if op = "∀" then "⇒" else "∧", belongs, x), ty ≔ bool, absent ≔ false, evidence ≔ [] }
@@ -1154,7 +1153,7 @@ fn amongType(c: Context, op: Text, t: names.Term, x: typed.Expr): typed.Expr
 fn eachSubset(c: Context, op: Text, s: Got, x: typed.Expr, ty: names.Term, p: Path): Step
 {
     let v: facts.Valued ≔ facts.build(p.known, facts.SubsetsOf, [s.value])
-    let One(z, t) ≔ gather(c, op, plainGot(setOf(s.ty), v.value, code.SubsetsOf(s.ty, s.term)), [x], ty, knowing(p, v.facts))?
+    let One(z, t) ≔ gather(c, op, plainGot(names.SetOf(s.ty), v.value, code.SubsetsOf(s.ty, s.term)), [x], ty, knowing(p, v.facts))?
     // 示せた命題のために、部分集合を実行時に列挙しない。
     if c.plain ∧ op ∈ {"∀", "∃"} ∧ z.formula = facts.Always(true) then truth(apart(p, t), true, code.Truth(true))
     else if c.plain ∧ op ∈ {"∀", "∃"} ∧ z.formula = facts.Always(false) then truth(apart(p, t), false, code.Truth(false))
@@ -1167,7 +1166,7 @@ fn keyed(c: Context, x: typed.Expr, range: Got, exprs: Seq[typed.Expr], p: Path)
     let One(s, q) ≔ (if isPositions(range.term) then One(range, p) else stored(c, range, p))?
     let One(m, r) ≔ gather(c, "↦", s, exprs, x.ty, q)?
     let d: Described ≔ Described { value ≔ 0, kind ≔ "Set", range ≔ s.value, item ≔ itemType(s.ty), exprs ≔ exprs, inner ≔ c, loose ≔ false, shifts ≔ [] }
-    let One(keys, t) ≔ describe(c, d, setOf(keyType(x.ty)), r)?
+    let One(keys, t) ≔ describe(c, d, names.SetOf(keyType(x.ty)), r)?
     let own: facts.Valued ≔ facts.build(t.known, facts.DomainOf, [m.value])
     let u: Path ≔ knowing(t, facts.unite(own.facts, own.value, keys.value))
     let Proven(yes, w) ≔ areKeysApart(c, d, u)?
@@ -1198,7 +1197,7 @@ fn areKeysApart(c: Context, d: Described, p: Path): Step
 }
 
 fn isNumber(t: names.Term): Bool
-≔ t = names.Word("ℤ") ∨ t = names.Word("ℚ")
+≔ t = names.Integer ∨ t = names.Rational
 
 // 取引の状態の比較。どのキーでも値が同じ写像は等しいので、項目の写像ごとに調べておく。
 fn matched(c: Context, a: Got, b: Got, p: Path): Path
@@ -1222,7 +1221,7 @@ fn matched(c: Context, a: Got, b: Got, p: Path): Path
             }
     }
     if ¬p.known.thorough ∨ ¬c.plain ∨ ¬names.same(a.ty, b.ty) ∨ isSame(p, a.value, b.value) then p
-    else if isMap(a.ty) then
+    else if names.isMap(a.ty) then
         let x: facts.Valued ≔ facts.build(p.known, facts.DomainOf, [a.value])
         let y: facts.Valued ≔ facts.build(x.facts, facts.DomainOf, [b.value])
         if ¬isSame(knowing(p, y.facts), x.value, y.value) ∨ ¬(isChanged(p, a.value) ∨ isChanged(p, b.value)) then p
@@ -1238,7 +1237,7 @@ fn matched(c: Context, a: Got, b: Got, p: Path): Path
         let fields: Seq[Text] ≔ fieldNames(c.definitions, a.ty, [])
         seqs.reduce(fields, p, (p, name) ↦
             let ty: names.Term ≔ shapeOf(c, fieldType(c, a.ty, name))
-            if ¬isMap(ty) then p
+            if ¬names.isMap(ty) then p
             else match field(c, ty, a, name, c.routine.about.at.at, p) {
                 One(x, q) ↦ match field(c, ty, b, name, c.routine.about.at.at, q) {
                     One(y, r) ↦ matched(c, x, y, r)
@@ -1250,7 +1249,7 @@ fn matched(c: Context, a: Got, b: Got, p: Path): Path
 }
 
 fn isChanged(p: Path, m: ℕ): Bool
-≔ if let _: Seq[ℕ] ≔ facts.partsOf(p.known, m, facts.Replaced) then true else false
+≔ facts.isMadeBy(p.known, m, facts.Replaced)
 
 // PairsOf の中でキーがある位置
 type Even ≔ 2 × ℤ
@@ -1269,7 +1268,7 @@ fn keysUnder(p: Path, m: ℕ, depth: ℕ): Seq[ℕ]
 
 fn itemOfMap(t: names.Term): names.Term
 {
-    let xs: Seq[names.Term] ≔ shape.partsOf(t)
+    let xs: Seq[names.Term] ≔ names.partsOf(t)
     if seqs.len(xs) ≥ 2 then xs[1] else names.Untyped
 }
 
@@ -1300,8 +1299,8 @@ fn equal(f: facts.Facts, a: Got, b: Got): facts.Formula
 {
     let same: facts.Relation ≔ facts.compare(f, a.value, b.value)
     if same ≠ facts.Open then facts.Always(same = facts.Equal)
-    else if isRow(a.ty) ∧ zeroLength(f, a.value) ∧ zeroLength(f, b.value) then facts.Always(true)
-    else if a.ty = names.Word("Bool") ∧ ¬(isValue(a) ∧ isValue(b)) then facts.iff(a.formula, b.formula)
+    else if names.isRow(a.ty) ∧ zeroLength(f, a.value) ∧ zeroLength(f, b.value) then facts.Always(true)
+    else if a.ty = names.Boolean ∧ ¬(isValue(a) ∧ isValue(b)) then facts.iff(a.formula, b.formula)
     else facts.Same(a.value, b.value, true, isNumber(a.ty))
 }
 

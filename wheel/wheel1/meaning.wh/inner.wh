@@ -120,8 +120,8 @@ fn innerRun(c: Context, x: typed.Nested, r: typing.Routine, inputs: Seq[Got], p1
     else
         let effects: Seq[names.Term] ≔ r.about.signature.effects
         let args: Seq[names.Term] ≔ argumentsHere(c, x.routine.about.at)
-        let borrowed: Seq[names.Term] ≔ seqs.keep(effects, t ↦ isNode(t, "active") ∧ seqs.hasItems(shape.partsOf(t)))
-        let Next(p2) ≔ (if seqs.hasItems(borrowed) ∧ seqs.hasItems(shape.partsOf(borrowed[0])) then anyState(c, shape.partsOf(borrowed[0])[0], p1) else Next(p1))?
+        let borrowed: Seq[names.Term] ≔ seqs.keep(effects, t ↦ isNode(t, "active") ∧ seqs.hasItems(names.partsOf(t)))
+        let Next(p2) ≔ (if seqs.hasItems(borrowed) ∧ seqs.hasItems(names.partsOf(borrowed[0])) then anyState(c, names.partsOf(borrowed[0])[0], p1) else Next(p1))?
         let Typed(returns, p3) ≔ settle(c, returnsOf(r.about), inputs, [], p2)?
         let params: Seq[code.Slot] ≔ slotsOf(afterReceivers(inputs, effects, []))
         let own: names.Place ≔ r.about.at

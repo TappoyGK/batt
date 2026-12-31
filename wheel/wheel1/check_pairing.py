@@ -66,8 +66,23 @@ def reason_of(message):
 SPACES = {"TypeName": "type", "ValueName": "value", "ProofName": "proof"}
 
 
+SCALARS = {"Integer": "ℤ", "Natural": "ℕ", "Rational": "ℚ", "Boolean": "Bool", "Character": "Char"}
+
+
 def term(x):
     match x:
+        case (name,) if name in SCALARS:
+            return SCALARS[name]
+        case ("SeqOf", item):
+            return ("apply", "Seq", term(item))
+        case ("SetOf", item):
+            return ("apply", "Set", term(item))
+        case ("TupleOf", xs):
+            return ("tuple", *map(term, xs))
+        case ("PartialMap", key, item):
+            return ("⇀", term(key), term(item))
+        case ("TotalMap", key, item):
+            return ("→", term(key), term(item))
         case ("Word", w):
             return w
         case ("Count", n):
@@ -81,7 +96,7 @@ def term(x):
         case ("Member", module, ty, name):
             return ("field", ("type", module, ty), name)
         case ("Grid", base, size):
-            return ("grid", base, size)
+            return ("grid", term(base), size)
         case ("Unordered", tag, xs):
             return (tag, frozenset(map(term, xs)))
         case ("Node", "with" | "record", (head, *fields)):

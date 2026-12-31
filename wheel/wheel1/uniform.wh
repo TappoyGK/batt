@@ -53,16 +53,7 @@ fn genericsIn(t: names.Term, out: Seq[ℕ]): Seq[ℕ]
 {
     match t {
         names.Generic(k) ↦ if seqs.contains(out, k) then out else out ++ [k]
-        _ ↦ seqs.reduce(partsOf(t), out, (out, x) ↦ genericsIn(x, out))
-    }
-}
-
-fn partsOf(t: names.Term): Seq[names.Term]
-{
-    match t {
-        names.Node(_, xs) ↦ xs
-        names.Unordered(_, xs) ↦ xs
-        _ ↦ []
+        _ ↦ seqs.reduce(names.partsOf(t), out, (out, x) ↦ genericsIn(x, out))
     }
 }
 
@@ -74,7 +65,7 @@ impl fn grownTypes(all: scope.Definitions): Seq[Spot] {
 fn typeEdges(from: Text, t: names.Term, out: Seq[Edge]): Seq[Edge]
 {
     let own: Seq[Edge] ≔ if let to: Text ≔ declaredIn(t) then edgesFrom(from, to, shape.argumentsOf(t)) else []
-    seqs.reduce(partsOf(t), out ++ own, (out, x) ↦ typeEdges(from, x, out))
+    seqs.reduce(names.partsOf(t), out ++ own, (out, x) ↦ typeEdges(from, x, out))
 }
 
 // 型引数を付けた、宣言した型の key
@@ -94,23 +85,17 @@ impl fn unified(grown: Seq[Spot], key: Text, args: Seq[names.Term]): Seq[names.T
 
 impl fn canonical(grown: Seq[Spot], t: names.Term): names.Term {
     if seqs.isEmpty(grown) then t
-    else match t {
-        names.Node(tag, xs) ↦
-            let parts: Seq[names.Term] ≔ if let key: Text ≔ declaredIn(t) then
-                (if seqs.isEmpty(xs) then [] else [xs[0]]) ++ unified(grown, key, shape.argumentsOf(t))
-            else xs
-            names.Node(tag, seqs.map(parts, x ↦ canonical(grown, x)))
-        names.Unordered(tag, xs) ↦ names.Unordered(tag, seqs.map(xs, x ↦ canonical(grown, x)))
-        _ ↦ t
-    }
+    else if let key: Text ≔ declaredIn(t) then
+        names.Node("apply", [shape.headOf(t)] ++ seqs.map(unified(grown, key, shape.argumentsOf(t)), x ↦ canonical(grown, x)))
+    else names.mapped(t, x ↦ canonical(grown, x))
 }
 
 impl fn general(t: names.Term): names.Term {
     match t {
         names.Node(tag, xs) ↦
-            if tag = "fn" then names.Node(tag, [if i = 1 then names.Node("", seqs.map(shape.partsOf(xs[i]), x ↦ anything())) else if i = 2 then anything() else xs[i] | i ∈ indices(xs)])
+            if tag = "fn" then names.Node(tag, [if i = 1 then names.Node("", seqs.map(names.partsOf(xs[i]), x ↦ anything())) else if i = 2 then anything() else xs[i] | i ∈ indices(xs)])
             else names.Node(tag, [if i = 0 ∧ tag = "apply" then xs[i] else anything() | i ∈ indices(xs)])
-        _ ↦ t
+        _ ↦ names.mapped(t, x ↦ anything())
     }
 }
 
@@ -237,7 +222,7 @@ fn value(b: Bridge, x: code.Value): code.Value
             let whole: Seq[names.Term] ≔ unified(b.functions, placeKey(target), types)
             if names.allSame(whole, types) then y
             else if let d: Callee ≔ seqs.first(b.callees, z ↦ z.at = target) then
-                let parts: Seq[names.Term] ≔ shape.partsOf(ty)
+                let parts: Seq[names.Term] ≔ names.partsOf(ty)
                 let own: names.Term ≔ names.Node("fn", [
                     if seqs.isEmpty(parts) then names.Node("", []) else parts[0],
                     names.Node("", seqs.map(d.values, t ↦ shapeOf(b, solve.instantiate(t, whole)))),
@@ -266,7 +251,7 @@ fn ownOf(b: Bridge, ty: names.Term, meaning: scope.Meaning): Seq[scope.Definitio
 }
 
 fn casesOf(b: Bridge, ty: names.Term, label: Text): Seq[names.Term]
-≔ if let d: scope.Definition ≔ seqs.first(ownOf(b, ty, scope.CaseOf), x ↦ x.field = label) then shape.partsOf(solve.instantiate(d.body, shape.argumentsOf(ty))) else []
+≔ if let d: scope.Definition ≔ seqs.first(ownOf(b, ty, scope.CaseOf), x ↦ x.field = label) then names.partsOf(solve.instantiate(d.body, shape.argumentsOf(ty))) else []
 
 fn storedIn(b: Bridge, ty: names.Term): Seq[names.Term]
 ≔ seqs.map(ownOf(b, ty, scope.Stored), d ↦ solve.instantiate(match shape.ofField(b.definitions, d.module, d.name, d.field) {

@@ -168,8 +168,7 @@ fn homely(t: names.Term, module: Text): names.Term
 {
     match t {
         names.Named(_, m, name) ↦ if m = module then names.Word(name) else t
-        names.Node(tag, xs) ↦ names.Node(tag, seqs.map(xs, x ↦ homely(x, module)))
-        _ ↦ t
+        _ ↦ names.mapped(t, x ↦ homely(x, module))
     }
 }
 
@@ -290,7 +289,7 @@ fn answerOf(whole: typing.Program, r: typing.Routine): Step
     let s: scope.Signature ≔ r.about.signature
     let held: Seq[names.Term] ≔ [names.Untyped | k ∈ indices(s.effects)]
     let ty: names.Term ≔ shapeOf(c, dependableOne(c.definitions, writtenIn(c.routine.returns), held ++ dependable(c.definitions, s.values, held)))
-    let truth: names.Term ≔ names.Word("Bool")
+    let truth: names.Term ≔ names.Boolean
     let n: ℕ ≔ seqs.len(s.values)
     let Opened(inputs, p0) ≔ inputsFrom(c, s.values, [], 0, reserved(begin(), s.values ++ [truth, truth, ty]), receivers(s.effects))?
     let inner: Context ≔ c with { locals ≔ inputs, routine ≔ c.routine with {
@@ -372,7 +371,7 @@ fn alwaysAnswers(c: Context, ty: names.Term, returns: names.Term, p: Path): Bool
     let zero: facts.Valued ≔ facts.constant(one.facts, facts.integer(0))
     let yes: facts.Valued ≔ facts.constant(zero.facts, facts.Truth(true))
     let no: facts.Valued ≔ facts.constant(yes.facts, facts.Truth(false))
-    let start: facts.Several ≔ facts.Several { values ≔ if ty = names.Word("Bool") then [yes.value, no.value] else [zero.value, one.value], facts ≔ no.facts }
+    let start: facts.Several ≔ facts.Several { values ≔ if ty = names.Boolean then [yes.value, no.value] else [zero.value, one.value], facts ≔ no.facts }
     let all: facts.Several ≔ seqs.reduce(some.values, start, (out, k) ↦
         let above: facts.Valued ≔ facts.sum(out.facts, k, one.value, 1)
         let below: facts.Valued ≔ facts.sum(above.facts, k, one.value, −1)
@@ -386,7 +385,7 @@ fn testFunction(c: Context, x: Got, t: names.Term, p: Path): Step
     let at: source.Pos ≔ c.routine.about.at.at
     if let want: Promised ≔ promisedBy(c, t, p) then
         let skipped: Seq[Got] ≔ want.ahead ++ receivers(want.effects)
-        let truth: names.Term ≔ names.Word("Bool")
+        let truth: names.Term ≔ names.Boolean
         let Opened(inputs, q) ≔ anyInputs(running(c), want.values, p with { steps ≔ [], waiting ≔ [] }, skipped)?
         let params: Seq[Got] ≔ [inputs[i] | i ∈ indices(inputs) ∧ i ≥ seqs.len(skipped)]
         let shaped: layout.Shape ≔ layout.functionOf(x.ty)
@@ -411,7 +410,7 @@ fn testFunction(c: Context, x: Got, t: names.Term, p: Path): Step
         let slot: code.Slot ≔ code.Slot { id ≔ made.numbers, ty ≔ kind }
         let allowed: code.Allowed ≔ code.Allowed {
             absent ≔ want.optional, failing ≔ ¬neverFails(want.contract.clauses), acts ≔ seqs.hasItems(want.limit) ∨ seqs.hasItems(want.effects)
-            limited ≔ ¬alwaysAnswers(inner, ty, want.returns, ready) ∧ ((want.returns ≠ names.Word("ℕ") ∧ isRestricted(c with { whole ≔ c.whole with { sought ≔ [] } }, want.returns, ∅)) ∨ seqs.any(want.contract.clauses, k ↦ k.kind ∉ {"pre", "failed"}))
+            limited ≔ ¬alwaysAnswers(inner, ty, want.returns, ready) ∧ ((want.returns ≠ names.Natural ∧ isRestricted(c with { whole ≔ c.whole with { sought ≔ [] } }, want.returns, ∅)) ∨ seqs.any(want.contract.clauses, k ↦ k.kind ∉ {"pre", "failed"}))
         }
         One(truthOf(code.Binds(x.ty, x.term, code.Variable(slot.id), allowed)),
             does(made with { lifted ≔ made.lifted ++ [f] }, code.Set(slot, code.Closure(kind, place, args, [code.Variable(held[i].id) | i ∈ indices(held)]))))
@@ -422,7 +421,7 @@ fn testFunction(c: Context, x: Got, t: names.Term, p: Path): Step
 fn whenever(test: code.Value, other: code.Value, x: code.Value, p: Path, s: Path): Step
 {
     let q: Path ≔ numbered(withSteps(s, p.steps))
-    let slot: code.Slot ≔ code.Slot { id ≔ q.numbers, ty ≔ names.Word("Bool") }
+    let slot: code.Slot ≔ code.Slot { id ≔ q.numbers, ty ≔ names.Boolean }
     One(truthOf(code.Variable(q.numbers)), does(q, code.Pick(slot, test, code.Side { steps ≔ s.steps, value ≔ x }, code.Side { steps ≔ [], value ≔ other })))
 }
 
@@ -443,7 +442,7 @@ fn answeredFrom(c: Context, e: Exit, returns: names.Term, earlier: code.Value, p
                 let Next(start) ≔ (if given then learn(c, e.given.value, returns, there) else Next(there))?
                 let One(y, q) ≔ eval(inside(c, contract.file, c.routine.inputs, [e]), k.condition, start)?
                 let holds: code.Value ≔ if given then y.term
-                    else code.Operation("=", names.Word("Bool"), y.term, if k.kind = "defined" then code.ExitDefined(e.id) else code.ExitFailed(e.id))
+                    else code.Operation("=", names.Boolean, y.term, if k.kind = "defined" then code.ExitDefined(e.id) else code.ExitFailed(e.id))
                 let One(one, r) ≔ whenever(if given then bothOf(earlier, code.ExitDefined(e.id)) else earlier, if given then earlier else code.Truth(false), holds, p, q)?
                 // この節の中で仮定したことは、次の節には使わない。
                 go(i + 1, one.term, resumed(p, r) with { steps ≔ r.steps, slots ≔ r.slots })

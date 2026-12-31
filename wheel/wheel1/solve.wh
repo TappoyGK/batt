@@ -4,13 +4,9 @@ use seqs
 impl fn known(s: Solved, t: names.Term): names.Term {
     match t {
         names.Var(i) ↦ if let x: names.Term ≔ valueOf(s.all, i) then known(s, x) else t
-        names.Node(tag, xs) ↦ names.Node(tag, knownAll(s, xs))
-        _ ↦ t
+        _ ↦ names.mapped(t, x ↦ known(s, x))
     }
 }
-
-fn knownAll(s: Solved, xs: Seq[names.Term]): Seq[names.Term]
-≔ seqs.map(xs, x ↦ known(s, x))
 
 fn valueOf(all: Seq[Solution], var: ℕ): names.Term or none
 {
@@ -20,13 +16,9 @@ fn valueOf(all: Seq[Solution], var: ℕ): names.Term or none
 impl fn isOpen(t: names.Term): Bool {
     match t {
         names.Var(_) ↦ true
-        names.Node(_, xs) ↦ anyOpen(xs)
-        _ ↦ false
+        _ ↦ seqs.any(names.partsOf(t), x ↦ isOpen(x))
     }
 }
-
-fn anyOpen(xs: Seq[names.Term]): Bool
-≔ seqs.any(xs, x ↦ isOpen(x))
 
 impl fn unify(s: Solved, a: names.Term, b: names.Term): Solved or none {
     unifyKnown(s, known(s, a), known(s, b))
@@ -38,6 +30,11 @@ fn unifyKnown(s: Solved, a: names.Term, b: names.Term): Solved or none
     else match (a, b) {
         (names.Var(i), _) ↦ assign(s, i, b)
         (_, names.Var(i)) ↦ assign(s, i, a)
+        (names.SeqOf(x), names.SeqOf(y)) ↦ unify(s, x, y)
+        (names.SetOf(x), names.SetOf(y)) ↦ unify(s, x, y)
+        (names.TupleOf(xs), names.TupleOf(ys)) ↦ unifyParts(s, xs, ys)
+        (names.PartialMap(k, x), names.PartialMap(l, y)) ↦ unifyParts(s, [k, x], [l, y])
+        (names.TotalMap(k, x), names.TotalMap(l, y)) ↦ unifyParts(s, [k, x], [l, y])
         (names.Node(tag, xs), names.Node(other, ys)) ↦ if tag = other then unifyParts(s, xs, ys) else none
         _ ↦ none
     }
@@ -70,24 +67,16 @@ fn mentions(t: names.Term, var: ℕ): Bool
 {
     match t {
         names.Var(i) ↦ i = var
-        names.Node(_, xs) ↦ anyMentions(xs, var)
-        _ ↦ false
+        _ ↦ seqs.any(names.partsOf(t), x ↦ mentions(x, var))
     }
 }
-
-fn anyMentions(xs: Seq[names.Term], var: ℕ): Bool
-≔ seqs.any(xs, x ↦ mentions(x, var))
 
 impl fn instantiate(t: names.Term, args: Seq[names.Term]): names.Term {
     match t {
         names.Generic(i) ↦ if i ∈ indices(args) then args[i] else t
-        names.Node(tag, xs) ↦ names.Node(tag, instantiateAll(xs, args))
-        _ ↦ t
+        _ ↦ names.mapped(t, x ↦ instantiate(x, args))
     }
 }
-
-fn instantiateAll(xs: Seq[names.Term], args: Seq[names.Term]): Seq[names.Term]
-≔ seqs.map(xs, x ↦ instantiate(x, args))
 
 impl fn variables(s: Solved, n: ℕ): Seq[names.Term] {
     fn variablesFrom(first: ℕ, i: ℕ, out: Seq[names.Term]): Seq[names.Term]

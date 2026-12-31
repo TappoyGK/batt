@@ -729,7 +729,15 @@ FEATURES = [
         f("t: Tree", "Bool", "t = Leaf", ("Leaf", "ret true"), types=TREE),
         f("s: Set[ℤ]", "Bool", "s = {1, 2}", ("{2, 1}", "ret true")),
         f("m: ℤ ⇀ ℤ", "Bool", "m = {1 ↦ 2}", ("{1 ↦ 2}", "ret true")),
-        f("n: ℤ", "Bool", "(n, 1) = (2, 1)", ("2", "ret true"))]),
+        f("n: ℤ", "Bool", "(n, 1) = (2, 1)", ("2", "ret true")),
+        f("n: ℤ", "Bool", "g((A, n), (A, 2))", ("2", "ret true"), types="type C ≔ A | B\n", more="fn g(x: (C, ℤ), y: (C, ℤ)): Bool\n    failed ⇔ false\n≔ x = y\n"),
+        # 関数を中に持つ値は比べられない。組の先頭が宣言した型でも、列の中でも同じ。
+        f("n: ℤ", "Bool", "true", want="reject", types="type C ≔ A | B\n", more="fn g(x: (C, fn(k: ℤ): ℤ), y: (C, fn(k: ℤ): ℤ)): Bool\n≔ x = y\n"),
+        f("n: ℤ", "Bool", "true", want="reject", types="type C ≔ A | B\n", more="fn g(x: (ℤ, fn(k: ℤ): ℤ), y: (ℤ, fn(k: ℤ): ℤ)): Bool\n≔ x = y\n"),
+        f("n: ℤ", "Bool", "true", want="reject", types="type C ≔ A | B\n", more="fn g(x: Seq[fn(k: ℤ): ℤ], y: Seq[fn(k: ℤ): ℤ]): Bool\n≔ x = y\n"),
+        f("n: ℤ", "Bool", "true", want="reject", types="type C ≔ A | B\n", more="fn g(x: Seq[(C, fn(k: ℤ): ℤ)], y: Seq[(C, fn(k: ℤ): ℤ)]): Bool\n≔ x = y\n"),
+        f("n: ℤ", "Bool", "true", want="reject", types="type C ≔ A | B\n", more="fn g(x: Seq[Seq[fn(k: ℤ): ℤ]], y: Seq[Seq[fn(k: ℤ): ℤ]]): Bool\n≔ x = y\n"),
+        f("n: ℤ", "Bool", "true", want="reject", types="type C ≔ A | B\n", more="fn g(x: Set[(C, fn(k: ℤ): ℤ)], y: Set[(C, fn(k: ℤ): ℤ)]): Bool\n≔ x = ∅\n")]),
     ("06§3", "値を挙げられる型の全部についての量化", [
         f("n: ℕ", "Bool", "{\n    let m: D → ℕ ≔ { N ↦ 1, E ↦ n, S ↦ 3 }\n    ∀d ∈ D. m[d] > 0\n}", ("0", "ret false"), types="type D ≔ N | E | S\n"),
         f("n: ℕ", "Bool", "{\n    let m: D → ℕ ≔ { N ↦ 0, E ↦ n, S ↦ 0 }\n    ∃d ∈ D. m[d] > 0\n}", ("2", "ret true"), types="type D ≔ N | E | S\n"),

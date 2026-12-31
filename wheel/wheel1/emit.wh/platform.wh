@@ -81,16 +81,13 @@ fn insideOf(p: meaning.Program, ty: names.Term): names.Term
     match ty {
         names.Named(_, module, name) ↦ chosenFor(p.hidden, module, name, ty)
         names.Node(tag, xs) ↦ 
-            if tag = "ranged" then names.Word("ℤ")
+            if tag = "ranged" then names.Integer
             else if tag = "subset" ∧ seqs.hasItems(xs) then insideOf(p, xs[0])
-            else if tag = "placed" ∧ seqs.hasItems(xs) then names.Node("⇀", [names.Word("ℤ"), insideOf(p, xs[0])])
-            else names.Node(tag, insideAll(p, xs))
-        _ ↦ ty
+            else if tag = "placed" ∧ seqs.hasItems(xs) then names.PartialMap(names.Integer, insideOf(p, xs[0]))
+            else names.mapped(ty, x ↦ insideOf(p, x))
+        _ ↦ names.mapped(ty, x ↦ insideOf(p, x))
     }
 }
-
-fn insideAll(p: meaning.Program, xs: Seq[names.Term]): Seq[names.Term]
-≔ seqs.map(xs, x ↦ insideOf(p, x))
 
 fn chosenFor(xs: Seq[meaning.Hidden], module: Text, name: Text, ty: names.Term): names.Term
 {
@@ -171,7 +168,7 @@ fn carrier(c: Context, p: meaning.Program, xs: Seq[names.Term], given: names.Ter
         border.Letter ↦ way ++ "char"
         border.Whole(natural) ↦ if natural ∧ way = "wh_in_" then "wh_in_natural" else way ++ "int"
         border.Rational ↦ way ++ "ratio"
-        border.Stepped(base) ↦ if way = "wh_in_" then way ++ "b" ++ numberOf(xs, ty) else carrier(c, p, xs, names.Word(base), way)
+        border.Stepped(base) ↦ if way = "wh_in_" then way ++ "b" ++ numberOf(xs, ty) else carrier(c, p, xs, base, way)
         _ ↦ way ++ "b" ++ numberOf(xs, ty)
     }
 }
@@ -304,7 +301,7 @@ fn carriersOf(c: Context, p: meaning.Program, xs: Seq[names.Term], ty: names.Ter
                         "items[a.items[i].key.small] = " ++ one ++ "(a.items[i].value);"), 1, "}")
             line(line(given, 1, "return (" ++ name ++ "){ a.len, items };"), 0, "}")
         border.Stepped(base) ↦
-            let made: Text ≔ line(taking, 1, typeNamed(key) ++ " n = " ++ carrier(c, p, xs, names.Word(base), "wh_in_") ++ "(a);")
+            let made: Text ≔ line(taking, 1, typeNamed(key) ++ " n = " ++ carrier(c, p, xs, base, "wh_in_") ++ "(a);")
             let test: Text ≔ line(made, 1, "if (!" ++ member(c, ty, "n") ++ ") wh_stop(\"a number from C is not a multiple of the step it is declared with\");")
             line(line(test, 1, "return n;"), 0, "}")
         border.Ranged(width, low, high) ↦

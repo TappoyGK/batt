@@ -43,6 +43,7 @@ type How ≔
     | Spelled(Text)
     | FieldOf(Text)
     | RecordOf(Text, Text)
+    | TupleOf
     | CaseOf(Text, Text, Text)
     | OutsideCase(Text)            // 引数が、この名前のケースではないこと。値は引数そのもの
     | IsCase(Text)                 // 引数が、この名前のケースか。真偽値
@@ -116,6 +117,7 @@ proof filled(how: How, xs: Seq[ℕ])
 fn takesAny(how: How): Bool
     post result = (match how {
         RecordOf(_, _) ↦ true
+        TupleOf ↦ true
         CaseOf(_, _, _) ↦ true
         Called(_) ↦ true
         Applied ↦ true
@@ -244,6 +246,9 @@ fn build(f: Facts, how: How, args: Seq[ℕ]): Valued
 fn partsOf(f: Facts, v: ℕ, how: How): Seq[ℕ] or none
     post isFilled(how, result)
 
+// この作り方をしたと分かっている値か
+fn isMadeBy(f: Facts, v: ℕ, how: How): Bool
+
 // i 番の部分が v で、成り立つと分かっている二項の条件の、もう一方の部分
 fn relatedTo(f: Facts, how: How, i: ℕ, v: ℕ): Seq[ℕ]
 
@@ -287,6 +292,9 @@ fn knownAs(f: Facts, how: How, args: Seq[ℕ]): ℕ or none
 
 // v と等しいと分かっている値の代表。条件はこの番号で書く。
 fn leading(f: Facts, v: ℕ): ℕ
+
+// この作り方と部分の値を、もう覚えているか
+fn isKnown(f: Facts, how: How, args: Seq[ℕ]): Bool
 
 fn remember(f: Facts, how: How, args: Seq[ℕ], v: ℕ): Facts
     pre isFilled(how, args)

@@ -81,7 +81,7 @@ fn made(b: Base, x: code.Value, xs: Seq[Term]): Term
     match x {
         code.FieldAt(_, _, label) ↦ fieldOf(b, x, xs, label)
         code.KeysOf(_, _) ↦ keysOf(b, x, at(xs, 0))
-        code.IsMember(ty, _) ↦ if ty = names.Word("ℕ") ∧ isNatural(b, at(xs, 0)) then truth(true) else Made(x, xs)
+        code.IsMember(ty, _) ↦ if ty = names.Natural ∧ isNatural(b, at(xs, 0)) then truth(true) else Made(x, xs)
         code.Operation(w, _, _, _) ↦
             if w = "∧" then conjunction(x, at(xs, 0), at(xs, 1))
             else if w ∈ {"=", "⇔"} ∧ at(xs, 0) = at(xs, 1) then truth(true)
@@ -391,7 +391,7 @@ fn gathered(b: Base, kind: Text, ty: names.Term, out: names.Term, item: code.Slo
                 let inner: Term ≔ swapped(g.test, Item(g.item.id), Item(item.id))
                 Each(Gathering {
                     kind ≔ kind, ty ≔ g.ty, out ≔ out, item ≔ item, range ≔ g.range
-                    test ≔ conjunction(code.Operation("∧", names.Word("Bool"), code.Truth(false), code.Truth(false)), inner, test), values ≔ values
+                    test ≔ conjunction(code.Operation("∧", names.Boolean, code.Truth(false), code.Truth(false)), inner, test), values ≔ values
                 })
             else Each(Gathering { kind ≔ kind, ty ≔ ty, out ≔ out, item ≔ item, range ≔ range, test ≔ test, values ≔ values })
         _ ↦ Each(Gathering { kind ≔ kind, ty ≔ ty, out ≔ out, item ≔ item, range ≔ range, test ≔ test, values ≔ values })
@@ -422,7 +422,7 @@ fn comparisonOf(c: Term): Comparison or none
 fn operatorOf(x: code.Value): Text or none
 {
     match x {
-        code.Operation(w, ty, _, _) ↦ if ty = names.Word("ℤ") then w else none
+        code.Operation(w, ty, _, _) ↦ if ty = names.Integer then w else none
         _ ↦ none
     }
 }
@@ -450,7 +450,7 @@ fn chosen(ty: names.Term, c: Term, yes: Term, no: Term): Term
 {
     if alike(yes, no) then yes
     // 右側に命令が要る ∧ は、枝に分けて計算している。
-    else if no = truth(false) ∧ ty = names.Word("Bool") then conjunction(code.Operation("∧", ty, code.Truth(false), code.Truth(false)), c, yes)
+    else if no = truth(false) ∧ ty = names.Boolean then conjunction(code.Operation("∧", ty, code.Truth(false), code.Truth(false)), c, yes)
     else if let x: Comparison ≔ comparisonOf(c) then
         // 0 ≥ h − s なら 0、そうでなければ h − s
         if yes = zero() ∧ x.more = zero() ∧ alike(x.less, no) then monus(ty, c, yes, no)
@@ -474,7 +474,7 @@ fn monus(ty: names.Term, c: Term, yes: Term, no: Term): Term
 {
     match if yes = zero() then no else yes {
         Made(x, xs) ↦
-            if isOperator(x, {"−"}) then Made(code.Operation("∸", names.Word("ℤ"), code.Truth(false), code.Truth(false)), xs)
+            if isOperator(x, {"−"}) then Made(code.Operation("∸", names.Integer, code.Truth(false), code.Truth(false)), xs)
             else Choose(ty, c, yes, no)
         _ ↦ Choose(ty, c, yes, no)
     }

@@ -160,7 +160,7 @@ fn peeled(c: Context, x: typed.Expr, types: Seq[names.Term], items: Seq[Got], p:
 
 fn rangeItem(r: typed.Expr, among: Text): names.Term
 {
-    if among = "⊆" then r.ty else elementOf(r.ty) or names.Untyped
+    if among = "⊆" then r.ty else names.elementOf(r.ty) or names.Untyped
 }
 
 // v は範囲 r の要素か、部分集合
@@ -168,7 +168,7 @@ fn ranged(c: Context, r: typed.Expr, among: Text, v: ℕ, p: Path): Step
 {
     match written(r).kind {
         typed.TypeRange(t, _) ↦
-            let Typed(u, q) ≔ settle(c, if among = "⊆" then setOf(t) else t, whereWritten(c, r).locals, [], p)?
+            let Typed(u, q) ≔ settle(c, if among = "⊆" then names.SetOf(t) else t, whereWritten(c, r).locals, [], p)?
             let Next(s) ≔ learn(c, v, u, q)?
             Typed(u, s)
         _ ↦
@@ -353,8 +353,8 @@ fn boundFrom(n: ℕ, more: ℕ): Seq[Meant]
 
 fn inputsOf(t: names.Term): ℕ
 {
-    let groups: Seq[names.Term] ≔ shape.partsOf(t)
-    if seqs.len(groups) ≥ 2 then seqs.len(shape.partsOf(groups[1])) else 0
+    let groups: Seq[names.Term] ≔ names.partsOf(t)
+    if seqs.len(groups) ≥ 2 then seqs.len(names.partsOf(groups[1])) else 0
 }
 
 // パターンが導入する変数の数

@@ -99,7 +99,7 @@ fn spelling(x: tree.Tree): Text
 
 fn leaf(s: Scope, t: lexer.Token, e: Env, space: names.Space, arity: ℕ): Found
 {
-    if t.kind ≠ lexer.Name then One(names.Word(t.spelling))
+    if t.kind ≠ lexer.Name then One(names.scalarNamed(t.spelling) or names.Word(t.spelling))
     else if let x: names.Term ≔ (if space = names.ValueName then findValue(e.bindings, t.spelling) else find(e.bindings, t.spelling)) then One(x)
     else if let x: names.Term ≔ find(s.shared, t.spelling) then
         if isLimit(x) then wrong(s, names.WrongKind, t) else One(x)
@@ -122,8 +122,8 @@ fn own(s: Scope, t: lexer.Token, space: names.Space, arity: ℕ): Found
     else if space = names.ValueName ∧ t.spelling ∈ {"indices", "dom", "Code"} then One(names.Word(t.spelling))
     else if space ≠ names.TypeName ∨ ¬isBuiltinType(t.spelling) then wrong(s, names.Unknown, t)
     else if arity ≠ (if t.spelling ∈ {"Seq", "Set"} then 1 else 0) then wrong(s, names.Arity, t)
-    else if t.spelling = "Text" then One(names.Node("apply", [names.Word("Seq"), names.Word("Char")]))
-    else One(names.Word(t.spelling))
+    else if t.spelling = "Text" then One(names.SeqOf(names.Character))
+    else One(names.scalarNamed(t.spelling) or names.Word(t.spelling))
 }
 
 fn isBuiltinType(name: Text): Bool
@@ -255,7 +255,9 @@ impl fn term(s: Scope, x: tree.Tree, e: Env, space: names.Space): Found {
         tree.Active(y) ↦ node(s, "active", [y], e, names.TypeName)
         tree.Created(y) ↦ values(s, "created", [y], e)
         tree.Fresh(y) ↦ node(s, "fresh", [y], e, names.TypeName)
-        tree.Tuple(xs) ↦ node(s, "tuple", xs, e, space)
+        tree.Tuple(xs) ↦
+            let Many(ys) ≔ many(s, xs, e, space, [])?
+            One(names.TupleOf(ys))
         tree.List(_, xs) ↦ values(s, "seq", xs, e)
         tree.Set(xs) ↦ values(s, "set", xs, e)
         tree.Map(xs) ↦ values(s, "map", xs, e)
@@ -298,7 +300,11 @@ fn binary(s: Scope, op: lexer.Token, a: tree.Tree, b: tree.Tree, e: Env, space: 
         let One(y) ≔ domain(s, b, e)?
         One(names.Node(op.spelling, [x, y]))
     // 型の中でも、写像と関数の型のほかは値の演算
-    else node(s, op.spelling, [a, b], e, if op.spelling ∈ {"→", "⇀"} then space else names.ValueName)
+    else if op.spelling ∈ {"→", "⇀"} then
+        let One(key) ≔ term(s, a, e, space)?
+        let One(item) ≔ term(s, b, e, space)?
+        One(if op.spelling = "→" then names.TotalMap(key, item) else names.PartialMap(key, item))
+    else values(s, op.spelling, [a, b], e)
 }
 
 fn step(s: Scope, size: tree.Tree): Found
@@ -384,11 +390,20 @@ fn typeHead(s: Scope, x: tree.Tree, e: Env, arity: ℕ): Found
     }
 }
 
+// 型引数を付けた型。Seq と Set の個数は、名前を解決したときに調べてある。
+fn appliedTo(head: names.Term, args: Seq[names.Term]): names.Term
+{
+    let item: names.Term ≔ seqs.head(args) or names.Untyped
+    if head = names.Word("Seq") then names.SeqOf(item)
+    else if head = names.Word("Set") then names.SetOf(item)
+    else names.Node("apply", [head] ++ args)
+}
+
 fn apply(s: Scope, f: tree.Tree, args: Seq[tree.Tree], e: Env): Found
 {
     let One(g) ≔ typeHead(s, f, e, if seqs.len(args) ≥ 2 then 2 else 1)?
     let Many(xs) ≔ many(s, args, e, names.TypeName, [])?
-    One(names.Node("apply", [g] ++ xs))
+    One(appliedTo(g, xs))
 }
 
 fn subset(s: Scope, name: lexer.Token, base: tree.Tree, condition: tree.Tree, e: Env): Found

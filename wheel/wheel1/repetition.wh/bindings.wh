@@ -36,8 +36,7 @@ fn typesRead(ps: Seq[typed.Pattern]): Set[ℕ]
 fn localsIn(xs: Seq[names.Term]): Set[ℕ]
 ≔ ⋃(i ∈ indices(xs)) (match xs[i] {
     names.Local(k) ↦ {k}
-    names.Unordered(_, ys) ↦ localsIn(ys)
-    _ ↦ localsIn(shape.partsOf(xs[i]))
+    _ ↦ localsIn(names.partsOf(xs[i]))
 })
 
 // 何度計算しても同じ値になり、外部の操作をしない式か

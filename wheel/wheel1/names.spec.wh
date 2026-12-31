@@ -7,7 +7,8 @@ type Size ≔ { q ∈ ℚ | q > 0.0 }
 
 // 名前を宣言元と束縛の位置に置き換えた型と式。別名と束縛の綴りは残らない。
 type Term ≔
-    Word(Text)                     // 組み込みの名前、リテラル、項目名、操作名
+    Integer | Natural | Rational | Boolean | Character
+    | Word(Text)                   // リテラル、項目名、操作名、そのほかの組み込みの名前
     | Count(ℕ)                     // 束縛した名前の数
     | Local(ℕ)                     // 外から数えた束縛
     | Generic(ℕ)
@@ -16,12 +17,53 @@ type Term ≔
     | Var(ℕ)                       // 型検査の途中で未知の型
     | Named(Space, Text, Text)     // 宣言元のファイルと名前
     | Member(Text, Text, Text)     // 同じレコードの項目。ファイル、型、項目
-    | Grid(Text, Size)             // 刻みの基底型と大きさ
+    | SeqOf(Term) | SetOf(Term) | TupleOf(Seq[Term])
+    | PartialMap(Term, Term)       // K ⇀ V
+    | TotalMap(Term, Term)         // K → V
+    | Grid(Term, Size)             // 刻みの基底型 ℤ か ℚ と、大きさ
     | Node(Text, Seq[Term])        // 意味層では、値の集合である型を in(値の番号, 要素の型, 書いた型) で表す
     | Unordered(Text, Seq[Term])   // 作用の上限と tx(…)。並びを問わない
     | Untyped                      // 型を付けないもの、または型が分からないもの
 
 fn same(a: Term, b: Term): Bool
+
+// 項が直接持つ項。並びを問わないものも含む
+fn partsOf(t: Term): Seq[Term]
+
+// 項が直接持つ項を、それぞれ f で置き換えた項
+fn mapped(t: Term, f: fn(x: Term): Term): Term
+
+// 項が直接持つ項を、順に xs に替えた項
+fn withParts(t: Term, xs: Seq[Term]): Term
+
+// 直接持つ項のほかは同じか
+fn isAlike(a: Term, b: Term): Bool
+
+// 列の型なら、その要素の型
+fn itemOf(t: Term): Term or none
+
+// 集合の型なら、その要素の型
+fn elementOf(t: Term): Term or none
+
+fn isRow(t: Term): Bool
+
+fn isSet(t: Term): Bool
+
+fn isTuple(t: Term): Bool
+
+// → と ⇀ のどちらか
+fn isMap(t: Term): Bool
+
+fn isTotalMap(t: Term): Bool
+
+// 写像の型なら、キーの型
+fn keyOf(t: Term): Term or none
+
+// 綴りが word の、数か文字か真偽の型。ほかの綴りなら none
+fn scalarNamed(word: Text): Term or none
+
+// 数か文字か真偽の型か
+fn isScalar(t: Term): Bool
 
 fn allSame(a: Seq[Term], b: Seq[Term]): Bool
 

@@ -348,6 +348,9 @@ impl fn build(f: Facts, how: How, args: Seq[ℕ]): Valued {
         Valued { value ≔ x.value, facts ≔ remember(x.facts, how, args, x.value) }
 }
 
+impl fn isMadeBy(f: Facts, v: ℕ, how: How): Bool
+≔ if let _: Seq[ℕ] ≔ partsOf(f, v, how) then true else false
+
 impl fn partsOf(f: Facts, v: ℕ, how: How): Seq[ℕ] or none {
     let xs: Seq[ℕ] ≔ linksOf(f, find(f, v)).made
     fn go(i: ℕ): Seq[ℕ] or none
@@ -397,6 +400,7 @@ impl fn isFilled(how: How, xs: Seq[ℕ]): Bool
 impl fn takesAny(how: How): Bool
 ≔ match how {
     RecordOf(_, _) ↦ true
+    TupleOf ↦ true
     CaseOf(_, _, _) ↦ true
     Called(_) ↦ true
     Applied ↦ true

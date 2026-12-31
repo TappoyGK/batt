@@ -111,7 +111,7 @@ impl fn ofType(all: scope.Definitions, ty: names.Term): Span {
 fn spanOf(definitions: scope.Definitions, ty: names.Term, inside: Bool): Span
 {
     match ty {
-        names.Word(w) ↦ if w = "ℕ" then Span { low ≔ At(0), high ≔ Open } else all()
+        names.Natural ↦ Span { low ≔ At(0), high ≔ Open }
         names.Named(_, module, name) ↦
             if let x: names.Term ≔ shape.definitionOf(definitions, module, name, "", scope.Alias) then spanOf(definitions, x, true)
             else all()
@@ -129,7 +129,8 @@ impl fn isExact(all: scope.Definitions, ty: names.Term): Bool {
 fn isRange(definitions: scope.Definitions, ty: names.Term, inside: Bool): Bool
 {
     match ty {
-        names.Word(w) ↦ w = "ℕ" ∨ w = "ℤ"
+        names.Natural ↦ true
+        names.Integer ↦ true
         names.Named(_, module, name) ↦
             if let x: names.Term ≔ shape.definitionOf(definitions, module, name, "", scope.Alias) then isRange(definitions, x, true)
             else false

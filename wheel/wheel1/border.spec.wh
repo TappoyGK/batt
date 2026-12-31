@@ -8,7 +8,7 @@ use names
 // Ranged は、両端の決まった整数。C の型の幅と、C で書いた下限と上限。
 // 下限が INT64_MIN で始まる式なら、内部の一語に収まらない数がある。
 // Hidden は、アプリが選び、C からは中身が見えない型。Foreign は、C での形を決めていない型。
-type Carried ≔ PlainText | Letter | Together(names.Term) | Mapped(names.Term, names.Term) | Individual | Whole(Bool) | Rational | Stepped(Text) | Ranged(Text, Text, Text) | Truth | Listed(names.Term) | Placed(names.Term) | Fields(Seq[Field]) | Cases(Seq[Case]) | Hidden | Foreign
+type Carried ≔ PlainText | Letter | Together(names.Term) | Mapped(names.Term, names.Term) | Individual | Whole(Bool) | Rational | Stepped(names.Term) | Ranged(Text, Text, Text) | Truth | Listed(names.Term) | Placed(names.Term) | Fields(Seq[Field]) | Cases(Seq[Case]) | Hidden | Foreign
 
 record Field {
     label: Text

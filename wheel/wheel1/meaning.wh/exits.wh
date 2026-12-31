@@ -63,10 +63,10 @@ fn heldIn(c: Context, t: names.Term): names.Term
 {
     if let u: names.Term ≔ aliasOf(c, t) then heldIn(c, u)
     else if let u: names.Term ≔ baseOf(c, t) then heldIn(c, u)
-    else if let u: names.Term ≔ itemOf(t) or elementOf(t) then u
+    else if let u: names.Term ≔ names.itemOf(t) or names.elementOf(t) then u
     else
-        let parts: Seq[names.Term] ≔ shape.partsOf(t)
-        if isMap(t) ∧ seqs.len(parts) ≥ 2 then parts[1] else t
+        let parts: Seq[names.Term] ≔ names.partsOf(t)
+        if names.isMap(t) ∧ seqs.len(parts) ≥ 2 then parts[1] else t
 }
 
 // 値を型 t の場所で受け取る式を調べる文脈。束縛の値で決まる型は候補にしない。
@@ -103,8 +103,8 @@ fn receivedHere(c: Context, x: typed.Expr, t: names.Term, p: Path): Step
 {
     let item: names.Term ≔ heldIn(c, t)
     if ¬c.plain ∧ ¬depends(t) ∧ hasArrow(t) ∧ isPromised(c, t, p) then receivedAs(c, x, t, [], "field", Pure, p)
-    else if ¬isAwaiting(c, x) ∨ depends(if isMap(t) then item else t) ∨ ¬isPromised(c, item, p) then eval(hoping(c, t), x, p)
-    else receivedAs(c, x, if isMap(t) then names.Node("⇀", [keyType(shapeOf(c, t)), item]) else t, [], "field", Pure, p)
+    else if ¬isAwaiting(c, x) ∨ depends(if names.isMap(t) then item else t) ∨ ¬isPromised(c, item, p) then eval(hoping(c, t), x, p)
+    else receivedAs(c, x, if names.isMap(t) then names.PartialMap(keyType(shapeOf(c, t)), item) else t, [], "field", Pure, p)
 }
 
 // 正常に終わる出口を作る。given がなければ値もない。
@@ -268,7 +268,7 @@ fn takenAs(c: Context, y: Asked, at: source.Pos, p: Path): Step
 // 値があるという条件
 fn isThere(y: Asked): Got
 {
-    plainGot(names.Word("Bool"), y.exit.has, code.ExitDefined(y.exit.id))
+    plainGot(names.Boolean, y.exit.has, code.ExitDefined(y.exit.id))
 }
 
 // 値がないと分かっている出口
@@ -320,7 +320,7 @@ fn partedFrom(c: Context, x: typed.Expr, d: Got, first: Step, one: Path, other: 
             let One(v, s0) ≔ picked(c, x.ty, d.term, a, one, b, two, r)?
             let s: Path ≔ heldByBoth(c, v, a, one, b, two, fromBranches(v, a, b, s0))
             // 真偽値は、どちらの枝でも真と分かれば真。枝の中で分かったことは、合流した後には残らない。
-            if c.plain ∧ x.ty = names.Word("Bool") ∧ shows(one, a.formula) ∧ shows(two, b.formula) then truth(s, true, v.term)
+            if c.plain ∧ x.ty = names.Boolean ∧ shows(one, a.formula) ∧ shows(two, b.formula) then truth(s, true, v.term)
             else if ¬remembersCase(c, x, other, s) then (if c.plain then One(v, s) else spared(c, v, other, d.formula, not, a, one, b, two, r, s))
             else
                 let Parted(here, there, u) ≔ takenAs(other, d.formula, not, one, s)?
@@ -341,7 +341,7 @@ fn partedFrom(c: Context, x: typed.Expr, d: Got, first: Step, one: Path, other: 
 // 合流するときに、選んだ枝も覚えるか。if の枝は、いつも覚える。証明の中の or では、値と代わりの値のどちらかも覚える。
 // 取引の状態の契約、停止、trace の検査では、match の枝も覚える。呼び出しの契約を仮定するときは、ケースが分かった所で枝を調べ直すので要らない。
 fn remembersCase(c: Context, x: typed.Expr, other: Other, p: Path): Bool
-≔ isBody(other) ∨ (c.static ∧ isAlternative(other)) ∨ (¬c.plain ∧ x.ty = names.Word("Bool")) ∨ p.watch ≠ Unwatched ∨ (c.routine.stopping ≠ ∅ ∧ c.mode ≠ Assuming) ∨ p.known.thorough ∨ seqs.hasItems(c.routine.traces)
+≔ isBody(other) ∨ (c.static ∧ isAlternative(other)) ∨ (¬c.plain ∧ x.ty = names.Boolean) ∨ p.watch ≠ Unwatched ∨ (c.routine.stopping ≠ ∅ ∧ c.mode ≠ Assuming) ∨ p.known.thorough ∨ seqs.hasItems(c.routine.traces)
 
 // other の手前の枝に進む条件と、進まない条件。match の枝なら、分けた値がその枝のケースの値であること。one は、その枝の終わり
 fn takenAs(other: Other, test: facts.Formula, not: facts.Formula, one: Path, p: Path): Step
@@ -387,7 +387,7 @@ fn heldByBoth(c: Context, v: Got, a: Got, one: Path, b: Got, two: Path, p: Path)
 
 // 列、集合、写像
 fn isGathered(t: names.Term): Bool
-≔ isRow(t) ∨ isMap(t) ∨ (if let _: names.Term ≔ elementOf(t) then true else false)
+≔ names.isRow(t) ∨ names.isMap(t) ∨ names.isSet(t)
 
 // 集まりの値 v は、枝の値 a か b のどちらか。要素のことは、必要になった所で両方を調べる。
 fn fromBranches(v: Got, a: Got, b: Got, p: Path): Path
@@ -422,7 +422,7 @@ fn heldIn(c: Context, v: Got, x: Side, from: Path, p: Path): Step
     let Holds(own, q) ≔ typesHeld(c, x.given, x.path, p)?
     let known: facts.Formula ≔ facts.both(facts.gained(from.known, x.path.known), filled(q.known, v.ty, x.given, x.path))
     // 枝の中でどちらか分かった真偽値は、その値のまま枝を出る。
-    let truth: facts.Formula ≔ if v.ty ≠ names.Word("Bool") then facts.Always(true) else decided(x.path, v.value, x.given)
+    let truth: facts.Formula ≔ if v.ty ≠ names.Boolean then facts.Always(true) else decided(x.path, v.value, x.given)
     Holds(facts.both(facts.both(x.here, facts.both(facts.both(sameAs(v, x.given), truth), own)), known), q)
 }
 
@@ -432,7 +432,7 @@ fn decided(p: Path, v: ℕ, x: Got): facts.Formula
 
 // 合流する列の長さを、先に用意する。
 fn measuring(v: Got, sides: Seq[Side], p: Path): Path
-≔ knowing(p, if isRow(v.ty) then length(seqs.reduce(sides, p.known, (f, x) ↦ length(f, x.given.value).facts), v.value).facts
+≔ knowing(p, if names.isRow(v.ty) then length(seqs.reduce(sides, p.known, (f, x) ↦ length(f, x.given.value).facts), v.value).facts
     else seqs.reduce(seqs.flat(sides, x ↦ measured(x)), p.known, (f, xs) ↦ length(f, xs).facts))
 
 // その枝の値が列の長さなら、その列
@@ -442,7 +442,7 @@ fn measured(x: Side): Seq[ℕ]
 // 枝の中で分かった部分型の条件。その枝の値である間だけ成り立つ。
 fn typesHeld(c: Context, x: Got, branch: Path, p: Path): Step
 {
-    let types: Seq[names.Term] ≔ seqs.keep(facts.classOf(branch.known, x.value).types, t ↦ if let _: names.Term ≔ baseOf(c, t) then true else false)
+    let types: Seq[names.Term] ≔ seqs.keep(facts.classOf(branch.known, x.value).types, t ↦ isRefined(c, t))
     seqs.reduce(types, Holds(facts.Always(true), p), (out, t) ↦ match out {
         Holds(y, q) ↦ match membership(c, x, t, q) {
             Holds(z, r) ↦ Holds(facts.both(y, z), quiet(q, r))
@@ -454,7 +454,7 @@ fn typesHeld(c: Context, x: Got, branch: Path, p: Path): Step
 
 fn sameAs(x: Got, y: Got): facts.Formula
 {
-    if x.ty = names.Word("Bool") then facts.iff(facts.Is(x.value, true), y.formula) else facts.Same(x.value, y.value, true, isNumber(x.ty))
+    if x.ty = names.Boolean then facts.iff(facts.Is(x.value, true), y.formula) else facts.Same(x.value, y.value, true, isNumber(x.ty))
 }
 
 // or の右辺か
@@ -476,8 +476,8 @@ fn isBody(x: Other): Bool
 // 枝の中で長さが決まった列はその長さのまま、空でないと分かった列は空でないまま、列の長さだと分かった数はその長さのまま、枝を出る。
 fn filled(f: facts.Facts, ty: names.Term, x: Got, branch: Path): facts.Formula
 {
-    if ¬isRow(ty) then
-        if ty ≠ names.Word("ℤ") then facts.Always(true)
+    if ¬names.isRow(ty) then
+        if ty ≠ names.Integer then facts.Always(true)
         else seqs.reduce(facts.partsOf(branch.known, x.value, facts.LengthOf) or [], facts.Always(true), (out, xs) ↦
             facts.both(out, facts.Same(x.value, length(f, xs).value, true, true))
         )
@@ -508,12 +508,12 @@ fn picked(c: Context, ty: names.Term, test: code.Value, a: Got, first: Path, b: 
 fn either(c: Context, ty: names.Term, a: ℕ, first: Path, b: ℕ, second: Path, f: facts.Facts): facts.Valued
 {
     let v: facts.Valued ≔ facts.opaque(f)
-    if ty ≠ names.Word("ℤ") then
+    if ty ≠ names.Integer then
         let known: facts.Facts ≔ sharedTypes(c, v.facts, v.value, a, first, b, second)
-        let tuple: Bool ≔ isNode(ty, "tuple")
+        let tuple: Bool ≔ names.isTuple(ty)
         let fields: Seq[Text] ≔ if tuple then [] else fieldNames(c.definitions, ty, [])
-        let types: Seq[names.Term] ≔ if tuple then shape.partsOf(ty) else seqs.map(fields, x ↦ shapeOf(c, fieldType(c, ty, x)))
-        let how: facts.How ≔ if tuple then facts.RecordOf("", "tuple") else facts.RecordOf(moduleOf(ty), nameOf(ty))
+        let types: Seq[names.Term] ≔ if tuple then names.partsOf(ty) else seqs.map(fields, x ↦ shapeOf(c, fieldType(c, ty, x)))
+        let how: facts.How ≔ if tuple then facts.TupleOf else facts.RecordOf(moduleOf(ty), nameOf(ty))
         // 組やレコードを両方の枝で作ったなら、項目ごとに合流する。
         // 届かない道では、もう片方の項目がそのまま残る。
         if let xs: Seq[ℕ] ≔ (if first.known.impossible then facts.partsOf(second.known, b, how) else facts.partsOf(first.known, a, how)) then
@@ -730,7 +730,7 @@ fn isKnownCase(f: facts.Facts, v: ℕ, pattern: typed.Pattern): Bool
         typed.OfCase(module, ty, name, ps) ↦
             if let xs: Seq[ℕ] ≔ facts.partsOf(f, v, facts.CaseOf(module, ty, name)) then areKnownCases(f, xs, ps) else false
         typed.OfTuple(ps) ↦
-            if let xs: Seq[ℕ] ≔ facts.partsOf(f, v, facts.RecordOf("", "tuple")) then areKnownCases(f, xs, ps) else false
+            if let xs: Seq[ℕ] ≔ facts.partsOf(f, v, facts.TupleOf) then areKnownCases(f, xs, ps) else false
         _ ↦ false
     }
 }

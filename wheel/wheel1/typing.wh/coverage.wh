@@ -18,8 +18,8 @@ record Making {
 // 型 ty の値の作り方のすべて。数や列のように、パターンで分けられない型なら空。
 fn makings(c: Context, ty: names.Term): Seq[Making]
 {
-    if isNode(ty, "tuple") then [Making { make ≔ typed.OfTuple([]), types ≔ shape.partsOf(ty) }]
-    else if ty = word("Char") then [Making { make ≔ typed.OfCode([]), types ≔ [word("ℤ")] }]
+    if names.isTuple(ty) then [Making { make ≔ typed.OfTuple([]), types ≔ names.partsOf(ty) }]
+    else if ty = names.Character then [Making { make ≔ typed.OfCode([]), types ≔ [names.Integer] }]
     else if ¬isDeclared(ty) then []
     else makingsFrom(c, ty, [])
 }

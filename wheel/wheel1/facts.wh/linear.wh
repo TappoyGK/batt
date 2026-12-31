@@ -288,7 +288,7 @@ fn multipliedAll(f: Facts, xs: Seq[ℕ]): Valued
 }
 
 fn hasProduct(f: Facts, v: ℕ): Bool
-≔ seqs.any(formOf(f, v).parts, x ↦ if let _: Seq[ℕ] ≔ partsOf(f, x.value, ProductOf) then true else false)
+≔ seqs.any(formOf(f, v).parts, x ↦ isMadeBy(f, x.value, ProductOf))
 
 impl fn balanced(f: Facts, a: ℕ, b: ℕ): Facts {
     if find(f, a) = find(f, b) ∨ (¬hasProduct(f, a) ∧ ¬hasProduct(f, b)) then f

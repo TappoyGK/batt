@@ -13,7 +13,7 @@ python3 -B wheel/wheel1/check_features.py tmp/wheel/wheel --write    # 表を書
 - 表の後には、処理系が未対応と答える理由のうち、例が触れていないものを並べる。推論で示せないだけのものと、通常は出ないものを含む。
 
 <!-- ここから check_features.py が書く -->
-規則 182 件のうち、通らない例がある未完成の規則は 0 件。残る 182 件は置いた例が通るだけで、完成とは限らない。例は 776 個のうち 776 個が通る。
+規則 182 件のうち、通らない例がある未完成の規則は 0 件。残る 182 件は置いた例が通るだけで、完成とは限らない。例は 783 個のうち 783 個が通る。
 
 | 仕様 | 規則 | 状態 | 通る例 | 足りないもの |
 | --- | --- | --- | --- | --- |
@@ -98,7 +98,7 @@ python3 -B wheel/wheel1/check_features.py tmp/wheel/wheel --write    # 表を書
 | [05§5](../design/spec/05-types.md) | 到達する反例で拒否する | 例は通る | 7/7 |  |
 | [06§2](../design/spec/06-operations.md) | ℤ の四則と比較 | 例は通る | 1/1 |  |
 | [06§2](../design/spec/06-operations.md) | ℚ の計算 | 例は通る | 15/15 |  |
-| [06§2](../design/spec/06-operations.md) | 値の等値 | 例は通る | 4/4 |  |
+| [06§2](../design/spec/06-operations.md) | 値の等値 | 例は通る | 11/11 |  |
 | [06§3](../design/spec/06-operations.md) | 値を挙げられる型の全部についての量化 | 例は通る | 4/4 |  |
 | [06§3](../design/spec/06-operations.md) | 真偽の演算 | 例は通る | 1/1 |  |
 | [06§3](../design/spec/06-operations.md) | 量化 ∀ ∃ | 例は通る | 7/7 |  |

@@ -24,8 +24,8 @@ fn isLate(c: Context, t: names.Term): Bool
 // 項目の型のうち、関数を作るときに要る部分。写像の鍵の条件は、すべての項目がそろってから調べる。key は鍵の型の形
 fn receivedType(t: names.Term, key: names.Term): names.Term
 {
-    let parts: Seq[names.Term] ≔ shape.partsOf(t)
-    if isMap(t) ∧ seqs.len(parts) ≥ 2 then names.Node("⇀", [key, parts[1]]) else t
+    let parts: Seq[names.Term] ≔ names.partsOf(t)
+    if names.isMap(t) ∧ seqs.len(parts) ≥ 2 then names.PartialMap(key, parts[1]) else t
 }
 
 // レコードの値 v の項目 x が決まったことを加える。
@@ -44,10 +44,11 @@ fn partly(c: Context, ty: names.Term, v: ℕ, done: Seq[Filled]): Got
 fn membersIn(t: names.Term): Set[Text]
 ≔ match t {
     names.Member(_, _, w) ↦ {w}
-    names.Node(_, xs) ↦ ⋃(i ∈ indices(xs)) membersIn(xs[i])
-    names.Unordered(_, xs) ↦ ⋃(i ∈ indices(xs)) membersIn(xs[i])
-    _ ↦ ∅
+    _ ↦ membersAmong(names.partsOf(t))
 }
+
+fn membersAmong(xs: Seq[names.Term]): Set[Text]
+≔ ⋃(i ∈ indices(xs)) membersIn(xs[i])
 
 // 型 t が使う項目をすべて決めたか。計算で決まる項目は、ほかのどの項目も使い得る。
 fn isReady(c: Context, ty: names.Term, name: Text, t: names.Term, done: Seq[Filled]): Bool

@@ -60,7 +60,7 @@ fn lowered(t: algebra.Term, next: ℕ): Lowered
                 let b: Lowered ≔ lowered(xs[1], a.next)
                 if seqs.isEmpty(b.steps) then Lowered { steps ≔ a.steps, value ≔ walk.rebuilt(x, [a.value, b.value]), next ≔ b.next }
                 // 右側の命令は、左側が真のときだけ動かす。
-                else picked(names.Word("Bool"), a, b, Lowered { steps ≔ [], value ≔ code.Truth(false), next ≔ b.next })
+                else picked(names.Boolean, a, b, Lowered { steps ≔ [], value ≔ code.Truth(false), next ≔ b.next })
             else
                 let all: Many ≔ loweredFrom(xs, Many { steps ≔ [], values ≔ [], next ≔ next })
                 Lowered { steps ≔ all.steps, value ≔ walk.rebuilt(x, all.values), next ≔ all.next }
@@ -111,9 +111,9 @@ fn folded(x: algebra.Folding, next: ℕ): Lowered
     // 列は変数に置き、その後ろに添字、状態、結果の番号を続ける。
     let row: code.Slot ≔ code.Slot { id ≔ first.next, ty ≔ x.over }
     let item: code.Slot ≔ code.Slot { id ≔ row.id + 1, ty ≔ x.item.ty }
-    let types: Seq[names.Term] ≔ seqs.map(x.states, s ↦ s.ty) ++ (if early then [names.Word("Bool"), x.ty] else [])
+    let types: Seq[names.Term] ≔ seqs.map(x.states, s ↦ s.ty) ++ (if early then [names.Boolean, x.ty] else [])
     let states: Seq[code.Slot] ≔ [code.Slot { id ≔ item.id + 1 + i, ty ≔ types[i] } | i ∈ indices(types)]
-    let slot: code.Slot ≔ code.Slot { id ≔ item.id + 1 + seqs.len(states), ty ≔ if seqs.len(types) ≥ 2 then names.Node("tuple", types) else if seqs.isEmpty(types) then names.Word("Bool")  else types[0]}
+    let slot: code.Slot ≔ code.Slot { id ≔ item.id + 1 + seqs.len(states), ty ≔ if seqs.len(types) ≥ 2 then names.TupleOf(types) else if seqs.isEmpty(types) then names.Boolean  else types[0]}
     let own: Seq[code.Value] ≔ seqs.map(states, s ↦ code.Variable(s.id))
     let body: Moved ≔ movedTo(x, x.step, item, own, slot.id + 1)
     let steps: Seq[code.Step] ≔ range.steps ++ start.steps ++ begun.steps ++ first.steps ++ [

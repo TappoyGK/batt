@@ -61,7 +61,7 @@ fn rowsOf(c: Context, xs: Seq[Got], f: facts.Facts): (Seq[Row], ℕ, facts.Facts
     fn go(k: ℕ, out: Seq[Row], n: ℕ, f: facts.Facts): (Seq[Row], ℕ, facts.Facts)
     {
         if k ∉ indices(xs) then (out, n, f)
-        else if isRow(xs[k].ty) then go(k + 1, out ++ [Row { at ≔ k, items ≔ xs[k].value, field ≔ false }], n, f)
+        else if names.isRow(xs[k].ty) then go(k + 1, out ++ [Row { at ≔ k, items ≔ xs[k].value, field ≔ false }], n, f)
         else if ¬isDeclared(xs[k].ty) then go(k + 1, out, n, f)
         else
             let (more: Seq[Row], count: ℕ, g: facts.Facts) ≔ fieldRows(c, xs[k], out, n, f)
@@ -73,7 +73,7 @@ fn rowsOf(c: Context, xs: Seq[Got], f: facts.Facts): (Seq[Row], ℕ, facts.Facts
 // レコード x の、列の項目
 fn fieldRows(c: Context, x: Got, out: Seq[Row], n: ℕ, f: facts.Facts): (Seq[Row], ℕ, facts.Facts)
 {
-    let fields: Seq[Text] ≔ seqs.keep(fieldNames(c.definitions, x.ty, []), y ↦ isRow(shapeOf(c, fieldType(c, x.ty, y))))
+    let fields: Seq[Text] ≔ seqs.keep(fieldNames(c.definitions, x.ty, []), y ↦ names.isRow(shapeOf(c, fieldType(c, x.ty, y))))
     // 項目が多ければ、もう分かっている列だけを使う。
     let few: Bool ≔ seqs.len(fields) < 5
     fn go(i: ℕ, out: Seq[Row], n: ℕ, f: facts.Facts): (Seq[Row], ℕ, facts.Facts)
@@ -92,7 +92,7 @@ fn fieldRows(c: Context, x: Got, out: Seq[Row], n: ℕ, f: facts.Facts): (Seq[Ro
 fn cursorsOf(c: Context, xs: Seq[Got], f: facts.Facts): (Seq[Cursor], facts.Facts)
 {
     let n: ℕ ≔ seqs.len(xs)
-    let whole: Seq[ℕ] ≔ [i | i ∈ indices(xs) ∧ xs[i].ty = names.Word("ℤ")]
+    let whole: Seq[ℕ] ≔ [i | i ∈ indices(xs) ∧ xs[i].ty = names.Integer]
     if seqs.isEmpty(whole) then ([], f)
     else
         let (rows: Seq[Row], fields: ℕ, g: facts.Facts) ≔ rowsOf(c, xs, f)
@@ -109,9 +109,6 @@ fn cursorsOf(c: Context, xs: Seq[Got], f: facts.Facts): (Seq[Cursor], facts.Fact
         }
         go(0, [])
 }
-
-fn isRow(t: names.Term): Bool
-≔ if let _: names.Term ≔ itemOf(t) then true else t = names.Word("Text")
 
 // 添字を進める呼び出し。長さ L の列に残る位置の数 max(0, L − i) を、すべての組で比べる。
 fn advances(c: Context, xs: Seq[Got], ys: Seq[Got], out: Seq[descent.Shrink], p: Path): Step
@@ -155,7 +152,7 @@ fn advancesOf(x: Cursor, new: Seq[Cursor], out: Seq[descent.Shrink], p: Path): S
 // 上限の集合を書いた Set[u]
 fn isBounded(t: names.Term): Bool
 {
-    if let u: names.Term ≔ elementOf(t) then depends(u) ∧ ¬isNode(u, "subset") else false
+    if let u: names.Term ≔ names.elementOf(t) then depends(u) ∧ ¬isNode(u, "subset") else false
 }
 
 // 上限 u が同じ x: Set[u] どうしで、残り u ∖ x の大きさを比べる。その番号は、引数の数に引数の番号を足したもの。
@@ -177,8 +174,8 @@ fn growsAt(c: Context, own: Seq[names.Term], t: names.Term, ys: Seq[Got], at: �
     let xs: Seq[Got] ≔ c.routine.inputs
     fn compared(x: Got, u: names.Term, p: Path): (Change, Path)
     {
-        match regionValue(c, elementOf(u) or names.Untyped, xs, [], p) {
-            One(a, q) ↦ match regionValue(c, elementOf(t) or names.Untyped, ys, [], q) {
+        match regionValue(c, names.elementOf(u) or names.Untyped, xs, [], p) {
+            One(a, q) ↦ match regionValue(c, names.elementOf(t) or names.Untyped, ys, [], q) {
                 One(b, r) ↦ if isSame(r, a.value, b.value) ∧ at ∈ indices(ys) then growth(r, ys[at].value, x.value) else (Unclear, r)
                 _ ↦ (Unclear, p)
             }
@@ -256,33 +253,33 @@ type Change ≔ Falls | Keeps | Unclear
 // 自然数は値、列は長さ、集合は要素の数、自分自身を含む直和型は高さで比べる。
 fn changeOf(c: Context, new: Got, old: Got, p: Path): (Change, facts.Facts)
 {
-    if new.ty = names.Word("ℤ") ∧ old.ty = names.Word("ℤ") then
+    if new.ty = names.Integer ∧ old.ty = names.Integer then
         (if isNatural(p, new.value) ∧ isNatural(p, old.value) then changeIn(p.known, new.value, old.value) else Unclear, p.known)
     else if isTall(new.ty) ∧ isTall(old.ty) then
         (if isSame(p, new.value, old.value) then Keeps else if isWithin(p, new.value, old.value, 0) then Falls else Unclear, p.known)
     else if ¬names.same(new.ty, old.ty) then (Unclear, p.known)
-    else if isRow(new.ty) then
+    else if names.isRow(new.ty) then
         let a: facts.Valued ≔ length(p.known, new.value)
         let b: facts.Valued ≔ length(a.facts, old.value)
         (if isSame(p, new.value, old.value) then Keeps else changeIn(b.facts, a.value, b.value), b.facts)
-    else if let _: names.Term ≔ elementOf(new.ty) then setChange(c, new.value, old.value, p)
+    else if names.isSet(new.ty) then setChange(c, new.value, old.value, p)
     else (if isSame(p, new.value, old.value) then Keeps else if isWithin(p, new.value, old.value, 0) then Falls else Unclear, p.known)
 }
 
 // 中に別の値を持ち得て、その入れ子の高さで比べる型か。列と集合は、別の大きさも持つので除く。
 fn isTall(t: names.Term): Bool
-≔ isDeclared(t) ∨ isNode(t, "tuple")
+≔ isDeclared(t) ∨ names.isTuple(t)
 
 // 列の引数は、長さのほかに、中身の高さでも比べる。高さは、要素がなければ 1、あれば最も高い要素より 1 大きい。
 // 直和型やレコードの高さと同じ数え方なので、木とその子の列を行き来しても比べられる。番号は、引数の数の 2 倍に引数の番号を足したもの。
 fn contentsOf(xs: Seq[Got], ys: Seq[Got], p: Path): Seq[descent.Shrink]
 {
     fn idOf(all: Seq[Got], i: ℕ, x: Got): ℕ
-    ≔ if isRow(x.ty) then seqs.len(all) × 2 + i else i
+    ≔ if names.isRow(x.ty) then seqs.len(all) × 2 + i else i
     fn compared(y: Got, x: Got): Change
-    ≔ if ¬(isRow(x.ty) ∨ isTall(x.ty)) then Unclear
-      else if isRow(y.ty) then contentChange(p, y.value, x.value, isRow(x.ty), 0)
-      else if isTall(y.ty) ∧ isRow(x.ty) ∧ isWithin(p, y.value, x.value, 0) then Falls
+    ≔ if ¬(names.isRow(x.ty) ∨ isTall(x.ty)) then Unclear
+      else if names.isRow(y.ty) then contentChange(p, y.value, x.value, names.isRow(x.ty), 0)
+      else if isTall(y.ty) ∧ names.isRow(x.ty) ∧ isWithin(p, y.value, x.value, 0) then Falls
       else Unclear
     seqs.reduceAt(ys, [], (out, j, y) ↦ seqs.reduceAt(xs, out, (out, i, x) ↦
         let change: Change ≔ compared(y, x)
@@ -343,6 +340,7 @@ fn isWhole(x: facts.How): Bool
     match x {
         facts.CaseOf(_, _, _) ↦ true
         facts.RecordOf(_, _) ↦ true
+        facts.TupleOf ↦ true
         _ ↦ false
     }
 }

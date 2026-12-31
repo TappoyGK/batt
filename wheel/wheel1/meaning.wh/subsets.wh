@@ -88,7 +88,7 @@ fn withinNear(y: inclusion.Within, near: Set[ℕ]): Set[ℕ]
 // 型 Set[u] から分かる、集合 s の上限
 fn boundsOf(p: Path, s: ℕ): Seq[inclusion.Within]
 ≔ seqs.flat(facts.classOf(p.known, s).types, t ↦
-    if let item: names.Term ≔ elementOf(t) then (if isNode(item, "in") then [withinOf(p, s, regionOf(item))] else []) else []
+    if let item: names.Term ≔ names.elementOf(t) then (if isNode(item, "in") then [withinOf(p, s, regionOf(item))] else []) else []
 )
 
 // 要素の決まった二つの集合を op で組み合わせた集合の要素。同じか違うかの分からない要素があれば none
@@ -193,7 +193,7 @@ fn carries(c: Context, p: Path, x: Meant, y: Meant, n: ℕ, depth: ℕ): Bool
 
 fn boundedBy(p: Path, t: names.Term, y: ℕ): Bool
 {
-    if let item: names.Term ≔ elementOf(t) then isNode(item, "in") ∧ isSame(p, regionOf(item), y) else false
+    if let item: names.Term ≔ names.elementOf(t) then isNode(item, "in") ∧ isSame(p, regionOf(item), y) else false
 }
 
 // ∀x ∈ v. f(x) ⊆ u と s ⊆ v から ⋃(x ∈ s) f(x) ⊆ u を得る。
@@ -311,7 +311,7 @@ fn byMinimality(c: Context, p: Path, goal: facts.Valued, y: ℕ): Bool
         _ ↦ false
     }
     ¬isTired(c, p, 1) ∧ seqs.any(p.sets, d ↦ d.kind = "∀" ∧ isTrue(p, d.value)
-        ∧ (if let _: Seq[ℕ] ≔ facts.partsOf(p.known, d.range, facts.SubsetsOf) then true else false) ∧ givesGoal(d))
+        ∧ facts.isMadeBy(p.known, d.range, facts.SubsetsOf) ∧ givesGoal(d))
 }
 
 // s と t に同じ集合を入れる。s ⊆ s は真なので、右辺の両側で f(s) は値を渡す。

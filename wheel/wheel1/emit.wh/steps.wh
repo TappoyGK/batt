@@ -513,7 +513,7 @@ fn floored(c: Context, x: code.Value, m: code.Value, item: ℕ): Text or none
 {
     let lowest: Text ≔ "wh_lowest(" ++ value(c, m) ++ ".room, " ++ value(c, m) ++ ".len)"
     match x {
-        code.IsMember(ty, a) ↦ if ty = names.Word("ℕ") ∧ isValueOf(a, m, item) then lowest ++ " >= 0" else none
+        code.IsMember(ty, a) ↦ if ty = names.Natural ∧ isValueOf(a, m, item) then lowest ++ " >= 0" else none
         code.Operation(w, _, a, b) ↦
             if w = "∧" then seqs.first(flooredFrom(c, [a, b], m, item), x ↦ true)
             else if w ∉ {">", "≥"} ∨ ¬isValueOf(a, m, item) then none

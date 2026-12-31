@@ -221,10 +221,10 @@ fn holdsOnParts(c: Context, s: Got, item: names.Term, exprs: Seq[typed.Expr], p:
     }
     let row: Seq[ℕ] ≔ facts.partsOf(p.known, s.value, facts.IndicesOf) or []
     if seqs.isEmpty(row) then
-        if let _: Seq[ℕ] ≔ facts.partsOf(p.known, s.value, facts.SetJoin("∪")) then holdsIn(s.value, 0, enter(p, facts.Always(true)))
-        else if let _: Seq[ℕ] ≔ facts.partsOf(p.known, s.value, facts.SetOf) then holdsIn(s.value, 0, enter(p, facts.Always(true)))
+        if facts.isMadeBy(p.known, s.value, facts.SetJoin("∪")) then holdsIn(s.value, 0, enter(p, facts.Always(true)))
+        else if facts.isMadeBy(p.known, s.value, facts.SetOf) then holdsIn(s.value, 0, enter(p, facts.Always(true)))
         else false
-    else if let _: Seq[ℕ] ≔ facts.partsOf(p.known, row[0], facts.JoinOf) then
+    else if facts.isMadeBy(p.known, row[0], facts.JoinOf) then
         let zero: facts.Valued ≔ facts.constant(p.known, facts.integer(0))
         holdsOn(row[0], zero.value, 0, enter(knowing(p, zero.facts), facts.Always(true)))
     else false
@@ -368,7 +368,7 @@ fn excludes(f: facts.Facts, row: ℕ, ch: ℕ, value: ℕ, nested: Bool): facts.
 }
 
 fn fixedChar(x: typed.Expr): Bool
-≔ x.ty = names.Word("Char") ∧ (match x.kind {
+≔ x.ty = names.Character ∧ (match x.kind {
     typed.IndexOf(xs, i) ↦ i.kind = typed.Literal("0") ∧ isLiteral(xs)
     _ ↦ false
 })
@@ -425,7 +425,7 @@ fn totalKnown(c: Context, x: typed.Expr, range: ℕ, w: ℕ, p: Path): Path
     match eval(c, whole, p) {
         One(m, q) ↦
             let d: facts.Valued ≔ facts.build(q.known, facts.DomainOf, [m.value])
-            if ¬isMap(m.ty) ∨ ¬isSame(knowing(q, d.facts), d.value, range) then p
+            if ¬names.isMap(m.ty) ∨ ¬isSame(knowing(q, d.facts), d.value, range) then p
             else
                 let r: Path ≔ totalOf(atDepth(c, 0), m.value, 0, knowing(q, d.facts))
                 let v: facts.Valued ≔ facts.build(r.known, facts.TotalOf, [m.value])
@@ -450,7 +450,7 @@ fn totalOf(c: Context, m: ℕ, depth: ℕ, p: Path): Path
                 match proveIn(c, ks[0], d.value, knowing(r, d.facts)) {
                     Proven(yes, s) ↦
                         if ¬yes then s
-                        else match lookup(c, names.Word("ℤ"), xs[0], ks[0], s) {
+                        else match lookup(c, names.Integer, xs[0], ks[0], s) {
                             One(old, u) ↦
                                 let first: facts.Valued ≔ facts.build(u.known, facts.TotalOf, [xs[0]])
                                 let less: facts.Valued ≔ facts.sum(first.facts, first.value, old.value, −1)
@@ -502,7 +502,7 @@ fn quantified(p: Path, kind: Text, ys: Seq[Got], v: ℕ): facts.Formula
 // 仮定を持ち出さず、新しい全称が成立したかだけを返す。
 fn atPosition(c: Context, range: ℕ, v: ℕ, all: Seq[Described], goal: facts.Formula, other: facts.Formula, p: Path): facts.Formula
 {
-    if let _: Seq[ℕ] ≔ facts.partsOf(p.known, range, facts.IndicesOf) then
+    if facts.isMadeBy(p.known, range, facts.IndicesOf) then
         if seqs.any(all, d ↦ holdsAt(c, range, v, d, goal, p)) then facts.Always(true) else other
     else other
 }
@@ -524,7 +524,7 @@ fn holdsAt(c: Context, range: ℕ, v: ℕ, d: Described, goal: facts.Formula, p:
 fn splitAtRead(f: facts.Facts, xs: Seq[Got], range: ℕ, j: ℕ, goal: facts.Formula): Bool
 {
     fn isRead(row: Seq[ℕ], x: Got): Bool
-    ≔ x.ty = names.Word("ℤ") ∧ seqs.hasItems(row) ∧ (if let _: ℕ ≔ facts.knownAs(f, facts.ItemAt, [row[0], x.value]) then true else false)
+    ≔ x.ty = names.Integer ∧ seqs.hasItems(row) ∧ facts.isKnown(f, facts.ItemAt, [row[0], x.value])
     if let row: Seq[ℕ] ≔ facts.partsOf(f, range, facts.IndicesOf) then
         if let x: Got ≔ seqs.first(xs, x ↦ isRead(row, x)) then
             facts.proves(facts.assume(f, facts.atLeast(f, x.value, j, 1)), goal)
@@ -563,7 +563,7 @@ fn describeFrom(c: Context, d: Described, ty: names.Term, p: Path): Step
         let One(y, q) ≔ applied(c, a, i, x, p)?
         let One(z, r) ≔ applied(c, b, i, x, q)?
         let same: Bool ≔ names.same(y.ty, z.ty) ∧ (isSame(r, y.value, z.value) ∨ y.formula = z.formula
-            ∨ (y.ty = names.Word("Bool") ∧ facts.proves(r.known, facts.iff(y.formula, z.formula))))
+            ∨ (y.ty = names.Boolean ∧ facts.proves(r.known, facts.iff(y.formula, z.formula))))
         if same ∧ a.kind = "↦" ∧ i = 0 then agree(a, b, x, 1, r) else Proven(same, r)
     }
     let all: Seq[Described] ≔ p.sets
@@ -712,7 +712,7 @@ fn targetOf(c: Context, change: Changed, key: typed.Expr, one: Bool, base: Got, 
     let One(y, q) ≔ eval(c, key, p)?
     let One(z, r) ≔ stored(c, y, q)?
     let One(old, s) ≔ field(c, change.ty, base, change.name, c.routine.about.at.at, r)?
-    let row: Bool ≔ isRow(old.ty)
+    let row: Bool ≔ names.isRow(old.ty)
     let d: facts.Valued ≔ facts.build(s.known, if row then facts.IndicesOf else facts.DomainOf, [old.value])
     let start: Path ≔ knowing(s, d.facts)
     let Proven(yes, t) ≔ (if one then proveIn(c, z.value, d.value, start) else allWithin(c, z.value, d.value, start))?
@@ -720,7 +720,7 @@ fn targetOf(c: Context, change: Changed, key: typed.Expr, one: Bool, base: Got, 
     let Next(u) ≔ (if row ∧ one then
             let Holds(inside, t1) ≔ inRange(t, z.value, old.value)?
             demanded(c, inside, false, code.IsIndex(old.ty, old.term, z.term), Demand { kind ≔ "[]", doubt ≔ "deciding whether this index is one of the sequence" }, change.at, t1)
-        else if one then keyDemanded(c, yes, z.value, d.value, code.HasItem(setOf(keyType(old.ty)), keys, z.term), change.at, t)
+        else if one then keyDemanded(c, yes, z.value, d.value, code.HasItem(names.SetOf(keyType(old.ty)), keys, z.term), change.at, t)
         else
             let part: facts.Valued ≔ facts.build(t.known, facts.SetJoin("⊆"), [z.value, d.value])
             let Holds(all, t1) ≔ (if let ks: Seq[ℕ] ≔ facts.partsOf(t.known, z.value, facts.SetOf) then allOf(ks, d.value, facts.Always(true), knowing(t, part.facts))
@@ -806,7 +806,7 @@ fn changedValue(c: Context, x: Changed, t: names.Term, target: Got, early: Bool,
                 One(plainGot(x.ty, v.value, code.Truth(false)), knowing(p, v.facts))
         typed.OneKey(_) ↦
             let One(y, q) ≔ received(heldIn(c, t))?
-            if isRow(x.ty) then stored(c, y, q) else pairsOf(c, x.at, x.ty, [target, y], q)
+            if names.isRow(x.ty) then stored(c, y, q) else pairsOf(c, x.at, x.ty, [target, y], q)
         typed.EachKey(_) ↦ gather(if holds then c with { awaited ≔ [t] } else c, "→", target, [x.value], changesType(x.ty), p)
     }
 }
@@ -817,18 +817,18 @@ fn alone(x: typed.Expr): typed.Expr
 
 // 項目をまとめて置き換える対応の型
 fn changesType(t: names.Term): names.Term
-≔ if let item: names.Term ≔ itemOf(t) then names.Node("⇀", [names.Word("ℤ"), item])
-  else if t = names.Word("Text") then names.Node("⇀", [names.Word("ℤ"), names.Word("Char")]) else t
+≔ if let item: names.Term ≔ names.itemOf(t) then names.PartialMap(names.Integer, item)
+  else t
 
 // 添字 k だけ、または集合 k の添字だけを置き換えた列。y は一つの項目か、添字から項目への写像。
 fn rowAfter(c: Context, at: source.Pos, one: Bool, old: Got, k: Got, y: Got, p: Path): Step
 {
     let n: ℕ ≔ seqs.len(c.locals)
-    let item: names.Term ≔ itemOf(old.ty) or names.Word("Char")
-    let here: typed.Expr ≔ expr(at, typed.LocalValue(n + 3), names.Word("ℤ"))
+    let item: names.Term ≔ names.itemOf(old.ty) or names.Character
+    let here: typed.Expr ≔ expr(at, typed.LocalValue(n + 3), names.Integer)
     let chosen: typed.Expr ≔ expr(at, typed.LocalValue(n + 1), k.ty)
     let given: typed.Expr ≔ expr(at, typed.LocalValue(n + 2), y.ty)
-    let same: typed.Expr ≔ expr(at, typed.Binary(if one then "=" else "∈", here, chosen), names.Word("Bool"))
+    let same: typed.Expr ≔ expr(at, typed.Binary(if one then "=" else "∈", here, chosen), names.Boolean)
     let new: typed.Expr ≔ if one then given else expr(at, typed.IndexOf(given, here), item)
     let kept: typed.Expr ≔ expr(at, typed.IndexOf(expr(at, typed.LocalValue(n), old.ty), here), item)
     gather(withLocals(c, [old, k, y]), "Seq", indicesOf(old, p), [expr(at, typed.Choose(typed.Choice { test ≔ same, yes ≔ alone(new), no ≔ alone(kept) }), item)], old.ty, p)
@@ -855,7 +855,7 @@ fn fieldsAfter(c: Context, x: typed.Expr, changes: Seq[Changed], base: Got, fiel
             else if changes[k].way = typed.Whole then go(i + 1, p, out ++ [values[k]])
             else
                 let One(old, q) ≔ field(c, changes[k].ty, base, fields[i], x.at, p)?
-                if isRow(old.ty) then
+                if names.isRow(old.ty) then
                     let one: Bool ≔ match changes[k].way {
                         typed.OneKey(_) ↦ true
                         _ ↦ false

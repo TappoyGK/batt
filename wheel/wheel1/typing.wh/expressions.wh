@@ -38,10 +38,10 @@ fn chosen(outer: Context, x: tree.Tree, l: Locals, st: State, want: names.Term, 
         tree.Record(head, fields) ↦ recordOf(outer, place(c, x), head, fields, l, st, [want])
         // 要素にある関数は、受け取る型から入力の型が分かる。
         tree.List(_, xs) ↦
-            let item: names.Term ≔ itemOf(want, "Seq") or names.Untyped
+            let item: names.Term ≔ names.itemOf(want) or names.Untyped
             if ¬hasFunction([known(st, item)]) then infer(c, x, l, st, omit)
             else
-                let Many(ys, more) ≔ alike(awaiting(c, itemOf(own, "Seq") or names.Untyped), xs, l, st, item, [])?
+                let Many(ys, more) ≔ alike(awaiting(c, names.itemOf(own) or names.Untyped), xs, l, st, item, [])?
                 simple(place(c, x), typed.SequenceOf(ys), want, more)
         tree.Binary(op, a, b) ↦
             if op.spelling ∉ {"++", "or"} ∨ ¬hasFunction([known(st, want)]) then passedOn(c, own, x, l, st, want, omit)
@@ -55,35 +55,35 @@ fn chosen(outer: Context, x: tree.Tree, l: Locals, st: State, want: names.Term, 
                 operate(c, place(c, x), op, y, z, st2)
         tree.Chosen(whole, condition) ↦
             if ¬hasFunction([known(st, want)]) then infer(c, x, l, st, omit)
-            else comprehension(awaiting(c, itemOf(own, "Seq") or (if isMap(own) then typeAt(shape.partsOf(own), 1) else names.Untyped)), place(c, x), whole, condition, l, st, [want])
+            else comprehension(awaiting(c, names.itemOf(own) or (if names.isMap(own) then typeAt(names.partsOf(own), 1) else names.Untyped)), place(c, x), whole, condition, l, st, [want])
         // 書いた列か写像から選ぶ関数も、受け取る型から入力の型が分かる。
         tree.Index(a, b) ↦
             if ¬isNode(known(st, want), "fn") ∨ ¬isNode(own, "fn") then passedOn(c, own, x, l, st, want, omit)
             else match a {
                 tree.List(_, _) ↦
-                    let One(y, st1) ≔ given(awaiting(c, listOf("Seq", own)), a, l, st, listOf("Seq", want), false)?
-                    let One(z, st2) ≔ given(c, b, l, st1, word("ℤ"), false)?
+                    let One(y, st1) ≔ given(awaiting(c, names.SeqOf(own)), a, l, st, names.SeqOf(want), false)?
+                    let One(z, st2) ≔ given(c, b, l, st1, names.Integer, false)?
                     simple(place(c, x), typed.IndexOf(y, z), want, st2)
                 tree.Map(_) ↦
                     let key: names.Term ≔ names.Var(st.solved.next)
-                    let One(y, st1) ≔ given(awaiting(c, names.Node("⇀", [key, own])), a, l, unknowns(st, 1, place(c, x)), names.Node("⇀", [key, want]), false)?
+                    let One(y, st1) ≔ given(awaiting(c, names.PartialMap(key, own)), a, l, unknowns(st, 1, place(c, x)), names.PartialMap(key, want), false)?
                     let One(z, st2) ≔ given(c, b, l, st1, key, false)?
                     simple(place(c, x), typed.IndexOf(y, z), want, st2)
                 _ ↦ passedOn(c, own, x, l, st, want, omit)
             }
         tree.Tuple(xs) ↦
-            let types: Seq[names.Term] ≔ if isNode(want, "tuple") then shape.partsOf(want) else []
+            let types: Seq[names.Term] ≔ if names.isTuple(want) then names.partsOf(want) else []
             if ¬sameCount(xs, types) ∨ ¬hasFunction([known(st, want)]) then infer(c, x, l, st, omit)
             else
-                let Many(ys, more) ≔ eachOf(c, xs, types, if isNode(own, "tuple") then shape.partsOf(own) else [], l, st, [])?
+                let Many(ys, more) ≔ eachOf(c, xs, types, if names.isTuple(own) then names.partsOf(own) else [], l, st, [])?
                 simple(place(c, x), typed.TupleOf(ys), want, more)
         tree.Map(xs) ↦
-            let parts: Seq[names.Term] ≔ if isMap(want) then shape.partsOf(want) else []
+            let parts: Seq[names.Term] ≔ if names.isMap(want) then names.partsOf(want) else []
             if seqs.len(parts) < 2 then infer(c, x, l, st, omit)
             else if ¬hasFunction([known(st, parts[1])]) then infer(c, x, l, st, omit)
             else
-                let Entries(ys, more) ≔ pairs(awaiting(c, if isMap(own) then typeAt(shape.partsOf(own), 1) else names.Untyped), xs, l, st, parts[0], parts[1], [])?
-                simple(place(c, x), typed.MapOf(ys), names.Node("⇀", [parts[0], parts[1]]), waiting(more, parts[0], Comparable, place(c, x)))
+                let Entries(ys, more) ≔ pairs(awaiting(c, if names.isMap(own) then typeAt(names.partsOf(own), 1) else names.Untyped), xs, l, st, parts[0], parts[1], [])?
+                simple(place(c, x), typed.MapOf(ys), names.PartialMap(parts[0], parts[1]), waiting(more, parts[0], Comparable, place(c, x)))
         _ ↦ passedOn(c, own, x, l, st, want, omit)
     }
 }
@@ -116,7 +116,7 @@ fn passedOn(c: Context, own: names.Term, x: tree.Tree, l: Locals, st: State, wan
 {
     if ¬isNode(want, "fn") then infer(c, x, l, st, omit)
     else if let g: names.Term ≔ functionIn(c, x, l) then
-        let One(y, more) ≔ functionNamed(c, place(c, x), moduleOf(g), nameOf(g), shape.partsOf(want), st)?
+        let One(y, more) ≔ functionNamed(c, place(c, x), moduleOf(g), nameOf(g), names.partsOf(want), st)?
         // 型引数は、形ではなく、宣言した型から決める。
         One(if isNode(own, "fn") ∧ isWhole(own) then expr(y.at, typed.Written(own, y), y.ty) else y, more)
     else infer(c, x, l, st, omit)
@@ -124,7 +124,7 @@ fn passedOn(c: Context, own: names.Term, x: tree.Tree, l: Locals, st: State, wan
 
 // 分からない部分のない型か
 fn isWhole(t: names.Term): Bool
-≔ t ≠ names.Untyped ∧ seqs.all(shape.partsOf(t), x ↦ isWhole(x))
+≔ t ≠ names.Untyped ∧ seqs.all(names.partsOf(t), x ↦ isWhole(x))
 
 // 関数の名前、匿名関数と、それを枝の末尾、要素、書いた値に持つ式
 fn choosesFunction(c: Context, x: tree.Tree, l: Locals): Bool
@@ -149,7 +149,7 @@ fn choosesFunction(c: Context, x: tree.Tree, l: Locals): Bool
         tree.Chosen(whole, _) ↦ choosesFunction(c, whole, l)
         tree.Binary(op, a, b) ↦ op.spelling = "++" ∧ (choosesFunction(c, a, l) ∨ choosesFunction(c, b, l))
         tree.Call(f, args) ↦ isCaseName(c, f, l) ∧ seqs.any(args, y ↦ choosesFunction(c, y, l))
-        _ ↦ if let _: names.Term ≔ functionIn(c, x, l) then true else false
+        _ ↦ isFunctionValue(c, x, l)
     }
 }
 
@@ -191,7 +191,7 @@ fn functionNamed(c: Context, at: source.Pos, module: Text, name: Text, want: Seq
         let vars: Seq[names.Term] ≔ solve.variables(st1.solved, n)
         let returned: names.Term ≔ seqs.head(d.signature.returned) or names.Untyped
         let Shape(r) ≔ shapeOf(c, Locals { env ≔ scope.empty(), shapes ≔ allOf(d.inputs) }, present(returned), at)?
-        let ty: names.Term ≔ names.Node("fn", shape.partsOf(solve.instantiate(d.inputs, vars)) ++ [solve.instantiate(r, vars)])
+        let ty: names.Term ≔ names.Node("fn", names.partsOf(solve.instantiate(d.inputs, vars)) ++ [solve.instantiate(r, vars)])
         let Next(st2) ≔ limitsFree(c, unknowns(st1, n, at), d.signature, vars, at)?
         One(expr(at, typed.FunctionOf(d.at), ty), st2)
 }
@@ -213,19 +213,19 @@ fn limitsFree(c: Context, st: State, x: scope.Signature, vars: Seq[names.Term], 
 // 匿名関数。仮引数の型は、受け取る関数の型から決まる。実体は捕捉できない。
 fn lambda(c: Context, at: source.Pos, xs: Seq[tree.Tree], y: tree.Tree, l: Locals, st: State, want: names.Term): Step
 {
-    let parts: Seq[names.Term] ≔ shape.partsOf(want)
+    let parts: Seq[names.Term] ≔ names.partsOf(want)
     if isVar(want) then wrong(c, names.NeedType, "", at)
     else if ¬isNode(want, "fn") ∨ seqs.len(parts) < 3 then wrong(c, names.TypeMismatch, "", at)
     else
-        let types: Seq[names.Term] ≔ shape.partsOf(parts[1])
-        if seqs.hasItems(shape.partsOf(parts[0])) ∨ ¬sameLength(xs, types) then wrong(c, names.TypeMismatch, "", at)
+        let types: Seq[names.Term] ≔ names.partsOf(parts[1])
+        if seqs.hasItems(names.partsOf(parts[0])) ∨ ¬sameLength(xs, types) then wrong(c, names.TypeMismatch, "", at)
         else if solve.isOpen(parts[1]) then wrong(c, names.NeedType, "", at)
         else
-            let own: Seq[names.Term] ≔ shape.partsOf(unaliased(c, c.awaits))
-            let gives: Seq[names.Term] ≔ if seqs.len(own) ≥ 3 then shape.partsOf(own[2]) else []
+            let own: Seq[names.Term] ≔ names.partsOf(unaliased(c, c.awaits))
+            let gives: Seq[names.Term] ≔ if seqs.len(own) ≥ 3 then names.partsOf(own[2]) else []
             let outer: Locals ≔ Locals { env ≔ l.env, shapes ≔ [if isEffect(c, l.shapes[i]) then names.Untyped else l.shapes[i] | i ∈ indices(l.shapes)] }
             let inner: Context ≔ c with { returned ≔ [parts[2]], optional ≔ true, clause ≔ "body", judged ≔ if c.clause = "post" then c.returned else c.judged, judging ≔ if c.clause ≠ "body" ∧ seqs.hasItems(c.returned) then c.clause else c.judging, awaits ≔ present(typeAt(gives, 0)) }
-            let One(z, more) ≔ body(inner, y, introduceNames(outer, xs, types, shape.partsOf(typeAt(own, 1))), st, parts[2], true)?
+            let One(z, more) ≔ body(inner, y, introduceNames(outer, xs, types, names.partsOf(typeAt(own, 1))), st, parts[2], true)?
             let Needed(needs) ≔ neededIn(inner, [settled(more.solved, z)])?
             One(expr(at, typed.Lambda([limitFor(needs[i]) | i ∈ indices(needs)], z), want), more)
 }
@@ -235,7 +235,7 @@ fn declaredFunction(ty: names.Term, own: names.Term): Seq[names.Term]
 ≔ if own ≠ names.Untyped ∧ hasFunction([ty]) then [own] else []
 
 fn hasFunction(xs: Seq[names.Term]): Bool
-≔ seqs.any(xs, x ↦ isNode(x, "fn") ∨ hasFunction(shape.partsOf(x)))
+≔ seqs.any(xs, x ↦ isNode(x, "fn") ∨ hasFunction(names.partsOf(x)))
 
 fn introduceNames(l: Locals, xs: Seq[tree.Tree], types: Seq[names.Term], own: Seq[names.Term]): Locals
 {
@@ -276,12 +276,12 @@ fn infer(c: Context, x: tree.Tree, l: Locals, st: State, omit: Bool): Step
         tree.Binary(op, a, b) ↦ if op.spelling = "or" then orElse(c, at, a, b, l, st, omit) else binary(c, at, op, a, b, l, st)
         tree.Returned(y) ↦
             let One(z, more) ≔ infer(c, y, l, st, true)?
-            simple(at, typed.Returns(z), word("Bool"), more)
+            simple(at, typed.Returns(z), names.Boolean, more)
         tree.If(_, _, _, _) ↦ open(c, x, at, l, st, omit)
         tree.Match(_, _, _) ↦ open(c, x, at, l, st, omit)
         tree.Tuple(xs) ↦
             let Many(ys, more) ≔ values(c, xs, l, st, [])?
-            simple(at, typed.TupleOf(ys), names.Node("tuple", typesOf(ys)), more)
+            simple(at, typed.TupleOf(ys), names.TupleOf(typesOf(ys)), more)
         tree.List(_, xs) ↦ collection(c, at, "Seq", xs, l, st)
         tree.Set(xs) ↦ collection(c, at, "Set", xs, l, st)
         tree.Map(xs) ↦ mapping(c, at, xs, l, st)
@@ -373,7 +373,7 @@ fn newness(c: Context, at: source.Pos, x: tree.Tree, l: Locals, st: State): Step
     if c.clause ≠ "post" ∨ seqs.isEmpty(c.returned) then wrong(c, names.WrongKind, "created", at)
     else
         let One(y, more) ≔ value(c, x, l, st)?
-        if isEntity(c, known(more, y.ty)) then simple(at, typed.IsNew(y), word("Bool"), more)
+        if isEntity(c, known(more, y.ty)) then simple(at, typed.IsNew(y), names.Boolean, more)
         else wrong(c, names.TypeMismatch, "created", y.at)
 }
 
@@ -398,16 +398,16 @@ fn typesOf(xs: Seq[typed.Expr]): Seq[names.Term]
 fn literal(c: Context, t: lexer.Token, st: State): Step
 {
     let kind: typed.Kind ≔ typed.Literal(t.spelling)
-    if t.kind = lexer.Integer then simple(t.start, kind, word("ℤ"), st)
-    else if t.kind = lexer.Decimal then simple(t.start, kind, word("ℚ"), st)
-    else if t.kind = lexer.String then simple(t.start, kind, listOf("Seq", word("Char")), st)
-    else if t.spelling ∈ {"true", "false"} then simple(t.start, kind, word("Bool"), st)
+    if t.kind = lexer.Integer then simple(t.start, kind, names.Integer, st)
+    else if t.kind = lexer.Decimal then simple(t.start, kind, names.Rational, st)
+    else if t.kind = lexer.String then simple(t.start, kind, names.SeqOf(names.Character), st)
+    else if t.spelling ∈ {"true", "false"} then simple(t.start, kind, names.Boolean, st)
     else if t.spelling = "∅" then
         let item: names.Term ≔ names.Var(st.solved.next)
-        simple(t.start, typed.SetOf([]), listOf("Set", item), waiting(unknowns(st, 1, t.start), item, Comparable, t.start))
-    else if t.spelling = "defined" ∧ c.clause ∈ {"failed", "post"} ∧ seqs.hasItems(c.returned) then simple(t.start, kind, word("Bool"), st)
-    else if t.spelling = "failed" ∧ c.clause = "post" ∧ seqs.hasItems(c.returned) then simple(t.start, kind, word("Bool"), st)
-    else if c.clause = "body" ∧ ((t.spelling = "defined" ∧ c.judging ∈ {"failed", "post"}) ∨ (t.spelling = "failed" ∧ c.judging = "post")) then simple(t.start, kind, word("Bool"), st)
+        simple(t.start, typed.SetOf([]), names.SetOf(item), waiting(unknowns(st, 1, t.start), item, Comparable, t.start))
+    else if t.spelling = "defined" ∧ c.clause ∈ {"failed", "post"} ∧ seqs.hasItems(c.returned) then simple(t.start, kind, names.Boolean, st)
+    else if t.spelling = "failed" ∧ c.clause = "post" ∧ seqs.hasItems(c.returned) then simple(t.start, kind, names.Boolean, st)
+    else if c.clause = "body" ∧ ((t.spelling = "defined" ∧ c.judging ∈ {"failed", "post"}) ∨ (t.spelling = "failed" ∧ c.judging = "post")) then simple(t.start, kind, names.Boolean, st)
     else if t.spelling = "result" ∧ c.clause = "body" ∧ seqs.hasItems(c.judged) then simple(t.start, typed.ResultValue, c.judged[0], st)
     else if t.spelling = "result" ∧ c.clause = "post" ∧ seqs.hasItems(c.returned) then simple(t.start, typed.ResultValue, c.returned[0], st)
     else if t.spelling ∈ {"before", "after"} ∧ seqs.hasItems(c.state) ∧ (t.spelling = "before" ∨ c.clause = "post") then
@@ -538,24 +538,6 @@ fn argsOf(t: names.Term): Seq[names.Term]
     }
 }
 
-// 列か集合なら、その要素の型
-fn itemOf(t: names.Term, kind: Text): names.Term or none
-{
-    match t {
-        names.Node(tag, xs) ↦ if tag = "apply" ∧ seqs.len(xs) ≥ 2 ∧ xs[0] = names.Word(kind) then xs[1] else none
-        _ ↦ none
-    }
-}
-
-// 型の形では → も ⇀ にそろえるが、宣言した型には残っている。
-fn isMap(t: names.Term): Bool
-{
-    match t {
-        names.Node(tag, xs) ↦ tag ∈ {"⇀", "→"} ∧ seqs.len(xs) ≥ 2
-        _ ↦ false
-    }
-}
-
 fn isVar(t: names.Term): Bool
 {
     match t {
@@ -569,13 +551,13 @@ fn index(c: Context, at: source.Pos, a: tree.Tree, b: tree.Tree, l: Locals, st: 
     let One(x, st1) ≔ value(c, a, l, st)?
     let One(y, st2) ≔ value(c, b, l, st1)?
     let ty: names.Term ≔ known(st2, x.ty)
-    let parts: Seq[names.Term] ≔ shape.partsOf(ty)
+    let parts: Seq[names.Term] ≔ names.partsOf(ty)
     if isVar(ty) then wrong(c, names.NeedType, "", at)
-    else if isMap(ty) ∧ seqs.len(parts) ≥ 2 then
+    else if names.isMap(ty) ∧ seqs.len(parts) ≥ 2 then
         let Next(st3) ≔ meet(c, st2, y.ty, parts[0], y.at)?
         simple(at, typed.IndexOf(x, y), parts[1], st3)
-    else if let item: names.Term ≔ itemOf(ty, "Seq") then
-        let Next(st3) ≔ meet(c, st2, y.ty, word("ℤ"), y.at)?
+    else if let item: names.Term ≔ names.itemOf(ty) then
+        let Next(st3) ≔ meet(c, st2, y.ty, names.Integer, y.at)?
         simple(at, typed.IndexOf(x, y), item, st3)
     else wrong(c, names.TypeMismatch, "", at)
 }
@@ -586,8 +568,8 @@ fn collection(c: Context, at: source.Pos, name: Text, xs: Seq[tree.Tree], l: Loc
 {
     let item: names.Term ≔ names.Var(st.solved.next)
     let Many(ys, more) ≔ alike(c, xs, l, unknowns(st, 1, at), item, [])?
-    if name = "Set" then simple(at, typed.SetOf(ys), listOf(name, item), waiting(more, item, Comparable, at))
-    else simple(at, typed.SequenceOf(ys), listOf(name, item), more)
+    if name = "Set" then simple(at, typed.SetOf(ys), names.SetOf(item), waiting(more, item, Comparable, at))
+    else simple(at, typed.SequenceOf(ys), names.SeqOf(item), more)
 }
 
 fn alike(c: Context, xs: Seq[tree.Tree], l: Locals, st: State, item: names.Term, out: Seq[typed.Expr]): Step
@@ -607,7 +589,7 @@ fn mapping(c: Context, at: source.Pos, xs: Seq[tree.Tree], l: Locals, st: State)
     let key: names.Term ≔ names.Var(st.solved.next)
     let item: names.Term ≔ names.Var(st.solved.next + 1)
     let Entries(ys, more) ≔ pairs(c, xs, l, unknowns(st, 2, at), key, item, [])?
-    simple(at, typed.MapOf(ys), names.Node("⇀", [key, item]), waiting(more, key, Comparable, at))
+    simple(at, typed.MapOf(ys), names.PartialMap(key, item), waiting(more, key, Comparable, at))
 }
 
 fn pairs(c: Context, xs: Seq[tree.Tree], l: Locals, st: State, key: names.Term, item: names.Term, out: Seq[typed.Entry]): Step
@@ -638,8 +620,8 @@ fn pair(c: Context, x: tree.Tree, l: Locals, st: State, key: names.Term, item: n
 fn unary(c: Context, op: lexer.Token, x: tree.Tree, l: Locals, st: State): Step
 {
     if op.spelling = "¬" then
-        let One(y, more) ≔ given(c, x, l, st, word("Bool"), false)?
-        simple(op.start, typed.Unary("¬", y), word("Bool"), more)
+        let One(y, more) ≔ given(c, x, l, st, names.Boolean, false)?
+        simple(op.start, typed.Unary("¬", y), names.Boolean, more)
     else
         let One(y, more) ≔ value(c, x, l, st)?
         let ty: names.Term ≔ known(more, y.ty)
@@ -650,13 +632,13 @@ fn unary(c: Context, op: lexer.Token, x: tree.Tree, l: Locals, st: State): Step
 
 fn isNumber(t: names.Term): Bool
 {
-    t = names.Word("ℤ") ∨ t = names.Word("ℚ")
+    t = names.Integer ∨ t = names.Rational
 }
 
 fn binary(c: Context, at: source.Pos, op: lexer.Token, a: tree.Tree, b: tree.Tree, l: Locals, st: State): Step
 {
     let w: Text ≔ op.spelling
-    let bool: names.Term ≔ word("Bool")
+    let bool: names.Term ≔ names.Boolean
     if w ∈ {"∧", "∨", "⇒", "⇔"} then
         let One(x, st1) ≔ given(c, a, l, st, bool, false)?
         let One(y, st2) ≔ given(c, b, l, st1, bool, false)?
@@ -764,16 +746,16 @@ fn operate(c: Context, at: source.Pos, op: lexer.Token, x: typed.Expr, y: typed.
     let kind: typed.Kind ≔ typed.Binary(w, x, y)
     let s: names.Term ≔ known(st, x.ty)
     let t: names.Term ≔ known(st, y.ty)
-    let bool: names.Term ≔ word("Bool")
+    let bool: names.Term ≔ names.Boolean
     if w ∈ {"+", "−"} ∧ isDeclared(s) then
         let Chosen(d, more) ≔ selected(c, op.start, moduleOf(s), w, false, [], [x, y], st)?
         called(c, at, d, typed.CallOf(d.at, [x, y]), [x, y], more, false)
     else if w ∈ {"+", "−", "×", "÷"} then
         if isVar(s) ∨ isVar(t) then wrong(c, names.NeedType, w, at)
         else if ¬isNumber(s) ∨ ¬isNumber(t) then wrong(c, names.TypeMismatch, w, op.start)
-        else simple(at, kind, if w = "÷" ∨ s = word("ℚ") ∨ t = word("ℚ") then word("ℚ") else word("ℤ"), st)
+        else simple(at, kind, if w = "÷" ∨ s = names.Rational ∨ t = names.Rational then names.Rational else names.Integer, st)
     else if w ∈ {"∈", "∉"} then
-        let Next(more) ≔ meet(c, st, t, listOf("Set", s), y.at)?
+        let Next(more) ≔ meet(c, st, t, names.SetOf(s), y.at)?
         simple(at, kind, bool, waiting(more, s, Comparable, at))
     else
         let Next(more) ≔ meet(c, st, t, s, op.start)?
@@ -783,13 +765,8 @@ fn operate(c: Context, at: source.Pos, op: lexer.Token, x: typed.Expr, y: typed.
         else if w ∈ {"<", "≤", ">", "≥"} then
             if isNumber(both) then simple(at, kind, bool, more) else wrong(c, names.TypeMismatch, w, op.start)
         else if w = "++" then
-            if isList(both, "Seq") then simple(at, kind, both, more) else wrong(c, names.TypeMismatch, w, op.start)
-        else if isList(both, "Set") then simple(at, kind, if w = "⊆" then bool else both, more)
-        else if w = "∪" ∧ isMap(both) then simple(at, kind, both, more)
+            if names.isRow(both) then simple(at, kind, both, more) else wrong(c, names.TypeMismatch, w, op.start)
+        else if names.isSet(both) then simple(at, kind, if w = "⊆" then bool else both, more)
+        else if w = "∪" ∧ names.isMap(both) then simple(at, kind, both, more)
         else wrong(c, names.TypeMismatch, w, op.start)
-}
-
-fn isList(t: names.Term, kind: Text): Bool
-{
-    if let _: names.Term ≔ itemOf(t, kind) then true else false
 }

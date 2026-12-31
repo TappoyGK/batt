@@ -321,7 +321,7 @@ fn alsoMet(c: Context, t: Described, x: ℕ, all: Step): Step
 // これ以上分けない範囲についての総和。同じ範囲の同じ計算が前にあれば、その値になる。
 fn totalWhole(c: Context, d: Described, tests: Seq[Described], ty: names.Term, base: ℕ, p: Path): Step
 {
-    let start: Step ≔ One(plainGot(setOf(d.item), base, code.Variable(0)), p)
+    let start: Step ≔ One(plainGot(names.SetOf(d.item), base, code.Variable(0)), p)
     let One(range, q) ≔ seqs.reduce(tests, start, (s, t) ↦ siftedBy(c, t, s))?
     let own: Described ≔ d with { range ≔ range.value }
     let One(w, r) ≔ describe(c, own, ty, q)?

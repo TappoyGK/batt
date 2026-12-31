@@ -290,7 +290,9 @@ fn namesIn(t: names.Term): Set[names.Term]
     match t {
         names.Named(_, _, _) ↦ {t}
         names.Node(tag, xs) ↦ ⋃(i ∈ indices(xs)) (if tag = "subset" ∧ i > 0 then ∅ else namesIn(xs[i]))
-        _ ↦ ∅
+        _ ↦
+            let xs: Seq[names.Term] ≔ names.partsOf(t)
+            ⋃(i ∈ indices(xs)) namesIn(xs[i])
     }
 }
 

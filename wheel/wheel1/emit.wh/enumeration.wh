@@ -271,7 +271,7 @@ fn choosing(c: Context, k: layout.Kind, out: Text): Text
     let x: layout.Shape ≔ layout.functionOf(k.ty)
     let ty: Text ≔ exitOf(c, x.returned)
     let blind: Bool ≔ holdsFunction(c.plan, x.values, 0)
-    let truth: names.Term ≔ names.Word("Bool")
+    let truth: names.Term ≔ names.Boolean
     let given: Text ≔ "wh_told_" ++ k.key
     let answer: Text ≔ "wh_answer_" ++ k.key
     let size: Extent ≔ extentOf(c, x.returned, ∅)

@@ -30,7 +30,7 @@ fn number(p: Path, n: ℤ): facts.Valued
 fn truth(p: Path, b: Bool, x: code.Value): Step
 {
     let v: facts.Valued ≔ facts.constant(p.known, facts.Truth(b))
-    One(Got { ty ≔ names.Word("Bool"), value ≔ v.value, term ≔ x, formula ≔ facts.Always(b), limits ≔ [], lent ≔ false }, knowing(p, v.facts))
+    One(Got { ty ≔ names.Boolean, value ≔ v.value, term ≔ x, formula ≔ facts.Always(b), limits ≔ [], lent ≔ false }, knowing(p, v.facts))
 }
 
 // 条件を持つ真偽値。条件から明らかなら値は定数になる。
@@ -41,7 +41,7 @@ fn condition(p: Path, x: facts.Formula, y: code.Value): Step
         facts.Is(v, b) ↦
             let k: facts.Class ≔ facts.classOf(p.known, v)
             if k.constant ≠ facts.Unknown then truth(p, k.constant = facts.Truth(b), y)
-            else if b then One(Got { ty ≔ names.Word("Bool"), value ≔ v, term ≔ y, formula ≔ x, limits ≔ [], lent ≔ false }, p)
+            else if b then One(Got { ty ≔ names.Boolean, value ≔ v, term ≔ y, formula ≔ x, limits ≔ [], lent ≔ false }, p)
             else obscured(p, x, y)
         _ ↦ obscured(p, x, y)
     }
@@ -50,7 +50,7 @@ fn condition(p: Path, x: facts.Formula, y: code.Value): Step
 fn obscured(p: Path, x: facts.Formula, y: code.Value): Step
 {
     let v: facts.Valued ≔ facts.opaque(p.known)
-    One(Got { ty ≔ names.Word("Bool"), value ≔ v.value, term ≔ y, formula ≔ x, limits ≔ [], lent ≔ false }, knowing(p, v.facts))
+    One(Got { ty ≔ names.Boolean, value ≔ v.value, term ≔ y, formula ≔ x, limits ≔ [], lent ≔ false }, knowing(p, v.facts))
 }
 
 // データに入れる値。真偽値は、入れた後も元の条件と結びつける。
@@ -58,7 +58,7 @@ fn tied(xs: Seq[Got], p: Path): Path
 ≔ seqs.reduce(xs, p, (p, x) ↦ match x.formula {
     facts.Always(_) ↦ p
     facts.Is(_, _) ↦ p
-    _ ↦ if x.ty = names.Word("Bool") then knowing(p, facts.assume(p.known, facts.iff(facts.Is(x.value, true), x.formula))) else p
+    _ ↦ if x.ty = names.Boolean then knowing(p, facts.assume(p.known, facts.iff(facts.Is(x.value, true), x.formula))) else p
 })
 
 fn valuesOf(xs: Seq[Got]): Seq[ℕ]
@@ -68,19 +68,6 @@ fn valuesOf(xs: Seq[Got]): Seq[ℕ]
 
 fn codesOf(xs: Seq[Got]): Seq[code.Value]
 ≔ seqs.map(xs, x ↦ x.term)
-
-fn sequence(item: names.Term): names.Term
-{
-    names.Node("apply", [names.Word("Seq"), item])
-}
-
-fn itemOf(t: names.Term): names.Term or none
-{
-    match t {
-        names.Node(tag, xs) ↦ if tag = "apply" ∧ seqs.len(xs) ≥ 2 ∧ xs[0] = names.Word("Seq") then xs[1] else none
-        _ ↦ none
-    }
-}
 
 fn length(f: facts.Facts, v: ℕ): facts.Valued
 {
@@ -176,11 +163,15 @@ fn nameOf(t: names.Term): Text
 fn drawnFrom(s: ℕ, item: names.Term): Seq[names.Term]
 ≔ [names.Node("in", [names.Count(s), item])]
 
+// 条件の付いた部分型か
+fn isRefined(c: Context, t: names.Term): Bool
+≔ if let _: names.Term ≔ baseOf(c, t) then true else false
+
 // 条件の付いた型なら、その元の型
 fn baseOf(c: Context, t: names.Term): names.Term or none
 {
     let x: names.Term ≔ (if isNode(t, "where") ∨ isNode(t, "subset") then t else definedAs(c, t))?
-    let xs: Seq[names.Term] ≔ shape.partsOf(x)
+    let xs: Seq[names.Term] ≔ names.partsOf(x)
     if (isNode(x, "subset") ∨ isNode(x, "where")) ∧ seqs.hasItems(xs) then xs[0] else none
 }
 
@@ -214,9 +205,9 @@ fn isNode(x: names.Term, tag: Text): Bool
 fn refinedOf(c: Context, t: names.Term, p: Path): Refined or none
 {
     let x: names.Term ≔ (if isNode(t, "where") ∨ isNode(t, "subset") then t else definedAs(c, t))?
-    let xs: Seq[names.Term] ≔ shape.partsOf(x)
+    let xs: Seq[names.Term] ≔ names.partsOf(x)
     if seqs.len(xs) < 3 then none
-    else if isNode(x, "where") then refinedBy(c, xs[0], xs[1], keptValues(p, shape.partsOf(xs[2]), []))
+    else if isNode(x, "where") then refinedBy(c, xs[0], xs[1], keptValues(p, names.partsOf(xs[2]), []))
     else if isNode(x, "subset") then refinedBy(c, xs[0], x, [])
     else none
 }
@@ -250,14 +241,14 @@ fn conditionWith(all: Seq[typed.Promise], whole: names.Term, t: names.Term): typ
 // 部分型の値の束縛の番号。それより前は、型を書いた場所の束縛。
 fn levelOf(t: names.Term): ℕ
 {
-    let xs: Seq[names.Term] ≔ shape.partsOf(t)
+    let xs: Seq[names.Term] ≔ names.partsOf(t)
     if seqs.len(xs) ≥ 3 then countIn(xs[2]) else 0
 }
 
 // 部分型の条件が、型を書いた場所の束縛か、同じレコードの項目を使うか
 fn usesOuter(t: names.Term): Bool
 {
-    let xs: Seq[names.Term] ≔ shape.partsOf(t)
+    let xs: Seq[names.Term] ≔ names.partsOf(t)
     seqs.len(xs) ≥ 2 ∧ (mentions(xs[1], levelOf(t)) ∨ hasMember(xs[1]))
 }
 
@@ -265,8 +256,7 @@ fn hasMember(t: names.Term): Bool
 {
     match t {
         names.Member(_, _, _) ↦ true
-        names.Node(_, xs) ↦ seqs.any(xs, x ↦ hasMember(x))
-        _ ↦ false
+        _ ↦ seqs.any(names.partsOf(t), x ↦ hasMember(x))
     }
 }
 
@@ -312,32 +302,36 @@ fn isOpened(c: Context, t: names.Term, p: Path): Bool
     else false
 }
 
+// 刻みの型か
+fn isGrid(c: Context, t: names.Term): Bool
+≔ if let _: shape.Grid ≔ gridOf(c, t) then true else false
+
 fn gridOf(c: Context, t: names.Term): shape.Grid or none
 ≔ shape.gridOf(c.definitions, t)
 
 // 値は型に属すると分かっている。
 fn learn(c: Context, v: ℕ, t: names.Term, p: Path): Step
 {
-    if t = names.Word("ℕ") then Next(knowing(p, facts.asNatural(p.known, v)))
-    else if t = names.Word("ℚ") then Next(knowing(p, facts.inDomain(p.known, v, facts.Rational)))
+    if t = names.Natural then Next(knowing(p, facts.asNatural(p.known, v)))
+    else if t = names.Rational then Next(knowing(p, facts.inDomain(p.known, v, facts.Rational)))
     else if isBare(c, t) then Next(p)
     else if let g: shape.Grid ≔ gridOf(c, t) then
-        let f: facts.Facts ≔ if shapeOf(c, t) = names.Word("ℚ") then facts.inDomain(p.known, v, facts.Rational) else p.known
+        let f: facts.Facts ≔ if shapeOf(c, t) = names.Rational then facts.inDomain(p.known, v, facts.Rational) else p.known
         Next(knowing(p, facts.asMultiple(facts.asMember(f, v, names.Grid(g.base, g.size)), v, g.size)))
     else if let x: names.Term ≔ aliasOf(c, t) then learn(c, v, x, p)
     else if isNode(t, "in") then enters(c, v, regionOf(t), p)
-    else if isNode(t, "→") then
+    else if names.isTotalMap(t) then
         let q: Path ≔ knowing(p, facts.asMember(p.known, v, t))
-        let xs: Seq[names.Term] ≔ shape.partsOf(t)
+        let xs: Seq[names.Term] ≔ names.partsOf(t)
         if seqs.hasItems(xs) ∧ isNode(xs[0], "in") then
             let d: facts.Valued ≔ facts.build(q.known, facts.DomainOf, [v])
             Next(knowing(q, facts.unite(d.facts, regionOf(xs[0]), d.value)))
         else Next(q)
     else
         let q: Path ≔ knowing(p, facts.asMember(p.known, v, t))
-        if isNode(t, "tuple") then
-            let Many(xs, r) ≔ partsOf(c, plainGot(shapeOf(c, t), v, code.Truth(false)), facts.RecordOf("", "tuple"), shape.partsOf(t), q)?
-            allLearnt(c, shape.partsOf(t), xs, r)
+        if names.isTuple(t) then
+            let Many(xs, r) ≔ partsOf(c, plainGot(shapeOf(c, t), v, code.Truth(false)), facts.TupleOf, names.partsOf(t), q)?
+            allLearnt(c, names.partsOf(t), xs, r)
         else if let base: names.Term ≔ baseOf(c, t) then
             let Next(r) ≔ learn(c, v, base, q)?
             if isOpened(c, t, r) ∨ isLearnt(c, v, t, p) then Next(r)
@@ -353,7 +347,7 @@ fn learn(c: Context, v: ℕ, t: names.Term, p: Path): Step
 fn isLearnt(c: Context, v: ℕ, t: names.Term, p: Path): Bool
 {
     fn has(shallow: Bool): Bool
-    ≔ if let _: ℕ ≔ facts.knownAs(p.known, facts.Learnt(t, shallow), [v]) then true else false
+    ≔ facts.isKnown(p.known, facts.Learnt(t, shallow), [v])
     has(true) ∨ (c.depth ≥ 2 ∧ has(false))
 }
 
@@ -383,7 +377,7 @@ fn membership(c: Context, x: Got, t: names.Term, p: Path): Step
             facts.Truth(b) ↦ Holds(facts.Always(b), q)
             _ ↦ Holds(facts.Is(v.value, true), q)
         }
-    else if t = names.Word("ℕ") then
+    else if t = names.Natural then
         if k.natural then Holds(facts.Always(true), p)
         else
             let zero: facts.Valued ≔ number(p, 0)
@@ -400,13 +394,13 @@ fn membership(c: Context, x: Got, t: names.Term, p: Path): Step
             let Next(r) ≔ learn(c, x.value, base, enter(q, a))?
             let Holds(b, s) ≔ subsetCondition(c, x, t, r)?
             Holds(facts.both(a, b), left(q, s))
-    else if let item: names.Term ≔ itemOf(t) then itemsMembership(c, x, t, item, p)
+    else if let item: names.Term ≔ names.itemOf(t) then itemsMembership(c, x, t, item, p)
     else if isNode(t, "in") then
         let Proven(yes, q) ≔ proveIn(c, x.value, regionOf(t), p)?
         if yes then Holds(facts.Always(true), q)
         else memberOf(x.value, regionOf(t), q)
     else if isKnownAs(p.known, k.types, t) then Holds(facts.Always(true), p)
-    else if let item: names.Term ≔ elementOf(t) then
+    else if let item: names.Term ≔ names.elementOf(t) then
         if isNode(item, "in") ∧ expands(c, p, x.value, regionOf(item), 0) then Holds(facts.Always(true), p)
         else if let xs: Seq[ℕ] ≔ facts.partsOf(p.known, x.value, facts.SetOf) then allMembers(c, xs, shapeOf(c, item), item, facts.Always(true), p)
         else
@@ -414,8 +408,8 @@ fn membership(c: Context, x: Got, t: names.Term, p: Path): Step
             let Proven(known, r) ≔ allAround(c, k.types, item, p)?
             let Proven(yes, q) ≔ (if known then Proven(true, r) else allIn(c, x.value, item, p))?
             decided(yes, q)
-    else if isMap(t) then mapMembership(c, x, shape.partsOf(t), isNode(t, "→"), p)
-    else if isNode(t, "tuple") then tupleMembership(c, x, shape.partsOf(t), facts.Always(true), p)
+    else if names.isMap(t) then mapMembership(c, x, names.partsOf(t), names.isTotalMap(t), p)
+    else if names.isTuple(t) then tupleMembership(c, x, names.partsOf(t), facts.Always(true), p)
     else if seqs.hasItems(shape.argumentsOf(t)) then
         let fields: Seq[Text] ≔ fieldNames(c.definitions, t, [])
         if seqs.hasItems(fields) then fieldsMembership(c, x, t, fields, facts.Always(true), p)
@@ -434,7 +428,7 @@ fn allAround(c: Context, types: Seq[names.Term], t: names.Term, p: Path): Step
     {
         if i ∉ indices(types) then Proven(false, p)
         else
-            let item: names.Term ≔ elementOf(types[i]) or names.Untyped
+            let item: names.Term ≔ names.elementOf(types[i]) or names.Untyped
             if ¬isNode(item, "in") then go(i + 1, p)
             else
                 let Proven(yes, q) ≔ allIn(c, regionOf(item), t, p)?
@@ -486,7 +480,7 @@ fn piecesMembers(c: Context, xs: Seq[ℕ], ty: names.Term, t: names.Term, item: 
         else
             let x: Got ≔ plainGot(ty, xs[i], code.Truth(false))
             let Holds(y, q) ≔ (if facts.isMember(p.known, xs[i], t) then Holds(facts.Always(true), p)
-                else if let _: Seq[ℕ] ≔ facts.partsOf(p.known, xs[i], facts.ListOf) then membership(c, x, t, p)
+                else if facts.isMadeBy(p.known, xs[i], facts.ListOf) then membership(c, x, t, p)
                 else itemsAlone(c, x, t, item, p))?
             go(i + 1, facts.both(out, y), q)
     }
@@ -515,7 +509,7 @@ fn allTyped(c: Context, types: Seq[names.Term], t: names.Term, p: Path): Step
     fn go(i: ℕ, p: Path): Step
     {
         if i ∉ indices(types) then Proven(false, p)
-        else if let item: names.Term ≔ itemOf(types[i]) then
+        else if let item: names.Term ≔ names.itemOf(types[i]) then
             let v: facts.Valued ≔ facts.any(p.known)
             let Next(q) ≔ learn(c, v.value, item, knowing(p, v.facts))?
             let Proven(yes, r) ≔ proveMember(c, v.value, t, q)?
@@ -558,16 +552,16 @@ fn functionsTaken(c: Context, v: ℕ, t: names.Term, at: source.Pos, p: Path): S
         assigned(c, plainGot(shapeOf(c, u), v, code.Variable(id)), u, at, p)
     else if let u: names.Term ≔ aliasOf(c, t) then functionsTaken(c, v, u, at, p)
     else if let u: names.Term ≔ baseOf(c, t) then functionsTaken(c, v, u, at, p)
-    else if let item: names.Term ≔ itemOf(t) then
+    else if let item: names.Term ≔ names.itemOf(t) then
         if let xs: Seq[ℕ] ≔ facts.partsOf(p.known, v, facts.ListOf) then eachTaken(c, xs, seqs.map(xs, x ↦ item), at, p)
-        else if let _: Seq[ℕ] ≔ facts.partsOf(p.known, v, facts.JoinOf) then
-            let xs: Seq[ℕ] ≔ seqs.keep(piecesOf(p.known, v, t, []), x ↦ if let _: Seq[ℕ] ≔ facts.partsOf(p.known, x, facts.JoinOf) then false else true)
+        else if facts.isMadeBy(p.known, v, facts.JoinOf) then
+            let xs: Seq[ℕ] ≔ seqs.keep(piecesOf(p.known, v, t, []), x ↦ ¬facts.isMadeBy(p.known, x, facts.JoinOf))
             eachTaken(c, xs, seqs.map(xs, x ↦ t), at, p)
         else Next(p)
-    else if isNode(t, "tuple") then
-        if let xs: Seq[ℕ] ≔ facts.partsOf(p.known, v, facts.RecordOf("", "tuple")) then eachTaken(c, xs, shape.partsOf(t), at, p) else Next(p)
-    else if isMap(t) then
-        let parts: Seq[names.Term] ≔ shape.partsOf(t)
+    else if names.isTuple(t) then
+        if let xs: Seq[ℕ] ≔ facts.partsOf(p.known, v, facts.TupleOf) then eachTaken(c, xs, names.partsOf(t), at, p) else Next(p)
+    else if names.isMap(t) then
+        let parts: Seq[names.Term] ≔ names.partsOf(t)
         if seqs.len(parts) < 2 then Next(p)
         else if let xs: Seq[ℕ] ≔ facts.partsOf(p.known, v, facts.PairsOf) then
             let values: Seq[ℕ] ≔ everySecond(xs, 1, [])
@@ -591,18 +585,18 @@ fn isTaken(c: Context, v: ℕ, t: names.Term, p: Path): Bool
     if ¬hasArrow(t) ∨ isKnownAs(known, facts.classOf(known, v).types, t) then true
     else if isFunction(c, t) then false
     else if let u: names.Term ≔ aliasOf(c, t) or baseOf(c, t) then isTaken(c, v, u, p)
-    else if let item: names.Term ≔ itemOf(t) then
+    else if let item: names.Term ≔ names.itemOf(t) then
         if let xs: Seq[ℕ] ≔ facts.partsOf(known, v, facts.ListOf) then seqs.all(xs, x ↦ isTaken(c, x, item, p))
         else if let xs: Seq[ℕ] ≔ facts.partsOf(known, v, facts.JoinOf) then seqs.all(xs, x ↦ isTaken(c, x, t, p))
         else false
-    else if isMap(t) then
-        let parts: Seq[names.Term] ≔ shape.partsOf(t)
+    else if names.isMap(t) then
+        let parts: Seq[names.Term] ≔ names.partsOf(t)
         // 鍵の条件は違っていてもよい。
-        if seqs.any(facts.classOf(known, v).types, u ↦ isMap(u) ∧ seqs.len(parts) ≥ 2 ∧ seqs.len(shape.partsOf(u)) ≥ 2 ∧ isSameType(known, shape.partsOf(u)[1], parts[1])) then true
+        if seqs.any(facts.classOf(known, v).types, u ↦ names.isMap(u) ∧ seqs.len(parts) ≥ 2 ∧ seqs.len(names.partsOf(u)) ≥ 2 ∧ isSameType(known, names.partsOf(u)[1], parts[1])) then true
         else if let xs: Seq[ℕ] ≔ facts.partsOf(known, v, facts.PairsOf) then seqs.len(parts) ≥ 2 ∧ seqs.all(everySecond(xs, 1, []), x ↦ seqs.len(parts) ≥ 2 ∧ isTaken(c, x, parts[1], p))
         else false
-    else if isNode(t, "tuple") then
-        if let xs: Seq[ℕ] ≔ facts.partsOf(known, v, facts.RecordOf("", "tuple")) then seqs.agree(xs, shape.partsOf(t), (x, y) ↦ isTaken(c, x, y, p)) else false
+    else if names.isTuple(t) then
+        if let xs: Seq[ℕ] ≔ facts.partsOf(known, v, facts.TupleOf) then seqs.agree(xs, names.partsOf(t), (x, y) ↦ isTaken(c, x, y, p)) else false
     else if let k: scope.Definition ≔ caseOf(c, v, t, p) then
         if let xs: Seq[ℕ] ≔ facts.partsOf(known, v, facts.CaseOf(moduleOf(t), nameOf(t), k.field)) then seqs.agree(xs, payload(c, t, moduleOf(t), nameOf(t), k.field), (x, y) ↦ isTaken(c, x, y, p))
         else false
@@ -632,7 +626,7 @@ fn everySecond(xs: Seq[ℕ], i: ℕ, out: Seq[ℕ]): Seq[ℕ]
 fn caseOf(c: Context, v: ℕ, t: names.Term, p: Path): scope.Definition or none
 {
     seqs.first(scope.ownOf(c.definitions, moduleOf(t), nameOf(t)), d ↦ d.meaning = scope.CaseOf
-        ∧ (if let _: Seq[ℕ] ≔ facts.partsOf(p.known, v, facts.CaseOf(moduleOf(t), nameOf(t), d.field)) then true else false))
+        ∧ facts.isMadeBy(p.known, v, facts.CaseOf(moduleOf(t), nameOf(t), d.field)))
 }
 
 fn receiveData(c: Context, x: Got, t: names.Term, kind: Text, at: source.Pos, exit: Seq[ℕ], p0: Path): Step
@@ -645,10 +639,10 @@ fn receiveData(c: Context, x: Got, t: names.Term, kind: Text, at: source.Pos, ex
     // 届かない場所には、破る値も検査もない。
     if y = facts.Always(true) ∨ q.known.impossible then
         // 中に関数があれば、どの契約で受け取ったかを覚えておく。列なら、どの位置の要素にも使えるように覚えておく。
-        Next(if hasArrow(x.ty) ∨ (isRow(x.ty) ∧ ¬isBare(c, t)) then knowing(q, facts.asMember(q.known, x.value, t)) else q)
+        Next(if hasArrow(x.ty) ∨ (names.isRow(x.ty) ∧ ¬isBare(c, t)) then knowing(q, facts.asMember(q.known, x.value, t)) else q)
     else
         let k: facts.Class ≔ facts.classOf(q.known, x.value)
-        let free: Bool ≔ if let _: shape.Grid ≔ gridOf(c, t) then facts.isLoose(q.known, x.value) else t = names.Word("ℕ") ∧ ¬k.derived ∧ ¬k.negative ∧ q.known.free
+        let free: Bool ≔ if isGrid(c, t) then facts.isLoose(q.known, x.value) else t = names.Natural ∧ ¬k.derived ∧ ¬k.negative ∧ q.known.free
         let never: Bool ≔ facts.proves(q.known, facts.negation(y))
         if q.reached ∧ (free ∨ never) then wrong(c, names.Membership, kind, at)
         else if shows(q, y) ∨ showsPressed(q, y) then learn(c, x.value, t, q)

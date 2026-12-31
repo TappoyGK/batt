@@ -22,7 +22,7 @@ fn nested(c: Context, xs: Seq[tree.Tree], l: Locals): Step
     if c.clause ≠ "body" ∨ seqs.isEmpty(c.returned) then wrong(c, names.WrongKind, "fn", at)
     else
         let (terms: Seq[names.Term], env: scope.Env) ≔ (match scope.together(c.within, xs, l.env, from) {
-            scope.Scoped(t, e) ↦ (shape.partsOf(t), e)
+            scope.Scoped(t, e) ↦ (names.partsOf(t), e)
             scope.Wrong(problem) ↦ ret Wrong(problem)
             _ ↦ ret wrong(c, names.WrongKind, "fn", at)
         })
@@ -77,23 +77,15 @@ fn usedIn(xs: Seq[names.Term], end: ℕ, out: Set[ℕ]): Set[ℕ]
 ≔ seqs.reduce(xs, out, (out, x) ↦
     match x {
         names.Local(k) ↦ if k < end then out ∪ {k} else out
-        _ ↦ usedIn(shape.partsOf(x) ++ unorderedIn(x), end, out)
+        _ ↦ usedIn(names.partsOf(x), end, out)
     }
 )
-
-fn unorderedIn(x: names.Term): Seq[names.Term]
-{
-    match x {
-        names.Unordered(_, xs) ↦ if seqs.isEmpty(shape.partsOf(x)) then xs else []
-        _ ↦ []
-    }
-}
 
 // 項の中で呼ぶ、同じ組の関数。組の中の順で表す。
 fn calledIn(xs: Seq[names.Term], from: ℕ, out: Set[ℕ]): Set[ℕ]
 ≔ seqs.reduce(xs, out, (out, x) ↦
     if let k: ℕ ≔ scope.innerIn(x) then if k ≥ from then out ∪ {k − from} else out
-    else calledIn(shape.partsOf(x) ++ unorderedIn(x), from, out)
+    else calledIn(names.partsOf(x), from, out)
 )
 
 // 呼び出し先が捕捉する値も、呼び出し元が持っていなければならない。
@@ -174,7 +166,7 @@ fn outerFor(xs: Seq[scope.Binding], given: Seq[ℕ], base: ℕ): Seq[scope.Bindi
 fn isWithin(x: names.Term, given: Seq[ℕ]): Bool
 ≔ match x {
     names.Local(k) ↦ seqs.contains(given, k)
-    _ ↦ seqs.all(shape.partsOf(x) ++ unorderedIn(x), y ↦ isWithin(y, given))
+    _ ↦ seqs.all(names.partsOf(x), y ↦ isWithin(y, given))
 }
 
 // k 番の束縛に書いた型を移す。k 番から先は、型の中の関数型の仮引数を指すので、そのまま残す。約束は、この番号のままの型で引く。
@@ -182,9 +174,7 @@ fn movedType(x: names.Term, k: ℕ, given: Seq[ℕ], base: ℕ): names.Term
 {
     match x {
         names.Local(n) ↦ if n ≥ k then x else moved(x, given, base)
-        names.Node(tag, xs) ↦ names.Node(tag, seqs.map(xs, y ↦ movedType(y, k, given, base)))
-        names.Unordered(tag, xs) ↦ names.Unordered(tag, seqs.map(xs, y ↦ movedType(y, k, given, base)))
-        _ ↦ x
+        _ ↦ names.mapped(x, y ↦ movedType(y, k, given, base))
     }
 }
 
@@ -192,9 +182,7 @@ fn moved(x: names.Term, given: Seq[ℕ], base: ℕ): names.Term
 {
     match x {
         names.Local(k) ↦ if let i: ℕ ≔ seqs.position(given, y ↦ y = k) then names.Local(base + i) else x
-        names.Node(tag, xs) ↦ names.Node(tag, seqs.map(xs, y ↦ moved(y, given, base)))
-        names.Unordered(tag, xs) ↦ names.Unordered(tag, seqs.map(xs, y ↦ moved(y, given, base)))
-        _ ↦ x
+        _ ↦ names.mapped(x, y ↦ moved(y, given, base))
     }
 }
 

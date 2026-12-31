@@ -10,7 +10,7 @@ fn inputs(all: scope.Definitions, signature: scope.Signature): Shaped
 // 型一つの形。assigned は束縛の位置ごとの形。
 // size の整数倍
 record Grid {
-    base: Text
+    base: names.Term
     size: names.Size
 }
 
@@ -28,8 +28,6 @@ fn headOf(t: names.Term): names.Term
 
 // 利用者が宣言した型に付けた型引数
 fn argumentsOf(t: names.Term): Seq[names.Term]
-
-fn partsOf(x: names.Term): Seq[names.Term]
 
 // 書いた型とは思えないほど大きいか。型引数が再帰のたびに伸びる型を、作り続けないために使う。
 fn isVast(t: names.Term): Bool

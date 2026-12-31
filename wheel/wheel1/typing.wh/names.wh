@@ -74,11 +74,6 @@ fn word(name: Text): names.Term
     names.Word(name)
 }
 
-fn listOf(kind: Text, item: names.Term): names.Term
-{
-    names.Node("apply", [names.Word(kind), item])
-}
-
 fn expr(at: source.Pos, kind: typed.Kind, ty: names.Term): typed.Expr
 {
     typed.Expr { at ≔ at, kind ≔ kind, ty ≔ ty, absent ≔ false, evidence ≔ [] }
@@ -201,7 +196,9 @@ fn regular(c: Context, t: names.Term, at: source.Pos): Step
             else
                 let Shape(_) ≔ regularFrom(c, xs, 1, at)?
                 applied(c, t, xs[0], xs, at)
-        _ ↦ Shape(t)
+        _ ↦
+            let Shape(_) ≔ regularFrom(c, names.partsOf(t), 0, at)?
+            Shape(t)
     }
 }
 
@@ -210,7 +207,6 @@ fn applied(c: Context, t: names.Term, head: names.Term, xs: Seq[names.Term], at:
     match head {
         names.Named(_, module, name) ↦
             if parameters(c, module, name) + 1 = seqs.len(xs) then Shape(t) else wrong(c, names.Arity, name, at)
-        names.Word(_) ↦ Shape(t)
         names.Untyped ↦ Shape(t)
         // 型引数は型を表す。型引数を取るものは表せない。
         _ ↦ wrong(c, names.Arity, "", at)
@@ -278,7 +274,7 @@ fn regionIn(c: Context, x: tree.Tree, l: Locals, out: Seq[typed.Promise]): Step
     let at: source.Pos ≔ place(c, x)
     let Shape(t) ≔ resolved(c, scope.term(c.within, x, l.env, names.TypeName))?
     let Shape(item) ≔ shapeOf(c, l, t, at)?
-    let One(y, st) ≔ given(c, x, l, begin(), listOf("Set", item), false)?
+    let One(y, st) ≔ given(c, x, l, begin(), names.SetOf(item), false)?
     let Finished(z) ≔ finish(c, y, st)?
     let own: typed.Promise ≔ promised(c, t, l, [typed.Clause { at ≔ at, kind ≔ "∈", condition ≔ z }], [])
     if shape.isPlainRegion(t) then Conditions(out)
@@ -324,7 +320,7 @@ fn promise(c: Context, f: tree.Tree, clauses: Seq[tree.Tree], t: names.Term, l: 
         let limit: Seq[names.Term] ≔ limitIn(t)
         // 上限に書けるのは、この関数型が受け取る実体の操作だけ。
         let Next(_) ≔ (if seqs.any(limit, x ↦ namesOuter(x)) then wrong(c, names.Effects, "", c.within.about) else grounded(c, s.effects, seqs.map(limit, x ↦ placed(x)), c.within.about))?
-        let xs: Seq[names.Term] ≔ shape.partsOf(whole)
+        let xs: Seq[names.Term] ≔ names.partsOf(whole)
         let local: Locals ≔ Locals { env ≔ env, shapes ≔ l.shapes ++ allOf(whole) }
         let inner: Context ≔ c with {
             returned ≔ if seqs.len(xs) ≥ 3 then [xs[2]] else [], optional ≔ seqs.hasItems(s.returned) ∧ isOptional(s.returned[0]), clause ≔ "type", judged ≔ [], judging ≔ "body", awaits ≔ names.Untyped
@@ -352,7 +348,7 @@ fn conditionsFrom(c: Context, xs: Seq[tree.Tree], l: Locals, out: Seq[typed.Prom
 
 fn truth(c: Context, x: tree.Tree, l: Locals): Step
 {
-    let One(y, st) ≔ given(c, x, l, begin(), word("Bool"), false)?
+    let One(y, st) ≔ given(c, x, l, begin(), names.Boolean, false)?
     finish(c, y, st)
 }
 
@@ -407,18 +403,11 @@ fn comparable(c: Context, t: names.Term, seen: Seq[names.Term]): Bool
     match t {
         names.Generic(i) ↦ i ∈ indices(c.generics) ∧ c.generics[i]
         names.Named(_, module, name) ↦ comparableData(c, t, module, name, [], seen)
-        names.Node(tag, xs) ↦ tag ≠ "fn" ∧ comparableNode(c, t, xs, seen)
-        _ ↦ true
-    }
-}
-
-fn comparableNode(c: Context, t: names.Term, xs: Seq[names.Term], seen: Seq[names.Term]): Bool
-{
-    if seqs.isEmpty(xs) then true
-    else match xs[0] {
-        // 宣言した型は、中身の型だけで決まる。
-        names.Named(_, module, name) ↦ comparableData(c, xs[0], module, name, rest(xs, 1), seen)
-        _ ↦ comparableFrom(c, xs, seen)
+        _ ↦
+            if isNode(t, "fn") then false
+            // 宣言した型は、中身の型だけで決まる。
+            else if seqs.hasItems(shape.argumentsOf(t)) then comparableData(c, shape.headOf(t), moduleOf(t), nameOf(t), shape.argumentsOf(t), seen)
+            else comparableFrom(c, names.partsOf(t), seen)
     }
 }
 
@@ -433,7 +422,7 @@ fn comparableFrom(c: Context, xs: Seq[names.Term], seen: Seq[names.Term]): Bool
 fn comparableData(c: Context, t: names.Term, module: Text, name: Text, args: Seq[names.Term], seen: Seq[names.Term]): Bool
 {
     // 型引数は、比較できるかどうかだけで区別する。再帰先で型引数の綴りが伸び続けても、組は有限個になる。
-    let plain: Seq[names.Term] ≔ seqs.map(args, x ↦ if comparable(c, x, seen) then word("ℤ") else names.Node("fn", []))
+    let plain: Seq[names.Term] ≔ seqs.map(args, x ↦ if comparable(c, x, seen) then names.Integer else names.Node("fn", []))
     let one: names.Term ≔ if seqs.isEmpty(plain) then t else names.Node("apply", [t] ++ plain)
     holds(seen, one) ∨ comparableParts(c, module, name, plain, seen ++ [one])
 }
@@ -459,7 +448,7 @@ fn instances(c: Context, d: scope.Definition, args: Seq[names.Term]): Seq[names.
             _ ↦ []
         }
     else match shape.of(c.linked.definitions, [], d.body) {
-        shape.One(t) ↦ shape.partsOf(solve.instantiate(t, args))
+        shape.One(t) ↦ names.partsOf(solve.instantiate(t, args))
         _ ↦ []
     }
 }

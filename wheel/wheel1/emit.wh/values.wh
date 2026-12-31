@@ -61,15 +61,15 @@ fn value(c: Context, x: code.Value): Text
         code.KeysOf(ty, a) ↦ "wh_keys_" ++ keyOf(c, ty) ++ "(" ++ value(c, a) ++ ")"
         code.SubsetsOf(_, _) ↦ "missing"
         code.Everything(_) ↦ "missing"
-        code.IndicesOf(_, a) ↦ "wh_indices_" ++ keyOf(c, layout.setOf(names.Word("ℤ"))) ++ "(" ++ value(c, a) ++ ".len)"
+        code.IndicesOf(_, a) ↦ "wh_indices_" ++ keyOf(c, names.SetOf(names.Integer)) ++ "(" ++ value(c, a) ++ ".len)"
         code.PayloadAt(ty, a, label, i) ↦
             "((const wh_t" ++ keyOf(c, ty) ++ "_" ++ whichOf(c, ty, label) ++ " *)" ++ value(c, a) ++ ".parts)->p" ++ spelling.decimal(i)
         code.IsCase(ty, a, label) ↦ "(" ++ value(c, a) ++ ".which == " ++ whichOf(c, ty, label) ++ ")"
         code.IndexAt(_, a, i) ↦ value(c, a) ++ ".items[" ++ value(c, i) ++ ".small]"
         code.IsIndex(_, a, i) ↦ "wh_is_index(" ++ value(c, i) ++ ", " ++ value(c, a) ++ ".len)"
-        code.IsMember(ty, a) ↦ if c.quick ∧ ty = names.Word("ℕ") ∧ seqs.hasItems(c.tested) ∧ c.tested[0] = a then "true"
-            else if c.quick ∧ ty = names.Word("ℕ") then "WH_QUICK_NATURAL(" ++ value(c, a) ++ ")"
-            else if c.outside ∧ ty = names.Word("ℕ") then "wh_natural_from(raw, " ++ value(c, a) ++ ")" else member(c, ty, value(c, a))
+        code.IsMember(ty, a) ↦ if c.quick ∧ ty = names.Natural ∧ seqs.hasItems(c.tested) ∧ c.tested[0] = a then "true"
+            else if c.quick ∧ ty = names.Natural then "WH_QUICK_NATURAL(" ++ value(c, a) ++ ")"
+            else if c.outside ∧ ty = names.Natural then "wh_natural_from(raw, " ++ value(c, a) ++ ")" else member(c, ty, value(c, a))
         code.Given(a) ↦ value(c, a)
         code.NumberOf(a) ↦ "wh_small(" ++ value(c, a) ++ ")"
         code.CharOf(a) ↦ "(wh_char)" ++ value(c, a) ++ ".small"
@@ -247,12 +247,7 @@ fn group(c: Context, ty: names.Term, xs: Seq[code.Value]): Text
 
 fn textType(): names.Term
 {
-    sequenceOf(names.Word("Char"))
-}
-
-fn sequenceOf(item: names.Term): names.Term
-{
-    names.Node("apply", [names.Word("Seq"), item])
+    names.SeqOf(names.Character)
 }
 
 // C は 0 で始まる数字を八進数として読む。
@@ -306,7 +301,7 @@ fn pushed(c: Context, w: Text, ty: names.Term, a: code.Value, b: code.Value): Te
 
 fn itemType(c: Context, ty: names.Term): Text
 {
-    if let item: names.Term ≔ layout.itemOf(ty) then typeOf(c, item) else "missing"
+    if let item: names.Term ≔ names.itemOf(ty) then typeOf(c, item) else "missing"
 }
 
 fn operation(w: Text, key: Text, x: Text, y: Text): Text
@@ -373,7 +368,7 @@ fn comparison(w: Text): Text
 fn member(c: Context, ty: names.Term, x: Text): Text
 {
     let l: layout.Layout ≔ c.plan
-    if ty = names.Word("ℕ") then "wh_is_natural(" ++ x ++ ")"
+    if ty = names.Natural then "wh_is_natural(" ++ x ++ ")"
     else if let y: Text ≔ stepped(l, ty, x) then y
     else if let i: ℕ ≔ layout.subsetAt(l, ty) then "wh_belongs_" ++ spelling.decimal(i) ++ "(" ++ x ++ ")"
     else if let i: ℕ ≔ layout.testAt(l, ty) then "wh_each_" ++ spelling.decimal(i) ++ "(" ++ x ++ ")"
@@ -394,5 +389,5 @@ fn stepped(l: layout.Layout, ty: names.Term, x: Text): Text or none
 {
     let g: shape.Grid ≔ shape.gridOf(l.definitions, ty)?
     let size: Text ≔ integer(false, spelling.decimal(ratio.top(g.size)))
-    if g.base = "ℤ" then "wh_divides(" ++ size ++ ", " ++ x ++ ")" else "wh_is_multiple(" ++ x ++ ", " ++ size ++ ", " ++ integer(false, spelling.decimal(ratio.bottom(g.size))) ++ ")"
+    if g.base = names.Integer then "wh_divides(" ++ size ++ ", " ++ x ++ ")" else "wh_is_multiple(" ++ x ++ ", " ++ size ++ ", " ++ integer(false, spelling.decimal(ratio.bottom(g.size))) ++ ")"
 }

@@ -70,7 +70,7 @@ fn itemOf(env: Env, ty: names.Term): names.Term or none
         names.Named(_, module, name) ↦
             let x: names.Term ≔ shape.definitionOf(env.definitions, module, name, "", scope.Alias)?
             itemOf(env, x)
-        _ ↦ layout.itemOf(ty)
+        _ ↦ names.itemOf(ty)
     }
 }
 

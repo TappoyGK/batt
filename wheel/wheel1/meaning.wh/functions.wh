@@ -23,7 +23,7 @@ fn functionType(c: Context, t: names.Term): names.Term or none
 
 fn writtenIn(t: names.Term): names.Term
 {
-    let xs: Seq[names.Term] ≔ shape.partsOf(t)
+    let xs: Seq[names.Term] ≔ names.partsOf(t)
     if isNode(t, "closed") ∧ seqs.hasItems(xs) then xs[0] else t
 }
 
@@ -57,9 +57,7 @@ fn mentions(t: names.Term, below: ℕ): Bool
 {
     match t {
         names.Local(i) ↦ i < below
-        names.Node(_, xs) ↦ anyMentions(xs, below)
-        names.Unordered(_, xs) ↦ anyMentions(xs, below)
-        _ ↦ false
+        _ ↦ seqs.any(names.partsOf(t), x ↦ mentions(x, below))
     }
 }
 
@@ -67,13 +65,8 @@ fn mentions(t: names.Term, below: ℕ): Bool
 fn hasBinding(t: names.Term): Bool
 ≔ match t {
     names.Local(_) ↦ true
-    names.Node(_, xs) ↦ seqs.any(xs, x ↦ hasBinding(x))
-    names.Unordered(_, xs) ↦ seqs.any(xs, x ↦ hasBinding(x))
-    _ ↦ false
+    _ ↦ seqs.any(names.partsOf(t), x ↦ hasBinding(x))
 }
-
-fn anyMentions(xs: Seq[names.Term], below: ℕ): Bool
-≔ seqs.any(xs, x ↦ mentions(x, below))
 
 // 外側の値を使う関数型を、その値と組にする。
 fn closing(c: Context, t: names.Term, inputs: Seq[Got], p: Path): Step
@@ -93,7 +86,7 @@ fn writtenForm(t: names.Term): names.Term
     names.Node(tag, xs) ↦
         let ys: Seq[names.Term] ≔ seqs.map(xs, x ↦ writtenForm(x))
         if tag = "fn" ∧ seqs.len(ys) ≥ 3 then names.Node("fn", [ys[0], ys[1], names.Node("", [ys[2]]), names.Node("", [names.Node("failed", [names.Word("false")])])]) else names.Node(tag, ys)
-    _ ↦ t
+    _ ↦ names.mapped(t, x ↦ writtenForm(x))
 }
 
 // 関数の入った値を作る式 x を、契約の節を書かない型で受け取る。失敗や作用があるか、値を渡さないことがある関数なら、型は付けない。
@@ -106,7 +99,7 @@ fn plainlyReceived(c: Context, x: typed.Expr, p: Path): Step
 // 式の型から決まり、どこにも書いていない関数型
 fn unwritten(c: Context, t: names.Term): typed.Promise or none
 ≔ if isNode(t, "fn") ∧ t = writtenForm(shapeOf(c, t)) then
-    let never: typed.Expr ≔ expr(c.routine.about.at.at, typed.Literal("false"), names.Word("Bool"))
+    let never: typed.Expr ≔ expr(c.routine.about.at.at, typed.Literal("false"), names.Boolean)
     typed.Promise {
         ty ≔ t, module ≔ c.routine.about.module, file ≔ c.file, shapes ≔ [], clauses ≔ [typed.Clause { at ≔ never.at, kind ≔ "failed", condition ≔ never }], traces ≔ []
     }
@@ -116,15 +109,15 @@ fn promisedBy(c: Context, t: names.Term, p: Path): Promised or none
 {
     let ty: names.Term ≔ writtenIn(t)
     let x: typed.Promise ≔ (promiseOf(c.whole.promises, ty) or (promiseWith(c.whole.promises, ty) or unwritten(c, ty)))?
-    let groups: Seq[names.Term] ≔ shape.partsOf(ty)
-    let held: Seq[names.Term] ≔ shape.partsOf(t)
+    let groups: Seq[names.Term] ≔ names.partsOf(ty)
+    let held: Seq[names.Term] ≔ names.partsOf(t)
     let dummy: Got ≔ plainGot(names.Untyped, 0, code.Truth(false))
-    let ahead: Seq[Got] ≔ if isNode(t, "closed") ∧ seqs.len(held) ≥ 2 then keptValues(p, shape.partsOf(held[1]), []) else repeated(dummy, x.base, [])
-    let returned: Seq[names.Term] ≔ if seqs.len(groups) ≥ 3 then shape.partsOf(groups[2]) else []
+    let ahead: Seq[Got] ≔ if isNode(t, "closed") ∧ seqs.len(held) ≥ 2 then keptValues(p, names.partsOf(held[1]), []) else repeated(dummy, x.base, [])
+    let returned: Seq[names.Term] ≔ if seqs.len(groups) ≥ 3 then names.partsOf(groups[2]) else []
     if (¬isNode(t, "closed") ∧ (mentions(ty, x.base) ∨ hasMember(ty))) ∨ seqs.len(ahead) ≠ x.base ∨ seqs.isEmpty(returned) then none
     else if seqs.len(groups) < 2 then none
     else Promised {
-        contract ≔ Contract { file ≔ x.file, clauses ≔ x.clauses, backing ≔ [], states ≔ [] }, ahead ≔ ahead, effects ≔ shape.partsOf(groups[0]), values ≔ shape.partsOf(groups[1])
+        contract ≔ Contract { file ≔ x.file, clauses ≔ x.clauses, backing ≔ [], states ≔ [] }, ahead ≔ ahead, effects ≔ names.partsOf(groups[0]), values ≔ names.partsOf(groups[1])
         returns ≔ valueType(returned[0]), optional ≔ isNode(returned[0], "or"), limit ≔ limitFrom(returned), traces ≔ x.traces
     }
 }
@@ -296,7 +289,7 @@ fn functionNamed(c: Context, x: typed.Expr, target: names.Place, groups: Seq[nam
 fn argumentsIf(open: Bool, d: pairing.Declared, groups: Seq[names.Term]): Seq[names.Term] or none
 {
     if ¬open then []
-    else if seqs.len(groups) ≥ 2 ∧ seqs.len(groups) ≥ 3 then generic.argumentsOf(d, shape.partsOf(groups[1]), groups[2])
+    else if seqs.len(groups) ≥ 2 ∧ seqs.len(groups) ≥ 3 then generic.argumentsOf(d, names.partsOf(groups[1]), groups[2])
     else none
 }
 
@@ -307,7 +300,7 @@ fn lambda(c: Context, x: typed.Expr, p: Path): Step
     // 出口の有無も、匿名関数が保持できるように変数に入れる。
     let judges: Bool ≔ readsExit([x]) ∧ seqs.hasItems(c.ended)
     let start: Path ≔ numbered(numbered(q1))
-    let bool: names.Term ≔ names.Word("Bool")
+    let bool: names.Term ≔ names.Boolean
     let q0: Path ≔ if ¬judges ∨ seqs.isEmpty(c.ended) then q1 else does(does(start,
         code.Set(code.Slot { id ≔ q1.numbers + 1, ty ≔ bool }, if seqs.isEmpty(c.ended[0].terms) then code.ExitDefined(c.ended[0].id) else c.ended[0].terms[0])),
         code.Set(code.Slot { id ≔ q1.numbers + 2, ty ≔ bool }, if seqs.len(c.ended[0].terms) ≥ 2 then c.ended[0].terms[1] else code.ExitFailed(c.ended[0].id)))
@@ -510,11 +503,11 @@ fn wrapped(c: Context, x: Got, t: names.Term, at: source.Pos, p: Path): Step or 
         else
             let own: Promised ≔ promisedFrom(c, facts.classOf(p.known, x.value).types, p)?
             if seqs.hasItems(own.effects) ∨ seqs.hasItems(own.limit) then none else own.optional)?
-    let groups: Seq[names.Term] ≔ shape.partsOf(x.ty)
+    let groups: Seq[names.Term] ≔ names.partsOf(x.ty)
     if seqs.len(groups) < 3 then none
     else
         let n: ℕ ≔ seqs.len(c.locals)
-        let types: Seq[names.Term] ≔ shape.partsOf(groups[1])
+        let types: Seq[names.Term] ≔ names.partsOf(groups[1])
         let args: Seq[typed.Expr] ≔ [expr(at, typed.LocalValue(n + 1 + i), types[i]) | i ∈ indices(types)]
         let call: typed.Expr ≔ (if seqs.hasItems(named) then expr(at, typed.CallOf(named[0], args), groups[2])
             else expr(at, typed.Invokes(typed.Invocation { function ≔ expr(at, typed.LocalValue(n), x.ty), args ≔ args, entities ≔ [], limit ≔ [] }), groups[2])) with { absent ≔ absent }
@@ -554,10 +547,7 @@ fn madeBefore(w: Waiting, whole: typed.Expr, x: Got, needs: Seq[names.Term], own
 
 // 型の条件が、その場所での値を使うか。同じ書き方でも、値が違えば別の検査になる。
 fn hasValue(t: names.Term): Bool
-≔ depends(t) ∨ (match t {
-    names.Node(tag, xs) ↦ tag ∈ {"in", "where", "closed"} ∨ seqs.any(xs, x ↦ hasValue(x))
-    _ ↦ false
-})
+≔ depends(t) ∨ isNode(t, "in") ∨ isNode(t, "where") ∨ isNode(t, "closed") ∨ seqs.any(names.partsOf(t), x ↦ hasValue(x))
 
 // 値として渡した匿名関数の本体を、実行時の検査を残せる場所として調べる文脈
 fn running(c: Context): Context
@@ -678,7 +668,7 @@ fn forwarded(c: Context, x: Got, f: Callee, first: Seq[Got], types: Seq[names.Te
         let inner: Context ≔ keeping(c, names.Place { file ≔ c.file, at ≔ at }, want, inputs, returns, q)
         let Next(ready) ≔ assumePremises(inner, q)?
         let Many(xs, r) ≔ handedOver(inner, params, types, at, ready, first)?
-        let groups: Seq[names.Term] ≔ shape.partsOf(x.ty)
+        let groups: Seq[names.Term] ≔ names.partsOf(x.ty)
         let ty: names.Term ≔ if seqs.len(groups) ≥ 3 then groups[2] else names.Untyped
         let Called(y, s) ≔ calling(inner, ty, at, f, xs, r)?
         let Next(z) ≔ handed(inner, y, at, s)?
@@ -704,8 +694,8 @@ fn limitsKept(limit: Seq[names.Term], types: Seq[names.Term], want: Promised, ou
 fn limitWithin(t: names.Term): Seq[names.Term]
 {
     let ty: names.Term ≔ writtenIn(t)
-    let groups: Seq[names.Term] ≔ shape.partsOf(ty)
-    if isNode(ty, "fn") ∧ seqs.len(groups) ≥ 3 then limitFrom(shape.partsOf(groups[2])) else []
+    let groups: Seq[names.Term] ≔ names.partsOf(ty)
+    if isNode(ty, "fn") ∧ seqs.len(groups) ≥ 3 then limitFrom(names.partsOf(groups[2])) else []
 }
 
 fn namesEntity(xs: Seq[typed.Expr]): Bool
@@ -813,7 +803,7 @@ fn readingClause(c: Context, contract: Contract, xs: Seq[Got], e: Exit, given: B
 // 式の条件は引数だけで決まるので、この呼び出しをした枝の外でも使える。契約から分かることは useContract が加える。
 // used なら、契約から分かることはもう加えてある。場合分けや量化のある式は、計算し直さない。
 fn definedValue(c: Context, contract: Contract, xs: Seq[Got], e: Exit, used: Bool, p: Path): Step
-≔ if e.given.ty ≠ names.Word("Bool") then One(e.given, p)
+≔ if e.given.ty ≠ names.Boolean then One(e.given, p)
   else if let x: typed.Expr ≔ seqs.firstOf(contract.clauses, k ↦ definition(k)) then
       if used ∧ branches([x]) then One(e.given, p)
       else match eval(readingClause(c, contract, xs, e, true), x, renewedOutside(c, p)) {

@@ -84,12 +84,12 @@ fn endedAs(c: Context, e: Exit, exits: Seq[Ended], from: Path, p: Path): Step
 // 出口 e が x と同じだという条件
 fn endedBy(c: Context, e: Exit, x: Ended, from: Path, p: Path): Step
 {
-    let fault: facts.Formula ≔ facts.both(facts.iff(facts.Is(e.fails, true), facts.Is(x.exit.fails, true)), decided(x.path, e.fails, plainGot(names.Word("Bool"), x.exit.fails, code.Truth(true))))
+    let fault: facts.Formula ≔ facts.both(facts.iff(facts.Is(e.fails, true), facts.Is(x.exit.fails, true)), decided(x.path, e.fails, plainGot(names.Boolean, x.exit.fails, code.Truth(true))))
     let here: facts.Formula ≔ facts.both(x.here, facts.both(fault, facts.Is(e.has, x.valued)))
     if ¬x.valued ∨ hasArrow(e.given.ty) then Holds(facts.both(here, facts.gained(from.known, x.path.known)), p)
     else
         let zero: facts.Valued ≔ number(p, 0)
-        let natural: facts.Formula ≔ if e.given.ty = names.Word("ℤ") ∧ isNatural(x.path, x.exit.given.value) then facts.atLeast(zero.facts, e.given.value, zero.value, 0) else facts.Always(true)
+        let natural: facts.Formula ≔ if e.given.ty = names.Integer ∧ isNatural(x.path, x.exit.given.value) then facts.atLeast(zero.facts, e.given.value, zero.value, 0) else facts.Always(true)
         let side: Side ≔ Side { given ≔ x.exit.given, here ≔ facts.both(here, natural), path ≔ x.path }
         heldIn(c, e.given, side, from, measuring(e.given, [side], knowing(p, zero.facts)))
 }

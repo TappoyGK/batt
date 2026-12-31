@@ -261,6 +261,7 @@ fn isStructure(how: How): Bool
 {
     match how {
         RecordOf(_, _) ↦ true
+        TupleOf ↦ true
         CaseOf(_, _, _) ↦ true
         _ ↦ false
     }

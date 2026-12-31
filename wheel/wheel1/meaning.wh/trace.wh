@@ -48,12 +48,7 @@ fn isSilent(c: Context, x: typed.Expr, d: pairing.Declared, p: Path): Bool
 // 型 t の値から、関数を取り出せるか
 fn mayCall(c: Context, t: names.Term): Bool
 {
-    match t {
-        names.Node(tag, xs) ↦ tag = "fn" ∨ tag = "closed" ∨ seqs.any(xs, x ↦ mayCall(c, x)) ∨ holdsFunction(c, [t], 0)
-        names.Named(_, _, _) ↦ holdsFunction(c, [t], 0)
-        names.Unordered(_, xs) ↦ seqs.any(xs, x ↦ mayCall(c, x))
-        _ ↦ false
-    }
+    isNode(t, "fn") ∨ isNode(t, "closed") ∨ seqs.any(names.partsOf(t), x ↦ mayCall(c, x)) ∨ (isDeclared(t) ∧ holdsFunction(c, [t], 0))
 }
 
 // types の i 番以降のデータ型が、関数を持つか。中身のデータ型を加えていく。
@@ -68,11 +63,7 @@ fn holdsFunction(c: Context, types: Seq[names.Term], i: ℕ): Bool
 
 fn hasArrow(t: names.Term): Bool
 {
-    match t {
-        names.Node(tag, xs) ↦ tag = "fn" ∨ tag = "closed" ∨ seqs.any(xs, x ↦ hasArrow(x))
-        names.Unordered(_, xs) ↦ seqs.any(xs, x ↦ hasArrow(x))
-        _ ↦ false
-    }
+    isNode(t, "fn") ∨ isNode(t, "closed") ∨ seqs.any(names.partsOf(t), x ↦ hasArrow(x))
 }
 
 // 型 t の中の宣言した型を、まだなければ加える。
@@ -80,9 +71,7 @@ fn namedIn(t: names.Term, out: Seq[names.Term]): Seq[names.Term]
 {
     match t {
         names.Named(_, _, _) ↦ if seqs.contains(out, t) then out else out ++ [t]
-        names.Node(_, xs) ↦ seqs.reduce(xs, out, (out, x) ↦ namedIn(x, out))
-        names.Unordered(_, xs) ↦ seqs.reduce(xs, out, (out, x) ↦ namedIn(x, out))
-        _ ↦ out
+        _ ↦ seqs.reduce(names.partsOf(t), out, (out, x) ↦ namedIn(x, out))
     }
 }
 
@@ -133,7 +122,7 @@ fn callAt(c: Context, x: Piece, item: ℕ, place: ℕ, p: Path): Step
         let range: facts.Valued ≔ facts.build(index.facts, facts.IndicesOf, [x.base])
         let Next(q) ≔ enters(c, index.value, range.value, knowing(p, range.facts))?
         let own: facts.Valued ≔ facts.build(q.known, facts.ItemAt, [x.base, index.value])
-        let given: Got ≔ plainGot(names.Word("ℤ"), index.value, code.Truth(false)) with { limits ≔ drawnFrom(range.value, names.Word("ℤ")) }
+        let given: Got ≔ plainGot(names.Integer, index.value, code.Truth(false)) with { limits ≔ drawnFrom(range.value, names.Integer) }
         evals(withLocals(plain, [given]), x.call, knowing(q, facts.unite(own.facts, own.value, item)), [])
 }
 
@@ -146,7 +135,7 @@ fn isCallAt(c: Context, x: Piece, given: Seq[Got], item: ℕ, place: ℕ, p: Pat
 
 fn areSameGots(p: Path, xs: Seq[Got], ys: Seq[Got]): Bool
 ≔ seqs.agree(xs, ys, (x, y) ↦ isSame(p, x.value, y.value)
-    ∨ shows(p, if x.ty = names.Word("Bool") then facts.iff(x.formula, y.formula) else facts.Same(x.value, y.value, true, isNumber(x.ty))))
+    ∨ shows(p, if x.ty = names.Boolean then facts.iff(x.formula, y.formula) else facts.Same(x.value, y.value, true, isNumber(x.ty))))
 
 // 残りの項 todo と呼び出しを先頭から合わせる。k は、先頭の項で済んだ回数。
 fn matchedCalls(c: Context, todo: Seq[Piece], k: ℕ, all: Seq[Piece], i: ℕ, at: source.Pos, p: Path, out: Seq[Token]): Step

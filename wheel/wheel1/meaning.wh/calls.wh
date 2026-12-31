@@ -36,7 +36,7 @@ fn returnsOf(d: pairing.Declared): names.Term
 
 fn valueType(t: names.Term): names.Term
 {
-    let xs: Seq[names.Term] ≔ shape.partsOf(t)
+    let xs: Seq[names.Term] ≔ names.partsOf(t)
     if isNode(t, "or") ∧ seqs.hasItems(xs) then xs[0] else t
 }
 
@@ -89,8 +89,9 @@ fn narrowed(c: Context, d: pairing.Declared, args: Seq[names.Term], known: Seq[n
 // 整数を ℕ に替えた型。列、集合、型引数のある型は apply
 fn naturals(t: names.Term): names.Term
 ≔ match t {
-    names.Node(tag, xs) ↦ if tag ∈ {"apply", "tuple"} then names.Node(tag, seqs.map(xs, x ↦ naturals(x))) else t
-    _ ↦ if t = names.Word("ℤ") then names.Word("ℕ") else t
+    names.Integer ↦ names.Natural
+    names.Node(tag, _) ↦ if tag = "apply" then names.mapped(t, x ↦ naturals(x)) else t
+    _ ↦ if names.isMap(t) then t else names.mapped(t, x ↦ naturals(x))
 }
 
 fn typesOf(xs: Seq[typed.Expr]): Seq[names.Term]
@@ -132,11 +133,10 @@ fn evidence(c: Context, declared: names.Term, t: names.Term): Seq[Evidence]
 {
     match declared {
         names.Generic(k) ↦ [Evidence { generic ≔ k, ty ≔ t }]
-        names.Node(tag, xs) ↦
-            if tag = "fn" then []
+        _ ↦
+            if isNode(declared, "fn") ∨ seqs.isEmpty(names.partsOf(declared)) then []
             else if let y: names.Term ≔ aliasOf(c, t) then evidence(c, declared, y)
-            else if isNode(t, tag) then evidenceFrom(c, xs, shape.partsOf(t), []) else []
-        _ ↦ []
+            else if names.isAlike(declared, t) then evidenceFrom(c, names.partsOf(declared), names.partsOf(t), []) else []
     }
 }
 
@@ -321,9 +321,8 @@ fn calling(c: Context, ty: names.Term, at: source.Pos, f: Callee, xs: Seq[Got], 
 
 // 深い推論の中で調べた約束は、浅いところでは使わない。そこでは、もっと多くのことが分かり得る。
 fn isPromised(c: Context, f: Callee, args: Seq[ℕ], p: Path): Bool
-≔ if let _: ℕ ≔ facts.knownAs(p.known, facts.Promised(f.at, f.types, true), args) then true
-    else if c.depth < 2 then false
-    else if let _: ℕ ≔ facts.knownAs(p.known, facts.Promised(f.at, f.types, false), args) then true else false
+≔ facts.isKnown(p.known, facts.Promised(f.at, f.types, true), args)
+    ∨ (c.depth ≥ 2 ∧ facts.isKnown(p.known, facts.Promised(f.at, f.types, false), args))
 
 fn calledWith(c: Context, ty: names.Term, at: source.Pos, f: Callee, xs: Seq[Got], p: Path): Step
 {

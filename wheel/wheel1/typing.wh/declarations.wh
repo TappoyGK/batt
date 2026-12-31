@@ -521,7 +521,7 @@ fn bornIn(x: names.Term): names.Term or none
 
 fn operationIn(x: names.Term): Text or none
 {
-    let xs: Seq[names.Term] ≔ shape.partsOf(x)
+    let xs: Seq[names.Term] ≔ names.partsOf(x)
     match x {
         names.Node(tag, _) ↦ if tag = "!" ∧ seqs.len(xs) ≥ 2 then wordOf(xs[1]) else none
         _ ↦ none
@@ -538,7 +538,7 @@ fn operationsIn(xs: Seq[names.Term]): Seq[Text]
 
 fn entityIn(x: names.Term): ℕ
 {
-    let xs: Seq[names.Term] ≔ shape.partsOf(x)
+    let xs: Seq[names.Term] ≔ names.partsOf(x)
     if seqs.isEmpty(xs) then 0 else localIn(xs[0])
 }
 

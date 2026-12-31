@@ -26,23 +26,32 @@ def key(place):
     return place["file"], place["at"]["byte"]
 
 
+SCALARS = {"Integer": "ℤ", "Natural": "ℕ", "Rational": "ℚ", "Boolean": "Bool", "Character": "Char"}
+
+
 def shown(ty):
     match ty:
+        case (name,) if name in SCALARS:
+            return SCALARS[name]
         case ("Word", w):
             return w
         case ("Named", _, module, name):
             return f"{module.removesuffix('.spec.wh').removesuffix('.wh')}.{name}"
-        case ("Node", "apply", [("Word", "Seq"), ("Word", "Char")]):
+        case ("SeqOf", ("Character",)):
             return "Text"
-        case ("Node", "apply", [("Word", "Seq"), item]):
+        case ("SeqOf", item):
             return f"Seq[{shown(item)}]"
+        case ("SetOf", item):
+            return f"Set[{shown(item)}]"
         case ("Node", "apply", [head, item]):
             return f"{shown(head)}[{shown(item)}]"
         case ("Node", "in", [_, _, written]):
             return shown(written)
-        case ("Node", ("→" | "⇀") as arrow, [a, b]):
-            return f"{shown(a)}{arrow}{shown(b)}"
-        case ("Node", "tuple", xs):
+        case ("PartialMap", key, item):
+            return f"{shown(key)}⇀{shown(item)}"
+        case ("TotalMap", key, item):
+            return f"{shown(key)}→{shown(item)}"
+        case ("TupleOf", xs):
             return f"({','.join(map(shown, xs))})"
         case ("Node", ".", [a, b]):
             return f"{shown(a)}.{shown(b)}"
@@ -103,15 +112,15 @@ class Machine:
         self.put(2, f"return {self.value(x['value'])}")
 
     def member(self, ty, v):
-        if ty == ("Word", "ℕ"):
+        if ty == ("Natural",):
             return v >= 0
         if str(ty) in self.subsets:
             base, condition = self.subsets[str(ty)]
             return self.member(base, v) and self.env[condition](v)
         if ty[0] == "Named" and ty[2:] in self.aliases:
             return self.member(self.aliases[ty[2:]], v)
-        if ty[0] == "Node" and ty[1] == "apply" and ty[2][0] == ("Word", "Seq"):
-            return all(self.member(ty[2][1], x) for x in v)
+        if ty[0] == "SeqOf":
+            return all(self.member(ty[1], x) for x in v)
         return True
 
     def type(self, ty):
@@ -151,7 +160,7 @@ class Machine:
                 return f"({v(a)} {OPERATIONS[w]} {v(b)})"
             case ("Items", _, xs):
                 return f"({''.join(v(a) + ', ' for a in xs)})"
-            case ("Group", ty, xs) if ty[1] == "apply":
+            case ("Group", ty, xs) if ty[0] == "SetOf":
                 return f"Group.fromkeys(({''.join(v(a) + ', ' for a in xs)}))"
             case ("Group", _, xs):
                 return f"group(({''.join(f'({v(a)}, {v(b)}), ' for a, b in zip(xs[::2], xs[1::2]))}))"
@@ -171,7 +180,7 @@ class Machine:
                 return f"Group({{**{v(a)}, **{v(b)}}})"
             case ("Fields", ty, xs):
                 head = ty[2][0] if ty[:2] == ("Node", "apply") else ty
-                names = [str(i) for i in range(len(xs))] if ty[1] == "tuple" else self.fields.get(head[2:], [])
+                names = [str(i) for i in range(len(xs))] if ty[0] == "TupleOf" else self.fields.get(head[2:], [])
                 assert len(names) == len(xs)
                 return f"Record({{{', '.join(f'{n!r}: {v(a)}' for n, a in zip(names, xs))}}})"
             case ("CaseValue", _, name, xs):

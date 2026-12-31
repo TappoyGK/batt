@@ -206,8 +206,8 @@ fn recalled(c: Context, x: typed.Expr, args: Seq[ℕ], p: Path): Step
                     let d: Context ≔ inMode(c, Proving(∅))
                     let One(s, q) ≔ eval(d, k.range, p)?
                     let t: names.Term ≔ rangeItem(k.range, k.among)
-                    let item: names.Term ≔ elementOf(t) or names.Untyped
-                    let Proven(yes, r) ≔ proveMember(d, v, setOf(names.Node("in", [names.Count(s.value), item])), q)?
+                    let item: names.Term ≔ names.elementOf(t) or names.Untyped
+                    let Proven(yes, r) ≔ proveMember(d, v, names.SetOf(names.Node("in", [names.Count(s.value), item])), q)?
                     if ¬yes then Proven(false, p)
                     else
                         let Next(u) ≔ assumeEnds(withLocals(d, [plainGot(t, v, code.Variable(0))]), call, r)?
@@ -362,7 +362,7 @@ fn circling(): Text
 
 fn hasEnded(p: Path, target: names.Place, args: Seq[ℕ]): Bool
 {
-    if let _: ℕ ≔ facts.knownAs(p.known, facts.Called(target), args) then true
+    if facts.isKnown(p.known, facts.Called(target), args) then true
     else if let v: ℕ ≔ facts.knownAs(p.known, facts.Ends(target), args) then isTrue(p, v)
     else false
 }
@@ -428,7 +428,7 @@ fn expanded(c: Context, x: typed.Expr, r: typing.Routine, xs: Seq[Got], p: Path)
             let ended: Context ≔ inside(base, r.about.at.file, xs, [returning(y, yes.value, no.value)])
             let Next(w) ≔ keepsAll(c, ended, r.clauses, x.at, knowing(u, no.facts))?
             // 真偽値なら、値が真であることを、その条件と結び付ける。
-            let known: facts.Facts ≔ if x.ty = names.Word("Bool") ∧ ¬isValue(y) then facts.assume(w.known, facts.iff(facts.Is(y.value, true), y.formula)) else w.known
+            let known: facts.Facts ≔ if x.ty = names.Boolean ∧ ¬isValue(y) then facts.assume(w.known, facts.iff(facts.Is(y.value, true), y.formula)) else w.known
             // 本体の式と等しいことは、この枝で分かっていることによる。ほかの枝へ渡すのは、中身を決めない値にする。
             let args: Seq[ℕ] ≔ valuesOf(xs)
             let v: facts.Valued ≔ facts.build(known, facts.Echo(r.about.at), args)

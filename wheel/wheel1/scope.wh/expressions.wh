@@ -179,7 +179,7 @@ fn pattern(s: Scope, p: tree.Tree, e: Env, xs: Seq[Text]): Found
             Pattern(names.Node("case", qs), ys)
         tree.Tuple(parts) ↦
             let Patterns(qs, ys) ≔ patterns(s, parts, e, [], xs)?
-            Pattern(names.Node("tuple", qs), ys)
+            Pattern(names.TupleOf(qs), ys)
         _ ↦
             let One(x) ≔ value(s, p, e)?
             Pattern(x, xs)
@@ -247,9 +247,7 @@ fn uses(x: names.Term, n: ℕ): Bool
 {
     match x {
         names.Local(k) ↦ k = n
-        names.Node(_, xs) ↦ usesFrom(xs, 0, n)
-        names.Unordered(_, xs) ↦ usesFrom(xs, 0, n)
-        _ ↦ false
+        _ ↦ usesFrom(names.partsOf(x), 0, n)
     }
 }
 
