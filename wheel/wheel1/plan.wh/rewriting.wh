@@ -1,5 +1,6 @@
 use algebra
 use code
+use collect
 use flow
 use meaning
 use names
@@ -209,7 +210,7 @@ fn stepsFrom(w: Work, start: algebra.Env, env: algebra.Env, b: code.Block, i: �
             code.Loop(slot, _, _, _, item, inner, xs) ↦
                 let g: algebra.Gathering ≔ if let g: algebra.Gathering ≔ gatheringOf(env, slot.id) then g else
                     ret stepsFrom(w, past, env, b, i + 1)
-                if g.kind = "→" ∧ isImage(g.range) then
+                if g.kind = collect.Image ∧ isImage(g.range) then
                     // 命令の数が変わっても、残りの命令の式は元と同じ番号を持つ。
                     let x: Chosen ≔ chosen(w, start, env, b, i, Entries { slot ≔ slot, item ≔ item, inner ≔ inner, values ≔ xs, whole ≔ g })
                     stepsFrom(x.work, past, env, x.block, x.at)
@@ -236,7 +237,7 @@ fn gatheringOf(env: algebra.Env, id: ℕ): algebra.Gathering or none
 fn isImage(t: algebra.Term): Bool
 {
     match t {
-        algebra.Each(g) ↦ g.kind = "Set"
+        algebra.Each(g) ↦ g.kind = collect.Group
         _ ↦ false
     }
 }
@@ -413,7 +414,7 @@ fn tallying(w: Work, start: algebra.Env, b: code.Block, i: ℕ, e: Entries, x: a
         let keys: names.Term ≔ names.SetOf(e.item.ty)
         let y: Built ≔ rowsOf(x, id + 1)
         let inner: Seq[code.Step] ≔ readFrom(w.base, inside, e.inner, x.sum, code.ValueAt(map, code.Variable(id), code.Variable(e.item.id)), [])
-        let loop: code.Step ≔ code.Loop(e.slot, "→", keys, code.KeysOf(map, code.Variable(id)), e.item, inner, e.values)
+        let loop: code.Step ≔ code.Loop(e.slot, collect.Image, keys, code.KeysOf(map, code.Variable(id)), e.item, inner, e.values)
         let new: Seq[code.Step] ≔ y.steps ++ [code.Here(id, at), code.Tally(code.Slot { id ≔ id, ty ≔ map }, y.rows), loop]
         Works(Chosen { work ≔ numbered(w, y.next), block ≔ replacedAt(b, i, new), at ≔ i + seqs.len(new) })
 }

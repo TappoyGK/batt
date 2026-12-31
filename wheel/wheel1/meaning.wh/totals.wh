@@ -1,4 +1,5 @@
 use code
+use collect
 use facts
 use names
 use seqs
@@ -18,7 +19,7 @@ record Sifted {
 
 fn siftedFrom(p: Path, range: ℕ, tests: Seq[Described]): Sifted
 ≔ if seqs.len(tests) ≥ 5 then Sifted { base ≔ range, tests ≔ tests }
-  else if let d: Described ≔ describedAt(p, range, "filter") then
+  else if let d: Described ≔ describedAt(p, range, collect.Kept) then
       if d.loose then Sifted { base ≔ range, tests ≔ tests } else siftedFrom(p, d.range, [d] ++ tests)
   else Sifted { base ≔ range, tests ≔ tests }
 
@@ -27,7 +28,7 @@ fn totalParted(c: Context, d: Described, ty: names.Term, v: ℕ, p: Path): Path
 {
     let range: Sifted ≔ siftedFrom(p, d.range, [])
     if isTired(c, p, 1) then p
-    else if let how: Division ≔ divisionOf(atDepth(c, c.depth + 1), range.base, d.kind = "∑", p) then
+    else if let how: Division ≔ divisionOf(atDepth(c, c.depth + 1), range.base, d.kind = Collects(collect.Sum), p) then
         match totalBy(atDepth(c, c.depth + 1), d, range.tests, ty, how, 0, p) {
             One(y, q) ↦ knowing(quiet(p, q), facts.unite(q.known, v, y.value))
             _ ↦ p
@@ -47,9 +48,9 @@ fn totalRejoined(c: Context, d: Described, ty: names.Term, v: ℕ, p: Path): Pat
 {
     let deeper: Context ≔ atDepth(c, c.depth + 1)
     if isTired(c, p, 1) then p
-    else if let own: Described ≔ describedAt(p, d.range, "filter") then
-        if own.loose then p else splitsJoined(deeper, d, ty, own.range, seqs.keep(p.sets, x ↦ x.kind = "filter" ∧ ¬x.loose ∧ isSame(p, x.range, own.range)), p)
-    else if d.kind = "∑" then p
+    else if let own: Described ≔ describedAt(p, d.range, collect.Kept) then
+        if own.loose then p else splitsJoined(deeper, d, ty, own.range, seqs.keep(p.sets, x ↦ x.kind = Collects(collect.Kept) ∧ ¬x.loose ∧ isSame(p, x.range, own.range)), p)
+    else if d.kind = Collects(collect.Sum) then p
     // 総乗は、除いた要素の項が 0 かもしれないので、項で割らずに全体の側を求める。
     else if let xs: Seq[ℕ] ≔ facts.partsOf(p.known, d.range, facts.SetJoin("∖")) then
         if let x: ℕ ≔ onlyItem(p, xs[1]) then restoredBy(deeper, d, ty, xs[0], x, v, p) else p
@@ -196,7 +197,7 @@ fn areDisjoint(c: Context, a: ℕ, b: ℕ, p: Path): Bool
 // 範囲 base の、条件 tests を満たす要素についての総和
 fn totalOver(c: Context, d: Described, tests: Seq[Described], ty: names.Term, base: ℕ, depth: ℕ, p: Path): Step
 ≔ if depth ≥ 6 then totalWhole(c, d, tests, ty, base, p)
-  else if let how: Division ≔ divisionOf(c, base, d.kind = "∑", p) then totalBy(c, d, tests, ty, how, depth, p)
+  else if let how: Division ≔ divisionOf(c, base, d.kind = Collects(collect.Sum), p) then totalBy(c, d, tests, ty, how, depth, p)
   else totalWhole(c, d, tests, ty, base, p)
 
 fn totalBy(c: Context, d: Described, tests: Seq[Described], ty: names.Term, how: Division, depth: ℕ, p: Path): Step
@@ -205,7 +206,7 @@ fn totalBy(c: Context, d: Described, tests: Seq[Described], ty: names.Term, how:
     ≔ totalOver(c, d, tests, ty, s, depth + 1, p)
     fn terms(xs: Seq[ℕ], p: Path): Step
     {
-        let unit: facts.Valued ≔ facts.constant(p.known, facts.integer(if d.kind = "∑" then 0 else 1))
+        let unit: facts.Valued ≔ facts.constant(p.known, facts.integer(if d.kind = Collects(collect.Sum) then 0 else 1))
         let start: Step ≔ One(plainGot(ty, unit.value, code.Variable(0)), knowing(p, unit.facts))
         seqs.reduce(xs, start, (out, x) ↦ termAdded(c, d, tests, ty, x, out))
     }
@@ -286,9 +287,9 @@ record Placed {
 fn shifted(d: Described, n: ℕ): Described
 ≔ d with { shifts ≔ d.shifts ++ [n] }
 
-fn merged(kind: Text, ty: names.Term, a: ℕ, b: ℕ, p: Path): Step
+fn merged(kind: Making, ty: names.Term, a: ℕ, b: ℕ, p: Path): Step
 {
-    let v: facts.Valued ≔ if kind = "∑" then facts.sum(p.known, a, b, 1) else facts.multiplied(p.known, a, b)
+    let v: facts.Valued ≔ if kind = Collects(collect.Sum) then facts.sum(p.known, a, b, 1) else facts.multiplied(p.known, a, b)
     One(plainGot(ty, v.value, code.Variable(0)), knowing(p, v.facts))
 }
 
@@ -330,7 +331,7 @@ fn totalWhole(c: Context, d: Described, tests: Seq[Described], ty: names.Term, b
     let One(y, inner) ≔ applied(c, own, 0, v.value, a)?
     let s: Path ≔ left(r, inner)
     let f: facts.Facts ≔ if isNatural(inner, y.value) ∨ isNeverNegative(inner.known, y.value) then facts.asNatural(s.known, w.value) else s.known
-    let whole: facts.Valued ≔ if d.kind = "∑" then totalled(f, inner.known, y.value, range.value, w.value) else facts.Valued { value ≔ w.value, facts ≔ f }
+    let whole: facts.Valued ≔ if d.kind = Collects(collect.Sum) then totalled(f, inner.known, y.value, range.value, w.value) else facts.Valued { value ≔ w.value, facts ≔ f }
     One(plainGot(ty, whole.value, code.Variable(0)), knowing(s, whole.facts))
 }
 

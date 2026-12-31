@@ -1,4 +1,6 @@
+use collect
 use names
+use role
 
 // 検査した関数がすること。順に並べる。実行時に残す検査もここに置くので、報告する検査と実行する検査は同じになる。
 // 実体は、囲む関数の実体の仮引数の番号で指す。値ではないので、変数には入らない。
@@ -78,12 +80,12 @@ type Step ≔
     | Take(ℕ, Slot, Seq[Block])                   // 出口の値を受け取る。値がなければここで終わる
     | Make(Slot, Value, Seq[Value])               // 出口、異常かどうか、値
     | Require(names.Term, Value, names.Place, Seq[ℕ])   // 型、属する条件。最後は値が属する出口。値がなければ調べない
-    | Loop(Slot, Text, names.Term, Value, Slot, Seq[Step], Seq[Value])   // 結果、集め方、範囲の型と値、要素、要素ごとの計算
+    | Loop(Slot, collect.Kind, names.Term, Value, Slot, Seq[Step], Seq[Value])   // 結果、集め方、範囲の型と値、要素、要素ごとの計算
     // 結果、状態とその初期値、列の型と値、添字とその進み方、一段。一段は、次の状態を Next で渡すか、囲む関数から出る。
     // 状態と添字は一段の中だけで見える。結果は最後の状態で、二つ以上なら組。列は変数で、添字を取る範囲にだけ使う。
     | Fold(Slot, Seq[Slot], Seq[Value], names.Term, Value, Slot, Course, Block)
     | Refuse(Value)                               // 外から受け取った引数が、条件に合わなければ断る。outset の中だけで使う
-    | Keep(ℕ, Text, Value, names.Place)           // 出口に対する契約の節。pre なら呼び出す前の条件で、出口は 0
+    | Keep(ℕ, role.Clause, Value, names.Place)          // 出口に対する契約の節。Pre なら呼び出す前の条件で、出口は 0
     | Here(ℕ, names.Place)                        // 次に作る変数の、ソースでの位置
     | Tally(Slot, Rows)                           // キー別の和の写像
     | Spread(Slot, Value, Bool, Text, Rows)       // 元の写像、上書きするか、値と量の演算。行ごとに量を反映した写像

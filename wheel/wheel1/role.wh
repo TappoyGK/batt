@@ -1,0 +1,19 @@
+impl fn word(c: Clause): Text
+≔ match c {
+    Pre ↦ "pre"
+    Post ↦ "post"
+    Defined ↦ "defined"
+    Failed ↦ "failed"
+    May ↦ "may"
+    Trace ↦ "trace"
+    Belongs ↦ "∈"
+}
+
+impl fn named(word: Text): Clause or none
+≔ if word = "pre" then Pre
+    else if word = "post" then Post
+    else if word = "defined" then Defined
+    else if word = "failed" then Failed
+    else if word = "may" then May
+    else if word = "trace" then Trace
+    else none

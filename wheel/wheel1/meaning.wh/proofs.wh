@@ -1,9 +1,11 @@
 use code
+use collect
 use descent
 use facts
 use generic
 use names
 use pairing
+use role
 use scope
 use seqs
 use shape
@@ -88,7 +90,7 @@ fn equatedItems(c: Context, v: ℕ, p: Path): Step
 
 // 書いた要素が分かる前に作った、集合 s の要素の数と、s についての総和
 fn retotalled(c: Context, s: ℕ, p: Path): Path
-≔ seqs.reduce(p.sets, resized(s, p), (p, d) ↦ if d.kind ∈ {"∑", "∏"} ∧ ¬d.loose ∧ isSame(p, d.range, s) then totalParted(c, d, names.Integer, d.value, p) else p)
+≔ seqs.reduce(p.sets, resized(s, p), (p, d) ↦ if d.kind ∈ {Collects(collect.Sum), Collects(collect.Product)} ∧ ¬d.loose ∧ isSame(p, d.range, s) then totalParted(c, d, names.Integer, d.value, p) else p)
 
 fn resized(s: ℕ, p: Path): Path
 {
@@ -411,7 +413,7 @@ fn premises(c: Context, p: Path): Step
         else
             let k: typed.Expr ≔ contract.clauses[i].condition
             let within: Context ≔ inside(c, contract.file, c.routine.inputs, [])
-            if contract.clauses[i].kind ≠ "pre" then go(i + 1, p)
+            if contract.clauses[i].kind ≠ role.Pre then go(i + 1, p)
             else if isMonotone(c, k) then
                 let Next(q) ≔ takeMonotone(c, k, p)?
                 go(i + 1, q)
@@ -480,7 +482,7 @@ fn concluded(c: Context, p: Path): Step
     fn go(i: ℕ, p: Path): Step
     {
         if i ∉ indices(contract.clauses) then Next(p)
-        else if contract.clauses[i].kind ≠ "post" then go(i + 1, p)
+        else if contract.clauses[i].kind ≠ role.Post then go(i + 1, p)
         else
             let inner: Context ≔ inside(c, contract.file, c.routine.inputs, [])
             let Next(s) ≔ established(inner, contract.clauses[i].condition, names.Contract, "post", contract.clauses[i].at, p)?
@@ -555,7 +557,7 @@ fn byCases(c: Context, x: typed.Expr, reason: names.Reason, what: Text, at: sour
 
 // 前提のない引数そのものか。そのケースはどれも起こり得る。
 fn isFreeInput(c: Context, z: Got): Bool
-≔ ¬seqs.any(c.routine.contract.clauses, y ↦ y.kind = "pre") ∧ seqs.any(c.routine.inputs, y ↦ y.value = z.value)
+≔ ¬seqs.any(c.routine.contract.clauses, y ↦ y.kind = role.Pre) ∧ seqs.any(c.routine.inputs, y ↦ y.value = z.value)
 
 fn eachCase(c: Context, x: typed.Expr, z: Got, all: Seq[scope.Definition], reason: names.Reason, what: Text, at: source.Pos, depth: ℕ, open: Bool, whole: Step, p: Path): Step
 {
@@ -605,8 +607,8 @@ fn exhibitedFor(c: Context, goal: typed.Expr, y: Got, at: source.Pos, p: Path): 
     typed.Quantify(k) ↦
         let name: typed.Expr ≔ expr(at, typed.LocalValue(seqs.len(c.locals)), y.ty)
         let belongs: typed.Expr ≔ match k.range.kind {
-            typed.TypeRange(t, promises) ↦ expr(at, typed.Belongs("∈", if k.among = "⊆" then names.SetOf(t) else t, promises, name), names.Boolean)
-            _ ↦ expr(at, typed.Binary(k.among, name, k.range), names.Boolean)
+            typed.TypeRange(t, promises) ↦ expr(at, typed.Belongs("∈", if k.among = typed.Subsets then names.SetOf(t) else t, promises, name), names.Boolean)
+            _ ↦ expr(at, typed.Binary(if k.among = typed.Subsets then "⊆" else "∈", name, k.range), names.Boolean)
         }
         let Next(q) ≔ established(withLocals(c, [y]), belongs, names.Contract, "show", at, p)?
         let Next(r) ≔ established(withLocals(c, [y]), k.body, names.Contract, "show", at, q)?
@@ -691,7 +693,7 @@ fn meets(c: Context, r: typing.Routine, xs: Seq[Got], at: source.Pos, p: Path): 
     fn go(i: ℕ, p: Path): Step
     {
         if i ∉ indices(r.clauses) then Next(p)
-        else if r.clauses[i].kind ≠ "pre" then go(i + 1, p)
+        else if r.clauses[i].kind ≠ role.Pre then go(i + 1, p)
         else
             let inner: Context ≔ inside(c, r.about.at.file, xs, [])
             let One(y, q) ≔ eval(inner, r.clauses[i].condition, p)?
@@ -712,7 +714,7 @@ fn using(c: Context, r: typing.Routine, xs: Seq[Got], p: Path): Step
     fn go(i: ℕ, p: Path): Step
     {
         if i ∉ indices(r.clauses) then Next(p)
-        else if r.clauses[i].kind ≠ "post" then go(i + 1, p)
+        else if r.clauses[i].kind ≠ role.Post then go(i + 1, p)
         else
             let One(y, q) ≔ eval(inMode(inside(c, r.about.at.file, xs, []), Assuming), r.clauses[i].condition, p)?
             let Next(s) ≔ noting(c, y.formula, q)?

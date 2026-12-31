@@ -1,5 +1,6 @@
 use algebra
 use code
+use collect
 use meaning
 use names
 use seqs
@@ -69,10 +70,10 @@ fn lowered(t: algebra.Term, next: ℕ): Lowered
             let y: Lowered ≔ lowered(yes, a.next)
             picked(ty, a, y, lowered(no, y.next))
         algebra.Each(g) ↦
-            if g.kind ≠ "filter" ∧ g.test ≠ algebra.Leaf(code.Truth(true)) then
-                let some: algebra.Gathering ≔ g with { kind ≔ "filter", out ≔ g.ty, values ≔ [algebra.Item(g.item.id)] }
+            if g.kind ≠ collect.Kept ∧ g.test ≠ algebra.Leaf(code.Truth(true)) then
+                let some: algebra.Gathering ≔ g with { kind ≔ collect.Kept, out ≔ g.ty, values ≔ [algebra.Item(g.item.id)] }
                 loop(g, lowered(algebra.Each(some), next), g.values)
-            else loop(g, lowered(g.range, next), if g.kind = "filter" then [g.test] else g.values)
+            else loop(g, lowered(g.range, next), if g.kind = collect.Kept then [g.test] else g.values)
         algebra.Fold(x) ↦ folded(x, next)
     }
 }

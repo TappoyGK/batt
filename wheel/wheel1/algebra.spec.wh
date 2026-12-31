@@ -1,4 +1,5 @@
 use code
+use collect
 use names
 use scope
 
@@ -14,7 +15,7 @@ type Term ≔
 
 // 範囲の要素のうち test が真のものについて、values を計算して集める。kind は code.Loop と同じ。
 record Gathering {
-    kind: Text
+    kind: collect.Kind
     ty: names.Term
     out: names.Term
     // id は Item の番号

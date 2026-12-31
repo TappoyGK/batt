@@ -1,0 +1,8 @@
+// 契約の節の役割。Belongs は、部分型と集合に書いた条件
+type Clause ≔ Pre | Post | Defined | Failed | May | Trace | Belongs
+
+// ソースに書く語。書く語のない Belongs は ∈
+fn word(c: Clause): Text
+
+// 契約の節の先頭に書く語なら、その役割
+fn named(word: Text): Clause or none

@@ -30,6 +30,13 @@ record Header {
     clauses: Seq[Term]
 }
 
+// 両端の決まった整数を表す C の型。name は uint16 など
+record Width {
+    name: Text
+    low: ℤ
+    high: ℤ
+}
+
 // 名前を宣言元と束縛の位置に置き換えた型と式。別名と束縛の綴りは残らない。
 type Term ≔
     Integer | Natural | Rational | Boolean | Character
@@ -64,6 +71,10 @@ type Term ≔
     | Fresh(Term)                  // 個体の生成
     | LimitVariable(Term)          // 作用変数。渡した関数の上限で決まる
     | AnyLimit                     // 作用変数に当てた、どの作用かを決めない印
+    // 次の三つは、C との境目だけが作る
+    | Ranged(Width)
+    | Placed(Term)                 // 列の位置からの写像を、位置の順に並べたもの。要素の型
+    | Pair(Term, Term)             // 写像の一つの対応。キーと値
     | Untyped                      // 型を付けないもの、または型が分からないもの
 
 fn same(a: Term, b: Term): Bool

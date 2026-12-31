@@ -1,7 +1,9 @@
 use code
+use collect
 use facts
 use names
 use pairing
+use role
 use seqs
 use shape
 use source
@@ -23,7 +25,7 @@ fn keepPremises(c: Context, contract: Contract, xs: Seq[Got], done: Set[ℕ], at
     fn go(i: ℕ, p: Path): Step
     {
         if i ∉ indices(contract.clauses) then Next(p)
-        else if contract.clauses[i].kind ≠ "pre" then go(i + 1, p)
+        else if contract.clauses[i].kind ≠ role.Pre then go(i + 1, p)
         // この pre を計算している途中の呼び出し。調べるには、また同じ pre が要る。
         else if isReadingClause(c, contract.file, contract.clauses[i]) then unsupported(c, "a call in a contract that is not known to end", at)
         else if i ∈ done then
@@ -49,7 +51,7 @@ fn keepPremises(c: Context, contract: Contract, xs: Seq[Got], done: Set[ℕ], at
             else if c.plain then located(asking, k.condition, p, unsupported(c, "deciding whether a call keeps the pre of the function", at))
             else
                 let place: names.Place ≔ names.Place { file ≔ contract.file, at ≔ k.at }
-                let r: Path ≔ does(doubting(c, q, y.formula), code.Keep(0, "pre", y.term, place))
+                let r: Path ≔ does(doubting(c, q, y.formula), code.Keep(0, role.Pre, y.term, place))
                 let note: Kept ≔ Kept { module ≔ c.routine.about.module, name ≔ c.routine.about.name, kind ≔ "pre", at ≔ place }
                 let Next(s) ≔ follow(c, y.formula, assume(if seqs.contains(r.kept, note) then r else noted(r, note), y.formula))?
                 go(i + 1, s)
@@ -77,7 +79,7 @@ fn covered(c: Context, contract: Contract, xs: Seq[Got], p: Path): Step
                     other ≔ neededAt(contract) ++ concluded(c, e.call, p), given ≔ [], lacking ≔ [], through ≔ []
                 })
                 else Covered(done, p)
-            else if contract.clauses[i].kind ≠ "pre" then go(i + 1, done, p)
+            else if contract.clauses[i].kind ≠ role.Pre then go(i + 1, done, p)
             else match e.call.kind {
                 typed.Applies(target, _) ↦
                     let Proven(yes, q) ≔ coveredBy(c, contract.file, contract.clauses[i].condition, xs, args, e, target, p)?
@@ -90,13 +92,13 @@ fn covered(c: Context, contract: Contract, xs: Seq[Got], p: Path): Step
 
 // 示す必要のあった pre の位置
 fn neededAt(contract: Contract): Seq[names.Place]
-≔ seqs.map(seqs.keep(contract.clauses, k ↦ k.kind = "pre"), k ↦ names.Place { file ≔ contract.file, at ≔ k.at })
+≔ seqs.map(seqs.keep(contract.clauses, k ↦ k.kind = role.Pre), k ↦ names.Place { file ≔ contract.file, at ≔ k.at })
 
 // 証明の結論の位置
 fn concluded(c: Context, x: typed.Expr, p: Path): Seq[names.Place]
 {
     match x.kind {
-        typed.Applies(target, _) ↦ seqs.map(seqs.keep(clausesFor(c, x, target, p), k ↦ k.kind = "post"), k ↦ names.Place { file ≔ target.file, at ≔ k.at })
+        typed.Applies(target, _) ↦ seqs.map(seqs.keep(clausesFor(c, x, target, p), k ↦ k.kind = role.Post), k ↦ names.Place { file ≔ target.file, at ≔ k.at })
         _ ↦ []
     }
 }
@@ -116,7 +118,7 @@ fn coveredBy(c: Context, file: Text, condition: typed.Expr, xs: Seq[Got], args: 
         let more: Seq[Meant] ≔ seqs.map(items, y ↦ Settled(y.value))
         let need: Meant ≔ Formed(rest[0], givenAs(args, xs, own) ++ more, [])
         let inputs: Seq[Meant] ≔ givenAs(typed.argsOf(e.call), ys, own ++ more)
-        let posts: Seq[typed.Clause] ≔ seqs.keep(clausesFor(c, e.call, target, r), y ↦ y.kind = "post")
+        let posts: Seq[typed.Clause] ≔ seqs.keep(clausesFor(c, e.call, target, r), y ↦ y.kind = role.Post)
         if seqs.any(posts, y ↦ agrees(c, r, need, Formed(y.condition, inputs, []), 0)) then Proven(true, withWanted(apart(p, r), p.wanted))
         else if ¬isCompared(c, [rest[0]]) ∨ seqs.any(posts, y ↦ ¬isCompared(c, [y.condition])) then unsupported(c, "comparing this pre with the conclusion of a proof", e.at)
         else Proven(false, p)
@@ -143,7 +145,7 @@ fn peeled(c: Context, x: typed.Expr, types: Seq[names.Term], items: Seq[Got], p:
         if i ∉ indices(types) then Peeled(items, [x], p)
         else match x.kind {
             typed.Quantify(k) ↦
-                if k.word ≠ "∀" then Peeled([], [], p)
+                if k.word ≠ collect.Every then Peeled([], [], p)
                 else
                     let inner: typed.Expr ≔ withinName(c, x, k)
                     let q: Path ≔ numbered(p)
@@ -158,23 +160,23 @@ fn peeled(c: Context, x: typed.Expr, types: Seq[names.Term], items: Seq[Got], p:
     go(0, c, x, items, p)
 }
 
-fn rangeItem(r: typed.Expr, among: Text): names.Term
+fn rangeItem(r: typed.Expr, among: typed.Draw): names.Term
 {
-    if among = "⊆" then r.ty else names.elementOf(r.ty) or names.Untyped
+    if among = typed.Subsets then r.ty else names.elementOf(r.ty) or names.Untyped
 }
 
 // v は範囲 r の要素か、部分集合
-fn ranged(c: Context, r: typed.Expr, among: Text, v: ℕ, p: Path): Step
+fn ranged(c: Context, r: typed.Expr, among: typed.Draw, v: ℕ, p: Path): Step
 {
     match written(r).kind {
         typed.TypeRange(t, _) ↦
-            let Typed(u, q) ≔ settle(c, if among = "⊆" then names.SetOf(t) else t, whereWritten(c, r).locals, [], p)?
+            let Typed(u, q) ≔ settle(c, if among = typed.Subsets then names.SetOf(t) else t, whereWritten(c, r).locals, [], p)?
             let Next(s) ≔ learn(c, v, u, q)?
             Typed(u, s)
         _ ↦
             let One(s, q) ≔ eval(c, r, p)?
             let item: names.Term ≔ rangeItem(r, among)
-            if among ≠ "⊆" then
+            if among ≠ typed.Subsets then
                 let Next(t) ≔ enters(c, v, s.value, q)?
                 Typed(names.InSet(s.value, item, item), t)
             else
@@ -438,7 +440,7 @@ fn assumePremises(c: Context, p: Path): Step
     fn go(i: ℕ, p: Path): Step
     {
         if i ∉ indices(contract.clauses) then Next(p)
-        else if contract.clauses[i].kind ≠ "pre" then go(i + 1, p)
+        else if contract.clauses[i].kind ≠ role.Pre then go(i + 1, p)
         else if isMonotone(c, contract.clauses[i].condition) then
             let Next(q) ≔ takeMonotone(c, contract.clauses[i].condition, p)?
             go(i + 1, q)
@@ -470,13 +472,13 @@ fn isReadingClause(c: Context, file: Text, k: typed.Clause): Bool
 // 値のある出口では post を、どの出口でも defined、failed の順に調べる。同じ種類の節は書いた順になる。
 fn keepContract(c: Context, e: Exit, given: Bool, p: Path): Step
 {
-    if given then keepKind(c, e, "post", p)
+    if given then keepKind(c, e, role.Post, p)
     else
-        let Next(q) ≔ keepKind(c, e, "defined", p)?
-        keepKind(c, e, "failed", q)
+        let Next(q) ≔ keepKind(c, e, role.Defined, p)?
+        keepKind(c, e, role.Failed, q)
 }
 
-fn keepKind(c: Context, e: Exit, kind: Text, p: Path): Step
+fn keepKind(c: Context, e: Exit, kind: role.Clause, p: Path): Step
 {
     let contract: Contract ≔ c.routine.contract
     fn go(i: ℕ, p: Path): Step
@@ -522,9 +524,9 @@ fn keepClause(c: Context, k: typed.Clause, e: Exit, p: Path): Step
     // 停止を調べている間は、契約から呼ぶ同じモジュールの関数も、集めた呼び出しの全体で調べる。
     let One(y, q) ≔ eval(if c.routine.stopping = ∅ then c else c with { counted ≔ true }, k.condition, renewed(c, p))?
     let yes: facts.Valued ≔ facts.constant(q.known, facts.Truth(true))
-    let v: ℕ ≔ if k.kind = "defined" then e.has else e.fails
+    let v: ℕ ≔ if k.kind = role.Defined then e.has else e.fails
     let One(z, r) ≔ condition(knowing(q, yes.facts), facts.Is(v, true), y.term)?
-    let claim: Claim ≔ if k.kind = "post" then claimOf(y, yes.value) else Claim { x ≔ y.value, y ≔ v, formula ≔ facts.iff(y.formula, z.formula) }
+    let claim: Claim ≔ if k.kind = role.Post then claimOf(y, yes.value) else Claim { x ≔ y.value, y ≔ v, formula ≔ facts.iff(y.formula, z.formula) }
     let f: facts.Facts ≔ r.known
     let same: facts.Relation ≔ facts.compare(f, claim.x, claim.y)
     // 示し終えた節の途中の値は、次の節へ持ち越さない。
@@ -532,12 +534,12 @@ fn keepClause(c: Context, k: typed.Clause, e: Exit, p: Path): Step
     if same = facts.Equal ∨ f.impossible then Next(apart(p, r) with { sites ≔ r.sites })
     else if facts.proves(f, claim.formula) ∨ showsPressed(r, claim.formula) then
         // 状態の節は、前の節が示したことを使って書ける。
-        if k.kind = "post" ∧ seqs.hasItems(e.states) then
+        if k.kind = role.Post ∧ seqs.hasItems(e.states) then
             let Next(s) ≔ granted(c, claim.formula, withSteps(r, p.steps))?
             Next(withSteps(s, p.steps))
         else Next(apart(p, r) with { sites ≔ r.sites })
     else if r.reached ∧ (same = facts.Different ∨ (¬isDerived(f, claim.x) ∧ ¬isDerived(f, claim.y) ∧ f.free) ∨ keepsReached(f, facts.negation(claim.formula)) ∨ facts.proves(f, facts.negation(claim.formula))) then
-        wrong(c, names.Contract, k.kind, k.at)
+        wrong(c, names.Contract, role.word(k.kind), k.at)
     else if enumerates(r.steps, p.steps) then located(c, k.condition, renewed(c, p), wrong(c, names.Unproven, "a contract over subsets or every value of a type", k.at))
     else if asksState([k.condition]) then
         // 操作に渡したキーどうしが同じ場合と違う場合を、分けて調べる。
@@ -548,7 +550,7 @@ fn keepClause(c: Context, k: typed.Clause, e: Exit, p: Path): Step
     else
         let at: names.Place ≔ names.Place { file ≔ c.file, at ≔ k.at }
         let s: Path ≔ does(doubting(c, r, claim.formula), code.Keep(e.id, k.kind, y.term, at))
-        let note: Kept ≔ Kept { module ≔ c.routine.about.module, name ≔ c.routine.about.name, kind ≔ k.kind, at ≔ at }
+        let note: Kept ≔ Kept { module ≔ c.routine.about.module, name ≔ c.routine.about.name, kind ≔ role.word(k.kind), at ≔ at }
         // 後の節を調べるのは、この節が成り立ったとき。先に破れる入力があるかもしれない。
         // 途中の値は次の節へ持ち越さない。
         let t: Path ≔ marked(s with { known ≔ p.known, sets ≔ p.sets, regions ≔ p.regions, slots ≔ p.slots, waiting ≔ p.waiting, standing ≔ p.standing }, false, s.asked)
@@ -558,7 +560,7 @@ fn keepClause(c: Context, k: typed.Clause, e: Exit, p: Path): Step
 // 決まっていないキーが同じ場合と違う場合に分けて調べる。場合の数は倍々に増えるので、4 回までにする。
 fn holdsByCases(c: Context, k: typed.Clause, depth: ℕ, p: Path): Bool
 {
-    let split: facts.Formula ≔ if k.kind ≠ "post" ∨ depth ≥ 4 then facts.Always(true) else undecidedKey(p)
+    let split: facts.Formula ≔ if k.kind ≠ role.Post ∨ depth ≥ 4 then facts.Always(true) else undecidedKey(p)
     split ≠ facts.Always(true) ∧ holdsWhere(c, k, split, depth, p) ∧ holdsWhere(c, k, facts.negation(split), depth, p)
 }
 

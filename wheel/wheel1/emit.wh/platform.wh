@@ -81,10 +81,8 @@ fn insideOf(p: meaning.Program, ty: names.Term): names.Term
     match ty {
         names.Named(_, module, name) ↦ chosenFor(p.hidden, module, name, ty)
         names.Subset(base, _, _) ↦ insideOf(p, base)
-        names.Node(tag, xs) ↦
-            if tag = "ranged" then names.Integer
-            else if tag = "placed" ∧ seqs.hasItems(xs) then names.PartialMap(names.Integer, insideOf(p, xs[0]))
-            else names.mapped(ty, x ↦ insideOf(p, x))
+        names.Ranged(_) ↦ names.Integer
+        names.Placed(item) ↦ names.PartialMap(names.Integer, insideOf(p, item))
         _ ↦ names.mapped(ty, x ↦ insideOf(p, x))
     }
 }
@@ -277,7 +275,7 @@ fn carriersOf(c: Context, p: meaning.Program, xs: Seq[names.Term], ty: names.Ter
             let given: Text ≔ line(itemsOf(item, start), 1, eachOut(c, p, xs, item))
             line(line(given, 1, "return (" ++ name ++ "){ a.len, items };"), 0, "}")
         border.Mapped(from, item) ↦
-            let pair: names.Term ≔ border.pairOf(from, item)
+            let pair: names.Term ≔ names.Pair(from, item)
             let empty: Text ≔ line(line(taking, 1, "WH_ITEMS_FROM_C(a);"), 1, typeNamed(key) ++ " m = { .len = 0 };")
             let open: Text ≔ line(line(empty, 1, "for (size_t i = 0; i < a.len; i++) {"), 2, "const auto k = " ++ itemIn(c, p, xs, from, "a.items[i].key") ++ ";")
             let test: Text ≔ line(open, 2, "if (wh_row_" ++ key ++ "(m, k) < m.len) wh_stop(\"a map from C has a key more than once\");")

@@ -1,6 +1,8 @@
+use collect
 use lexer
 use names
 use package
+use role
 use scope
 use seqs
 use shape
@@ -218,7 +220,7 @@ fn lambda(c: Context, at: source.Pos, xs: Seq[tree.Tree], y: tree.Tree, l: Local
         else
             let (takes: Seq[names.Term], gives: names.Term) ≔ if let own: names.Header ≔ names.headerOf(unaliased(c, c.awaits)) then (own.values, seqs.head(own.returned) or names.Untyped) else ([], names.Untyped)
             let outer: Locals ≔ Locals { env ≔ l.env, shapes ≔ [if isEffect(c, l.shapes[i]) then names.Untyped else l.shapes[i] | i ∈ indices(l.shapes)] }
-            let inner: Context ≔ c with { returned ≔ [arrow.gives], optional ≔ true, clause ≔ "body", judged ≔ if c.clause = "post" then c.returned else c.judged, judging ≔ if c.clause ≠ "body" ∧ seqs.hasItems(c.returned) then c.clause else c.judging, awaits ≔ names.present(gives) }
+            let inner: Context ≔ c with { returned ≔ [arrow.gives], optional ≔ true, clause ≔ InBody, judged ≔ if c.clause = InClause(role.Post) then c.returned else c.judged, judging ≔ if c.clause ≠ InBody ∧ seqs.hasItems(c.returned) then c.clause else c.judging, awaits ≔ names.present(gives) }
             let One(z, more) ≔ body(inner, y, introduceNames(outer, xs, arrow.values, takes), st, arrow.gives, true)?
             let Needed(needs) ≔ neededIn(inner, [settled(more.solved, z)])?
             One(expr(at, typed.Lambda([limitFor(needs[i]) | i ∈ indices(needs)], z), want), more)
@@ -277,8 +279,8 @@ fn infer(c: Context, x: tree.Tree, l: Locals, st: State, omit: Bool): Step
         tree.Tuple(xs) ↦
             let Many(ys, more) ≔ values(c, xs, l, st, [])?
             simple(at, typed.TupleOf(ys), names.TupleOf(typesOf(ys)), more)
-        tree.List(_, xs) ↦ collection(c, at, "Seq", xs, l, st)
-        tree.Set(xs) ↦ collection(c, at, "Set", xs, l, st)
+        tree.List(_, xs) ↦ collection(c, at, collect.Row, xs, l, st)
+        tree.Set(xs) ↦ collection(c, at, collect.Group, xs, l, st)
         tree.Map(xs) ↦ mapping(c, at, xs, l, st)
         tree.Record(head, fields) ↦ recordOf(c, at, head, fields, l, st, [])
         tree.Quantified(op, xs, among, range, y) ↦ quantified(c, op, xs, among, range, y, l, st)
@@ -304,7 +306,7 @@ fn infer(c: Context, x: tree.Tree, l: Locals, st: State, omit: Bool): Step
 // 取引。本体は自分の出口を持つ。操作は、開始中の取引のものだけを使える。
 fn transaction(c: Context, at: source.Pos, owner: tree.Tree, name: tree.Tree, y: tree.Tree, l: Locals, st: State, want: names.Term, omit: Bool): Step
 {
-    if c.clause ≠ "body" ∨ seqs.isEmpty(c.returned) then wrong(c, names.Effects, "tx", at)
+    if c.clause ≠ InBody ∨ seqs.isEmpty(c.returned) then wrong(c, names.Effects, "tx", at)
     else
         let Entities(given, types) ≔ entities(c, [owner], l, [], [])?
         if seqs.isEmpty(given) ∨ seqs.isEmpty(types) then wrong(c, names.Effects, "tx", at)
@@ -356,7 +358,7 @@ fn grouped(c: Context, xs: Seq[Access], owner: ℕ, session: ℕ, at: source.Pos
 // fresh T。呼び出しと同じく、契約と証明の中には書けない。
 fn bearing(c: Context, at: source.Pos, x: tree.Tree, l: Locals, st: State): Step
 {
-    if c.clause ≠ "body" ∨ seqs.isEmpty(c.returned) then wrong(c, names.Effects, "fresh", at)
+    if c.clause ≠ InBody ∨ seqs.isEmpty(c.returned) then wrong(c, names.Effects, "fresh", at)
     else
         let Shape(t) ≔ resolved(c, scope.term(c.within, x, l.env, names.TypeName))?
         if isEntity(c, t) then simple(at, typed.Bears, t, st) else wrong(c, names.Effects, "fresh", at)
@@ -365,7 +367,7 @@ fn bearing(c: Context, at: source.Pos, x: tree.Tree, l: Locals, st: State): Step
 // created(x)。値を渡した出口についての条件にだけ書ける。
 fn newness(c: Context, at: source.Pos, x: tree.Tree, l: Locals, st: State): Step
 {
-    if c.clause ≠ "post" ∨ seqs.isEmpty(c.returned) then wrong(c, names.WrongKind, "created", at)
+    if c.clause ≠ InClause(role.Post) ∨ seqs.isEmpty(c.returned) then wrong(c, names.WrongKind, "created", at)
     else
         let One(y, more) ≔ value(c, x, l, st)?
         if isEntity(c, known(more, y.ty)) then simple(at, typed.IsNew(y), names.Boolean, more)
@@ -400,12 +402,12 @@ fn literal(c: Context, t: lexer.Token, st: State): Step
     else if t.spelling = "∅" then
         let item: names.Term ≔ names.Var(st.solved.next)
         simple(t.start, typed.SetOf([]), names.SetOf(item), waiting(unknowns(st, 1, t.start), item, Comparable, t.start))
-    else if t.spelling = "defined" ∧ c.clause ∈ {"failed", "post"} ∧ seqs.hasItems(c.returned) then simple(t.start, kind, names.Boolean, st)
-    else if t.spelling = "failed" ∧ c.clause = "post" ∧ seqs.hasItems(c.returned) then simple(t.start, kind, names.Boolean, st)
-    else if c.clause = "body" ∧ ((t.spelling = "defined" ∧ c.judging ∈ {"failed", "post"}) ∨ (t.spelling = "failed" ∧ c.judging = "post")) then simple(t.start, kind, names.Boolean, st)
-    else if t.spelling = "result" ∧ c.clause = "body" ∧ seqs.hasItems(c.judged) then simple(t.start, typed.ResultValue, c.judged[0], st)
-    else if t.spelling = "result" ∧ c.clause = "post" ∧ seqs.hasItems(c.returned) then simple(t.start, typed.ResultValue, c.returned[0], st)
-    else if t.spelling ∈ {"before", "after"} ∧ seqs.hasItems(c.state) ∧ (t.spelling = "before" ∨ c.clause = "post") then
+    else if t.spelling = "defined" ∧ c.clause ∈ {InClause(role.Failed), InClause(role.Post)} ∧ seqs.hasItems(c.returned) then simple(t.start, kind, names.Boolean, st)
+    else if t.spelling = "failed" ∧ c.clause = InClause(role.Post) ∧ seqs.hasItems(c.returned) then simple(t.start, kind, names.Boolean, st)
+    else if c.clause = InBody ∧ ((t.spelling = "defined" ∧ c.judging ∈ {InClause(role.Failed), InClause(role.Post)}) ∨ (t.spelling = "failed" ∧ c.judging = InClause(role.Post))) then simple(t.start, kind, names.Boolean, st)
+    else if t.spelling = "result" ∧ c.clause = InBody ∧ seqs.hasItems(c.judged) then simple(t.start, typed.ResultValue, c.judged[0], st)
+    else if t.spelling = "result" ∧ c.clause = InClause(role.Post) ∧ seqs.hasItems(c.returned) then simple(t.start, typed.ResultValue, c.returned[0], st)
+    else if t.spelling ∈ {"before", "after"} ∧ seqs.hasItems(c.state) ∧ (t.spelling = "before" ∨ c.clause = InClause(role.Post)) then
         simple(t.start, typed.StateOf(t.spelling = "after"), c.state[0], st)
     else wrong(c, names.WrongKind, t.spelling, t.start)
 }
@@ -421,7 +423,7 @@ fn isWord(x: tree.Tree, word: Text): Bool
 // 取引を借りる関数の契約に書く before.s、after.s の、状態の型
 fn borrowedState(c: Context, x: tree.Tree, t: lexer.Token, l: Locals): names.Term or none
 {
-    if c.clause = "body" ∨ seqs.hasItems(c.state) ∨ ¬(isWord(x, "before") ∨ isWord(x, "after")) then none
+    if c.clause = InBody ∨ seqs.hasItems(c.state) ∨ ¬(isWord(x, "before") ∨ isWord(x, "after")) then none
     else match scope.term(c.within, tree.Leaf(t), l.env, names.ValueName) {
         scope.One(names.Local(i)) ↦ if i ∈ indices(l.shapes) ∧ isActive(c, l.shapes[i]) then names.startedOf(l.shapes[i]) else none
         _ ↦ none
@@ -457,7 +459,7 @@ fn select(c: Context, x: tree.Tree, y: tree.Tree, t: lexer.Token, l: Locals, st:
 {
     let late: Bool ≔ isWord(y, "after")
     if let ty: names.Term ≔ borrowedState(c, y, t, l) then
-        if late ∧ c.clause ≠ "post" then wrong(c, names.WrongKind, "after", t.start) else simple(place(c, x), typed.StateOf(late), ty, st)
+        if late ∧ c.clause ≠ InClause(role.Post) then wrong(c, names.WrongKind, "after", t.start) else simple(place(c, x), typed.StateOf(late), ty, st)
     else selectedFrom(c, x, y, t, l, st)
 }
 
@@ -557,11 +559,11 @@ fn index(c: Context, at: source.Pos, a: tree.Tree, b: tree.Tree, l: Locals, st: 
 
 // 集まり
 
-fn collection(c: Context, at: source.Pos, name: Text, xs: Seq[tree.Tree], l: Locals, st: State): Step
+fn collection(c: Context, at: source.Pos, kind: collect.Kind, xs: Seq[tree.Tree], l: Locals, st: State): Step
 {
     let item: names.Term ≔ names.Var(st.solved.next)
     let Many(ys, more) ≔ alike(c, xs, l, unknowns(st, 1, at), item, [])?
-    if name = "Set" then simple(at, typed.SetOf(ys), names.SetOf(item), waiting(more, item, Comparable, at))
+    if kind = collect.Group then simple(at, typed.SetOf(ys), names.SetOf(item), waiting(more, item, Comparable, at))
     else simple(at, typed.SequenceOf(ys), names.SeqOf(item), more)
 }
 
@@ -665,7 +667,7 @@ fn otherwise(c: Context, at: source.Pos, x: typed.Expr, b: tree.Tree, l: Locals,
 // 呼び出し先の失敗を詰め替え、この関数からも失敗で出る。枝のない失敗は、返す先と型が同じならそのまま渡す。
 fn converted(c: Context, at: source.Pos, y: tree.Tree, arms: Seq[tree.Tree], l: Locals, st: State, omit: Bool): Step
 {
-    if c.clause ≠ "body" ∨ seqs.isEmpty(c.returned) then wrong(c, names.WrongKind, "fail", at)
+    if c.clause ≠ InBody ∨ seqs.isEmpty(c.returned) then wrong(c, names.WrongKind, "fail", at)
     else
         let One(x, st1) ≔ infer(c, y, l, st, omit)?
         let ty: names.Term ≔ known(st1, x.ty)

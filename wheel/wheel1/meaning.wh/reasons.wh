@@ -1,6 +1,8 @@
+use collect
 use names
 use package
 use repetition
+use role
 use seqs
 use source
 use tree
@@ -138,10 +140,10 @@ fn spottedIn(s: Search, x: typed.Expr, until: Seq[ℕ], given: Seq[Excerpt]): Sp
     else if let y: Spotted ≔ seqs.firstOf([i | i ∈ indices(parts)], i ↦ if i ∉ indices(parts) then none else spottedIn(s, parts[i], untilAt(parts, i, until), given ++ knownWithin(s.whole, s.file, x, i, s.through))) then y
     else if let y: Spotted ≔ seqs.firstOf(typed.proofsOf(x), y ↦ spottedIn(s, y, until, given)) then y
     else seqs.firstOf(nestedIn(x), y ↦
-        let pres: Seq[Excerpt] ≔ seqs.map(seqs.keep(y.clauses, k ↦ k.kind = "pre"), k ↦ excerpt(s.file, k.condition, []))
+        let pres: Seq[Excerpt] ≔ seqs.map(seqs.keep(y.clauses, k ↦ k.kind = role.Pre), k ↦ excerpt(s.file, k.condition, []))
         let ended: Seq[Excerpt] ≔ pres ++ knownAfter(s.whole, s.file, y.body, [], s.through)
         if let z: Spotted ≔ spottedIn(s, y.body, [], given ++ pres) then z
-        else seqs.firstOf(y.clauses, k ↦ spottedIn(s, k.condition, [], given ++ (if k.kind = "post" then ended else [])))
+        else seqs.firstOf(y.clauses, k ↦ spottedIn(s, k.condition, [], given ++ (if k.kind = role.Post then ended else [])))
     )
 }
 
@@ -227,7 +229,7 @@ fn isBranching(x: typed.Expr): Bool
 fn conclusionsOf(whole: typing.Program, x: typed.Expr): Seq[Excerpt]
 {
     fn posts(target: names.Place): Seq[Excerpt]
-    ≔ if let r: typing.Routine ≔ routineAt(whole, target) then seqs.map(seqs.keep(clausesFor(whole, r), k ↦ k.kind = "post"), k ↦ excerpt(clauseFile(whole, r), k.condition, [])) else []
+    ≔ if let r: typing.Routine ≔ routineAt(whole, target) then seqs.map(seqs.keep(clausesFor(whole, r), k ↦ k.kind = role.Post), k ↦ excerpt(clauseFile(whole, r), k.condition, [])) else []
     match x.kind {
         typed.Applies(target, _) ↦ posts(target)
         typed.CallOf(target, _) ↦ posts(target)
@@ -243,10 +245,10 @@ fn premisesOf(whole: typing.Program, r: typing.Routine, at: names.Place): Seq[Ex
     let all: Seq[typed.Clause] ≔ clausesFor(whole, r)
     fn holds(k: typed.Clause): Bool
     ≔ file = at.file ∧ (k.at = at.at ∨ holdsPlace(k.condition, at.at))
-    fn usable(kind: Text): Seq[typed.Clause]
+    fn usable(kind: role.Clause): Seq[typed.Clause]
     ≔ [all[i] | i ∈ indices(all) ∧ all[i].kind = kind ∧ ¬seqs.any([all[j] | j ∈ indices(all) ∧ j ≤ i ∧ all[j].kind = kind], k ↦ holds(k))]
-    let concluding: Bool ≔ r.proves ∧ seqs.any(all, k ↦ k.kind = "post" ∧ holds(k))
-    seqs.map(usable("pre") ++ (if concluding then usable("post") else []), k ↦ excerpt(file, k.condition, []))
+    let concluding: Bool ≔ r.proves ∧ seqs.any(all, k ↦ k.kind = role.Post ∧ holds(k))
+    seqs.map(usable(role.Pre) ++ (if concluding then usable(role.Post) else []), k ↦ excerpt(file, k.condition, []))
 }
 
 fn excerpt(file: Text, x: typed.Expr, until: Seq[ℕ]): Excerpt
@@ -292,7 +294,7 @@ fn missing(c: Context, x: typed.Expr, p: Path): Seq[names.Place]
                 _ ↦ here
             }
         typed.Quantify(k) ↦
-            if k.word ≠ "∀" then here
+            if k.word ≠ collect.Every then here
             else match allOpened(c, x, [], p) {
                 Pledged(_, y, inner, q) ↦ missing(inner, y, q)
                 Wrong(problem) ↦ [problem.at]

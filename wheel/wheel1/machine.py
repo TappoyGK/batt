@@ -15,10 +15,10 @@ class Stopped(Exception):
 OPERATIONS = {"+": "+", "−": "-", "×": "*", "=": "==", "⇔": "==", "≠": "!=", "<": "<", "≤": "<=", ">": ">", "≥": ">=",
               "∧": "and", "∨": "or", "++": "+", "∪": "|", "∩": "&", "∖": "-", "△": "^", "⊆": "<="}
 # 集め方ごとの、始めの値と、要素ごとの文
-LOOPS = {"filter": ("Group()", "if {x}: {to}[{item}] = None"), "Set": ("Group()", "{to}[{x}] = None"), "Seq": ("()", "{to} += ({x},)"),
-         "→": ("Group()", "assert {x} not in {to}; {to}[{x}] = {y}"), "↦": ("Group()", "{to}.setdefault({x}, {y})"), "⋃": ("Group()", "{to} |= {x}"),
-         "⋂": ("None", "{to} = {x} if {to} is None else {to} & {x}"), "∑": ("0", "{to} += {x}"), "∏": ("1", "{to} *= {x}"),
-         "∀": ("True", "{to} = {to} and {x}"), "∃": ("False", "{to} = {to} or {x}")}
+LOOPS = {"Kept": ("Group()", "if {x}: {to}[{item}] = None"), "Group": ("Group()", "{to}[{x}] = None"), "Row": ("()", "{to} += ({x},)"),
+         "Image": ("Group()", "assert {x} not in {to}; {to}[{x}] = {y}"), "Pairs": ("Group()", "{to}.setdefault({x}, {y})"), "Union": ("Group()", "{to} |= {x}"),
+         "Common": ("None", "{to} = {x} if {to} is None else {to} & {x}"), "Sum": ("0", "{to} += {x}"), "Product": ("1", "{to} *= {x}"),
+         "Every": ("True", "{to} = {to} and {x}"), "Some": ("False", "{to} = {to} or {x}")}
 ESCAPES = {"n": "\n", "t": "\t", "r": "\r", "0": "\0"}
 
 
@@ -272,9 +272,10 @@ class Machine:
                 case ("Require", ty, a, place, exits):
                     given = "".join(f"e{n}[1] and " for n in exits)
                     self.put(depth, f"if {given}not {v(a)}: raise Stopped(({shown(ty)!r}, {key(place)!r}))")
-                case ("Keep", n, kind, a, place):
-                    test = {"pre": f"not {v(a)}", "post": f"e{n}[1] and not {v(a)}", "defined": f"e{n}[1] != {v(a)}", "failed": f"e{n}[0] != {v(a)}"}[kind]
-                    self.put(depth, f"if {test}: raise Stopped(({kind!r}, {key(place)!r}))")
+                case ("Keep", n, (kind,), a, place):
+                    word = kind.lower()
+                    test = {"pre": f"not {v(a)}", "post": f"e{n}[1] and not {v(a)}", "defined": f"e{n}[1] != {v(a)}", "failed": f"e{n}[0] != {v(a)}"}[word]
+                    self.put(depth, f"if {test}: raise Stopped(({word!r}, {key(place)!r}))")
                 case ("Here", _, _):
                     pass
                 case ("Fold", slot, states, starts, _, a, item, course, body):
@@ -287,7 +288,7 @@ class Machine:
                     self.block(body, depth + 1)
                     self.folds.pop()
                     self.put(depth, f"v{slot['id']} = " + (names if len(states) == 1 else "Record({" + ", ".join(f"'{i}': v{x['id']}" for i, x in enumerate(states)) + "})"))
-                case ("Loop", slot, kind, _, a, item, inner, xs):
+                case ("Loop", slot, (kind,), _, a, item, inner, xs):
                     to, start, line = f"v{slot['id']}", *LOOPS[kind]
                     self.put(depth, f"{to} = {start}")
                     self.put(depth, f"for v{item['id']} in {v(a)}:")

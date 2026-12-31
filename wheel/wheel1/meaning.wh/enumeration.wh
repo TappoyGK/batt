@@ -5,6 +5,7 @@ use names
 use package
 use pairing
 use phrase
+use role
 use scope
 use seqs
 use solve
@@ -273,7 +274,7 @@ fn fittingFrom(whole: typing.Program, out: Seq[code.Function], wanted: Seq[Insta
         else
             let r: typing.Routine ≔ whole.routines[i]
             if ¬isOperation(whole, r.about.at) ∨ seqs.hasItems(r.about.signature.generics) then go(i + 1, out, wanted)
-            else match answerOf(whole, r with { clauses ≔ seqs.keep(r.clauses, k ↦ k.kind = "pre") }) {
+            else match answerOf(whole, r with { clauses ≔ seqs.keep(r.clauses, k ↦ k.kind = role.Pre) }) {
                 Functions(one, _, _, more, _, _) ↦ go(i + 1, out ++ one, wanted ++ more)
                 _ ↦ go(i + 1, out, wanted)
             }
@@ -343,10 +344,10 @@ fn alwaysAnswers(c: Context, ty: names.Term, returns: names.Term, p: Path): Bool
         let start: Step ≔ membership(d, e.given, returns, knowing(p, no.facts))
         seqs.reduce(contract.clauses, start, (out, k) ↦
             let Holds(all, q) ≔ out?
-            if k.kind = "pre" then out
+            if k.kind = role.Pre then out
             else
                 let One(y, r) ≔ eval(inside(d, contract.file, c.routine.inputs, [e]), k.condition, q)?
-                Holds(facts.both(all, if k.kind = "failed" then facts.negation(y.formula) else y.formula), r))
+                Holds(facts.both(all, if k.kind = role.Failed then facts.negation(y.formula) else y.formula), r))
     }
     // 候補のどれかが条件を満たすこと。どれが満たすかは、引数によって変わってよい。
     fn anyMet(xs: Seq[ℕ], p: Path): Bool
@@ -409,7 +410,7 @@ fn testFunction(c: Context, x: Got, t: names.Term, p: Path): Step
         let slot: code.Slot ≔ code.Slot { id ≔ made.numbers, ty ≔ kind }
         let allowed: code.Allowed ≔ code.Allowed {
             absent ≔ want.optional, failing ≔ ¬neverFails(want.contract.clauses), acts ≔ seqs.hasItems(want.limit) ∨ seqs.hasItems(want.effects)
-            limited ≔ ¬alwaysAnswers(inner, ty, want.returns, ready) ∧ ((want.returns ≠ names.Natural ∧ isRestricted(c with { whole ≔ c.whole with { sought ≔ [] } }, want.returns, ∅)) ∨ seqs.any(want.contract.clauses, k ↦ k.kind ∉ {"pre", "failed"}))
+            limited ≔ ¬alwaysAnswers(inner, ty, want.returns, ready) ∧ ((want.returns ≠ names.Natural ∧ isRestricted(c with { whole ≔ c.whole with { sought ≔ [] } }, want.returns, ∅)) ∨ seqs.any(want.contract.clauses, k ↦ k.kind ∉ {role.Pre, role.Failed}))
         }
         One(truthOf(code.Binds(x.ty, x.term, code.Variable(slot.id), allowed)),
             does(made with { lifted ≔ made.lifted ++ [f] }, code.Set(slot, code.Closure(kind, place, args, [code.Variable(held[i].id) | i ∈ indices(held)]))))
@@ -433,15 +434,15 @@ fn answeredFrom(c: Context, e: Exit, returns: names.Term, earlier: code.Value, p
         if i ∉ indices(contract.clauses) then One(truthOf(earlier), p)
         else
             let k: typed.Clause ≔ contract.clauses[i]
-            if k.kind = "pre" then go(i + 1, earlier, p)
+            if k.kind = role.Pre then go(i + 1, earlier, p)
             else
-                let given: Bool ≔ k.kind = "post"
+                let given: Bool ≔ k.kind = role.Post
                 let yes: facts.Valued ≔ facts.constant(p.known, facts.Truth(true))
                 let there: Path ≔ knowing(withSteps(p, []), if given then facts.unite(yes.facts, e.has, yes.value) else yes.facts)
                 let Next(start) ≔ (if given then learn(c, e.given.value, returns, there) else Next(there))?
                 let One(y, q) ≔ eval(inside(c, contract.file, c.routine.inputs, [e]), k.condition, start)?
                 let holds: code.Value ≔ if given then y.term
-                    else code.Operation("=", names.Boolean, y.term, if k.kind = "defined" then code.ExitDefined(e.id) else code.ExitFailed(e.id))
+                    else code.Operation("=", names.Boolean, y.term, if k.kind = role.Defined then code.ExitDefined(e.id) else code.ExitFailed(e.id))
                 let One(one, r) ≔ whenever(if given then bothOf(earlier, code.ExitDefined(e.id)) else earlier, if given then earlier else code.Truth(false), holds, p, q)?
                 // この節の中で仮定したことは、次の節には使わない。
                 go(i + 1, one.term, resumed(p, r) with { steps ≔ r.steps, slots ≔ r.slots })

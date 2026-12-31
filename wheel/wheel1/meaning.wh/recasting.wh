@@ -1,3 +1,4 @@
+use collect
 use names
 use scope
 use seqs
@@ -27,7 +28,7 @@ fn copied(c: Context, v: typed.Expr): typed.Expr or none
     let n: ℕ ≔ seqs.len(c.locals) + 1
     if let item: names.Term ≔ names.itemOf(v.ty) then
         let range: typed.Expr ≔ expr(at, typed.BuiltIn("indices", v), names.SetOf(names.Integer))
-        expr(at, typed.Build("Seq", typed.Source { range ≔ range, conditions ≔ [] }, expr(at, typed.IndexOf(v, expr(at, typed.LocalValue(n), names.Integer)), item)), v.ty)
+        expr(at, typed.Build(collect.Row, typed.Source { range ≔ range, conditions ≔ [] }, expr(at, typed.IndexOf(v, expr(at, typed.LocalValue(n), names.Integer)), item)), v.ty)
     else if names.isMap(v.ty) then
         let parts: Seq[names.Term] ≔ names.partsOf(v.ty)
         if seqs.len(parts) < 2 then none

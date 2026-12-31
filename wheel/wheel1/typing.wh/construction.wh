@@ -1,3 +1,4 @@
+use collect
 use lexer
 use names
 use scope
@@ -237,9 +238,10 @@ fn elementOf(st: State, r: typed.Expr): names.Term
 fn quantified(c: Context, op: lexer.Token, xs: Seq[tree.Tree], among: lexer.Token, d: tree.Tree, y: tree.Tree, l: Locals, st: State): Step
 {
     let One(r, st1) ≔ range(c, d, l, st, true)?
-    let item: names.Term ≔ if among.spelling = "⊆" then known(st1, r.ty) else elementOf(st1, r)
+    let subsets: Bool ≔ among.spelling = "⊆"
+    let item: names.Term ≔ if subsets then known(st1, r.ty) else elementOf(st1, r)
     let One(z, st2) ≔ given(c, y, introduceAll(l, fieldNames(xs), item), st1, names.Boolean, false)?
-    let q: typed.Quantifier ≔ typed.Quantifier { word ≔ op.spelling, among ≔ among.spelling, count ≔ seqs.len(xs), range ≔ r, body ≔ z }
+    let q: typed.Quantifier ≔ typed.Quantifier { word ≔ if op.spelling = "∀" then collect.Every else collect.Some, among ≔ if subsets then typed.Subsets else typed.Members, count ≔ seqs.len(xs), range ≔ r, body ≔ z }
     simple(op.start, typed.Quantify(q), names.Boolean, st2)
 }
 
@@ -256,44 +258,45 @@ fn aggregate(c: Context, op: lexer.Token, name: lexer.Token, d: tree.Tree, condi
     let fits: Bool ≔ if op.spelling ∈ {"∑", "∏"} then isNumber(ty) else names.isSet(ty)
     if isVar(ty) then wrong(c, names.NeedType, "", z.at)
     else if ¬fits then wrong(c, names.TypeMismatch, op.spelling, z.at)
-    else simple(op.start, typed.Combine(op.spelling, typed.Source { range ≔ r, conditions ≔ cs }, z), ty, st3)
+    else if let kind: collect.Kind ≔ collect.named(op.spelling) then simple(op.start, typed.Combine(kind, typed.Source { range ≔ r, conditions ≔ cs }, z), ty, st3)
+    else wrong(c, names.WrongKind, op.spelling, op.start)
 }
 
 fn comprehension(c: Context, at: source.Pos, whole: tree.Tree, condition: tree.Tree, l: Locals, st: State, want: Seq[names.Term]): Step
 {
     match whole {
-        tree.List(_, xs) ↦ if seqs.isEmpty(xs) then wrong(c, names.Binder, "", at) else listing(c, at, "Seq", xs[0], condition, l, st, want)
-        tree.Set(xs) ↦ if seqs.isEmpty(xs) then wrong(c, names.Binder, "", at) else listing(c, at, "Set", xs[0], condition, l, st, want)
-        tree.Map(xs) ↦ if seqs.isEmpty(xs) then wrong(c, names.Binder, "", at) else listing(c, at, "→", xs[0], condition, l, st, want)
+        tree.List(_, xs) ↦ if seqs.isEmpty(xs) then wrong(c, names.Binder, "", at) else listing(c, at, collect.Row, xs[0], condition, l, st, want)
+        tree.Set(xs) ↦ if seqs.isEmpty(xs) then wrong(c, names.Binder, "", at) else listing(c, at, collect.Group, xs[0], condition, l, st, want)
+        tree.Map(xs) ↦ if seqs.isEmpty(xs) then wrong(c, names.Binder, "", at) else listing(c, at, collect.Image, xs[0], condition, l, st, want)
         _ ↦ wrong(c, names.Binder, "", at)
     }
 }
 
-fn listing(c: Context, at: source.Pos, kind: Text, x: tree.Tree, condition: tree.Tree, l: Locals, st: State, want: Seq[names.Term]): Step
+fn listing(c: Context, at: source.Pos, kind: collect.Kind, x: tree.Tree, condition: tree.Tree, l: Locals, st: State, want: Seq[names.Term]): Step
 {
-    if kind = "Set" ∧ isMembership(x) then
+    if kind = collect.Group ∧ isMembership(x) then
         let Drawn(s, local, st1) ≔ qualifier(c, x, l, st, false)?
         let One(z, st2) ≔ given(c, condition, local, st1, names.Boolean, false)?
         let item: names.Term ≔ elementOf(st2, s.range)
         simple(at, typed.Filter(s.range, z), names.SetOf(item), waiting(st2, item, Comparable, at))
     else
-        let Drawn(s, local, st1) ≔ qualifier(c, condition, l, st, kind = "Seq")?
+        let Drawn(s, local, st1) ≔ qualifier(c, condition, l, st, kind = collect.Row)?
         built(c, at, kind, x, s, local, st1, want)
 }
 
-fn built(c: Context, at: source.Pos, kind: Text, x: tree.Tree, s: typed.Source, l: Locals, st: State, want: Seq[names.Term]): Step
+fn built(c: Context, at: source.Pos, kind: collect.Kind, x: tree.Tree, s: typed.Source, l: Locals, st: State, want: Seq[names.Term]): Step
 {
     let first: names.Term ≔ names.Var(st.solved.next)
-    if kind = "→" then
+    if kind = collect.Image then
         let second: names.Term ≔ names.Var(st.solved.next + 1)
         let Next(start) ≔ (if seqs.isEmpty(want) then Next(unknowns(st, 2, at)) else meet(c, unknowns(st, 2, at), names.PartialMap(first, second), want[0], at))?
         let Paired(y, more) ≔ pair(c, x, l, start, known(start, first), known(start, second))?
         simple(at, typed.BuildMap(s, y.key, y.value), names.PartialMap(first, second), waiting(more, first, Comparable, at))
     else
-        let whole: names.Term ≔ if kind = "Set" then names.SetOf(first) else names.SeqOf(first)
+        let whole: names.Term ≔ if kind = collect.Group then names.SetOf(first) else names.SeqOf(first)
         let Next(start) ≔ (if seqs.isEmpty(want) then Next(unknowns(st, 1, at)) else meet(c, unknowns(st, 1, at), whole, want[0], at))?
         let One(y, more) ≔ given(c, x, l, start, first, false)?
-        simple(at, typed.Build(kind, s, y), whole, if kind = "Set" then waiting(more, first, Comparable, at) else more)
+        simple(at, typed.Build(kind, s, y), whole, if kind = collect.Group then waiting(more, first, Comparable, at) else more)
 }
 
 fn isMembership(x: tree.Tree): Bool
@@ -427,7 +430,7 @@ fn leaving(c: Context, x: tree.Tree, l: Locals, st: State, want: names.Term, omi
                     else
                         let Finished(v) ≔ finish(c, z, more)?
                         One(branching(at, typed.ExitOf(way, v), want, v.absent), restored(st, more))
-            else if c.clause ≠ "body" ∨ seqs.isEmpty(c.returned) then wrong(c, names.WrongKind, "", at)
+            else if c.clause ≠ InBody ∨ seqs.isEmpty(c.returned) then wrong(c, names.WrongKind, "", at)
             else if isNone(y) then absence(c, at, way, c.returned[0], c.optional, false, st)
             else
                 let One(z, more) ≔ given(c, y, l, isolated(st), c.returned[0], false)?
@@ -520,7 +523,7 @@ fn receiveCase(c: Context, at: source.Pos, pattern: tree.Tree, x: tree.Tree, l: 
         let Taken(p, local) ≔ patternIn(c, pattern, ty, openedAs(c, l, z), l)?
         if let other: typed.Pattern ≔ uncovered(c, [p], ty) then
             if ¬passes then wrong(c, names.LeavesOut, patternText(other), at)
-            else if c.clause ≠ "body" ∨ seqs.isEmpty(c.returned) then wrong(c, names.WrongKind, "?", at)
+            else if c.clause ≠ InBody ∨ seqs.isEmpty(c.returned) then wrong(c, names.WrongKind, "?", at)
             else if isUnlike(ty, c.returned[0]) then
                 let Next(st2) ≔ passed(c, p, ty, c.returned[0], at, st1)?
                 Received(z, p, local, st2)

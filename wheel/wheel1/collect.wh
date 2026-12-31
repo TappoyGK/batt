@@ -1,0 +1,24 @@
+impl fn word(k: Kind): Text
+≔ match k {
+    Every ↦ "∀"
+    Some ↦ "∃"
+    Sum ↦ "∑"
+    Product ↦ "∏"
+    Union ↦ "⋃"
+    Common ↦ "⋂"
+    Kept ↦ "filter"
+    Row ↦ "Seq"
+    Group ↦ "Set"
+    Image ↦ "→"
+    Pairs ↦ "↦"
+}
+
+impl fn named(symbol: Text): Kind or none
+≔ if symbol = "∑" then Sum
+    else if symbol = "∏" then Product
+    else if symbol = "⋃" then Union
+    else if symbol = "⋂" then Common
+    else none
+
+impl fn quantifies(k: Kind): Bool
+≔ k ∈ {Every, Some}

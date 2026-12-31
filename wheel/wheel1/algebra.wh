@@ -1,4 +1,5 @@
 use code
+use collect
 use names
 use report
 use scope
@@ -379,15 +380,15 @@ impl fn isPlain(b: Base, target: names.Place, types: Seq[names.Term]): Bool {
 }
 
 // 絞り込みは、それを範囲にする集計の条件に移す。
-fn gathered(b: Base, kind: Text, ty: names.Term, out: names.Term, item: code.Slot, range: Term, xs: Seq[Term]): Term
+fn gathered(b: Base, kind: collect.Kind, ty: names.Term, out: names.Term, item: code.Slot, range: Term, xs: Seq[Term]): Term
 {
-    let filters: Bool ≔ kind = "filter"
+    let filters: Bool ≔ kind = collect.Kept
     let test: Term ≔ if filters then at(xs, 0) else truth(true)
     let values: Seq[Term] ≔ if filters then [Item(item.id)] else xs
-    if kind = "∀" ∧ at(values, 0) = truth(true) then truth(true)
+    if kind = collect.Every ∧ at(values, 0) = truth(true) then truth(true)
     else match range {
         Each(g) ↦
-            if g.kind = "filter" then
+            if g.kind = collect.Kept then
                 let inner: Term ≔ swapped(g.test, Item(g.item.id), Item(item.id))
                 Each(Gathering {
                     kind ≔ kind, ty ≔ g.ty, out ≔ out, item ≔ item, range ≔ g.range
@@ -484,7 +485,7 @@ impl fn isNatural(b: Base, t: Term): Bool {
         if seqs.contains(b.counted, m) then true
         else match m {
             Made(code.Replaced(_, _, _), xs) ↦ areNatural(at(xs, 0)) ∧ areNatural(at(xs, 1))
-            Each(g) ↦ g.kind = "→" ∧ isNatural(b, at(g.values, 1))
+            Each(g) ↦ g.kind = collect.Image ∧ isNatural(b, at(g.values, 1))
             _ ↦ false
         }
     }
@@ -496,7 +497,7 @@ impl fn isNatural(b: Base, t: Term): Bool {
         Leaf(_) ↦ false
         Item(_) ↦ false
         Choose(_, c, yes, no) ↦ (isNatural(b, yes) ∨ isTested(c, yes)) ∧ (isNatural(b, no) ∨ isTestedNot(c, no))
-        Each(g) ↦ g.kind ∈ {"∑", "∏"} ∧ isNatural(b, at(g.values, 0))
+        Each(g) ↦ g.kind ∈ {collect.Sum, collect.Product} ∧ isNatural(b, at(g.values, 0))
         Fold(x) ↦ isNaturalPass(b, x)
         Made(code.ValueAt(_, _, _), xs) ↦ areNatural(at(xs, 0))
         Made(x, xs) ↦
@@ -658,7 +659,7 @@ fn anyMentions(xs: Seq[Term], id: ℕ): Bool
 impl fn grouped(b: Base, g: Gathering): Grouped {
     match g.range {
         Each(image) ↦
-            if image.kind ≠ "Set" ∨ g.test ≠ truth(true) then Refused("the targets are not the image of rows")
+            if image.kind ≠ collect.Group ∨ g.test ≠ truth(true) then Refused("the targets are not the image of rows")
             else if let s: Term ≔ sumIn([at(g.values, 1)], 0, g.item.id) then agreed(g, image, s)
             else Refused("no sum depends on the target")
         _ ↦ Refused("the targets are not the image of rows")
@@ -675,7 +676,7 @@ fn sumIn(xs: Seq[Term], i: ℕ, id: ℕ): Term or none
 fn sumAt(t: Term, id: ℕ): Term or none
 {
     match t {
-        Each(g) ↦ if g.kind = "∑" ∧ mentions(t, id) then t else none
+        Each(g) ↦ if g.kind = collect.Sum ∧ mentions(t, id) then t else none
         Made(_, xs) ↦ sumIn(xs, 0, id)
         Choose(_, c, yes, no) ↦ sumIn([c, yes, no], 0, id)
         Fold(_) ↦ none
@@ -764,8 +765,8 @@ impl fn shown(t: Term): Text {
         Each(g) ↦
             let test: Text ≔ if g.test = truth(true) then "" else " | " ++ shown(g.test)
             let rows: Text ≔ shown(Item(g.item.id)) ++ " ∈ " ++ shown(g.range) ++ test
-            if g.kind ∈ {"∑", "∏", "⋃", "⋂", "∀", "∃"} then g.kind ++ "(" ++ rows ++ ") " ++ shown(at(g.values, 0))
-            else if g.kind ∈ {"→", "↦"} then "{ " ++ shown(at(g.values, 0)) ++ " ↦ " ++ shown(at(g.values, 1)) ++ " | " ++ rows ++ " }"
+            if g.kind ∈ {collect.Sum, collect.Product, collect.Union, collect.Common, collect.Every, collect.Some} then collect.word(g.kind) ++ "(" ++ rows ++ ") " ++ shown(at(g.values, 0))
+            else if g.kind ∈ {collect.Image, collect.Pairs} then "{ " ++ shown(at(g.values, 0)) ++ " ↦ " ++ shown(at(g.values, 1)) ++ " | " ++ rows ++ " }"
             else "{ " ++ shown(at(g.values, 0)) ++ " | " ++ rows ++ " }"
         Fold(x) ↦ shownPass(x)
     }

@@ -9,6 +9,7 @@ use parser
 use ratio
 use reach
 use repetition
+use role
 use scope
 use seqs
 use shape
@@ -528,7 +529,7 @@ fn acceptedAll(c: Context, x: Step): Step
     fn go(i: ℕ, x: Step): Step
     {
         if i ∉ indices(contract.clauses) then x
-        else if contract.clauses[i].kind ≠ "pre" then go(i + 1, x)
+        else if contract.clauses[i].kind ≠ role.Pre then go(i + 1, x)
         else
             let One(first, p) ≔ x?
             let One(y, q) ≔ eval(inside(c, contract.file, c.routine.inputs, [notYet()]), contract.clauses[i].condition, withSteps(p, []))?

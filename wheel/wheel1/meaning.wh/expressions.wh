@@ -1,9 +1,11 @@
 use code
+use collect
 use facts
 use generic
 use grid
 use names
 use repetition
+use role
 use seqs
 use shape
 use source
@@ -81,7 +83,7 @@ fn evaluated(c: Context, x: typed.Expr, p: Path): Step
             gather(c, kind, y, [item], x.ty, q)
         typed.BuildMap(s, key, value) ↦
             let One(y, q) ≔ rangeOf(calm(c), s, p)?
-            if key.kind = typed.LocalValue(seqs.len(c.locals)) then gather(c, "→", y, [value], x.ty, q) else keyed(c, x, y, [key, value], q)
+            if key.kind = typed.LocalValue(seqs.len(c.locals)) then gather(c, collect.Image, y, [value], x.ty, q) else keyed(c, x, y, [key, value], q)
         typed.Combine(op, s, term) ↦ combinedFrom(c, x, op, s, term, p)
         typed.Quantify(k) ↦ quantify(c, x, k, p)
         typed.Updated(y, changes) ↦ updated(c, x, y, changesIn(changes), p)
@@ -242,7 +244,7 @@ fn matchedValue(c: Context, x: typed.Expr, of: typed.Expr, arms: Seq[typed.Arm],
 
 // 値 z を分ける式 x の値 v を、z のケースが分かるまで残しておく。
 fn waiting(c: Context, x: typed.Expr, z: Got, v: ℕ, p: Path): Path
-≔ withSet(p, Described { value ≔ v, kind ≔ "match", range ≔ z.value, item ≔ x.ty, exprs ≔ [x], inner ≔ c with { waits ≔ false }, loose ≔ false, shifts ≔ [] })
+≔ withSet(p, Described { value ≔ v, kind ≔ Matches, range ≔ z.value, item ≔ x.ty, exprs ≔ [x], inner ≔ c with { waits ≔ false }, loose ≔ false, shifts ≔ [] })
 
 fn isCase(x: typed.Pattern): Bool
 ≔ match x {
@@ -253,11 +255,11 @@ fn isCase(x: typed.Pattern): Bool
 // 値 v のケースが分かったので、v を分ける式のうち、まだ決まっていなかったものを計算し直す。それで別の値のケースも分かれば、続ける。
 // 計算し直す間は、v を分ける式を外す。残すと、枝を開くたびに同じ条件をまた計算し直し、枝の数について指数的に増える。
 fn matchesLearnt(v: ℕ, p: Path): Path
-≔ seqs.reduce(p.sets, p, (q, d) ↦ if d.kind = "match" ∧ isSame(q, d.range, v) then matchLearnt(q, d) else q)
+≔ seqs.reduce(p.sets, p, (q, d) ↦ if d.kind = Matches ∧ isSame(q, d.range, v) then matchLearnt(q, d) else q)
 
 fn matchLearnt(p: Path, d: Described): Path
 {
-    let old: Path ≔ p with { sets ≔ seqs.keep(p.sets, e ↦ e.kind ≠ "match" ∨ ¬isSame(p, e.range, d.range)) }
+    let old: Path ≔ p with { sets ≔ seqs.keep(p.sets, e ↦ e.kind ≠ Matches ∨ ¬isSame(p, e.range, d.range)) }
     if seqs.isEmpty(d.exprs) then p
     else match eval(d.inner, d.exprs[0], old) {
         One(y, r) ↦
@@ -274,7 +276,7 @@ fn matchLearnt(p: Path, d: Described): Path
 fn showsPressed(p: Path, x: facts.Formula): Bool
 {
     // 終わった枝の中の match と、真偽でない値を渡す match は、数が多い。ケースが分かったときにだけ計算し直す。
-    let waiting: Seq[Described] ≔ seqs.keep(p.sets, d ↦ d.kind = "match" ∧ ¬d.loose ∧ d.item = names.Boolean)
+    let waiting: Seq[Described] ≔ seqs.keep(p.sets, d ↦ d.kind = Matches ∧ ¬d.loose ∧ d.item = names.Boolean)
     fn holdsIn(q: Path): Bool
     ≔ seqs.hasItems(waiting) ∧ (shows(pressed(waiting, q), x) ∨ seqs.any(waiting, d ↦ ¬facts.hasCase(q.known, d.range) ∧ showsEach(waiting, d, 0, q, x)))
     // 控えの条件 y を仮定して示せるか。だめなら、y の中の選択を一つずつ、どちらの場合にも示せるかを調べる。
@@ -364,10 +366,10 @@ fn mapWritten(c: Context, x: typed.Expr, p: Path): Step
     One(y, gatheredAs(c, y, if item = names.Untyped then writtenForm(x.ty) else names.PartialMap(keyType(x.ty), item), r))
 }
 
-fn combinedFrom(c: Context, x: typed.Expr, op: Text, s: typed.Source, term: typed.Expr, p: Path): Step
+fn combinedFrom(c: Context, x: typed.Expr, op: collect.Kind, s: typed.Source, term: typed.Expr, p: Path): Step
 {
     let One(y, q) ≔ rangeOf(c, s, p)?
-    if op ≠ "⋂" then gather(c, op, y, [term], x.ty, q)
+    if op ≠ collect.Common then gather(c, op, y, [term], x.ty, q)
     else
         let One(z, r) ≔ lackingOf(c, if ¬isTrial(c.whole) ∨ seqs.hasItems(s.conditions) then [] else quotedIn(c.file, s.range) ++ [names.Said(" ≠ ∅")], occupied(c, y, x.at, q))?
         gather(c, op, z, [term], x.ty, r)
@@ -545,7 +547,7 @@ fn exitHere(c: Context, x: typed.Expr, p: Path): Step
                 let Next(s) ≔ leaning(c, x, r, xs, s0)?
                 // 確かめた結論を使うところでは、呼び出しの pre も成り立っている。
                 let contract: Contract ≔ Contract {
-                    file ≔ r.about.at.file, clauses ≔ if loose then seqs.keep(r.clauses, y ↦ y.kind ≠ "pre") else r.clauses, backing ≔ [], states ≔ []
+                    file ≔ r.about.at.file, clauses ≔ if loose then seqs.keep(r.clauses, y ↦ y.kind ≠ role.Pre) else r.clauses, backing ≔ [], states ≔ []
                 }
                 let Called(y, t) ≔ callWith(running, x, r.about, contract, k.args, xs, s)?
                 let Called(z, u) ≔ computedExit(c, x, r, xs, y, t)?

@@ -1,4 +1,5 @@
 use code
+use collect
 use descent
 use facts
 use names
@@ -132,10 +133,13 @@ record Refined {
     of: typed.Promise
 }
 
-// 要素ごとの計算で作った値。inner の束縛に要素を一つ加えて exprs を計算する。kind は code.Loop の集め方。
+// 値の作り方。Matches は値 range についての場合分けで、Folds は列 range をたどる反復
+type Making ≔ Collects(collect.Kind) | Matches | Folds
+
+// 要素ごとの計算で作った値。inner の束縛に要素を一つ加えて exprs を計算する。
 record Described {
     value: ℕ
-    kind: Text
+    kind: Making
     range: ℕ
     item: names.Term
     exprs: Seq[typed.Expr]
@@ -145,6 +149,14 @@ record Described {
     // つないだ列の後ろの部分なら、それより前の列の長さ。要素の位置にすべて足してから計算する。
     shifts: Seq[ℕ]
 }
+
+// 要素を集めて集合を作ったか
+fn makesSet(d: Described): Bool
+≔ d.kind ∈ {Collects(collect.Kept), Collects(collect.Group), Collects(collect.Union), Collects(collect.Common)}
+
+// ∀ か ∃ で作った命題か
+fn quantifies(d: Described): Bool
+≔ d.kind ∈ {Collects(collect.Every), Collects(collect.Some)}
 
 // 型引数を決めた関数か、使った証明。sizes は、証明に渡した引数の大きさ。
 record Instance {

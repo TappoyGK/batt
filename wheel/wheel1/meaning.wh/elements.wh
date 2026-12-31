@@ -1,4 +1,5 @@
 use code
+use collect
 use facts
 use names
 use seqs
@@ -12,7 +13,7 @@ use typed
 fn rangeOf(c: Context, s: typed.Source, p: Path): Step
 {
     let One(y, q) ≔ eval(c, s.range, p)?
-    if seqs.isEmpty(s.conditions) then One(y, q) else gather(c, "filter", y, s.conditions, y.ty, q)
+    if seqs.isEmpty(s.conditions) then One(y, q) else gather(c, collect.Kept, y, s.conditions, y.ty, q)
 }
 
 // 集まりの要素を作る式。写像なら、鍵の後の値だけを型 t として受け取る。
@@ -28,10 +29,10 @@ fn itemsReceived(c: Context, exprs: Seq[typed.Expr], t: names.Term, p: Path, out
 }
 
 // 範囲の要素を一つ取って式を調べ、全要素について計算する命令を作る。
-fn gather(given: Context, kind: Text, s: Got, exprs: Seq[typed.Expr], ty: names.Term, p: Path): Step
+fn gather(given: Context, kind: collect.Kind, s: Got, exprs: Seq[typed.Expr], ty: names.Term, p: Path): Step
 {
     // ⋃ や ∑ の項は、結果と同じ型の値
-    let c: Context ≔ hoping(calm(given), if kind ∈ {"Seq", "Set", "→"} then heldIn(given, given.hoped) else given.hoped)
+    let c: Context ≔ hoping(calm(given), if kind ∈ {collect.Row, collect.Group, collect.Image} then heldIn(given, given.hoped) else given.hoped)
     let item: names.Term ≔ itemType(s.ty)
     let a: Path ≔ numbered(enter(p, facts.Always(true)))
     let v: facts.Valued ≔ facts.any(a.known)
@@ -41,23 +42,23 @@ fn gather(given: Context, kind: Text, s: Got, exprs: Seq[typed.Expr], ty: names.
     // 要素に関数を持つなら、要素を作るところで受け取る。
     let Many(ys, inner) ≔ (if seqs.hasItems(given.awaited) then itemsReceived(withLocals(c, [x]), exprs, heldIn(c, given.awaited[0]), b, [])
         else evals(withLocals(c, [x]), exprs, b, []))?
-    let natural: Bool ≔ kind ∈ {"∑", "∏"} ∧ seqs.hasItems(ys) ∧ (isNatural(inner, ys[0].value) ∨ (kind = "∑" ∧ isNeverNegative(inner.known, ys[0].value)))
+    let natural: Bool ≔ kind ∈ {collect.Sum, collect.Product} ∧ seqs.hasItems(ys) ∧ (isNatural(inner, ys[0].value) ∨ (kind = collect.Sum ∧ isNeverNegative(inner.known, ys[0].value)))
     let q: Path ≔ numbered(left(p, inner))
-    let made: Described ≔ Described { value ≔ 0, kind ≔ kind, range ≔ s.value, item ≔ item, exprs ≔ exprs, inner ≔ c, loose ≔ false, shifts ≔ [] }
+    let made: Described ≔ Described { value ≔ 0, kind ≔ Collects(kind), range ≔ s.value, item ≔ item, exprs ≔ exprs, inner ≔ c, loose ≔ false, shifts ≔ [] }
     let One(w, r) ≔ describe(c, made, ty, q)?
-    let values: Seq[code.Value] ≔ if kind = "→" then [x.term] ++ codesOf(ys) else codesOf(ys)
+    let values: Seq[code.Value] ≔ if kind = collect.Image then [x.term] ++ codesOf(ys) else codesOf(ys)
     let slot: code.Slot ≔ code.Slot { id ≔ q.numbers, ty ≔ ty }
     let here: Path ≔ if seqs.isEmpty(exprs) then r else does(r, code.Here(q.numbers, names.Place { file ≔ c.file, at ≔ exprs[0].at }))
     let t: Path ≔ does(knowing(here, gatheredFacts(r.known, kind, w.value, s.value, natural)),
         code.Loop(slot, kind, s.ty, s.term, code.Slot { id ≔ a.numbers, ty ≔ item }, inner.steps, values))
-    if kind ∈ {"∀", "∃"} then
-        let extra: Path ≔ if kind = "∀" ∧ c.static ∧ seqs.hasItems(exprs) then excluded(c, exprs[0], s.value, w.value, t) else t
+    if collect.quantifies(kind) then
+        let extra: Path ≔ if kind = collect.Every ∧ c.static ∧ seqs.hasItems(exprs) then excluded(c, exprs[0], s.value, w.value, t) else t
         let plain: facts.Formula ≔ quantified(inner, kind, ys, w.value)
-        let checked: facts.Formula ≔ if kind = "∀" ∧ seqs.hasItems(ys) ∧ plain ≠ facts.Always(true) ∧ c.depth = 0 then
+        let checked: facts.Formula ≔ if kind = collect.Every ∧ seqs.hasItems(ys) ∧ plain ≠ facts.Always(true) ∧ c.depth = 0 then
                 atPosition(c, s.value, v.value, p.sets, ys[0].formula, plain, inner)
             else plain
-        let split: facts.Formula ≔ if kind = "∀" ∧ checked ≠ facts.Always(true) ∧ c.depth = 0 ∧ holdsOnParts(c, s, item, exprs, p) then facts.Always(true)
-            else if kind = "∃" ∧ ¬isDecided(checked) ∧ c.depth < 2 ∧ hasWitness(c, item, exprs, s.value, p) then facts.Always(true)
+        let split: facts.Formula ≔ if kind = collect.Every ∧ checked ≠ facts.Always(true) ∧ c.depth = 0 ∧ holdsOnParts(c, s, item, exprs, p) then facts.Always(true)
+            else if kind = collect.Some ∧ ¬isDecided(checked) ∧ c.depth < 2 ∧ hasWitness(c, item, exprs, s.value, p) then facts.Always(true)
             else checked
         let each: Seq[Item] ≔ if isDecided(split) ∨ c.depth > 1 then [] else writtenItems(extra.known, s.value)
         match overWritten(c, kind, item, exprs, each, extra) {
@@ -65,15 +66,15 @@ fn gather(given: Context, kind: Text, s: Got, exprs: Seq[typed.Expr], ty: names.
             _ ↦ condition(extra, split, code.Variable(q.numbers))
         }
     else
-        let extra: Path ≔ if kind = "∑" ∧ c.static then counted(s.value, t) else t
-        let whole: Path ≔ if kind = "∑" ∧ t.known.thorough ∧ seqs.hasItems(exprs) then totalKnown(c, exprs[0], s.value, w.value, extra) else extra
-        let v: facts.Valued ≔ if kind = "∑" ∧ seqs.hasItems(ys) then totalled(whole.known, inner.known, ys[0].value, s.value, w.value)
+        let extra: Path ≔ if kind = collect.Sum ∧ c.static then counted(s.value, t) else t
+        let whole: Path ≔ if kind = collect.Sum ∧ t.known.thorough ∧ seqs.hasItems(exprs) then totalKnown(c, exprs[0], s.value, w.value, extra) else extra
+        let v: facts.Valued ≔ if kind = collect.Sum ∧ seqs.hasItems(ys) then totalled(whole.known, inner.known, ys[0].value, s.value, w.value)
             else facts.Valued { value ≔ w.value, facts ≔ whole.known }
         let final: Path ≔ knowing(whole, v.facts)
-        let learned: Path ≔ if c.static ∧ kind = "Seq" ∧ seqs.hasItems(exprs) then shorter(c, exprs[0], s.value, v.value, final) else final
-        let sized: Path ≔ if kind = "filter" ∧ seqs.hasItems(ys) then sizeKnown(inner, ys[0].formula, s.value, v.value, learned) else learned
-        let parted: Path ≔ if kind ∈ {"∑", "∏"} ∧ seqs.hasItems(ys) then totalRejoined(c, made, ty, v.value, totalParted(c, made, ty, v.value, sized)) else sized
-        One(plainGot(ty, v.value, code.Variable(q.numbers)), if kind = "∑" ∧ seqs.hasItems(ys) then totalLimited(c, made, ty, v.value, parted) else parted)
+        let learned: Path ≔ if c.static ∧ kind = collect.Row ∧ seqs.hasItems(exprs) then shorter(c, exprs[0], s.value, v.value, final) else final
+        let sized: Path ≔ if kind = collect.Kept ∧ seqs.hasItems(ys) then sizeKnown(inner, ys[0].formula, s.value, v.value, learned) else learned
+        let parted: Path ≔ if kind ∈ {collect.Sum, collect.Product} ∧ seqs.hasItems(ys) then totalRejoined(c, made, ty, v.value, totalParted(c, made, ty, v.value, sized)) else sized
+        One(plainGot(ty, v.value, code.Variable(q.numbers)), if kind = collect.Sum ∧ seqs.hasItems(ys) then totalLimited(c, made, ty, v.value, parted) else parted)
 }
 
 // 量化の範囲に書いた要素。列の位置か、集合の要素の値
@@ -90,7 +91,7 @@ fn writtenItems(f: facts.Facts, s: ℕ): Seq[Item]
 
 // 書いた要素についての量化。要素ごとの条件を、∀ なら ∧ で、∃ なら ∨ でつなぐ。
 // 計算するのは条件だけなので、途中で値にした匿名関数の本体は残さない。
-fn overWritten(c: Context, kind: Text, item: names.Term, exprs: Seq[typed.Expr], items: Seq[Item], p: Path): Step
+fn overWritten(c: Context, kind: collect.Kind, item: names.Term, exprs: Seq[typed.Expr], items: Seq[Item], p: Path): Step
 {
     fn go(i: ℕ, out: facts.Formula, p: Path): Step
     {
@@ -102,9 +103,9 @@ fn overWritten(c: Context, kind: Text, item: names.Term, exprs: Seq[typed.Expr],
             }
             let Many(ys, q) ≔ evals(withLocals(c with { plain ≔ true }, [plainGot(item, v.value, code.Truth(false))]), exprs, enter(knowing(p, v.facts), facts.Always(true)), [])?
             if seqs.isEmpty(ys) then unsupported(c, "this body", c.routine.about.at.at)
-            else go(i + 1, if kind = "∀" then facts.both(out, ys[0].formula) else facts.either(out, ys[0].formula), left(p, q) with { lifted ≔ p.lifted })
+            else go(i + 1, if kind = collect.Every then facts.both(out, ys[0].formula) else facts.either(out, ys[0].formula), left(p, q) with { lifted ≔ p.lifted })
     }
-    if seqs.isEmpty(items) then Proven(false, p) else go(0, facts.Always(kind = "∀"), p)
+    if seqs.isEmpty(items) then Proven(false, p) else go(0, facts.Always(kind = collect.Every), p)
 }
 
 // 任意の要素 inner が条件 y を満たすなら、絞っても要素の数は変わらない。どの要素も満たさないなら 0 個になる。
@@ -150,7 +151,7 @@ fn hasWitness(c: Context, item: names.Term, exprs: Seq[typed.Expr], range: ℕ, 
                 Many(ys, r) ↦
                     if seqs.isEmpty(ys) then false
                     else
-                        let found: Seq[ℕ] ≔ seqs.flat(p.sets, d ↦ if let k: ℕ ≔ (if d.kind = "∃" then facts.knownAs(p.known, facts.WitnessOf(d.value), []) else none) then [k] else [])
+                        let found: Seq[ℕ] ≔ seqs.flat(p.sets, d ↦ if let k: ℕ ≔ (if d.kind = Collects(collect.Some) then facts.knownAs(p.known, facts.WitnessOf(d.value), []) else none) then [k] else [])
                         // 証明の中では、値を得た項だけを候補にする。条件を解いて新しく作った値は、言語の規則にない。
                         let some: facts.Several ≔ if c.static then facts.partners(r.known, ys[0].formula, v.value, p.known) else facts.roots(r.known, ys[0].formula, v.value, p.known, found)
                         let alike: Seq[ℕ] ≔ seqs.keep(seqs.flat(samesIn(ys[0].formula), z ↦
@@ -234,7 +235,7 @@ fn holdsOnParts(c: Context, s: Got, item: names.Term, exprs: Seq[typed.Expr], p:
 fn shorter(c: Context, x: typed.Expr, range: ℕ, value: ℕ, p: Path): Path
 {
     let n: ℕ ≔ seqs.len(c.locals)
-    if let d: Described ≔ describedAt(p, range, "filter") then
+    if let d: Described ≔ describedAt(p, range, collect.Kept) then
         let xs: typed.Expr ≔ if let xs: typed.Expr ≔ indexedBy(x, n) then xs else ret p
         match xs.kind {
             typed.LocalValue(j) ↦
@@ -269,7 +270,7 @@ fn shorter(c: Context, x: typed.Expr, range: ℕ, value: ℕ, p: Path): Path
 // indices(xs) から xs[i] = c で選んだ位置の数。c は添字に依存しない一文字に限る。
 fn counted(range: ℕ, p: Path): Path
 {
-    if let d: Described ≔ describedAt(p, range, "filter") then
+    if let d: Described ≔ describedAt(p, range, collect.Kept) then
         if d.loose ∨ seqs.hasItems(d.shifts) then p
         else
             let same: typed.Sides ≔ if let sides: typed.Sides ≔ sidesIn(d, "=") then sides else ret p
@@ -295,7 +296,7 @@ fn excluded(c: Context, x: typed.Expr, range: ℕ, value: ℕ, p: Path): Path
 {
     let n: ℕ ≔ seqs.len(c.locals)
     let within: Seq[typed.Quantifier] ≔ match x.kind {
-        typed.Quantify(k) ↦ if k.word = "∀" ∧ k.among = "∈" ∧ k.count = 1 then [k] else []
+        typed.Quantify(k) ↦ if k.word = collect.Every ∧ k.among = typed.Members ∧ k.count = 1 then [k] else []
         _ ↦ []
     }
     let nested: Bool ≔ seqs.hasItems(within)
@@ -490,11 +491,11 @@ fn sizeOf(f: facts.Facts, s: ℕ): facts.Valued
 }
 
 // 任意の要素について真偽が決まれば、量化した条件の真偽も決まる。空の範囲でもそれと合うものだけを使う。
-fn quantified(p: Path, kind: Text, ys: Seq[Got], v: ℕ): facts.Formula
+fn quantified(p: Path, kind: collect.Kind, ys: Seq[Got], v: ℕ): facts.Formula
 {
     if seqs.isEmpty(ys) then facts.Is(v, true)
-    else if kind = "∀" ∧ facts.proves(p.known, ys[0].formula) then facts.Always(true)
-    else if kind = "∃" ∧ facts.proves(p.known, facts.negation(ys[0].formula)) then facts.Always(false)
+    else if kind = collect.Every ∧ facts.proves(p.known, ys[0].formula) then facts.Always(true)
+    else if kind = collect.Some ∧ facts.proves(p.known, facts.negation(ys[0].formula)) then facts.Always(false)
     else facts.Is(v, true)
 }
 
@@ -510,7 +511,7 @@ fn atPosition(c: Context, range: ℕ, v: ℕ, all: Seq[Described], goal: facts.F
 fn holdsAt(c: Context, range: ℕ, v: ℕ, d: Described, goal: facts.Formula, p: Path): Bool
 {
     // 枝の中で作った全称も、真と分かった所では、その枝の条件が成り立っている。
-    if d.kind ≠ "∀" ∨ ¬isSame(p, range, d.range) then false
+    if d.kind ≠ Collects(collect.Every) ∨ ¬isSame(p, range, d.range) then false
     else if ¬isTrue(p, d.value) ∧ ¬facts.proves(p.known, facts.Is(d.value, true)) then false
     else match applied(c, d, 0, v, p) {
         One(y, q) ↦
@@ -534,13 +535,13 @@ fn splitAtRead(f: facts.Facts, xs: Seq[Got], range: ℕ, j: ℕ, goal: facts.For
     else false
 }
 
-fn gatheredFacts(f: facts.Facts, kind: Text, v: ℕ, range: ℕ, natural: Bool): facts.Facts
+fn gatheredFacts(f: facts.Facts, kind: collect.Kind, v: ℕ, range: ℕ, natural: Bool): facts.Facts
 {
     if natural then facts.asNatural(f, v)
-    else if kind = "→" then
+    else if kind = collect.Image then
         let d: facts.Valued ≔ facts.build(f, facts.DomainOf, [v])
         facts.unite(d.facts, range, d.value)
-    else if kind = "Seq" then
+    else if kind = collect.Row then
         if let xs: Seq[ℕ] ≔ facts.partsOf(f, range, facts.IndicesOf) then
             let n: facts.Valued ≔ length(f, xs[0])
             withLength(n.facts, v, n.value)
@@ -564,7 +565,7 @@ fn describeFrom(c: Context, d: Described, ty: names.Term, p: Path): Step
         let One(z, r) ≔ applied(c, b, i, x, q)?
         let same: Bool ≔ names.same(y.ty, z.ty) ∧ (isSame(r, y.value, z.value) ∨ y.formula = z.formula
             ∨ (y.ty = names.Boolean ∧ facts.proves(r.known, facts.iff(y.formula, z.formula))))
-        if same ∧ a.kind = "↦" ∧ i = 0 then agree(a, b, x, 1, r) else Proven(same, r)
+        if same ∧ a.kind = Collects(collect.Pairs) ∧ i = 0 then agree(a, b, x, 1, r) else Proven(same, r)
     }
     let all: Seq[Described] ≔ p.sets
     fn go(i: ℕ, p: Path): Step
@@ -807,7 +808,7 @@ fn changedValue(c: Context, x: Changed, t: names.Term, target: Got, early: Bool,
         typed.OneKey(_) ↦
             let One(y, q) ≔ received(heldIn(c, t))?
             if names.isRow(x.ty) then stored(c, y, q) else pairsOf(c, x.at, x.ty, [target, y], q)
-        typed.EachKey(_) ↦ gather(if holds then c with { awaited ≔ [t] } else c, "→", target, [x.value], changesType(x.ty), p)
+        typed.EachKey(_) ↦ gather(if holds then c with { awaited ≔ [t] } else c, collect.Image, target, [x.value], changesType(x.ty), p)
     }
 }
 
@@ -831,7 +832,7 @@ fn rowAfter(c: Context, at: source.Pos, one: Bool, old: Got, k: Got, y: Got, p: 
     let same: typed.Expr ≔ expr(at, typed.Binary(if one then "=" else "∈", here, chosen), names.Boolean)
     let new: typed.Expr ≔ if one then given else expr(at, typed.IndexOf(given, here), item)
     let kept: typed.Expr ≔ expr(at, typed.IndexOf(expr(at, typed.LocalValue(n), old.ty), here), item)
-    gather(withLocals(c, [old, k, y]), "Seq", indicesOf(old, p), [expr(at, typed.Choose(typed.Choice { test ≔ same, yes ≔ alone(new), no ≔ alone(kept) }), item)], old.ty, p)
+    gather(withLocals(c, [old, k, y]), collect.Row, indicesOf(old, p), [expr(at, typed.Choose(typed.Choice { test ≔ same, yes ≔ alone(new), no ≔ alone(kept) }), item)], old.ty, p)
 }
 
 // name の項目の変更の番号

@@ -1,8 +1,10 @@
 use code
+use collect
 use facts
 use generic
 use names
 use pairing
+use role
 use seqs
 use source
 use tree
@@ -128,7 +130,7 @@ fn undecided(): Text
 fn isPledged(x: typed.Expr): Bool
 {
     match x.kind {
-        typed.Quantify(k) ↦ k.word = "∀" ∧ (isOverType(k.range) ∨ asksEnding([k.range, k.body]) ∨ isPledged(k.body))
+        typed.Quantify(k) ↦ k.word = collect.Every ∧ (isOverType(k.range) ∨ asksEnding([k.range, k.body]) ∨ isPledged(k.body))
         _ ↦ false
     }
 }
@@ -147,7 +149,7 @@ fn allOpened(c: Context, x: typed.Expr, items: Seq[Got], p: Path): Step
 {
     match x.kind {
         typed.Quantify(k) ↦
-            if k.word ≠ "∀" then Pledged(items, x, c, p)
+            if k.word ≠ collect.Every then Pledged(items, x, c, p)
             else
                 let q: Path ≔ numbered(p)
                 let v: facts.Valued ≔ facts.any(q.known)
@@ -199,8 +201,8 @@ fn recalled(c: Context, x: typed.Expr, args: Seq[ℕ], p: Path): Step
 {
     match x.kind {
         typed.Quantify(k) ↦
-            if k.word ≠ "∀" then Proven(false, p)
-            else if k.among = "⊆" then
+            if k.word ≠ collect.Every then Proven(false, p)
+            else if k.among = typed.Subsets then
                 let call: typed.Invocation ≔ if let call: typed.Invocation ≔ subsetCall(x) then call else ret Proven(false, p)
                 if let v: ℕ ≔ chosenFor(askedIn([k.body]), seqs.len(c.locals), args) then
                     let d: Context ≔ inMode(c, Proving(∅))
@@ -492,10 +494,10 @@ fn keepsAll(from: Context, c: Context, clauses: Seq[typed.Clause], at: source.Po
             let k: typed.Clause ≔ clauses[i]
             let One(y, q) ≔ eval(c, k.condition, p)?
             // 値を正常に渡したので、failed の条件は偽、pre を含むほかの条件は真でなければならない。
-            if shows(q, if k.kind = "failed" then facts.negation(y.formula) else y.formula) then go(i + 1, q)
+            if shows(q, if k.kind = role.Failed then facts.negation(y.formula) else y.formula) then go(i + 1, q)
             else
                 let found: Step ≔ unsupported(from, "a call in a proof of a function whose contract is not shown", at)
-                if k.kind = "failed" then lackingOf(c, if isTrial(c.whole) then [names.Said("not ")] ++ quotedIn(c.file, k.condition) else [], found) else located(c, k.condition, p, found)
+                if k.kind = role.Failed then lackingOf(c, if isTrial(c.whole) then [names.Said("not ")] ++ quotedIn(c.file, k.condition) else [], found) else located(c, k.condition, p, found)
     }
     go(0, p)
 }
@@ -533,7 +535,7 @@ fn direct(c: Context, x: typed.Expr, r: typing.Routine, xs: Seq[Got], p: Path): 
 }
 
 fn endsWith(r: typing.Routine, target: names.Place): Bool
-≔ seqs.any(r.clauses, x ↦ x.kind = "post" ∧ (match x.condition.kind {
+≔ seqs.any(r.clauses, x ↦ x.kind = role.Post ∧ (match x.condition.kind {
     typed.Returns(y) ↦ isWholeCall(y, target, r.about.signature.values)
     _ ↦ false
 }))
@@ -579,7 +581,7 @@ fn premisesHold(c: Context, r: typing.Routine, xs: Seq[Got], p: Path): Step
     fn go(i: ℕ, p: Path): Step
     {
         if i ∉ indices(r.clauses) then Proven(true, p)
-        else if r.clauses[i].kind ≠ "pre" then go(i + 1, p)
+        else if r.clauses[i].kind ≠ role.Pre then go(i + 1, p)
         else
             let One(y, q) ≔ eval(inMode(inside(c, r.about.at.file, xs, []), Running), r.clauses[i].condition, p)?
             if shows(q, y.formula) then go(i + 1, q) else Proven(false, q)
@@ -591,7 +593,7 @@ fn premisesHold(c: Context, r: typing.Routine, xs: Seq[Got], p: Path): Step
 fn equations(c: Context, r: typing.Routine, target: names.Place, xs: Seq[Got], p: Path): Step
 {
     fn isEquation(k: typed.Clause): Bool
-    ≔ k.kind = "post" ∧ (if let y: typed.Sides ≔ typed.sidesOf(k.condition, "=") then isWholeCall(y.left, target, r.about.signature.values) else false)
+    ≔ k.kind = role.Post ∧ (if let y: typed.Sides ≔ typed.sidesOf(k.condition, "=") then isWholeCall(y.left, target, r.about.signature.values) else false)
     fn go(i: ℕ, p: Path): Step
     {
         if i ∉ indices(r.clauses) then Next(p)

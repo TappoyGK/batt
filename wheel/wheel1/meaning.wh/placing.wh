@@ -1,6 +1,7 @@
 use generic
 use names
 use repetition
+use role
 use seqs
 use tree
 use typed
@@ -13,7 +14,7 @@ use typing
 fn loopCalled(c: Context, x: typed.Expr, optional: Bool, p: Path): typing.Routine or none
 {
     let target: names.Place ≔ calledAt(x.kind)?
-    let checks: Seq[typed.Clause] ≔ seqs.keep(c.routine.contract.clauses, k ↦ k.kind ∉ {"pre", "may"} ∧ ¬neverFails([k]))
+    let checks: Seq[typed.Clause] ≔ seqs.keep(c.routine.contract.clauses, k ↦ k.kind ∉ {role.Pre, role.May} ∧ ¬neverFails([k]))
     let whole: typing.Routine ≔ implementationOf(c.whole, target)?
     let own: names.Place ≔ whole.about.at
     // 停止は、呼び出しの記録から調べる。
@@ -25,7 +26,7 @@ fn loopCalled(c: Context, x: typed.Expr, optional: Bool, p: Path): typing.Routin
         let r: typing.Routine ≔ generic.routineWith(whole, argumentsFor(c, whole.about, x, p))
         let ty: names.Term ≔ returnsOf(r.about)
         // 呼び先の出口を、呼び出し元の契約でそのまま調べられる場合に限る。
-        if seqs.any(r.clauses, k ↦ k.kind ≠ "may" ∧ ¬neverFails([k])) ∨ depends(ty) ∨ (isOptional(r.about) ∧ ¬optional) then none else r
+        if seqs.any(r.clauses, k ↦ k.kind ≠ role.May ∧ ¬neverFails([k])) ∨ depends(ty) ∨ (isOptional(r.about) ∧ ¬optional) then none else r
 }
 
 fn calledAt(x: typed.Kind): names.Place or none

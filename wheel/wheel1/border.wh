@@ -41,9 +41,6 @@ fn expanded(p: meaning.Program, ty: names.Term, given: Seq[names.Term]): names.T
             names.Named(_, module, name) ↦
                 let x: names.Term ≔ shape.definitionOf(p.definitions, module, name, "", scope.Alias)?
                 wholeOf(solve.instantiate(x, allExpanded(p, shape.argumentsOf(ty), given)), [])
-            names.Node(tag, xs) ↦
-                if tag = "ranged" ∧ seqs.len(xs) ≥ 5 then Whole { range ≔ span.conditionAt(xs[3], 0), exact ≔ true }
-                else none
             names.Subset(under, condition, level) ↦
                 let base: Whole ≔ wholeOf(under, given)?
                 Whole { range ≔ span.both(base.range, span.conditionAt(condition, level)), exact ≔ base.exact ∧ span.isPlainAt(condition, level) }
@@ -101,22 +98,6 @@ fn itemIn(p: meaning.Program, x: names.Term, given: Seq[names.Term]): names.Term
 fn setItem(ty: names.Term): names.Term or none
 ≔ names.elementOf(bare(ty))
 
-fn partAt(ty: names.Term, tags: Set[Text], i: ℕ): names.Term or none
-{
-    match bare(ty) {
-        names.Node(tag, xs) ↦ if tag ∈ tags ∧ i ∈ indices(xs) then xs[i] else none
-        _ ↦ none
-    }
-}
-
-fn isTagged(ty: names.Term, tags: Set[Text]): Bool
-{
-    match ty {
-        names.Node(tag, _) ↦ tag ∈ tags
-        _ ↦ false
-    }
-}
-
 // 型の位置に書いた値の型。引数か、その項目
 fn valueType(p: meaning.Program, x: names.Term, given: Seq[names.Term]): names.Term or none
 {
@@ -163,26 +144,23 @@ fn numberOf(ty: names.Term, x: Whole): names.Term
 fn isRangedTerm(ty: names.Term): Bool
 {
     match ty {
-        names.Node(tag, _) ↦ tag = "ranged"
+        names.Ranged(_) ↦ true
         _ ↦ false
     }
 }
 
-// 範囲の分かる整数の型。C の型の幅と、C で書いた両端と、値がその間にあるという条件で表す。
+// 範囲の分かる整数の型
 fn ranged(a: span.Span): names.Term
 {
     match (a.low, a.high) {
         (span.At(m), span.At(n)) ↦
             if let width: Text ≔ widthOf(m, n) then
-                names.Node("ranged", [names.Word(width), names.Word(inC(m)), names.Word(inC(n)), names.Node("∧", [compared("≥", m), compared("≤", n)])])
+                names.Ranged(names.Width { name ≔ width, low ≔ m, high ≔ n })
             else names.Integer
         (span.At(m), _) ↦ if m = 0 then names.Natural else names.Integer
         _ ↦ names.Integer
     }
 }
-
-fn compared(op: Text, n: ℤ): names.Term
-≔ names.Node(op, [names.Local(0), if n < 0 then names.Node("−", [names.Word(spelling.signed(−n))]) else names.Word(spelling.signed(n))])
 
 // 全区間が収まる、最初の C の型
 fn widthOf(m: ℤ, n: ℤ): Text or none
@@ -238,7 +216,7 @@ impl fn givenBy(p: meaning.Program, b: meaning.Boundary): names.Term {
     match b.gives {
         // 入口の結果が、引数の列の位置からの写像なら、位置の順に並べて渡す。
         names.TotalMap(key, item) ↦
-            if ¬b.operates ∧ isPositions(key) then names.Node("placed", [expanded(p, item, given)])
+            if ¬b.operates ∧ isPositions(key) then names.Placed(expanded(p, item, given))
             else expanded(p, b.gives, given)
         _ ↦ expanded(p, b.gives, given)
     }
@@ -289,13 +267,9 @@ fn partsIn(p: meaning.Program, ty: names.Term): Seq[names.Term]
         Listed(item) ↦ [bare(item)]
         Placed(item) ↦ [bare(item)]
         Together(item) ↦ [bare(item)]
-        Mapped(key, item) ↦ [pairOf(key, item)]
+        Mapped(key, item) ↦ [names.Pair(key, item)]
         _ ↦ valuesIn(p, ty)
     }
-}
-
-impl fn pairOf(key: names.Term, item: names.Term): names.Term {
-    names.Node("pair", [key, item])
 }
 
 // xs のどれかから、型を中へたどって target に着くか。every なら配列の要素もたどる。
@@ -333,11 +307,9 @@ fn formOf(p: meaning.Program, ty: names.Term): Carried
             else if ¬isInterface(module) then Foreign
             else if seqs.contains(p.entities, ty) then Individual
             else declaredFrom(p, shape.argumentsOf(ty), module, name, [], [], false)
-        names.Node(tag, xs) ↦
-            if tag = "placed" ∧ seqs.hasItems(xs) then Placed(xs[0])
-            else if tag = "ranged" then Ranged(wordAt(xs, 0), wordAt(xs, 1), wordAt(xs, 2))
-            else if tag = "pair" ∧ seqs.len(xs) ≥ 2 then Fields([Field { label ≔ "key", ty ≔ xs[0] }, Field { label ≔ "value", ty ≔ xs[1] }])
-            else Foreign
+        names.Placed(item) ↦ Placed(item)
+        names.Ranged(x) ↦ Ranged(x.name, inC(x.low), inC(x.high))
+        names.Pair(key, item) ↦ Fields([Field { label ≔ "key", ty ≔ key }, Field { label ≔ "value", ty ≔ item }])
         // 条件は、入口が引数を受け入れるときに調べる。
         names.Subset(base, _, _) ↦ formOf(p, base)
         names.SetOf(item) ↦ Together(item)
@@ -411,10 +383,8 @@ impl fn typeName(ty: names.Term): Text {
         names.Integer ↦ "Wheel_Int"
         names.Natural ↦ "Wheel_Int"
         names.Named(_, module, name) ↦ stem(module) ++ "_" ++ name ++ argumentNames(shape.argumentsOf(ty))
-        names.Node(tag, xs) ↦
-            if tag = "ranged" then wordAt(xs, 0) ++ "_t"
-            else if tag = "pair" then "Wheel" ++ withinAll(xs, "__Map") ++ "__Pair"
-            else "Wheel" ++ within(ty)
+        names.Ranged(x) ↦ x.name ++ "_t"
+        names.Pair(key, item) ↦ "Wheel" ++ withinAll([key, item], "__Map") ++ "__Pair"
         names.Active(owner) ↦ typeName(owner) ++ "__Tx"
         names.Subset(base, _, _) ↦ typeName(base)
         names.Grid(base, _) ↦ typeName(base)
@@ -424,7 +394,10 @@ impl fn typeName(ty: names.Term): Text {
 
 // 列と、列の位置からの写像。C ではどちらも、位置の順に並べた値
 fn sequenceItem(ty: names.Term): names.Term or none
-≔ names.itemOf(ty) or partAt(ty, {"placed"}, 0)
+≔ names.itemOf(ty) or (match bare(ty) {
+    names.Placed(item) ↦ item
+    _ ↦ none
+})
 
 fn argumentNames(xs: Seq[names.Term]): Text
 {
@@ -444,9 +417,7 @@ fn within(ty: names.Term): Text
         names.Character ↦ "__Char"
         names.Integer ↦ "__Int"
         names.Natural ↦ "__Int"
-        names.Node(tag, xs) ↦
-            if tag = "ranged" then "__" ++ capital(wordAt(xs, 0))
-            else "missing"
+        names.Ranged(x) ↦ "__" ++ capital(x.name)
         names.Subset(base, _, _) ↦ within(base)
         names.SetOf(item) ↦ "__Set" ++ within(item)
         names.TupleOf(xs) ↦ withinAll(xs, "__Tuple" ++ spelling.decimal(seqs.len(xs)))
@@ -461,9 +432,7 @@ fn within(ty: names.Term): Text
 impl fn exitName(ty: names.Term): Text {
     match ty {
         names.Subset(base, _, _) ↦ exitName(base)
-        names.Node(tag, xs) ↦
-            if tag = "ranged" then "Wheel_" ++ capital(wordAt(xs, 0)) ++ "__Exit"
-            else typeName(ty) ++ "__Exit"
+        names.Ranged(x) ↦ "Wheel_" ++ capital(x.name) ++ "__Exit"
         _ ↦ if ty = names.Boolean then "Wheel_Bool__Exit" else if ty = names.Character then "Wheel_Char__Exit" else typeName(ty) ++ "__Exit"
     }
 }
@@ -714,7 +683,7 @@ fn provided(p: meaning.Program, given: names.Term, w: Writing): Writing
         Listed(item) ↦ listed(name, bare(item), itemFirst(p, bare(item), w))
         Placed(item) ↦ listed(name, bare(item), itemFirst(p, bare(item), w))
         Together(item) ↦ listed(name, bare(item), itemFirst(p, bare(item), w))
-        Mapped(key, item) ↦ listed(name, pairOf(key, item), itemFirst(p, pairOf(key, item), w))
+        Mapped(key, item) ↦ listed(name, names.Pair(key, item), itemFirst(p, names.Pair(key, item), w))
         Whole(_) ↦ numbered(w)
         Rational ↦ numbered(w)
         Stepped(_) ↦ numbered(w)
@@ -806,7 +775,13 @@ fn declaring(p: meaning.Program, ty: names.Term, name: Text, first: Text, fields
 
 // 宣言した一つのファイルのヘッダーには置けない型。使うヘッダーのどれにも書く。
 fn isShared(p: meaning.Program, ty: names.Term): Bool
-≔ seqs.hasItems(shape.argumentsOf(ty)) ∨ names.isTuple(ty) ∨ isTagged(ty, {"pair"}) ∨ isLooped(p, ty)
+≔ seqs.hasItems(shape.argumentsOf(ty)) ∨ names.isTuple(ty) ∨ isPair(ty) ∨ isLooped(p, ty)
+
+fn isPair(ty: names.Term): Bool
+≔ match ty {
+    names.Pair(_, _) ↦ true
+    _ ↦ false
+}
 
 fn isElsewhere(p: meaning.Program, ty: names.Term, file: Text): Bool
 ≔ ¬isOf(ty, file) ∧ ¬isShared(p, ty)

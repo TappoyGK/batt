@@ -1,7 +1,9 @@
 use code
+use collect
 use facts
 use names
 use repetition
+use role
 use seqs
 use shape
 use source
@@ -214,9 +216,9 @@ fn folded(given: Context, lines: Seq[typed.Expr], i: ℕ, loop: typed.Loop, reac
 fn likened(c: Context, x: typed.Expr, v: ℕ, row: ℕ, p: Path): Path
 {
     let own: Seq[Meant] ≔ seqs.map(c.locals, y ↦ Settled(y.value))
-    if let d: Described ≔ seqs.first(p.sets, d ↦ d.kind = "fold" ∧ isSame(p, d.range, row) ∧ seqs.hasItems(d.exprs)
+    if let d: Described ≔ seqs.first(p.sets, d ↦ d.kind = Folds ∧ isSame(p, d.range, row) ∧ seqs.hasItems(d.exprs)
         ∧ agrees(c, p, Formed(d.exprs[0], seqs.map(d.inner.locals, y ↦ Settled(y.value)), []), Formed(x, own, []), 0)) then knowing(p, facts.unite(p.known, d.value, v))
-    else withSet(p, Described { value ≔ v, kind ≔ "fold", range ≔ row, item ≔ x.ty, exprs ≔ [x], inner ≔ c, loose ≔ false, shifts ≔ [] })
+    else withSet(p, Described { value ≔ v, kind ≔ Folds, range ≔ row, item ≔ x.ty, exprs ≔ [x], inner ≔ c, loose ≔ false, shifts ≔ [] })
 }
 
 // 証明の中で、途中の出口を持つ反復を計算する。段の数が決まらなければ、任意の一段で出るか、完走するかに分ける。
@@ -853,7 +855,7 @@ fn adapted(c: Context, row: Got, p: Path): Seq[Condition]
     let inputs: Seq[Got] ≔ c.routine.inputs
     let n: ℕ ≔ seqs.len(inputs)
     let rows: Set[ℕ] ≔ { i | i ∈ indices(inputs) ∧ isSame(p, inputs[i].value, row.value) }
-    let posts: Seq[typed.Clause] ≔ seqs.keep(c.routine.contract.clauses, k ↦ k.kind = "post" ∧ ¬isPledged(k.condition))
+    let posts: Seq[typed.Clause] ≔ seqs.keep(c.routine.contract.clauses, k ↦ k.kind = role.Post ∧ ¬isPledged(k.condition))
     let terms: Seq[typed.Expr] ≔ seqs.flat(posts, x ↦ conjuncts(x.condition))
     seqs.map(terms, e ↦ Adapted(shortened(pushed(e, n), rows, n, n + 1)))
 }
@@ -867,11 +869,11 @@ fn shortened(x: typed.Expr, rows: Set[ℕ], n: ℕ, depth: ℕ): typed.Expr
     let index: typed.Expr ≔ expr(x.at, typed.LocalValue(n), names.Integer)
     match x.kind {
         typed.Combine(op, s, term) ↦
-            if op = "∑" ∧ coversRow(s.range, rows) ∧ seqs.isEmpty(s.conditions) ∧ term.kind = typed.Literal("1") then index else shortenedParts(x, rows, n, depth, 1)
+            if op = collect.Sum ∧ coversRow(s.range, rows) ∧ seqs.isEmpty(s.conditions) ∧ term.kind = typed.Literal("1") then index else shortenedParts(x, rows, n, depth, 1)
         typed.Quantify(k) ↦
             let body: typed.Expr ≔ shortened(k.body, rows, n, depth + k.count)
-            let bounds: Seq[typed.Expr] ≔ if coversRow(k.range, rows) ∧ k.among = "∈" then boundsFrom(x.at, depth, k.count, index) else []
-            let word: Text ≔ if k.word = "∀" then "⇒" else "∧"
+            let bounds: Seq[typed.Expr] ≔ if coversRow(k.range, rows) ∧ k.among = typed.Members then boundsFrom(x.at, depth, k.count, index) else []
+            let word: Text ≔ if k.word = collect.Every then "⇒" else "∧"
             x with { kind ≔ typed.Quantify(k with { range ≔ shortened(k.range, rows, n, depth), body ≔ seqs.reduce(bounds, body, (out, y) ↦ joinedBy(word, y, out)) }) }
         typed.Filter(_, _) ↦ shortenedParts(x, rows, n, depth, 1)
         typed.Build(_, _, _) ↦ shortenedParts(x, rows, n, depth, 1)

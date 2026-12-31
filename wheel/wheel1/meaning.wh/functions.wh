@@ -3,6 +3,7 @@ use facts
 use generic
 use names
 use pairing
+use role
 use seqs
 use shape
 use source
@@ -106,7 +107,7 @@ fn unwritten(c: Context, t: names.Term): typed.Promise or none
 ≔ if names.isFunction(t) ∧ t = writtenForm(shapeOf(c, t)) then
     let never: typed.Expr ≔ expr(c.routine.about.at.at, typed.Literal("false"), names.Boolean)
     typed.Promise {
-        ty ≔ t, module ≔ c.routine.about.module, file ≔ c.file, shapes ≔ [], clauses ≔ [typed.Clause { at ≔ never.at, kind ≔ "failed", condition ≔ never }], traces ≔ []
+        ty ≔ t, module ≔ c.routine.about.module, file ≔ c.file, shapes ≔ [], clauses ≔ [typed.Clause { at ≔ never.at, kind ≔ role.Failed, condition ≔ never }], traces ≔ []
     }
   else none
 
@@ -720,14 +721,14 @@ fn hasCheck(xs: Seq[code.Step]): Bool
 
 // 失敗について述べた節があるか
 fn limitsFailure(xs: Seq[typed.Clause]): Bool
-≔ seqs.any(xs, x ↦ x.kind = "failed" ∨ readsFailed([x.condition]))
+≔ seqs.any(xs, x ↦ x.kind = role.Failed ∨ readsFailed([x.condition]))
 
 fn readsFailed(xs: Seq[typed.Expr]): Bool
 ≔ seqs.any(xs, x ↦ x.kind = typed.Literal("failed") ∨ readsFailed(typed.partsOf(x)))
 
 fn neverFails(xs: Seq[typed.Clause]): Bool
-≔ seqs.any(xs, x ↦ (x.kind = "failed" ∧ x.condition.kind = typed.Literal("false"))
-    ∨ (x.kind = "post" ∧ isNeverFailed(x.condition)))
+≔ seqs.any(xs, x ↦ (x.kind = role.Failed ∧ x.condition.kind = typed.Literal("false"))
+    ∨ (x.kind = role.Post ∧ isNeverFailed(x.condition)))
 
 fn isNeverFailed(x: typed.Expr): Bool
 ≔ match x.kind {
@@ -747,7 +748,7 @@ fn useContract(c: Context, contract: Contract, xs: Seq[Got], e: Exit, given: Boo
         // pre は、呼び出す前に調べた。呼び出しを含む節から導けないことは、使わないでおく。
         // 節の中の呼び出しの契約が、また呼び出しを含むなら、二段より内側の契約は使わない。
         // 正常に戻った後の状態は、値のある出口を調べるときに使う。
-        if k.kind = "pre" ∨ (c.depth ≥ 2 ∧ callsOnward(c, [k.condition])) ∨ (¬given ∧ k.kind = "post" ∧ asksState([k.condition])) then useContract(c, contract, xs, e, given, i + 1, p)
+        if k.kind = role.Pre ∨ (c.depth ≥ 2 ∧ callsOnward(c, [k.condition])) ∨ (¬given ∧ k.kind = role.Post ∧ asksState([k.condition])) then useContract(c, contract, xs, e, given, i + 1, p)
         // 結果が、ほかの真偽値そのものなら、同じ値にする。場合に分けて結び付けるより、後の推論が軽い。
         else if let same: ℕ ≔ (if given ∧ defines(k) then sameTruth(e.given) else none) then
             useContract(c, contract, xs, e, given, i + 1, knowing(p, facts.unite(p.known, e.given.value, same)))
@@ -794,7 +795,7 @@ fn definedValue(c: Context, contract: Contract, xs: Seq[Got], e: Exit, used: Boo
 // 節が結果を決める式。式の中では、結果も呼び出しも使わない。
 fn definition(k: typed.Clause): typed.Expr or none
 ≔ match k.condition.kind {
-    typed.Binary(w, a, b) ↦ if k.kind = "post" ∧ w ∈ {"⇔", "="} ∧ a.kind = typed.ResultValue ∧ ¬usesResult([b]) ∧ ¬hasCall([b]) then b else none
+    typed.Binary(w, a, b) ↦ if k.kind = role.Post ∧ w ∈ {"⇔", "="} ∧ a.kind = typed.ResultValue ∧ ¬usesResult([b]) ∧ ¬hasCall([b]) then b else none
     _ ↦ none
 }
 
@@ -816,7 +817,7 @@ fn isUnsupported(x: Step): Bool
     }
 }
 
-fn useClause(c: Context, contract: Contract, xs: Seq[Got], e: Exit, given: Bool, i: ℕ, kind: Text, clause: Step, p: Path): Step
+fn useClause(c: Context, contract: Contract, xs: Seq[Got], e: Exit, given: Bool, i: ℕ, kind: role.Clause, clause: Step, p: Path): Step
 {
     let One(y, evaluated) ≔ (match clause {
         Holds(x, q) ↦ One(truthOf(code.Truth(true)) with { formula ≔ x }, q)
@@ -824,10 +825,10 @@ fn useClause(c: Context, contract: Contract, xs: Seq[Got], e: Exit, given: Bool,
     })?
     let q1: Path ≔ withWanted(quiet(p, evaluated), p.wanted)
     // 出口と条件の真偽は、いつも一致する。
-    let q: Path ≔ if kind ∈ {"defined", "failed"} ∧ ¬isValue(y) then assume(q1, facts.iff(facts.Is(if kind = "defined" then e.has else e.fails, true), y.formula)) else q1
-    let Next(r) ≔ (if given ∧ kind ≠ "failed" then follow(c, y.formula, assume(q, y.formula))
-        else if ¬given ∧ kind ≠ "post" ∧ ¬isComputed(q.known, y.value) then
-            Next(knowing(q, facts.unite(q.known, if kind = "defined" then e.has else e.fails, y.value)))
+    let q: Path ≔ if kind ∈ {role.Defined, role.Failed} ∧ ¬isValue(y) then assume(q1, facts.iff(facts.Is(if kind = role.Defined then e.has else e.fails, true), y.formula)) else q1
+    let Next(r) ≔ (if given ∧ kind ≠ role.Failed then follow(c, y.formula, assume(q, y.formula))
+        else if ¬given ∧ kind ≠ role.Post ∧ ¬isComputed(q.known, y.value) then
+            Next(knowing(q, facts.unite(q.known, if kind = role.Defined then e.has else e.fails, y.value)))
         else Next(q))?
     useContract(c, contract, xs, e, given, i + 1, r)
 }

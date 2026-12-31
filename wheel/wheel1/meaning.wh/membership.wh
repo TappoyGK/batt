@@ -1,4 +1,5 @@
 use code
+use collect
 use facts
 use names
 use ratio
@@ -37,7 +38,7 @@ fn allIn(c: Context, s: ℕ, t: names.Term, p: Path): Step
     else if let xs: Seq[ℕ] ≔ facts.partsOf(p.known, s, facts.SetJoin("△")) then bothIn(c, xs, t, p)
     else if let xs: Seq[ℕ] ≔ branchesOf(p, s) then bothIn(c, xs, t, p)
     // 集めた集合の合併なら、どの要素から作った集合も t の値だけを持つか
-    else if let d: Described ≔ (if isTooDeep(c) then none else describedAt(p, s, "⋃")) then allApplied(atDepth(c, c.depth + 1), d, 0, names.SetOf(t), p)
+    else if let d: Described ≔ (if isTooDeep(c) then none else describedAt(p, s, collect.Union)) then allApplied(atDepth(c, c.depth + 1), d, 0, names.SetOf(t), p)
     else
         let v: facts.Valued ≔ facts.any(p.known)
         let Next(q) ≔ enters(c, v.value, s, knowing(p, v.facts))?
@@ -67,7 +68,7 @@ fn allMade(c: Context, xs: ℕ, t: names.Term, p: Path): Step
     fn go(i: ℕ, found: Step): Step
     {
         if i ∉ indices(p.sets) then found
-        else if p.sets[i].kind ≠ "Seq" ∨ ¬isSame(p, p.sets[i].value, xs) then go(i + 1, found)
+        else if p.sets[i].kind ≠ Collects(collect.Row) ∨ ¬isSame(p, p.sets[i].value, xs) then go(i + 1, found)
         else allApplied(c, p.sets[i], 0, t, p)
     }
     go(0, Proven(false, p))
@@ -297,7 +298,7 @@ fn extentIn(c: Context, t: names.Term, region: ℕ, p: Path): Step
         let item: names.Term ≔ shapeOf(c, t)
         let count: code.Slot ≔ code.Slot { id ≔ q.numbers, ty ≔ names.Natural }
         let each: code.Slot ≔ code.Slot { id ≔ p.numbers + 1, ty ≔ item }
-        extent(CountedAs(code.Variable(count.id)), does(q, code.Loop(count, "∑", names.SetOf(item), s, each, [], [countCode(1)])))
+        extent(CountedAs(code.Variable(count.id)), does(q, code.Loop(count, collect.Sum, names.SetOf(item), s, each, [], [countCode(1)])))
     else extent(Uncounted, p)
 }
 
@@ -819,7 +820,7 @@ fn tested(p: Path, r: Path, ty: names.Term, whole: code.Value, item: code.Slot, 
     else
         let s: Path ≔ numbered(r)
         let slot: code.Slot ≔ code.Slot { id ≔ s.numbers, ty ≔ names.Boolean }
-        One(truthOf(code.Variable(s.numbers)), does(withSteps(s, p.steps), code.Loop(slot, "∀", ty, whole, item, r.steps, [y])))
+        One(truthOf(code.Variable(s.numbers)), does(withSteps(s, p.steps), code.Loop(slot, collect.Every, ty, whole, item, r.steps, [y])))
 }
 
 fn testMap(c: Context, x: Got, parts: Seq[names.Term], total: Bool, within: Seq[names.Term], p: Path): Step
@@ -845,7 +846,7 @@ fn testCount(c: Context, ty: names.Term, keys: code.Value, t: names.Term, count:
     let r: Path ≔ numbered(numbered(q))
     let item: names.Term ≔ shapeOf(c, t)
     let slot: code.Slot ≔ code.Slot { id ≔ r.numbers, ty ≔ names.Natural }
-    let s: Path ≔ does(r, code.Loop(slot, "∑", ty, keys, code.Slot { id ≔ q.numbers + 1, ty ≔ item }, [], [countCode(1)]))
+    let s: Path ≔ does(r, code.Loop(slot, collect.Sum, ty, keys, code.Slot { id ≔ q.numbers + 1, ty ≔ item }, [], [countCode(1)]))
     One(truthOf(bothOf(y.term, code.Operation("=", names.Integer, code.Variable(slot.id), count))), s)
 }
 

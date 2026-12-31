@@ -12,6 +12,8 @@ impl fn same(a: Term, b: Term): Bool {
         (Together(xs), Together(ys)) ↦ within(xs, ys) ∧ within(ys, xs)
         (Operation(x, w), Operation(y, v)) ↦ w = v ∧ same(x, y)
         (Fresh(x), Fresh(y)) ↦ same(x, y)
+        (Placed(x), Placed(y)) ↦ same(x, y)
+        (Pair(k, x), Pair(l, y)) ↦ same(k, l) ∧ same(x, y)
         (LimitVariable(x), LimitVariable(y)) ↦ same(x, y)
         (Applied(g, xs), Applied(h, ys)) ↦ same(g, h) ∧ allSame(xs, ys)
         (Optional(x), Optional(y)) ↦ same(x, y)
@@ -51,6 +53,8 @@ impl fn partsOf(t: Term): Seq[Term]
     Together(xs) ↦ xs
     Operation(x, _) ↦ [x]
     Fresh(x) ↦ [x]
+    Placed(x) ↦ [x]
+    Pair(k, x) ↦ [k, x]
     LimitVariable(x) ↦ [x]
     SeqOf(x) ↦ [x]
     SetOf(x) ↦ [x]
@@ -77,6 +81,8 @@ impl fn mapped(t: Term, f: fn(x: Term): Term): Term
     Together(xs) ↦ Together(seqs.map(xs, f))
     Operation(x, name) ↦ Operation(f(x), name)
     Fresh(x) ↦ Fresh(f(x))
+    Placed(x) ↦ Placed(f(x))
+    Pair(k, x) ↦ Pair(f(k), f(x))
     LimitVariable(x) ↦ LimitVariable(f(x))
     SeqOf(x) ↦ SeqOf(f(x))
     SetOf(x) ↦ SetOf(f(x))
@@ -106,6 +112,8 @@ impl fn withParts(t: Term, xs: Seq[Term]): Term
     Together(_) ↦ Together(xs)
     Operation(x, name) ↦ Operation(partAt(xs, 0, x), name)
     Fresh(x) ↦ Fresh(partAt(xs, 0, x))
+    Placed(x) ↦ Placed(partAt(xs, 0, x))
+    Pair(k, x) ↦ Pair(partAt(xs, 0, k), partAt(xs, 1, x))
     LimitVariable(x) ↦ LimitVariable(partAt(xs, 0, x))
     SeqOf(x) ↦ SeqOf(partAt(xs, 0, x))
     SetOf(x) ↦ SetOf(partAt(xs, 0, x))

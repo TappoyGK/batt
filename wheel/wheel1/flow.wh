@@ -1,7 +1,9 @@
 use algebra
 use code
+use collect
 use names
 use report
+use role
 use seqs
 use spelling
 
@@ -154,9 +156,9 @@ fn shownAct(x: Act): Text or none
         Unless(c, y) ↦ "unless " ++ algebra.shown(c) ++ " (" ++ shown(y) ++ ")"
         Chooses(slot, c, yes, no) ↦ variable(slot.id) ++ " ≔ (if " ++ algebra.shown(c) ++ " then " ++ shownChoice(yes) ++ " else " ++ shownChoice(no) ++ ")"
         Gathers(slot, kind, _, range, y) ↦
-            variable(slot.id) ++ " ≔ gather " ++ kind ++ "(" ++ variable(y.item.id) ++ " ∈ " ++ algebra.shown(range) ++ ") (" ++ shownActs(y.acts) ++ listed(y.values) ++ ")"
+            variable(slot.id) ++ " ≔ gather " ++ collect.word(kind) ++ "(" ++ variable(y.item.id) ++ " ∈ " ++ algebra.shown(range) ++ ") (" ++ shownActs(y.acts) ++ listed(y.values) ++ ")"
         Tests(ty, t, _, _) ↦ "test " ++ report.shown(ty) ++ " by " ++ algebra.shown(t)
-        Keeps(_, word, t, _) ↦ "check " ++ word ++ " " ++ algebra.shown(t)
+        Keeps(_, word, t, _) ↦ "check " ++ role.word(word) ++ " " ++ algebra.shown(t)
         Marks(_, _) ↦ none
         Runs(y) ↦ variable(y.out.id) ++ " ≔ " ++ shownPass(y)
     }

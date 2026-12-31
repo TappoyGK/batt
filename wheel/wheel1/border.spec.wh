@@ -36,9 +36,6 @@ fn isPointed(p: meaning.Program, owner: names.Term, part: names.Term): Bool
 // 自分の値を中に持てる型か。列、集合、写像を通るものも含む。
 fn isLooped(p: meaning.Program, ty: names.Term): Bool
 
-// 写像の C の配列の、一つの対応
-fn pairOf(key: names.Term, item: names.Term): names.Term
-
 fn carried(p: meaning.Program, ty: names.Term): Carried
 
 fn typeName(ty: names.Term): Text

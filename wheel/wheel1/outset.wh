@@ -1,5 +1,6 @@
 use algebra
 use code
+use collect
 use names
 use scope
 use seqs
@@ -277,7 +278,7 @@ fn shapeOf(steps: Seq[code.Step], x: code.Value, range: code.Value): Shape
         code.Variable(n) ↦
             if let i: ℕ ≔ definingAt(steps, n) then
                 match steps[i] {
-                    code.Loop(_, kind, _, _, _, _, _) ↦ if kind = "∀" then Every(i) else Other
+                    code.Loop(_, kind, _, _, _, _, _) ↦ if kind = collect.Every then Every(i) else Other
                     _ ↦ Other
                 }
             else Other
@@ -331,7 +332,7 @@ fn isEverywhere(x: Checks, k: ℕ): Bool
     if k ∉ indices(x.steps) then false
     else match x.steps[k] {
         code.Loop(_, _, _, a, _, inner, xs) ↦
-            let body: code.Step ≔ code.Loop(code.Slot { id ≔ 0, ty ≔ names.Boolean }, "∀", names.Boolean, code.Truth(true), code.Slot { id ≔ 0, ty ≔ names.Boolean }, inner, xs)
+            let body: code.Step ≔ code.Loop(code.Slot { id ≔ 0, ty ≔ names.Boolean }, collect.Every, names.Boolean, code.Truth(true), code.Slot { id ≔ 0, ty ≔ names.Boolean }, inner, xs)
             isWhole(x, a) ∧ seqs.hasItems(xs) ∧ (x.root = 0 ∨ (¬walk.stepUses(body, x.root) ∧ areApart(x, neededFor(x.steps, body, []))))
         _ ↦ false
     }

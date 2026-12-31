@@ -1,0 +1,12 @@
+// 範囲の要素ごとに計算した値を、一つの値に集める方法。
+// Kept は条件を満たす要素の集まり、Row は列、Group は集合。Image は範囲の要素をキーにした写像で、Pairs はキーも計算する写像。
+type Kind ≔ Every | Some | Sum | Product | Union | Common | Kept | Row | Group | Image | Pairs
+
+// 記録と計測に書く語
+fn word(k: Kind): Text
+
+// ∑、∏、⋃、⋂ のどれかなら、その集め方
+fn named(symbol: Text): Kind or none
+
+// ∀ か ∃
+fn quantifies(k: Kind): Bool

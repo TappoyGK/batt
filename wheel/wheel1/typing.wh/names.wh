@@ -1,6 +1,7 @@
 use lexer
 use names
 use pairing
+use role
 use scope
 use seqs
 use shape
@@ -10,15 +11,18 @@ use tree
 use typed
 
 // 囲む関数。returned は宣言した戻り型の形で、証明なら空。
+// 調べている式を書いた所。型の条件か、本体か、契約の節
+type Spot ≔ OfType | InBody | InClause(role.Clause)
+
 record Context {
     within: scope.Scope
     linked: pairing.Linked
     generics: Seq[Bool]
     returned: Seq[names.Term]
     optional: Bool
-    clause: Text                    // 本体なら body、契約なら節、型の条件なら type
+    clause: Spot
     judged: Seq[names.Term]         // post に書いた匿名関数の中で、result の型
-    judging: Text                   // 匿名関数を書いた契約の節の種類。その関数の出口を読める
+    judging: Spot                   // 匿名関数を書いた所。契約の節なら、その関数の出口を読める
     awaits: names.Term              // 調べる式を受け取る場所に宣言した型。分からなければ Untyped
     outcome: names.Term             // 契約の result を宣言した型。分からなければ Untyped
     state: Seq[names.Term]          // 操作の契約なら、エフェクトの状態の型。ほかは空
@@ -86,7 +90,7 @@ fn simple(at: source.Pos, kind: typed.Kind, ty: names.Term, st: State): Step
 
 // 契約の節か、証明の中か。そこに書いた等式は、同じ値だと示せれば比較を実行しない。
 fn isClaim(c: Context): Bool
-≔ c.clause ∈ {"pre", "defined", "failed", "post"} ∨ (c.clause = "body" ∧ seqs.isEmpty(c.returned))
+≔ c.clause ∈ {InClause(role.Pre), InClause(role.Defined), InClause(role.Failed), InClause(role.Post)} ∨ (c.clause = InBody ∧ seqs.isEmpty(c.returned))
 
 fn waiting(st: State, ty: names.Term, need: Need, at: source.Pos): State
 {
@@ -253,7 +257,7 @@ fn conditionsIn(c: Context, x: tree.Tree, l: Locals, out: Seq[typed.Promise]): S
             let Shape(s) ≔ shapeOf(c, l, t, name.start)?
             let Finished(z) ≔ truth(c, y, introduce(l, name.spelling, [s], declaredFunction(s, t)))?
             let Shape(whole) ≔ resolved(c, scope.term(c.within, x, l.env, names.TypeName))?
-            let own: typed.Promise ≔ promised(c, whole, l, [typed.Clause { at ≔ name.start, kind ≔ "∈", condition ≔ z }], [])
+            let own: typed.Promise ≔ promised(c, whole, l, [typed.Clause { at ≔ name.start, kind ≔ role.Belongs, condition ≔ z }], [])
             Conditions(more ++ [own] ++ closedBy(c, l, own, shape.closed(c.linked.definitions, whole)))
         tree.Apply(_, xs) ↦ conditionsFrom(c, xs, l, out)
         tree.Tuple(xs) ↦ conditionsFrom(c, xs, l, out)
@@ -278,14 +282,14 @@ fn regionIn(c: Context, x: tree.Tree, l: Locals, out: Seq[typed.Promise]): Step
     let Shape(item) ≔ shapeOf(c, l, t, at)?
     let One(y, st) ≔ given(c, x, l, begin(), names.SetOf(item), false)?
     let Finished(z) ≔ finish(c, y, st)?
-    let own: typed.Promise ≔ promised(c, t, l, [typed.Clause { at ≔ at, kind ≔ "∈", condition ≔ z }], [])
+    let own: typed.Promise ≔ promised(c, t, l, [typed.Clause { at ≔ at, kind ≔ role.Belongs, condition ≔ z }], [])
     if shape.isPlainRegion(t) then Conditions(out)
     else if l.env.next > 0 then Conditions(out ++ [own])
     else
         let name: lexer.Token ≔ lexer.Token { kind ≔ lexer.Name, spelling ≔ " item", start ≔ at, end ≔ at.byte }
         // ソースに書けない名前なので、式の中の名前を隠さない。
         let Finished(within) ≔ truth(c, tree.Binary(name with { kind ≔ lexer.Symbol, spelling ≔ "∈" }, tree.Leaf(name), x), introduce(l, name.spelling, [item], []))?
-        Conditions(out ++ [own] ++ closedBy(c, l, own with { clauses ≔ [typed.Clause { at ≔ at, kind ≔ "∈", condition ≔ within }] }, shape.closed(c.linked.definitions, t)))
+        Conditions(out ++ [own] ++ closedBy(c, l, own with { clauses ≔ [typed.Clause { at ≔ at, kind ≔ role.Belongs, condition ≔ within }] }, shape.closed(c.linked.definitions, t)))
 }
 
 // 束縛を一つも使えない所に書いた型なら、書き直した型 t にも同じ条件を付ける。
@@ -325,7 +329,7 @@ fn promise(c: Context, f: tree.Tree, clauses: Seq[tree.Tree], t: names.Term, l: 
         let given: Seq[names.Term] ≔ if let f: names.Arrow ≔ names.arrowOf(whole) then f.effects ++ f.values else []
         let local: Locals ≔ Locals { env ≔ env, shapes ≔ l.shapes ++ given }
         let inner: Context ≔ c with {
-            returned ≔ if let f: names.Arrow ≔ names.arrowOf(whole) then [f.gives] else [], optional ≔ seqs.hasItems(s.returned) ∧ names.isOptional(s.returned[0]), clause ≔ "type", judged ≔ [], judging ≔ "body", awaits ≔ names.Untyped
+            returned ≔ if let f: names.Arrow ≔ names.arrowOf(whole) then [f.gives] else [], optional ≔ seqs.hasItems(s.returned) ∧ names.isOptional(s.returned[0]), clause ≔ OfType, judged ≔ [], judging ≔ InBody, awaits ≔ names.Untyped
             outcome ≔ if seqs.isEmpty(s.returned) then names.Untyped else names.present(s.returned[0])
         }
         let Clauses(cs) ≔ clausesFrom(inner, scope.effective(clauses, place(c, f)), local, [])?
@@ -334,7 +338,7 @@ fn promise(c: Context, f: tree.Tree, clauses: Seq[tree.Tree], t: names.Term, l: 
 
 // trace の節だけ、またはそれを除いた節
 fn traces(xs: Seq[typed.Clause], wanted: Bool): Seq[typed.Clause]
-≔ [xs[i] | i ∈ indices(xs) ∧ (xs[i].kind = "trace") = wanted]
+≔ [xs[i] | i ∈ indices(xs) ∧ (xs[i].kind = role.Trace) = wanted]
 
 fn conditionsFrom(c: Context, xs: Seq[tree.Tree], l: Locals, out: Seq[typed.Promise]): Step
 {

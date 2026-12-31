@@ -1,4 +1,5 @@
 use code
+use collect
 use facts
 use names
 use pairing
@@ -248,8 +249,8 @@ fn isWithin(p: Path, xs: ℕ, k: ℕ): Bool
 // ys が、xs の位置 k から後ろをそのまま並べた列だと分かること。[ xs[i] | i ∈ indices(xs) ∧ 条件 ] の条件が i ≥ k と同じ場合を調べる。
 fn isRest(c: Context, ys: ℕ, xs: ℕ, k: ℕ, p: Path): Step
 {
-    if let d: Described ≔ describedAt(p, ys, "Seq") then
-        if let r: Described ≔ describedAt(p, d.range, "filter") then
+    if let d: Described ≔ describedAt(p, ys, collect.Row) then
+        if let r: Described ≔ describedAt(p, d.range, collect.Kept) then
             if ¬isPositions(p, r.range, xs) then Proven(false, p)
             else
                 let v: facts.Valued ≔ facts.any(p.known)
@@ -267,8 +268,8 @@ fn isRest(c: Context, ys: ℕ, xs: ℕ, k: ℕ, p: Path): Step
     else Proven(false, p)
 }
 
-fn describedAt(p: Path, v: ℕ, kind: Text): Described or none
-≔ seqs.first(p.sets, x ↦ x.kind = kind ∧ isSame(p, x.value, v))
+fn describedAt(p: Path, v: ℕ, kind: collect.Kind): Described or none
+≔ seqs.first(p.sets, x ↦ x.kind = Collects(kind) ∧ isSame(p, x.value, v))
 
 fn isPositions(p: Path, s: ℕ, xs: ℕ): Bool
 {

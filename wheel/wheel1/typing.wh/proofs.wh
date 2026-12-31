@@ -1,5 +1,6 @@
 use names
 use pairing
+use role
 use scope
 use seqs
 use solve
@@ -30,7 +31,7 @@ fn proofOf(c: Context, r: pairing.Routine, x: tree.Tree, l: Locals): Step
 // 量化した名前の型
 fn itemOf(x: typed.Expr): names.Term
 ≔ match x.kind {
-    typed.Quantify(q) ↦ if q.among = "⊆" then q.range.ty else elementOf(begin(), q.range)
+    typed.Quantify(q) ↦ if q.among = typed.Subsets then q.range.ty else elementOf(begin(), q.range)
     _ ↦ names.Untyped
 }
 
@@ -47,7 +48,7 @@ fn shows(x: tree.Tree): Bool
 fn goalsOf(c: Context, r: pairing.Routine): Step
 {
     let declared: pairing.Routine ≔ (if let x: pairing.Pair ≔ seqs.first(c.linked.pairs, y ↦ y.supplied = r.about.at) then pairing.routineAt(c.linked, x.public) else none) or r
-    let outer: Context ≔ inClause(plain(c.linked, declared.within, declared.about.at.at), "post")
+    let outer: Context ≔ inClause(plain(c.linked, declared.within, declared.about.at.at), role.Post)
     let l: Locals ≔ Locals { env ≔ declared.env, shapes ≔ allOf(declared.about.inputs) }
     fn go(i: ℕ, out: Seq[Goal]): Step
     {
@@ -160,7 +161,7 @@ fn headed(c: Context, x: typed.Expr, target: names.Place, n: ℕ, at: source.Pos
 {
     if n = 0 then Headed([], st)
     else if let r: pairing.Routine ≔ pairing.routineAt(c.linked, target) then
-        let outer: Context ≔ inClause(plain(c.linked, r.within, r.about.at.at), "pre")
+        let outer: Context ≔ inClause(plain(c.linked, r.within, r.about.at.at), role.Pre)
         let m: ℕ ≔ seqs.len(r.about.signature.generics)
         let vars: Seq[names.Term] ≔ solve.variables(st.solved, m)
         let some: solve.Solved ≔ solve.unifyAll(solve.advance(st.solved, m), typesOf(typed.argsOf(x)), solve.instantiateAll(r.about.inputs.values, vars)) or st.solved
@@ -272,10 +273,8 @@ fn receiverName(name: Text, out: Text): Text
     go(0, out)
 }
 
-fn inClause(c: Context, clause: Text): Context
-{
-    c with { clause ≔ clause }
-}
+fn inClause(c: Context, clause: role.Clause): Context
+≔ c with { clause ≔ InClause(clause) }
 
 fn clausesFrom(c: Context, xs: Seq[tree.Tree], l: Locals, out: Seq[typed.Clause]): Step
 {
@@ -296,12 +295,13 @@ fn clause(c: Context, x: tree.Tree, l: Locals, out: Seq[typed.Clause]): Step
             if name.spelling = "trace" then
                 if seqs.isEmpty(c.returned) then wrong(c, names.WrongKind, "trace", name.start)
                 else
-                    let One(z, st) ≔ given(inClause(c, "trace"), y, l, begin(), c.returned[0], false)?
+                    let One(z, st) ≔ given(inClause(c, role.Trace), y, l, begin(), c.returned[0], false)?
                     let Finished(v) ≔ finish(c, z, st)?
-                    Clauses(out ++ [typed.Clause { at ≔ name.start, kind ≔ "trace", condition ≔ v }])
-            else
-                let Finished(z) ≔ truth(inClause(c, name.spelling), y, l)?
-                Clauses(out ++ [typed.Clause { at ≔ name.start, kind ≔ name.spelling, condition ≔ z }])
+                    Clauses(out ++ [typed.Clause { at ≔ name.start, kind ≔ role.Trace, condition ≔ v }])
+            else if let kind: role.Clause ≔ role.named(name.spelling) then
+                let Finished(z) ≔ truth(inClause(c, kind), y, l)?
+                Clauses(out ++ [typed.Clause { at ≔ name.start, kind ≔ kind, condition ≔ z }])
+            else wrong(c, names.WrongKind, name.spelling, name.start)
         _ ↦ wrong(c, names.WrongKind, "", place(c, x))
     }
 }

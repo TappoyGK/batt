@@ -1,5 +1,7 @@
+use collect
 use names
 use pairing
+use role
 use seqs
 use source
 use tree
@@ -92,10 +94,13 @@ record Arm {
     body: Expr
 }
 
-// ∀ か ∃。among は ∈ か ⊆、count は同じ範囲から取る名前の数
+// 量化で範囲から取るもの。範囲の要素か、範囲の部分集合
+type Draw ≔ Members | Subsets
+
+// 量化。word は Every か Some、count は同じ範囲から取る名前の数
 record Quantifier {
-    word: Text
-    among: Text
+    word: collect.Kind
+    among: Draw
     count: ℕ
     range: Expr
     body: Expr
@@ -140,9 +145,9 @@ type Kind ≔
     | OrElse(Expr, Expr)                  // 左辺、値がないときの右辺
     | Quantify(Quantifier)
     | Outside(ℕ, Expr)                    // 先頭からこの数の束縛だけが見える所で書いた式。名前を重ねた量化の、内側の範囲に使う
-    | Combine(Text, Source, Expr)         // ∑ など。項
+    | Combine(collect.Kind, Source, Expr)         // ∑ など。項
     | Filter(Expr, Expr)                  // 範囲、条件
-    | Build(Text, Source, Expr)           // 列か集合の内包表記。要素
+    | Build(collect.Kind, Source, Expr)           // 列か集合の内包表記。要素
     | BuildMap(Source, Expr, Expr)        // 写像の内包表記。キー、値
     | TypeRange(names.Term, Seq[Promise])        // 量化の範囲に書いた型。型の中の条件
     | Choose(Choice)
@@ -192,7 +197,7 @@ record Loop {
 
 record Clause {
     at: source.Pos
-    kind: Text
+    kind: role.Clause
     condition: Expr
 }
 

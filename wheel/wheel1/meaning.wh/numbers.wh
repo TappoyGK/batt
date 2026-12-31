@@ -1,8 +1,10 @@
 use code
+use collect
 use facts
 use generic
 use names
 use pairing
+use role
 use scope
 use seqs
 use shape
@@ -439,8 +441,8 @@ fn itemMade(c: Context, ty: names.Term, x: Spot, p: Path): Step
         _ ↦ Next(p)
     }
     if isTired(c, p, 3) then Next(p)
-    else if let d: Described ≔ seqs.first(p.sets, d ↦ d.kind = "Seq" ∧ isSame(p, d.value, x.row)) then
-        if let kept: Described ≔ describedAt(p, d.range, "filter") then
+    else if let d: Described ≔ seqs.first(p.sets, d ↦ d.kind = Collects(collect.Row) ∧ isSame(p, d.value, x.row)) then
+        if let kept: Described ≔ describedAt(p, d.range, collect.Kept) then
             let k: facts.Valued ≔ facts.build(p.known, facts.Selected, [d.range, x.at])
             madeAt(d, k.value, placedAmong(kept, x.at, k.value, knowing(p, k.facts)))
         else madeAt(d, x.at, p)
@@ -716,7 +718,7 @@ fn operated(c: Context, x: typed.Expr, w: Text, left: typed.Expr, right: typed.E
 // a の任意の要素が b に属すると示せるか。要素ごとに作った和集合があるときと、a が内包表記のときだけ、一つ置いて、∀x ∈ a. x ∈ b と同じ深さで調べる。
 fn holdsEach(c: Context, a: ℕ, b: ℕ, p: Path): Step
 {
-    if isTired(c, p, 3) ∨ ¬seqs.any(p.sets, d ↦ d.kind = "⋃" ∨ (d.kind ∈ {"filter", "Set"} ∧ isSame(p, d.value, a))) then Proven(false, p)
+    if isTired(c, p, 3) ∨ ¬seqs.any(p.sets, d ↦ d.kind = Collects(collect.Union) ∨ (d.kind ∈ {Collects(collect.Kept), Collects(collect.Group)} ∧ isSame(p, d.value, a))) then Proven(false, p)
     else
         let k: facts.Valued ≔ facts.any(p.known)
         let Next(q) ≔ enters(c, k.value, a, knowing(p, k.facts))?
@@ -820,7 +822,7 @@ fn doubting(c: Context, p: Path, x: facts.Formula): Path
 fn retained(c: Context, test: code.Value, kind: Text, at: source.Pos, p: Path): Path
 {
     let place: names.Place ≔ names.Place { file ≔ c.file, at ≔ at }
-    let q: Path ≔ does(p, code.Keep(0, "pre", test, place))
+    let q: Path ≔ does(p, code.Keep(0, role.Pre, test, place))
     let note: Kept ≔ Kept { module ≔ c.routine.about.module, name ≔ c.routine.about.name, kind ≔ kind, at ≔ place }
     if seqs.contains(q.kept, note) then q else noted(q, note)
 }
@@ -899,7 +901,7 @@ fn occupied(c: Context, x: Got, at: source.Pos, p: Path): Step
             let zero: facts.Valued ≔ number(p, 0)
             proveIn(c, zero.value, s, knowing(p, zero.facts))
         else
-            if let i: ℕ ≔ seqs.position(p.sets, x ↦ x.kind = "Set" ∧ isSame(p, x.value, s)) then hasItem(p.sets[i].range, p) else Proven(false, p)
+            if let i: ℕ ≔ seqs.position(p.sets, x ↦ x.kind = Collects(collect.Group) ∧ isSame(p, x.value, s)) then hasItem(p.sets[i].range, p) else Proven(false, p)
     }
     let empty: facts.Valued ≔ facts.build(p.known, facts.SetOf, [])
     let q: Path ≔ knowing(p, empty.facts)
@@ -999,7 +1001,7 @@ fn rowSize(f: facts.Facts, s: ℕ): facts.Valued or none
 // 元の範囲の要素の数は超えない。同じ範囲を二つの条件で絞ったら、条件どうしの関係から数を比べる。
 fn boundedSizes(c: Context, p: Path): Path
 {
-    let used: Seq[Described] ≔ seqs.keep(p.sets, d ↦ d.kind = "filter" ∧ seqs.hasItems(d.exprs) ∧ ¬d.loose ∧ facts.isKnown(p.known, facts.SizeOf, [d.value]))
+    let used: Seq[Described] ≔ seqs.keep(p.sets, d ↦ d.kind = Collects(collect.Kept) ∧ seqs.hasItems(d.exprs) ∧ ¬d.loose ∧ facts.isKnown(p.known, facts.SizeOf, [d.value]))
     let within: Path ≔ seqs.reduce(used, p, (p, d) ↦
         let whole: facts.Valued ≔ sizeOf(p.known, d.range)
         let kept: facts.Valued ≔ sizeOf(whole.facts, d.value)
@@ -1077,15 +1079,15 @@ fn quantify(c: Context, x: typed.Expr, k: typed.Quantifier, p: Path): Step
     match r.kind {
         typed.TypeRange(t, _) ↦
             let Typed(u, q) ≔ settle(c, t, there.locals, [], p)?
-            everyValue(c, k.word, if k.among = "⊆" then names.SetOf(u) else u, inner, x.at, q)
+            everyValue(c, k.word, if k.among = typed.Subsets then names.SetOf(u) else u, inner, x.at, q)
         _ ↦
             let One(s, q) ≔ eval(there, r, p)?
-            if k.among = "⊆" then eachSubset(c, k.word, s, inner, x.ty, q) else gather(c, k.word, s, [inner], x.ty, q)
+            if k.among = typed.Subsets then eachSubset(c, k.word, s, inner, x.ty, q) else gather(c, k.word, s, [inner], x.ty, q)
     }
 }
 
 // 型 t のすべての値についての命題。t の中の束縛は、値にしてある。任意の値について示せなければ、値を一つずつ挙げられる型だけ、その全部を調べる。
-fn everyValue(c: Context, op: Text, t: names.Term, x: typed.Expr, at: source.Pos, p: Path): Step
+fn everyValue(c: Context, op: collect.Kind, t: names.Term, x: typed.Expr, at: source.Pos, p: Path): Step
 {
     let q: Path ≔ numbered(p)
     let v: facts.Valued ≔ facts.any(q.known)
@@ -1102,7 +1104,7 @@ fn everyValue(c: Context, op: Text, t: names.Term, x: typed.Expr, at: source.Pos
 }
 
 // 型 t のすべての値の集合を範囲とする量化。推論のためなら、真偽の分からない条件として覚える。実行時には調べられないので、示せたときだけ使える。
-fn overAll(c: Context, op: Text, t: names.Term, x: typed.Expr, at: source.Pos, p: Path): Step
+fn overAll(c: Context, op: collect.Kind, t: names.Term, x: typed.Expr, at: source.Pos, p: Path): Step
 {
     let all: facts.Valued ≔ facts.build(p.known, facts.Everything(t), [])
     let ty: names.Term ≔ names.SetOf(shapeOf(c, t))
@@ -1114,7 +1116,7 @@ fn overAll(c: Context, op: Text, t: names.Term, x: typed.Expr, at: source.Pos, p
 }
 
 // 型 t の値を一つずつ挙げて調べる。挙げられなければ other。部分集合の全部を調べる検査は、契約には残さない。
-fn eachValue(c: Context, op: Text, t: names.Term, x: typed.Expr, other: Step, p: Path): Step
+fn eachValue(c: Context, op: collect.Kind, t: names.Term, x: typed.Expr, other: Step, p: Path): Step
 {
     let subsets: Bool ≔ names.isSet(t)
     let Spanned(all, q) ≔ extentOf(c, names.elementOf(t) or t, [], p)?
@@ -1141,22 +1143,22 @@ fn groupOf(c: Context, t: names.Term, xs: Seq[Got], p: Path): Step
 }
 
 // 型 t に属する値についてだけ調べる条件。∀ なら t に属するときに x、∃ なら t に属して x
-fn amongType(c: Context, op: Text, t: names.Term, x: typed.Expr): typed.Expr
+fn amongType(c: Context, op: collect.Kind, t: names.Term, x: typed.Expr): typed.Expr
 {
     let bool: names.Term ≔ names.Boolean
     let value: typed.Expr ≔ x with { kind ≔ typed.LocalValue(seqs.len(c.locals)), ty ≔ shapeOf(c, t), absent ≔ false, evidence ≔ [] }
     let belongs: typed.Expr ≔ x with { kind ≔ typed.Belongs("∈", t, [], value), ty ≔ bool, absent ≔ false, evidence ≔ [] }
-    x with { kind ≔ typed.Binary(if op = "∀" then "⇒" else "∧", belongs, x), ty ≔ bool, absent ≔ false, evidence ≔ [] }
+    x with { kind ≔ typed.Binary(if op = collect.Every then "⇒" else "∧", belongs, x), ty ≔ bool, absent ≔ false, evidence ≔ [] }
 }
 
 // 集合 s のすべての部分集合についての量化
-fn eachSubset(c: Context, op: Text, s: Got, x: typed.Expr, ty: names.Term, p: Path): Step
+fn eachSubset(c: Context, op: collect.Kind, s: Got, x: typed.Expr, ty: names.Term, p: Path): Step
 {
     let v: facts.Valued ≔ facts.build(p.known, facts.SubsetsOf, [s.value])
     let One(z, t) ≔ gather(c, op, plainGot(names.SetOf(s.ty), v.value, code.SubsetsOf(s.ty, s.term)), [x], ty, knowing(p, v.facts))?
     // 示せた命題のために、部分集合を実行時に列挙しない。
-    if c.plain ∧ op ∈ {"∀", "∃"} ∧ z.formula = facts.Always(true) then truth(apart(p, t), true, code.Truth(true))
-    else if c.plain ∧ op ∈ {"∀", "∃"} ∧ z.formula = facts.Always(false) then truth(apart(p, t), false, code.Truth(false))
+    if c.plain ∧ collect.quantifies(op) ∧ z.formula = facts.Always(true) then truth(apart(p, t), true, code.Truth(true))
+    else if c.plain ∧ collect.quantifies(op) ∧ z.formula = facts.Always(false) then truth(apart(p, t), false, code.Truth(false))
     else One(z, t)
 }
 
@@ -1164,8 +1166,8 @@ fn eachSubset(c: Context, op: Text, s: Got, x: typed.Expr, ty: names.Term, p: Pa
 fn keyed(c: Context, x: typed.Expr, range: Got, exprs: Seq[typed.Expr], p: Path): Step
 {
     let One(s, q) ≔ (if isPositions(range.term) then One(range, p) else stored(c, range, p))?
-    let One(m, r) ≔ gather(c, "↦", s, exprs, x.ty, q)?
-    let d: Described ≔ Described { value ≔ 0, kind ≔ "Set", range ≔ s.value, item ≔ itemType(s.ty), exprs ≔ exprs, inner ≔ c, loose ≔ false, shifts ≔ [] }
+    let One(m, r) ≔ gather(c, collect.Pairs, s, exprs, x.ty, q)?
+    let d: Described ≔ Described { value ≔ 0, kind ≔ Collects(collect.Group), range ≔ s.value, item ≔ itemType(s.ty), exprs ≔ exprs, inner ≔ c, loose ≔ false, shifts ≔ [] }
     let One(keys, t) ≔ describe(c, d, names.SetOf(keyType(x.ty)), r)?
     let own: facts.Valued ≔ facts.build(t.known, facts.DomainOf, [m.value])
     let u: Path ≔ knowing(t, facts.unite(own.facts, own.value, keys.value))

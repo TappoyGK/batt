@@ -1,7 +1,9 @@
 use code
+use collect
 use layout
 use names
 use report
+use role
 use seqs
 use spelling
 use walk
@@ -63,9 +65,9 @@ fn step(c: Context, x: code.Step, d: ℕ, out: Text): Text
             let run: Text ≔ line(ready, d, "const wh_run s" ++ n ++ " = wh_run_" ++ key ++ "(b" ++ n ++ ");")
             line(spread(c, slot, op, r, d, run), d, "wh_filled(" ++ variable(slot.id) ++ ".room);")
         code.Keep(n, kind, a, at) ↦
-            let broken: Text ≔ if kind = "pre" then "!" ++ value(c, a) else if kind = "post" then exit(n) ++ ".defined && !" ++ value(c, a)
-                else exit(n) ++ "." ++ kind ++ " != " ++ value(c, a)
-            line(out, d, "if (" ++ broken ++ ") " ++ violation(kind, at))
+            let broken: Text ≔ if kind = role.Pre then "!" ++ value(c, a) else if kind = role.Post then exit(n) ++ ".defined && !" ++ value(c, a)
+                else exit(n) ++ "." ++ role.word(kind) ++ " != " ++ value(c, a)
+            line(out, d, "if (" ++ broken ++ ") " ++ violation(role.word(kind), at))
     }
 }
 
@@ -146,10 +148,10 @@ fn skipped(c: Context, id: ℕ, size: Text): Text
     "WH_SEE(\"skip " ++ c.label ++ "." ++ variable(id) ++ "\", " ++ size ++ ");"
 }
 
-fn seen(c: Context, id: ℕ, kind: Text, d: ℕ, out: Text): Text
+fn seen(c: Context, id: ℕ, what: Text, d: ℕ, out: Text): Text
 {
     let n: Text ≔ spelling.decimal(id)
-    line(out, d, "WH_SEE(\"loop " ++ c.label ++ ".v" ++ n ++ " " ++ kind ++ "\", r" ++ n ++ ".len);")
+    line(out, d, "WH_SEE(\"loop " ++ c.label ++ ".v" ++ n ++ " " ++ what ++ "\", r" ++ n ++ ".len);")
 }
 
 // ループの中で探す、集合か写像とキー
@@ -382,7 +384,7 @@ type Source ≔ Elements | Places(Text) | Subsets(Text)
 type Taking ≔ Items | Keys
 
 // 範囲は一度だけ計算し、要素を一つずつ取り出す。
-fn loop(whole: Context, slot: code.Slot, kind: Text, ty: names.Term, range: code.Value, taking: Taking, item: code.Slot, inner: Seq[code.Step], xs: Seq[code.Value], d: ℕ, out: Text): Text
+fn loop(whole: Context, slot: code.Slot, kind: collect.Kind, ty: names.Term, range: code.Value, taking: Taking, item: code.Slot, inner: Seq[code.Step], xs: Seq[code.Value], d: ℕ, out: Text): Text
 {
     let n: Text ≔ spelling.decimal(slot.id)
     // 定義域を調べる写像では、要素の位置がキーの位置になる。
@@ -390,13 +392,13 @@ fn loop(whole: Context, slot: code.Slot, kind: Text, ty: names.Term, range: code
     let some: Seq[Look] ≔ besides(looksFrom(whole, {item.id} ∪ walk.definedIn(inner), directFrom(inner, []) ++ xs, []), own)
     let c: Context ≔ placedIn(whole, own ++ foundFrom(some, item.id, slot.id, []) ++ whole.places)
     let unit: Text ≔ if keyOf(whole, slot.ty) = "ratio" then "wh_ratio_of(wh_small(" else "(wh_small("
-    let start: Text ≔ if kind = "∑" then unit ++ "0))" else if kind = "∏" then unit ++ "1))" else if kind = "∀" then "true"
-        else if kind = "∃" then "false" else "{ .len = 0 }"
+    let start: Text ≔ if kind = collect.Sum then unit ++ "0))" else if kind = collect.Product then unit ++ "1))" else if kind = collect.Every then "true"
+        else if kind = collect.Some then "false" else "{ .len = 0 }"
     // 列の位置と部分集合は、範囲の集合を作らずに番号で数える。
     let all: Text ≔ "b" ++ n
     let source: Source ≔ match range {
         code.SubsetsOf(own, _) ↦ Subsets(keyOf(c, own))
-        code.IndicesOf(_, a) ↦ if kind = "filter" then Elements else Places(value(whole, a) ++ ".len")
+        code.IndicesOf(_, a) ↦ if kind = collect.Kept then Elements else Places(value(whole, a) ++ ".len")
         _ ↦ Elements
     }
     let over: Text ≔ match source {
@@ -410,15 +412,15 @@ fn loop(whole: Context, slot: code.Slot, kind: Text, ty: names.Term, range: code
         _ ↦ begun
     }
     let first: Text ≔ line(given, d, over)
-    let ready: Text ≔ runsFrom(whole, some, item.id, slot.id, d, seen(c, slot.id, kind, d, first))
+    let ready: Text ≔ runsFrom(whole, some, item.id, slot.id, d, seen(c, slot.id, collect.word(kind), d, first))
     let key: Text ≔ keyOf(c, slot.ty)
-    let shares: Bool ≔ kind = "filter" ∧ taking = Items ∧ keyOf(c, ty) = key
-    let small: Bool ≔ kind ∈ {"∀", "∃"} ∧ seqs.isEmpty(inner)
+    let shares: Bool ≔ kind = collect.Kept ∧ taking = Items ∧ keyOf(c, ty) = key
+    let small: Bool ≔ collect.quantifies(kind) ∧ seqs.isEmpty(inner)
     // 写像の値の下限から答えが分かれば、一つも調べない。
-    let floors: Seq[Text] ≔ if kind = "∀" ∧ taking = Keys then flooredFrom(whole, xs, range, item.id) else []
+    let floors: Seq[Text] ≔ if kind = collect.Every ∧ taking = Keys then flooredFrom(whole, xs, range, item.id) else []
     let counted: Text ≔ seqs.reduce(floors, ready, (out, known) ↦ line(out, d, "if (" ++ known ++ ") " ++ skipped(c, slot.id, "r" ++ n ++ ".len")))
     let made: Text ≔ if shares then line(line(counted, d, typeOf(c, item.ty) ++ " *w" ++ n ++ " = nullptr;"), d, "size_t k" ++ n ++ " = 0;")
-        else if kind ∈ {"→", "Seq"} then line(line(counted, d, "wh_room *m" ++ n ++ " = nullptr;"), d,
+        else if kind ∈ {collect.Image, collect.Row} then line(line(counted, d, "wh_room *m" ++ n ++ " = nullptr;"), d,
             "typeof_unqual(*" ++ variable(slot.id) ++ ".items) *w" ++ n ++ " = r" ++ n ++ ".len == 0 ? nullptr : wh_items_" ++ key ++ "(r" ++ n ++ ".len, r" ++ n ++ ".len, &m" ++ n ++ ");")
         else counted
     let index: Text ≔ "i" ++ n
@@ -453,13 +455,13 @@ fn loop(whole: Context, slot: code.Slot, kind: Text, ty: names.Term, range: code
         let taken: Text ≔ nearFrom(whole, some, item.id, slot.id, depth + 1, line(head, depth + 1, declared(c, item) ++ " = " ++ element ++ ";"))
         let body: Text ≔ stepsFrom(c, inner, depth + 1, taken)
         if small then
-            let one: Text ≔ line(line(body, depth + 1, to ++ (if kind = "∀" then " &= " else " |= ") ++ x ++ ";"), depth, "}")
-            line(line(one, depth, "if (" ++ (if kind = "∀" then "!" else "") ++ to ++ ") break;"), d, "}")
-        else if kind ∈ {"→", "Seq"} then
+            let one: Text ≔ line(line(body, depth + 1, to ++ (if kind = collect.Every then " &= " else " |= ") ++ x ++ ";"), depth, "}")
+            line(line(one, depth, "if (" ++ (if kind = collect.Every then "!" else "") ++ to ++ ") break;"), d, "}")
+        else if kind ∈ {collect.Image, collect.Row} then
             // 要素の数は決まっているので、場所を先に取ってある。
-            let one: Text ≔ if kind = "Seq" then x else "(wh_p" ++ key ++ "){ " ++ x ++ " }"
+            let one: Text ≔ if kind = collect.Row then x else "(wh_p" ++ key ++ "){ " ++ x ++ " }"
             let filled: Text ≔ line(line(body, d + 1, "w" ++ n ++ "[" ++ index ++ "] = " ++ one ++ ";"), d, "}")
-            let told: Text ≔ if kind = "Seq" ∨ taking = Keys ∨ ¬startsWith(xs, code.Variable(item.id)) then filled
+            let told: Text ≔ if kind = collect.Row ∨ taking = Keys ∨ ¬startsWith(xs, code.Variable(item.id)) then filled
                 else line(filled, d, "if (m" ++ n ++ " != nullptr) " ++ (if source = Elements then "wh_alike(m" ++ n ++ ", r" ++ n ++ ".items, r" ++ n ++ ".len);"
                     else "((wh_table *)m" ++ n ++ ")->run = r" ++ n ++ ".len;"))
             line(line(told, d, "wh_filled(m" ++ n ++ ");"), d, to ++ " = (" ++ typeOf(c, slot.ty) ++ "){ r" ++ n ++ ".len, w" ++ n ++ ", m" ++ n ++ " };")
@@ -580,17 +582,17 @@ fn kept(c: Context, slot: code.Slot, item: code.Slot, inner: Seq[code.Step], key
 fn besides(xs: Seq[Look], own: Seq[Found]): Seq[Look]
 ≔ seqs.keep(xs, x ↦ ¬isFound(own, x.all, x.key))
 
-fn gathered(key: Text, kind: Text, to: Text, item: Text, index: Text, x: Text): Text
+fn gathered(key: Text, kind: collect.Kind, to: Text, item: Text, index: Text, x: Text): Text
 {
     let kin: Text ≔ if key = "ratio" then "_ratio" else ""
-    if kind = "filter" then "if (" ++ x ++ ") " ++ to ++ " = wh_push_" ++ key ++ "(" ++ to ++ ", " ++ item ++ ");"
-    else if kind = "Set" then to ++ " = wh_and_" ++ key ++ "(" ++ to ++ ", " ++ x ++ ");"
-    else if kind = "↦" then to ++ " = wh_fresh_" ++ key ++ "(" ++ to ++ ", " ++ x ++ ");"
-    else if kind = "⋃" then to ++ " = wh_union_" ++ key ++ "(" ++ to ++ ", " ++ x ++ ");"
-    else if kind = "⋂" then to ++ " = " ++ index ++ " == 0 ? " ++ x ++ " : wh_common_" ++ key ++ "(" ++ to ++ ", " ++ x ++ ", true);"
-    else if kind = "∑" then to ++ " = wh_add" ++ kin ++ "(" ++ to ++ ", " ++ x ++ ");"
-    else if kind = "∏" then to ++ " = wh_mul" ++ kin ++ "(" ++ to ++ ", " ++ x ++ ");"
-    else if kind = "∀" then "if (!" ++ x ++ ") { " ++ to ++ " = false; break; }"
+    if kind = collect.Kept then "if (" ++ x ++ ") " ++ to ++ " = wh_push_" ++ key ++ "(" ++ to ++ ", " ++ item ++ ");"
+    else if kind = collect.Group then to ++ " = wh_and_" ++ key ++ "(" ++ to ++ ", " ++ x ++ ");"
+    else if kind = collect.Pairs then to ++ " = wh_fresh_" ++ key ++ "(" ++ to ++ ", " ++ x ++ ");"
+    else if kind = collect.Union then to ++ " = wh_union_" ++ key ++ "(" ++ to ++ ", " ++ x ++ ");"
+    else if kind = collect.Common then to ++ " = " ++ index ++ " == 0 ? " ++ x ++ " : wh_common_" ++ key ++ "(" ++ to ++ ", " ++ x ++ ", true);"
+    else if kind = collect.Sum then to ++ " = wh_add" ++ kin ++ "(" ++ to ++ ", " ++ x ++ ");"
+    else if kind = collect.Product then to ++ " = wh_mul" ++ kin ++ "(" ++ to ++ ", " ++ x ++ ");"
+    else if kind = collect.Every then "if (!" ++ x ++ ") { " ++ to ++ " = false; break; }"
     else "if (" ++ x ++ ") { " ++ to ++ " = true; break; }"
 }
 
@@ -692,7 +694,7 @@ fn stepMakes(x: code.Step, values: Bool): Bool
         code.Leave(a, b) ↦ (values ∧ valueMakes(a)) ∨ blockMakes(b, values)
         code.Take(_, _, absent) ↦ seqs.any(absent, y ↦ blockMakes(y, values))
         code.Make(_, a, xs) ↦ values ∧ seqs.any([a] ++ xs, y ↦ valueMakes(y))
-        code.Loop(_, kind, _, a, _, inner, xs) ↦ seqs.any(inner, y ↦ stepMakes(y, values)) ∨ (values ∧ (kind ∉ {"∀", "∃"} ∨ seqs.any([a] ++ xs, y ↦ valueMakes(y))))
+        code.Loop(_, kind, _, a, _, inner, xs) ↦ seqs.any(inner, y ↦ stepMakes(y, values)) ∨ (values ∧ (¬collect.quantifies(kind) ∨ seqs.any([a] ++ xs, y ↦ valueMakes(y))))
         // 値を作りながら繰り返すなら、呼び出しと同じに扱う。
         code.Fold(_, _, starts, _, _, _, way, b) ↦ blockMakes(b, true) ∨ (values ∧ seqs.any([way.start] ++ starts, y ↦ valueMakes(y)))
         code.Here(_, _) ↦ false

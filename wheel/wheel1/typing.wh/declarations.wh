@@ -109,7 +109,7 @@ fn plain(linked: pairing.Linked, s: scope.Scope, about: source.Pos): Context
 {
     Context {
         within ≔ s with { about ≔ about }
-        linked ≔ linked, generics ≔ [], returned ≔ [], optional ≔ false, clause ≔ "type", judged ≔ [], judging ≔ "body", awaits ≔ names.Untyped, outcome ≔ names.Untyped, state ≔ []
+        linked ≔ linked, generics ≔ [], returned ≔ [], optional ≔ false, clause ≔ OfType, judged ≔ [], judging ≔ InBody, awaits ≔ names.Untyped, outcome ≔ names.Untyped, state ≔ []
     }
 }
 
@@ -443,7 +443,7 @@ fn routine(linked: pairing.Linked, r: pairing.Routine, out: Seq[Routine]): Step
         let c: Context ≔ Context {
             within ≔ base.within, linked ≔ linked
             generics ≔ if seqs.isEmpty(s.generics) then [] else required(base, s.generics, allOf(r.about.inputs) ++ [ty])
-            returned ≔ if r.proves then [] else [ty], optional ≔ names.isOptional(returned), clause ≔ "type", judged ≔ [], judging ≔ "body", awaits ≔ returned, outcome ≔ names.present(returned)
+            returned ≔ if r.proves then [] else [ty], optional ≔ names.isOptional(returned), clause ≔ OfType, judged ≔ [], judging ≔ InBody, awaits ≔ returned, outcome ≔ names.present(returned)
             state ≔ if r.way = pairing.OperationWay then [names.Named(names.TypeName, r.about.module, receiverName(r.about.name, ""))] else []
         }
         let Conditions(some) ≔ signatureConditions(c, r.source, l)?
@@ -452,7 +452,7 @@ fn routine(linked: pairing.Linked, r: pairing.Routine, out: Seq[Routine]): Step
         if seqs.isEmpty(r.body) then
             Routines(out ++ [Routine { about ≔ r.about, proves ≔ r.proves, clauses ≔ traces(clauses, false), body ≔ [], needs ≔ [], gaps ≔ [], promises ≔ some, traces ≔ traces(clauses, true) }])
         else
-            let One(x, _) ≔ bodyOf(inClause(c, "body"), r, l, ty)?
+            let One(x, _) ≔ bodyOf(c with { clause ≔ InBody }, r, l, ty)?
             let Needed(needs) ≔ neededIn(c, [x])?
             let Next(_) ≔ permitted(c, r.about.signature.limit, seqs.len(s.effects), needs)?
             Routines(out ++ [Routine { about ≔ r.about, proves ≔ r.proves, clauses ≔ traces(clauses, false), body ≔ [x], needs ≔ needs, gaps ≔ [], promises ≔ some, traces ≔ traces(clauses, true) }])

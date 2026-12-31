@@ -2,6 +2,7 @@ use lexer
 use names
 use package
 use pairing
+use role
 use scope
 use seqs
 use shape
@@ -184,7 +185,7 @@ fn builtIn(c: Context, at: source.Pos, name: Text, xs: Seq[typed.Expr], st: Stat
 // 作用を伴う呼び出し。関数か操作に、実体の仮引数の名前と値を渡す。
 fn performed(c: Context, at: source.Pos, f: tree.Tree, effects: Seq[tree.Tree], args: Seq[tree.Tree], l: Locals, st: State, want: Seq[names.Term], omit: Bool): Step
 {
-    if c.clause ∉ {"body", "trace"} ∨ seqs.isEmpty(c.returned) then wrong(c, names.Effects, "!", at)
+    if c.clause ∉ {InBody, InClause(role.Trace)} ∨ seqs.isEmpty(c.returned) then wrong(c, names.Effects, "!", at)
     else if isBranching(f) then
         // 枝の中の名前が実体の名前を隠さないように、実体にも、ソースには書けない名前を付ける。
         let Entities(given, types) ≔ entities(c, effects, l, [], [])?
