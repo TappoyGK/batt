@@ -243,11 +243,11 @@ fn matchedValue(c: Context, x: typed.Expr, patterns: Seq[typed.Pattern], p: Path
         One(plainGot(x.ty, v.value, code.Truth(false)) with { formula ≔ facts.Is(v.value, true) }, waiting(c, x, z, v.value, knowing(r, v.facts)))
     else
         let One(whole, s) ≔ restOf(c, x, Cases(z, patterns, 0), false, Pure, r)?
-        // 条件がまだ決まらなければ、分ける値のケースが分かった所で計算し直す。
-        One(whole, if whole.ty ≠ names.Word("Bool") ∨ ¬c.plain ∨ whole.formula = facts.Always(true) then s else waiting(c, x, z, whole.value, s))
+        // 値がまだ決まらなければ、分ける値のケースが分かった所で計算し直す。
+        One(whole, if ¬c.plain ∨ facts.hasCase(s.known, z.value) ∨ whole.formula = facts.Always(true) then s else waiting(c, x, z, whole.value, s))
 }
 
-// 値 z を分ける条件 x の真偽 v を、z のケースが分かるまで残しておく。
+// 値 z を分ける式 x の値 v を、z のケースが分かるまで残しておく。
 fn waiting(c: Context, x: typed.Expr, z: Got, v: ℕ, p: Path): Path
 ≔ withSet(p, Described { value ≔ v, kind ≔ "match", range ≔ z.value, item ≔ x.ty, exprs ≔ [x], inner ≔ c with { waits ≔ false }, loose ≔ false, shifts ≔ [] })
 
@@ -257,8 +257,8 @@ fn isCase(x: typed.Pattern): Bool
     _ ↦ false
 }
 
-// 値 v のケースが分かったので、v を分ける条件のうち、まだ決まっていなかったものを計算し直す。
-// 計算し直す間は、v を分ける条件を外す。残すと、枝を開くたびに同じ条件をまた計算し直し、枝の数について指数的に増える。
+// 値 v のケースが分かったので、v を分ける式のうち、まだ決まっていなかったものを計算し直す。それで別の値のケースも分かれば、続ける。
+// 計算し直す間は、v を分ける式を外す。残すと、枝を開くたびに同じ条件をまた計算し直し、枝の数について指数的に増える。
 fn matchesLearnt(v: ℕ, p: Path): Path
 ≔ seqs.reduce(p.sets, p, (q, d) ↦ if d.kind = "match" ∧ isSame(q, d.range, v) then matchLearnt(q, d) else q)
 
@@ -268,7 +268,8 @@ fn matchLearnt(p: Path, d: Described): Path
     if 0 ∉ indices(d.exprs) then p
     else match eval(d.inner, d.exprs[0], old) {
         One(y, r) ↦
-            match followMade(atDepth(d.inner, 0), old, knowing(quiet(p, r), facts.assume(r.known, facts.iff(facts.Is(d.value, true), y.formula)))) {
+            if d.item ≠ names.Word("Bool") then matchesLearnt(d.value, knowing(quiet(p, r), facts.unite(r.known, d.value, y.value)) with { sets ≔ seqs.keep(p.sets, e ↦ e ≠ d) })
+            else match followMade(atDepth(d.inner, 0), old, knowing(quiet(p, r), facts.assume(r.known, facts.iff(facts.Is(d.value, true), y.formula)))) {
                 Next(t) ↦ t
                 _ ↦ p
             }
@@ -279,7 +280,8 @@ fn matchLearnt(p: Path, d: Described): Path
 // 示せなかったときにだけ使う。match の枝の値を合流したことを思い出すか、ケースが分からないまま待たせていた match を枝ごとに計算し、それで x を示せるか。
 fn showsPressed(p: Path, x: facts.Formula): Bool
 {
-    let waiting: Seq[Described] ≔ seqs.keep(p.sets, d ↦ d.kind = "match")
+    // 終わった枝の中の match と、真偽でない値を渡す match は、数が多い。ケースが分かったときにだけ計算し直す。
+    let waiting: Seq[Described] ≔ seqs.keep(p.sets, d ↦ d.kind = "match" ∧ ¬d.loose ∧ d.item = names.Word("Bool"))
     fn holdsIn(q: Path): Bool
     ≔ 0 ∈ indices(waiting) ∧ (shows(pressed(waiting, q), x) ∨ seqs.any(waiting, d ↦ ¬facts.hasCase(q.known, d.range) ∧ showsEach(waiting, d, 0, q, x)))
     // 控えの条件 y を仮定して示せるか。だめなら、y の中の選択を一つずつ、どちらの場合にも示せるかを調べる。

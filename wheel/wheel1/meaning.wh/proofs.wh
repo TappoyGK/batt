@@ -15,6 +15,12 @@ use walk
 
 // 証明。手順と結論を、許されるすべての入力について示す。実行時の検査は残せない。
 
+fn isProving(c: Context): Bool
+≔ match c.mode {
+    Proving(_) ↦ true
+    _ ↦ false
+}
+
 fn inMode(c: Context, mode: Mode): Context
 {
     c with { plain ≔ true, mode ≔ mode }
@@ -496,6 +502,11 @@ fn concluded(c: Context, p: Path): Step
 // 条件を示し、分かったことに加える。そのまま示せなければ、条件の中の match が調べる値のケースごとに調べる。
 fn established(c: Context, x: typed.Expr, reason: names.Reason, what: Text, at: source.Pos, p: Path): Step
 {
+    // A ∧ B は、A を示し、それを使って B を示すのと同じ。途中で示した等式も後で使える。
+    if x.kind = typed.Operator("∧") ∧ 1 ∈ indices(x.parts) then
+        let Next(q) ≔ established(c, x.parts[0], reason, what, at, p)?
+        established(c, x.parts[1], reason, what, at, q)
+    else
     let One(y, q) ≔ eval(c, x, p)?
     let Next(r) ≔ byCases(c, x, reason, what, at, 0, p.reached, p)?
     // 場合分けの中で分かったことは、ほかの場合に使わない。

@@ -74,9 +74,10 @@ fn apart(p: Path, q: Path): Path
     p with { numbers ≔ q.numbers, wanted ≔ q.wanted }
 }
 
-// 枝の中で加わった、集合と全称の定義
-fn loosened(xs: Seq[Described], from: Seq[Described]): Seq[Described]
-≔ [xs[i] with { loose ≔ true } | i ∈ indices(xs) ∧ i ∉ indices(from) ∧ xs[i].kind ∈ {"filter", "Set", "⋃", "⋂", "∀", "∃"}]
+// 枝の中で加わった、集合と全称の定義。証明の中では、ケースを待つ match も残す。
+// 通常の契約では残さない。∧ を長くつないだ契約で、ケースが分かるたびに計算し直す数が増えすぎる。
+fn loosened(c: Context, xs: Seq[Described], from: Seq[Described]): Seq[Described]
+≔ [xs[i] with { loose ≔ true } | i ∈ indices(xs) ∧ i ∉ indices(from) ∧ (xs[i].kind ∈ {"filter", "Set", "⋃", "⋂", "∀", "∃"} ∨ (xs[i].kind = "match" ∧ isProving(c)))]
 
 fn withSet(p: Path, x: Described): Path
 {

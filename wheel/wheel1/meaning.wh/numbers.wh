@@ -575,7 +575,7 @@ fn shortOf(c: Context, x: typed.Expr, w: Text, p: Path): Step
     let One(b, inner) ≔ eval(c, part(x, 1), guarded)?
     // 左だけで決まると分かっていれば、右の呼び出しは起きない。
     // 条件が成り立てば右の値を使えることがあるので、右で作った集合の定義を残す。
-    let out: Path ≔ left(q, inner) with { sets ≔ q.sets ++ loosened(inner.sets, q.sets) }
+    let out: Path ≔ left(q, inner) with { sets ≔ q.sets ++ loosened(c, inner.sets, q.sets) }
     let ended: Path ≔ if c.plain then out else learntWithin(out, if w = "∨" then a.formula else not, guarded, inner)
     let r: Path ≔ marked(ended, ended.reached ∨ isSure(q, facts.negation(if w = "∨" then not else a.formula)), ended.asked)
     // 右の中だけで分かることを使って示せる結論は、出る前に確かめる。
