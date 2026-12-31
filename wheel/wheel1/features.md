@@ -13,7 +13,7 @@ python3 -B wheel/wheel1/check_features.py tmp/wheel/wheel --write    # 表を書
 - 表の後には、処理系が未対応と答える理由のうち、例が触れていないものを並べる。推論で示せないだけのものと、通常は出ないものを含む。
 
 <!-- ここから check_features.py が書く -->
-規則 157 件のうち、通らない例がある未完成の規則は 0 件。残る 157 件は置いた例が通るだけで、完成とは限らない。例は 627 個のうち 627 個が通る。
+規則 160 件のうち、通らない例がある未完成の規則は 0 件。残る 160 件は置いた例が通るだけで、完成とは限らない。例は 645 個のうち 645 個が通る。
 
 | 仕様 | 規則 | 状態 | 通る例 | 足りないもの |
 | --- | --- | --- | --- | --- |
@@ -43,6 +43,9 @@ python3 -B wheel/wheel1/check_features.py tmp/wheel/wheel --write    # 表を書
 | [03§5](../design/spec/03-declarations.md) | 型引数を持つ部分型 | 例は通る | 2/2 |  |
 | [03§5](../design/spec/03-declarations.md) | 直和型、再帰する直和型 | 例は通る | 1/1 |  |
 | [03§5](../design/spec/03-declarations.md) | 型引数を持つデータ | 例は通る | 5/5 |  |
+| [08§5](../design/spec/08-contracts.md) | 必ず終わる呼び出しの後の反例 | 例は通る | 9/9 |  |
+| [05§3](../design/spec/05-types.md) | 名前の関数を、組み立てた値や選んだ値から取り出して呼ぶ | 例は通る | 5/5 |  |
+| [09§3](../design/spec/09-effects.md) | 選んだ関数から作用の上限を決める | 例は通る | 4/4 |  |
 | [05§3](../design/spec/05-types.md) | 型の位置に書いた、集合に決まらない式の拒否 | 例は通る | 4/4 |  |
 | [08§3](../design/spec/08-contracts.md) | 契約が自分の関数を呼ぶ匿名関数の受け取りの拒否 | 例は通る | 1/1 |  |
 | [03§5](../design/spec/03-declarations.md) | 集合でない型引数を集合として使う宣言の拒否 | 例は通る | 1/1 |  |
@@ -175,7 +178,7 @@ python3 -B wheel/wheel1/check_features.py tmp/wheel/wheel --write    # 表を書
 | [10§3](../design/spec/10-tests.md) | 作用を持つ関数の探索 | 例は通る | 1/1 |  |
 | [10§3](../design/spec/10-tests.md) | 個体を受け取る関数の探索 | 例は通る | 2/2 |  |
 
-例が触れていない未対応の理由は 61 種類ある。
+例が触れていない未対応の理由は 60 種類ある。
 
 - `) ++ `
 - `? in a call in a proof`
@@ -218,7 +221,6 @@ python3 -B wheel/wheel1/check_features.py tmp/wheel/wheel --write    # 表を書
 - `so each types for one function`
 - `that this call in a contract does not fail`
 - `that this call in a contract gives a value`
-- `the effects of a function from this expression`
 - `the state of an effect here`
 - `this body`
 - `this body in a proof`

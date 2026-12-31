@@ -805,11 +805,13 @@ record Doubt {
     inputs: Seq[Got]
     known: facts.Facts
     holds: facts.Formula
+    crossed: Set[names.Place]
+    called: Set[names.Place]
 }
 
 fn doubting(c: Context, p: Path, x: facts.Formula): Path
 {
-    if p.barred then p else p with { doubts ≔ p.doubts ++ [Doubt { inputs ≔ c.routine.inputs, known ≔ p.known, holds ≔ x }] }
+    if p.barred then p else p with { doubts ≔ p.doubts ++ [Doubt { inputs ≔ c.routine.inputs, known ≔ p.known, holds ≔ x, crossed ≔ p.crossed, called ≔ p.called }] }
 }
 
 fn retained(c: Context, test: code.Value, kind: Text, at: source.Pos, p: Path): Path

@@ -235,6 +235,9 @@ record Path {
     asked: Bool
     // どの入力でも、終わるとは限らない呼び出しを通ること。asked は、通る入力があること。
     barred: Bool
+    // 必ず終わるかを調べれば分かる関数。crossed はどの入力でもここまでに呼ぶもの、called は呼ぶ入力があるもの。
+    crossed: Set[names.Place]
+    called: Set[names.Place]
     checks: Seq[Check]
     kept: Seq[Kept]
     sets: Seq[Described]
@@ -305,6 +308,8 @@ record Asked {
     entities: Seq[ℕ]
     args: Seq[code.Value]
     absent: Path
+    // 出口がどれかを問わず、呼び出しが終わったところに必ず届くこと。absent の経路は、値がないと分かるときだけ必ず届く。
+    arrived: Bool
 }
 
 type Step ≔ Entered(Context, Path) | One(Got, Path) | Many(Seq[Got], Path) | Next(Path) | Holds(facts.Formula, Path) | Called(Asked, Path)

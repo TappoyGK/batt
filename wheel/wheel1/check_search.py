@@ -67,7 +67,13 @@ def altered(files, name, old, new):
 
 
 # 名前、ファイル、対象、最初の番号と件数と候補の数、答えの行の先頭
-WEAK = altered(DUEL, "duel.wh", "if defense = port.C then 3 else 0", "if defense = port.C then 2 else 0")
+# 防具の値を、契約から決まらない関数で渡す。検査では違反と決まらず、探索で動かして初めて分かる。
+def worn(n):
+    files = altered(DUEL, "duel.wh", "if defense = port.C then 3 else 0", f"if defense = port.C then worn({n}) else worn(0)")
+    return {**files, "duel.wh": files["duel.wh"] + "\nfn worn(n: ℕ): ℕ\n    failed ⇔ false\n≔ n\n"}
+
+
+WEAK = worn(2)
 OWN = {"m.spec.wh": "fn open(n: ℤ): ℤ\n    failed ⇔ false\n",
        "m.wh": "impl fn open(n: ℤ): ℤ ≔ n\nfn hidden(n: ℤ): ℤ\n    failed ⇔ false\n    post result < 5\n{ open(n) }\n"
                "fn used(n: ℤ): ℤ\n    failed ⇔ false\n{ if n = 3 then hidden(7) else n }\n"
@@ -485,7 +491,7 @@ def resumed(item):
             run(DUEL, "duel.damage", 100, "exhaustive new 16 reused 0")
         elif part == "strict":
             run(DUEL, "duel.damage", 100, "exhaustive new 16 reused 0")
-            strict = altered(DUEL, "duel.spec.wh", "port.A ↦ if defense = port.C then 2 else 8", "port.A ↦ if defense = port.C then 2 else 7")
+            strict = altered(worn(3), "duel.spec.wh", "port.B ↦ if defense = port.C then 4 else 7", "port.B ↦ if defense = port.C then 4 else 6")
             run(strict, "duel.damage", 100, "counterexample new")
             run(DUEL, "duel.damage", 100, "exhaustive new 16 reused 0")
         elif part == "operations":

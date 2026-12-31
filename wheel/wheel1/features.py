@@ -334,6 +334,28 @@ FEATURES = [
           more="fn g(n: ℤ): Maybe[ℤ]\n    failed ⇔ false\n≔ if n > 0 then Some(n) else Nothing\n"),
         f("n: ℤ", "Res[Bool]", "{\n    let Good(x) ≔ g(n)?\n    Good(x > 1)\n}", ("0", "ret Bad(7)"), ("2", "ret Good(true)"),types="type Res[T] ≔ Good(T) | Bad(ℕ) | Odd\n",more="fn g(n: ℤ): Res[ℤ]\n    failed ⇔ false\n≔ if n > 0 then Good(n) else Bad(7)\n"),
         f("n: ℤ", "Res[Bool]", "{\n    let Good(Some(x)) ≔ g(n)?\n    Good(x > 1)\n}",want="reject",types="type Res[T] ≔ Good(T) | Bad(ℕ)\ntype Opt ≔ Some(ℤ) | Nothing\n",more="fn g(n: ℤ): Res[Opt]\n    failed ⇔ false\n≔ if n > 0 then Good(Some(n)) else Bad(7)\n")]),
+    # 呼び出しの後でも、必ず終わると分かれば、破る入力を示して拒否する。契約から分からない値を、都合よく決めない。
+    ("08§5", "必ず終わる呼び出しの後の反例", [
+        f("n: ℤ", "ℤ", "g(−1)", want="reject", more="fn g(n: ℤ): ℤ\n    failed ⇔ n < 0\n≔ if n < 0 then fail 0 else n\n"),
+        f("n: ℤ", "ℤ", "g(n)", want="reject", more="fn g(n: ℤ): ℤ\n    failed ⇔ n < 0\n≔ if n < 0 then fail 0 else n\n"),
+        f("n: ℤ", "ℤ", "if n > 3 then g(n) else n", ("5", "ret 5"), more="fn g(n: ℤ): ℤ\n    failed ⇔ n < 0\n≔ if n < 0 then fail 0 else n\n"),
+        f("n: ℤ", "ℤ", "g(n)", want="reject", contract="failed ⇔ false; post result > n", more="fn g(n: ℤ): ℤ\n    failed ⇔ false\n    post result = n\n≔ n\n"),
+        f("n: ℤ", "ℤ", "g(n)", ("1", "ret 2"), contract="failed ⇔ false; post result > n", more="fn g(n: ℤ): ℤ\n    failed ⇔ false\n≔ n + 1\n"),
+        f("n: ℤ", "ℤ", "if g(n) > 100 then −1 else 1", ("1", "ret 1"), ("101", "violation post"), contract="failed ⇔ false; post result ≥ 0", more="fn g(n: ℤ): ℤ\n    failed ⇔ false\n≔ n\n"),
+        f("n: ℤ", "ℤ", "o(n) or 0", want="reject", contract="failed ⇔ false; post result > 0", more="fn o(n: ℤ): ℤ or none\n    failed ⇔ false\n    defined ⇔ n > 0\n    post result = n\n≔ if n > 0 then n else none\n"),
+        f("n: ℤ", "ℤ", "o(n) or 0", ("1", "ret 1"), contract="failed ⇔ false; post result = n", more="fn o(n: ℤ): ℤ or none\n    failed ⇔ false\n≔ n\n"),
+        f("n: ℤ", "ℤ", "g(n)", contract="failed ⇔ false; post result > n", more="fn g(n: ℤ): ℤ\n    failed ⇔ false\n    post result = n\n≔ g(n + 1)\n")]),
+    ("05§3", "名前の関数を、組み立てた値や選んだ値から取り出して呼ぶ", [
+        f("n: ℤ", "ℤ", "match (inc, n) {\n    (h, k) ↦ h(k)\n}", ("3", "ret 4"), more="fn inc(n: ℤ): ℤ\n    failed ⇔ false\n≔ n + 1\n"),
+        f("n: ℤ", "ℤ", "match (if n > 0 then Some(inc) else Nil) {\n    Some(h) ↦ h(n)\n    Nil ↦ 0\n}", ("3", "ret 4"), ("-3", "ret 0"), types="type O[T] ≔ Some(T) | Nil\n", more="fn inc(n: ℤ): ℤ\n    failed ⇔ false\n≔ n + 1\n"),
+        f("n: ℤ", "ℤ", "{\n    let Just(h) ≔ Just(inc)\n    h(n)\n}", ("3", "ret 4"), types="type J[T] ≔ Just(T)\n", more="fn inc(n: ℤ): ℤ\n    failed ⇔ false\n≔ n + 1\n"),
+        f("n: ℤ", "ℤ", "(R { v ≔ inc, n ≔ 1 }).v(n)", ("3", "ret 4"), types="record R[T] {\n    v: T\n    n: ℤ\n}\n", more="fn inc(n: ℤ): ℤ\n    failed ⇔ false\n≔ n + 1\n"),
+        f("n: ℤ", "ℤ", "match (x ↦ x + 1, n) {\n    (h, k) ↦ h(k)\n}", want="reject")]),
+    ("09§3", "選んだ関数から作用の上限を決める", [
+        f("b: Bool", "P", "ap!(if b then mk else mk2)", limit=" !{fresh P}", types="entity P\nentity Q\n", more="fn mk(): P !{fresh P} { fresh P }\nfn mk2(): P !{fresh P} { fresh P }\nfn mk3(): P !{fresh P, fresh Q} { fresh P }\nfn ap[E](g: fn(): P !E): P !E { g!() }\n"),
+        f("b: Bool", "P", "ap!([mk, mk2][0])", limit=" !{fresh P}", types="entity P\nentity Q\n", more="fn mk(): P !{fresh P} { fresh P }\nfn mk2(): P !{fresh P} { fresh P }\nfn mk3(): P !{fresh P, fresh Q} { fresh P }\nfn ap[E](g: fn(): P !E): P !E { g!() }\n"),
+        f("b: Bool", "P", "ap!(if b then mk else mk3)", limit=" !{fresh P, fresh Q}", types="entity P\nentity Q\n", more="fn mk(): P !{fresh P} { fresh P }\nfn mk2(): P !{fresh P} { fresh P }\nfn mk3(): P !{fresh P, fresh Q} { fresh P }\nfn ap[E](g: fn(): P !E): P !E { g!() }\n"),
+        f("b: Bool", "P", "ap!(if b then mk else mk3)", limit=" !{fresh P}", want="reject", types="entity P\nentity Q\n", more="fn mk(): P !{fresh P} { fresh P }\nfn mk2(): P !{fresh P} { fresh P }\nfn mk3(): P !{fresh P, fresh Q} { fresh P }\nfn ap[E](g: fn(): P !E): P !E { g!() }\n")]),
     ("05§3", "型の位置に書いた、集合に決まらない式の拒否", [
         f("n: ℤ", "(ℕ, ℤ)", "g(n)", want="reject", more="fn g(n: ℤ): (g(n), ℤ)\n    failed ⇔ false\n≔ (n, 0)\n"),
         f("xs: Seq[ℤ]", "Bool", "xs ∈ Seq[{[]}]", want="reject"),
@@ -559,8 +581,8 @@ FEATURES = [
         # 途中で終わる二つの枝の後で、届かない道の状態を違反に数えない。
         f("x: ℕ, n: ℕ", "ℕ", "{\n    fn go(i: ℕ, s: ℕ, t: ℕ): ℕ\n    {\n        if i ∉ indices([1, 0, 2]) then s + t\n        else if [1, 0, 2][i] > x then s\n        else if [1, 0, 2][i] = n then i\n        else go(i + 1, s + [1, 0, 2][i], t + 1)\n    }\n    go(0, 0, 0)\n}",
           ("1, 0", "ret 1"), ("5, 9", "ret 6"), ("0, 9", "ret 0")),
-        f("xs: Seq[ℤ], n: ℤ", "ℤ", "{\n    let i: ℤ ≔ g(n)\n    xs[i]\n}", ("[5], 0", "ret 5"), more="fn g(n: ℤ): ℤ\n    failed ⇔ false\n≔ n\n"),
-        f("m: ℤ ⇀ ℤ, n: ℤ", "ℤ", "{\n    let i: ℤ ≔ g(n)\n    m[i]\n}", ("{0 ↦ 5}, 0", "ret 5"), ("{0 ↦ 5}, 1", "violation pre"), more="fn g(n: ℤ): ℤ\n    failed ⇔ false\n≔ n\n"),
+        f("xs: Seq[ℤ], n: ℤ", "ℤ", "{\n    let i: ℤ ≔ g(n)\n    xs[i]\n}", ("[5], 0", "ret 5"), contract="failed ⇔ false; pre 0 ∈ indices(xs)", more="fn g(n: ℤ): ℤ\n    failed ⇔ false\n≔ n\n"),
+        f("m: ℤ ⇀ ℤ, n: ℤ", "ℤ", "{\n    let i: ℤ ≔ g(n)\n    m[i]\n}", ("{0 ↦ 5}, 0", "ret 5"), ("{0 ↦ 5}, 1", "violation pre"), contract="failed ⇔ false; pre 0 ∈ dom(m)", more="fn g(n: ℤ): ℤ\n    failed ⇔ false\n≔ n\n"),
         f("n: ℤ", "Char", "{\n    let i: ℤ ≔ g(n)\n    Code(i)\n}", ("65", "ret Code(65)"), more="fn g(n: ℤ): ℤ\n    failed ⇔ false\n≔ n\n"),
         f("n: ℤ", "ℕ", "{\n    let i: ℤ ≔ g(n)\n    i × i\n}", ("3", "ret 9"), more="fn g(n: ℤ): ℤ\n    failed ⇔ false\n≔ n\n")]),
     ("05§5", "到達する反例で拒否する", [

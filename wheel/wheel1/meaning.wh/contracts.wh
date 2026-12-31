@@ -497,7 +497,7 @@ fn keepClause(c: Context, k: typed.Clause, e: Exit, p: Path): Step
             let Next(s) ≔ granted(c, claim.formula, withSteps(r, p.steps))?
             Next(withSteps(s, p.steps))
         else Next(apart(p, r))
-    else if r.reached ∧ (same = facts.Different ∨ (¬isDerived(f, claim.x) ∧ ¬isDerived(f, claim.y) ∧ f.free) ∨ keepsReached(f, facts.negation(claim.formula))) then
+    else if r.reached ∧ (same = facts.Different ∨ (¬isDerived(f, claim.x) ∧ ¬isDerived(f, claim.y) ∧ f.free) ∨ keepsReached(f, facts.negation(claim.formula)) ∨ facts.proves(f, facts.negation(claim.formula))) then
         wrong(c, names.Contract, k.kind, k.at)
     else if enumerates(r.steps, p.steps) then located(c, k.condition, renewed(c, p), wrong(c, names.Unproven, "a contract over subsets or every value of a type", k.at))
     else if asksState([k.condition]) then

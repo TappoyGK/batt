@@ -508,7 +508,7 @@ fn tail(given: Context, x: typed.Expr, at: source.Pos, p: Path): Step
         typed.ChooseValue(pattern) ↦ chooseValue(c, x, pattern, p)
         typed.OrElse ↦
             let Called(y, q) ≔ exitOf(c, part(x, 0), Receiving, p)?
-            let Next(r) ≔ handed(c, present(y), at, withSteps(q, []))?
+            let Next(r) ≔ handed(c, present(y), at, presentAfter(y, withSteps(q, [])))?
             let yes: code.Block ≔ code.Block { steps ≔ r.steps, end ≔ code.Return(y.exit.id) }
             let Done(no, s) ≔ tail(c, part(x, 1), at, absentAfter(y, resumed(q, r)))?
             done(resumed(q, s), code.Branch(code.ExitDefined(y.exit.id), yes, no))
@@ -599,9 +599,9 @@ fn handed(c: Context, y: Asked, at: source.Pos, q: Path): Step
 {
     let Next(r) ≔ receive(c, y.exit.given, c.routine.returns, "tail", at, [y.exit.id], q)?
     // defined と failed の節は、値がない出口でも守る。
-    let start: Path ≔ if y.optional then knowingOnly(r, y.absent.known) else r
+    let start: Path ≔ marked(if y.optional then knowingOnly(r, y.absent.known) else r, y.arrived, r.asked)
     let Next(s) ≔ keepContract(c, ownExit(c, y.exit), false, start)?
-    let Next(t) ≔ keepContract(c, ownExit(c, y.exit), true, if y.optional then knowingOnly(s, r.known) else s)?
+    let Next(t) ≔ keepContract(c, ownExit(c, y.exit), true, if y.optional then presentAfter(y, knowingOnly(s, r.known)) else s)?
     let Next(u) ≔ followsTrace(c, y.exit.given.value, false, at, t)?
     let v: Path ≔ ending(c, y.exit, true, u)
     Next(if y.optional then resumed(v, ending(c, y.exit, false, absentAfter(y, v))) else v)
@@ -619,7 +619,7 @@ fn chooseValue(c: Context, x: typed.Expr, pattern: typed.Pattern, p: Path): Step
         block(withLocals(c, more), part(x, 1), s)
     else
         let Called(y, q) ≔ exitOf(unhoped(c), subject, Receiving, p)?
-        let Opened(more, r) ≔ openedThere(c, x, y, pattern, withSteps(q, []))?
+        let Opened(more, r) ≔ openedThere(c, x, y, pattern, presentAfter(y, withSteps(q, [])))?
         let Done(yes, s) ≔ block(withLocals(c, more), part(x, 1), r)?
         let Done(other, t) ≔ block(c, part(x, 2), absentAfter(y, resumed(q, s)))?
         done(resumed(q, t), code.Branch(code.ExitDefined(y.exit.id), yes, other))

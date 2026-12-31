@@ -97,7 +97,7 @@ fn innerFunction(c: Context, x: typed.Nested, samples: Seq[Sample], p: Path): St
 }
 
 fn entering(p: Path): Path
-≔ p with { steps ≔ [], barred ≔ false, asked ≔ false, slots ≔ [], waiting ≔ [], calls ≔ [], doubts ≔ [], standing ≔ [], turns ≔ [], claimed ≔ [], lifted ≔ [], watch ≔ Unwatched }
+≔ p with { steps ≔ [], barred ≔ false, crossed ≔ ∅, called ≔ ∅, asked ≔ false, slots ≔ [], waiting ≔ [], calls ≔ [], doubts ≔ [], standing ≔ [], turns ≔ [], claimed ≔ [], lifted ≔ [], watch ≔ Unwatched }
 
 // 入力を決めて反例を確かめているとき、呼んだ関数の本体を、届いた引数で調べる。
 fn examinedCall(c: Context, target: names.Place, xs: Seq[Got], p: Path): Step

@@ -24,7 +24,7 @@ use walk
 fn begin(): Path
 {
     Path {
-        known ≔ facts.nothing(), steps ≔ [], numbers ≔ 0, budget ≔ 200, room ≔ 2000, reached ≔ true, asked ≔ false, barred ≔ false, checks ≔ [], kept ≔ []
+        known ≔ facts.nothing(), steps ≔ [], numbers ≔ 0, budget ≔ 200, room ≔ 2000, reached ≔ true, asked ≔ false, barred ≔ false, crossed ≔ ∅, called ≔ ∅, checks ≔ [], kept ≔ []
         sets ≔ [], regions ≔ [], wanted ≔ [], slots ≔ [], waiting ≔ [], lifted ≔ [], calls ≔ [], doubts ≔ [], sites ≔ [], standing ≔ [], pledges ≔ [], turns ≔ [], claimed ≔ [], arms ≔ [], spare ≔ facts.Always(true), watch ≔ Unwatched
     }
 }
@@ -176,36 +176,43 @@ fn function(whole: typing.Program, r: typing.Routine, body: typed.Expr, args: Se
 fn examined(whole: typing.Program, r: typing.Routine, body: typed.Expr): Step
 {
     // 小さい入力の組を、順に確かめる。
-    fn tried(first: Step, all: Seq[Seq[Sample]], n: ℕ): Step
+    fn tried(from: typing.Program, first: Step, all: Seq[Seq[Sample]], n: ℕ): Step
     {
         if n ≥ 125 then first
         else if let samples: Seq[Sample] ≔ sampled(all, n) then
-            let x: Step ≔ withSamples(whole, r, body, samples)
-            if isAnswer(x) then x else tried(first, all, n + 1)
+            let x: Step ≔ withSamples(from, r, body, samples)
+            if isAnswer(x) then x else tried(from, first, all, n + 1)
         else first
     }
     let first: Step ≔ function(whole, r, body, [], [], ∅)
     let c: Context ≔ nowhere(whole, r.about)
     let types: Seq[names.Term] ≔ r.about.signature.values
-    let doubts: Seq[Doubt] ≔ match first {
+    let raised: Seq[Doubt] ≔ match first {
         Functions(_, _, _, _, xs, _) ↦ xs
         _ ↦ []
     }
     let open: Bool ≔ match first {
         Wrong(problem) ↦ problem.reason = names.Unsupported
-        _ ↦ 0 ∈ indices(doubts)
+        _ ↦ 0 ∈ indices(raised)
     }
-    if ¬open ∨ 0 ∉ indices(types) ∨ isTrial(whole) then first
+    // 一度調べるのに要る値が多い関数では、入力を入れて調べ直す回数を減らす。
+    let size: ℕ ≔ seqs.reduce(raised, 0, (out, x) ↦ if x.known.count > out then x.known.count else out)
+    if ¬open ∨ size > 1000 ∨ isTrial(whole) then first
     else
-        let limit: ℕ ≔ if 1 ∉ indices(types) then 60 else if 2 ∉ indices(types) then 9 else if 3 ∉ indices(types) then 5 else 3
-        let plain: Seq[Seq[Sample]] ≔ [shortened(choicesOf(c, types[i], 0), limit) | i ∈ indices(types)]
-        // 一度調べるのに要る値が多い関数では、入力を入れて調べ直す回数を減らす。
-        let size: ℕ ≔ seqs.reduce(doubts, 0, (out, x) ↦ if x.known.count > out then x.known.count else out)
-        if size > 1000 then first
+        // 終わるとは限らない呼び出しの後の条件には、反例を挙げない。
+        let known: typing.Program ≔ withEnded(whole, c, ⋃(i ∈ indices(raised)) raised[i].called)
+        let doubts: Seq[Doubt] ≔ seqs.keep(raised, x ↦ ∀at ∈ x.crossed. endsSafely(known, at))
+        if 0 ∈ indices(raised) ∧ 0 ∉ indices(doubts) then first
+        // 入力がなければ、呼び出しが終わると分かった後の答えが、ただ一つの答えになる。
+        else if 0 ∉ indices(types) then
+            let x: Step ≔ if 0 ∈ indices(doubts) then withSamples(known, r, body, []) else first
+            if isAnswer(x) then x else first
         else
+            let limit: ℕ ≔ if 1 ∉ indices(types) then 60 else if 2 ∉ indices(types) then 9 else if 3 ∉ indices(types) then 5 else 3
+            let plain: Seq[Seq[Sample]] ≔ [shortened(choicesOf(c, types[i], 0), limit) | i ∈ indices(types)]
             let some: ℕ ≔ if size > 400 then 2 else limit
-            let found: Step ≔ solved(whole, r, body, first, [breaking(c, types, plain, doubts[i]) | i ∈ indices(doubts) ∧ (size ≤ 400 ∨ i < 4)])
-            if isAnswer(found) then found else tried(first, if some < limit then seqs.map(plain, x ↦ shortened(x, some)) else plain, 0)
+            let found: Step ≔ solved(known, r, body, first, [breaking(c, types, plain, doubts[i]) | i ∈ indices(doubts) ∧ (size ≤ 400 ∨ i < 4)])
+            if isAnswer(found) then found else tried(known, first, if some < limit then seqs.map(plain, x ↦ shortened(x, some)) else plain, 0)
 }
 
 fn isAnswer(x: Step): Bool

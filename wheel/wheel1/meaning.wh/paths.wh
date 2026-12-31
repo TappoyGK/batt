@@ -56,7 +56,7 @@ fn marked(p: Path, reached: Bool, asked: Bool): Path
 fn resumed(p: Path, later: Path): Path
 {
     knowingOnly(later, p.known) with {
-        steps ≔ p.steps, budget ≔ p.budget, room ≔ p.room, reached ≔ p.reached, asked ≔ p.asked, barred ≔ p.barred, sets ≔ p.sets, regions ≔ p.regions, slots ≔ p.slots
+        steps ≔ p.steps, budget ≔ p.budget, room ≔ p.room, reached ≔ p.reached, asked ≔ p.asked, barred ≔ p.barred, crossed ≔ p.crossed, sets ≔ p.sets, regions ≔ p.regions, slots ≔ p.slots
         waiting ≔ p.waiting, calls ≔ p.calls, standing ≔ p.standing, pledges ≔ p.pledges, arms ≔ p.arms, spare ≔ p.spare, watch ≔ watchedOn(p, later)
     }
 }

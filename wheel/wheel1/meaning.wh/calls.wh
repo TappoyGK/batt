@@ -329,7 +329,13 @@ fn calledWith(c: Context, ty: names.Term, at: source.Pos, f: Callee, xs: Seq[Got
 {
     let Covered(done, backed) ≔ covered(c, f.contract, xs, p)?
     let Next(ready) ≔ keepPremises(c, f.contract, xs, done, at, backed)?
-    let q: Path ≔ numbered(marked(ready, false, true) with { barred ≔ true })
+    // 必ず終わって何も破らないと分かっている関数なら、呼んだ後にも必ず届く。
+    let known: Bool ≔ c.routine.stopping = ∅ ∧ mayEnd(c, f)
+    let settled: Bool ≔ known ∧ endsSafely(c.whole, f.at)
+    let here: Set[names.Place] ≔ if known then {f.at} else ∅
+    let q: Path ≔ numbered(marked(ready, ready.reached ∧ settled, ready.asked ∨ ¬settled) with {
+        barred ≔ ready.barred ∨ ¬known, crossed ≔ ready.crossed ∪ here, called ≔ ready.called ∪ here
+    })
     let arguments: Seq[Got] ≔ f.self ++ [xs[i] | i ∈ indices(xs) ∧ i ≥ f.ahead]
     let args: Seq[ℕ] ≔ valuesOf(if 0 ∈ indices(f.self) then arguments else xs)
     let mark: facts.Valued ≔ facts.any(q.known)
@@ -359,8 +365,13 @@ fn calledWith(c: Context, ty: names.Term, at: source.Pos, f: Callee, xs: Seq[Got
         knowing(absent, if f.acts then present else facts.remember(present, f.how, args, v.value)))?
     let Next(s) ≔ learn(c, v.value, returns, s0)?
     let Next(t0) ≔ (if used then Next(s) else useContract(c, f.contract, xs, e, true, 0, s))?
-    let t: Path ≔ if used ∨ ¬pure then t0 else knowing(t0, facts.remember(t0.known, facts.Promised(f.at, f.types, c.depth < 2), args, v.value))
+    let t1: Path ≔ if used ∨ ¬pure then t0 else knowing(t0, facts.remember(t0.known, facts.Promised(f.at, f.types, c.depth < 2), args, v.value))
+    // 契約が約束することは、必ず成り立つ。取り込んでも、届く入力は減らない。
+    // この経路は、失敗せずに値を渡したときのもの。契約からそうと分かるときだけ、必ず届く。
+    let sure: Bool ≔ (neverFails(f.contract.clauses) ∨ facts.proves(absent.known, facts.Is(e.fails, false))) ∧ (¬f.optional ∨ facts.proves(absent.known, facts.Is(e.has, true)))
+    let t: Path ≔ marked(t1, q.reached ∧ sure ∧ ¬t1.known.impossible, t1.asked)
     Called(Asked {
-        exit ≔ e, optional ≔ f.optional, never ≔ neverFails(f.contract.clauses), target ≔ f.at, types ≔ f.types, entities ≔ f.entities, args ≔ given, absent ≔ absent
+        exit ≔ e, optional ≔ f.optional, never ≔ neverFails(f.contract.clauses), target ≔ f.at, types ≔ f.types, entities ≔ f.entities, args ≔ given, arrived ≔ q.reached
+        absent ≔ marked(absent, q.reached ∧ facts.proves(absent.known, facts.Is(e.has, false)), absent.asked)
     }, t)
 }

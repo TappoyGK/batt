@@ -308,10 +308,17 @@ impl fn multiple(f: Facts, v: ℕ, step: names.Size): Constant {
         else Unknown
 }
 
+// v を何倍かで表すための新しい値。v が計算の結果なら、これも入力のように選べる値ではない。
+fn unitOf(f: Facts, v: ℕ): Valued
+{
+    let k: Class ≔ classOf(f, v)
+    if k.derived then derived(f, noForm()) else any(f)
+}
+
 impl fn asMultiple(f: Facts, v: ℕ, step: names.Size): Facts {
     if multiple(f, v, step) = Truth(true) then f
     else
-        let k: Valued ≔ any(f)
+        let k: Valued ≔ unitOf(f, v)
         let w: Facts ≔ inDomain(k.facts, k.value, Whole)
         let x: Linear ≔ scaled(single(w, k.value), step)
         // まだどの条件にも出ていない値なら、条件を増やさずに k の式として持つ。

@@ -431,6 +431,19 @@ fn binding(c: Context, x: tree.Tree, l: Locals, st: State): Step
     }
 }
 
+// 枝の中だけで使える名前の関数は、枝の外から上限を調べられるように、書いてある型を添える。
+fn limited(c: Context, l: Locals, x: typed.Expr): typed.Expr
+{
+    let t: names.Term ≔ if isLocal(x) then writtenOf(c, l, x) else names.Untyped
+    if isNode(t, "fn") ∧ 0 ∈ indices(limitIn(t)) then expr(x.at, typed.Written(t), x.ty, [x]) else x
+}
+
+fn isLocal(x: typed.Expr): Bool
+≔ match x.kind {
+    typed.LocalValue(_) ↦ true
+    _ ↦ false
+}
+
 fn leaving(c: Context, x: tree.Tree, l: Locals, st: State, want: names.Term, omit: Bool): Step
 {
     match x {
@@ -439,7 +452,8 @@ fn leaving(c: Context, x: tree.Tree, l: Locals, st: State, want: names.Term, omi
             if way = tree.Tail then
                 if isNone(y) then absence(c, at, kind, want, omit, true, st)
                 else
-                    let One(z, more) ≔ given(c, y, l, st, want, omit)?
+                    let One(x, more) ≔ given(c, y, l, st, want, omit)?
+                    let z: typed.Expr ≔ limited(c, l, x)
                     if 0 ∈ indices(st.waits) then One(branching(at, kind, want, [z], z.absent), more)
                     else
                         let Finished(v) ≔ finish(c, z, more)?
@@ -534,18 +548,19 @@ fn receiveCase(c: Context, at: source.Pos, pattern: tree.Tree, x: tree.Tree, l: 
     if passes ∧ y.absent ∧ ¬c.optional then wrong(c, names.NoAbsence, "?", at)
     else if isVar(ty) then wrong(c, names.NeedType, "", y.at)
     else
-        let Taken(p, local) ≔ patternIn(c, pattern, ty, writtenOf(c, l, y), l)?
+        let Finished(z) ≔ declaredBy(c, l, y, st1)?
+        let Taken(p, local) ≔ patternIn(c, pattern, ty, heldOf(c, l, z), l)?
         if let other: typed.Pattern ≔ uncovered(c, [p], ty) then
             if ¬passes then wrong(c, names.LeavesOut, patternText(other), at)
             else if c.clause ≠ "body" ∨ 0 ∉ indices(c.returned) then wrong(c, names.WrongKind, "?", at)
             else if isUnlike(ty, c.returned[0]) then
                 let Next(st2) ≔ passed(c, p, ty, c.returned[0], at, st1)?
-                Received(y, p, local, st2)
+                Received(z, p, local, st2)
             else
                 let Next(st2) ≔ meet(c, st1, ty, c.returned[0], at)?
-                Received(y, p, local, st2)
+                Received(z, p, local, st2)
         else if passes ∧ ¬y.absent then wrong(c, names.NoAbsence, "?", at)
-        else Received(y, p, local, st1)
+        else Received(z, p, local, st1)
 }
 
 // パターンに合わないケースはどれも、その中身のまま、返す先の型引数で作れること

@@ -50,6 +50,12 @@ fn isChoosing(x: typed.Expr): Bool
 fn isAwaiting(c: Context, x: typed.Expr): Bool
 ≔ ¬c.plain ∧ isChoosing(x) ∧ hasArrow(x.ty)
 
+fn isLimited(x: typed.Expr): Bool
+≔ match x.kind {
+    typed.Limited(_) ↦ true
+    _ ↦ false
+}
+
 // 列、集合、写像の型なら、要素か値の型
 fn heldIn(c: Context, t: names.Term): names.Term
 {
@@ -68,7 +74,9 @@ fn hoping(c: Context, t: names.Term): Context
 // 型 t の値として受け取る。env は、t の中で使う外側の値。選んだ関数は、選ぶ条件が分かっている枝の中で調べる。
 fn receivedAs(c: Context, x: typed.Expr, t: names.Term, env: Seq[Got], kind: Text, reach: Reach, p: Path): Step
 {
-    if isAwaiting(c, x) then
+    // 上限の印は、受け取る関数の作用だけを決める。
+    if 0 ∈ indices(x.parts) ∧ isLimited(x) ∧ isAwaiting(c, part(x, 0)) then receivedAs(c, part(x, 0), t, env, kind, reach, p)
+    else if isAwaiting(c, x) then
         let Typed(u, q) ≔ settle(c, t, env, [], p)?
         let f: names.Term ≔ functionType(c, u) or u
         let One(y, r) ≔ reached(c with { awaited ≔ [f] }, x, reach, q)?
@@ -110,7 +118,7 @@ fn exitWith(c: Context, ty: names.Term, given: Seq[Got], fails: Bool, p: Path): 
 // 呼び出し以外から受け取った出口
 fn asking(c: Context, e: Exit, optional: Bool, never: Bool, absent: Path): Asked
 {
-    Asked { exit ≔ e, optional ≔ optional, never ≔ never, target ≔ c.routine.own, types ≔ [], entities ≔ [], args ≔ [], absent ≔ absent }
+    Asked { exit ≔ e, optional ≔ optional, never ≔ never, target ≔ c.routine.own, types ≔ [], entities ≔ [], args ≔ [], absent ≔ absent, arrived ≔ absent.reached }
 }
 
 // 値があると分かっている出口
@@ -124,8 +132,12 @@ fn absentAfter(x: Asked, p: Path): Path
 {
     let q: Path ≔ knowingOnly(withSteps(p, []), x.absent.known)
     let no: facts.Valued ≔ facts.constant(q.known, facts.Truth(false))
-    knowing(q, facts.unite(no.facts, x.exit.has, no.value))
+    marked(knowing(q, facts.unite(no.facts, x.exit.has, no.value)), x.arrived ∧ isGone(x, p), p.asked)
 }
+
+// 値があった経路。値があると分かっていなければ、ここに届くとは限らない。
+fn presentAfter(x: Asked, p: Path): Path
+≔ if x.optional then marked(p, p.reached ∧ isThereIn(x, p), p.asked) else p
 
 // 二つに分かれた道のもう一方。Whole は式、Body は本体、Cases は i 番から後の枝。
 type Other ≔ Whole(typed.Expr) | Body(typed.Expr) | Cases(Got, Seq[typed.Pattern], ℕ)

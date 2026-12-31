@@ -381,6 +381,38 @@ fn endingOf(c: Context, target: names.Place): Ending
     else endingFrom(c, [target], 0, [], true, [])
 }
 
+// 本体を見れば、必ず終わるかを調べられる呼び出しか
+fn mayEnd(c: Context, f: Callee): Bool
+≔ ¬f.acts ∧ 0 ∉ indices(f.self) ∧ 0 ∉ indices(f.entities) ∧ (if let r: typing.Routine ≔ implementationOf(c.whole, f.at) then r.about.module = c.routine.about.module ∧ 0 ∈ indices(r.body) else false)
+
+// 必ず終わって、検査も残らないと調べてある関数か
+fn endsSafely(whole: typing.Program, at: names.Place): Bool
+≔ seqs.any(whole.ended, x ↦ x.at = at ∧ x.ends ∧ x.safe)
+
+// at から順に呼ぶ関数が、どれも合わせて limit 個までに収まるか
+fn isSmall(whole: typing.Program, at: names.Place, limit: ℕ): Bool
+{
+    fn reach(all: Seq[names.Place], i: ℕ): Bool
+    {
+        if i ∉ indices(all) then true
+        else if i ≥ limit then false
+        else if let r: typing.Routine ≔ implementationOf(whole, all[i]) then reach(callees(r.body, all), i + 1)
+        else reach(all, i + 1)
+    }
+    reach([at], 0)
+}
+
+// まだ調べていない関数の停止も調べておく。多くの関数を順に呼ぶものは、調べるのに時間がかかるので、分からないままにする。
+fn withEnded(whole: typing.Program, c: Context, xs: Set[names.Place]): typing.Program
+{
+    let new: Set[names.Place] ≔ xs ∖ { whole.ended[i].at | i ∈ indices(whole.ended) }
+    let all: Seq[names.Place] ≔ seqs.keep(seqs.map(whole.routines, r ↦ r.about.at), at ↦ at ∈ new ∧ isSmall(whole, at, 40))
+    whole with { ended ≔ whole.ended ++ seqs.map(all, at ↦ ended(at, endingOf(c, at))) }
+}
+
+fn ended(at: names.Place, x: Ending): typing.Ended
+≔ typing.Ended { at ≔ at, ends ≔ x.ends, circles ≔ x.circles, safe ≔ x.safe, wanted ≔ seqs.map(x.wanted, y ↦ typing.Basis { target ≔ y.target, args ≔ y.args, sizes ≔ y.sizes }) }
+
 // 契約と証明から呼ぶ関数の停止を、呼び出し先から順に一度ずつ調べておく。
 fn withEndings(whole: typing.Program): typing.Program
 {
@@ -399,9 +431,7 @@ fn withEndings(whole: typing.Program): typing.Program
     seqs.reduce(all, withFailing(whole), (w, target) ↦
         if let r: typing.Routine ≔ implementationOf(w, target) then
             let x: Ending ≔ endingFrom(nowhere(w, r.about), [target], 0, [], true, [])
-            w with { ended ≔ w.ended ++ [typing.Ended {
-                at ≔ r.about.at, ends ≔ x.ends, circles ≔ x.circles, safe ≔ x.safe, wanted ≔ seqs.map(x.wanted, y ↦ typing.Basis { target ≔ y.target, args ≔ y.args, sizes ≔ y.sizes })
-            }] }
+            w with { ended ≔ w.ended ++ [ended(r.about.at, x)] }
         else w
     )
 }

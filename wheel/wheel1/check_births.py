@@ -60,7 +60,7 @@ CASES = [
     ("created at run time", "fn g(): P !{fresh P}\nfn f(): Bool !{fresh P}\nfn k(): P !{fresh P}\n    post defined ⇒ created(result)\n",
      "impl fn g(): P !{fresh P} { fresh P }\nimpl fn k(): P !{fresh P} { g!() }\nimpl fn f(): Bool !{fresh P} {\n    let a: P ≔ k!()\n    let b: P ≔ k!()\n    a ≠ b\n}\n", 0, [("", "ret true")]),
     ("not created at run time", "fn g(x: P): P\nfn f(x: P): P\n    post created(result)\n",
-     "impl fn g(x: P): P { x }\nimpl fn f(x: P): P { g(x) }\n", 0, [("#4", None)]),
+     "impl fn g(x: P): P { x }\nimpl fn f(x: P): P { g(x) }\n", 1, []),
     # g は生成してもよいので、結果が前からある個体かは動かすまで分からない。繰り返しの各回が、別の呼び出しである。
     ("the start of each round", "fn g(x: P): P !{fresh P}\nfn k(n: ℕ, x: P): P !{fresh P}\n    post n = 0 ⇒ ¬created(result)\nfn f(n: ℕ, x: P): Bool !{fresh P}\n",
      "impl fn g(x: P): P !{fresh P} { x }\nimpl fn k(n: ℕ, x: P): P !{fresh P} {\n    if n = 0 then g!(x)\n    else\n        let a: P ≔ fresh P\n        k!(n − 1, a)\n}\n"
