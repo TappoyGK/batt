@@ -164,14 +164,20 @@ record Known {
     size: ℤ
 }
 
-// 長い列では、段を順に計算しない。
+// 書いた列か、それをつないだ列か
+fn isWrittenRow(p: Path, row: ℕ): Bool
+≔ if let _: Seq[ℕ] ≔ facts.partsOf(p.known, row, facts.ListOf) then true
+  else if let xs: Seq[ℕ] ≔ facts.partsOf(p.known, row, facts.JoinOf) then seqs.all(xs, x ↦ ¬isSame(p, x, row) ∧ isWrittenRow(p, x))
+  else false
+
+// 書いた列は、長くても段を順に計算する。長さだけが分かっている長い列では、しない。
 fn stepsKnown(f: Folding, r: Rounds, p: Path): Known or none
 {
     let n: facts.Valued ≔ length(p.known, r.row.value)
     let size: ℤ ≔ facts.integerIn(facts.classOf(n.facts, n.value).constant)?
     let start: ℤ ≔ constantOf(p, f.begin)?
     if start < 0 then Known { start ≔ 0, size ≔ 0 }
-    else if size − start > 8 then none
+    else if size − start > 8 ∧ ¬isWrittenRow(p, r.row.value) then none
     else Known { start ≔ start, size ≔ size }
 }
 
@@ -193,7 +199,7 @@ fn folded(given: Context, lines: Seq[typed.Expr], i: ℕ, w: typed.Walk, reach: 
         let last: Path ≔ if r.changes ∨ leavesFrom(c, [x]) ∨ isTied([r.body]) then t
             else
                 let u: Path ≔ likened(c, x, y.value, r.row.value, t)
-                if c.plain ∧ f.full then quiet(t, recounted(c, f, r, part(x, 0), y.value, r.row.value, 0, u)) else u
+                if c.plain ∧ f.full then quiet(t, recounted(c, f, r, part(x, 0), y.value, r.row.value, ∅, u)) else u
         let Many(ys, s) ≔ statesOf(c, f, y, last)?
         Entered(rebound(given, w.states, ys), s)
 }
@@ -259,8 +265,8 @@ fn stepArrived(c: Context, ty: names.Term, f: Folding, r: Rounds, v: Got, k: ℕ
 
 // 証明や契約の中では、同じ部分からの反復は同じ値になる。
 // 空の列なら初期値、末尾に一つ加えた列なら、前の部分の結果から一段進めた値。本体が列を今の添字だけで読むときに限る。
-// 列の部分がその列自身と等しいことがあるので、4 段で止める。
-fn recounted(c: Context, f: Folding, r: Rounds, from: typed.Expr, y: ℕ, row: ℕ, depth: ℕ, p: Path): Path
+// 列の部分がその列自身と等しいことがあるので、たどった列 seen に戻ったら止める。
+fn recounted(c: Context, f: Folding, r: Rounds, from: typed.Expr, y: ℕ, row: ℕ, seen: Set[ℕ], p: Path): Path
 {
     let hidden: Seq[ℕ] ≔ [f.walk.index] ++ f.walk.states
     let own: Seq[ℕ] ≔ match from.kind {
@@ -279,19 +285,31 @@ fn recounted(c: Context, f: Folding, r: Rounds, from: typed.Expr, y: ℕ, row: �
                 One(z, s) ↦ quiet(p, sameResult(z, y, s))
                 _ ↦ q
             }
-        else if depth ≥ 4 ∨ isTired(c, q, 5) ∨ (∃i ∈ used. i ∈ {own[k] | k ∈ indices(own)}) then q
+        else if facts.groupOf(q.known, row) ∈ seen ∨ isTired(c, q, 5) ∨ (∃i ∈ used. i ∈ {own[k] | k ∈ indices(own)}) then q
         else if let xs: Seq[ℕ] ≔ facts.partsOf(q.known, row, facts.JoinOf) then
             if let last: Seq[ℕ] ≔ facts.partsOf(q.known, xs[1], facts.ListOf) then
-                if 0 ∉ indices(last) ∨ 1 ∈ indices(last) then q
-                else
-                    let g: facts.Valued ≔ facts.build(q.known, how, args ++ [xs[0]])
-                    let s: Path ≔ recounted(c, f, r, from, g.value, xs[0], depth + 1, knowing(q, g.facts))
-                    match advancedBy(c, f, r, plainGot(f.whole, g.value, code.Truth(false)), row, xs[0], last[0], s) {
+                if let item: ℕ ≔ seqs.last(last) then
+                    let front: facts.Valued ≔ if 1 ∈ indices(last) then followed(q.known, xs[0], [last[i] | i ∈ indices(last) ∧ i + 1 ∈ indices(last)]) else facts.Valued { value ≔ xs[0], facts ≔ q.known }
+                    let g: facts.Valued ≔ facts.build(front.facts, how, args ++ [front.value])
+                    let s: Path ≔ recounted(c, f, r, from, g.value, front.value, seen ∪ {facts.groupOf(q.known, row)}, knowing(q, g.facts))
+                    match advancedBy(c, f, r, plainGot(f.whole, g.value, code.Truth(false)), row, placeAfter(s.known, xs[0], last), item, s) {
                         One(z, t) ↦ quiet(p, sameResult(z, y, t))
                         _ ↦ q
                     }
+                else q
             else q
         else q
+}
+
+// 列 row の後に要素 items を書いた列。長さも分かる。
+fn followed(f: facts.Facts, row: ℕ, items: Seq[ℕ]): facts.Valued
+{
+    let tail: facts.Valued ≔ listed(f, items)
+    let v: facts.Valued ≔ facts.build(tail.facts, facts.JoinOf, [row, tail.value])
+    let m: facts.Valued ≔ length(v.facts, row)
+    let n: facts.Valued ≔ length(m.facts, tail.value)
+    let s: facts.Valued ≔ facts.sum(n.facts, m.value, n.value, 1)
+    facts.Valued { value ≔ v.value, facts ≔ withLength(s.facts, v.value, s.value) }
 }
 
 // 反復の結果 y は、計算した値 z と同じ。真偽値なら、値が真であることを、その条件と結び付ける。
@@ -301,10 +319,17 @@ fn sameResult(z: Got, y: ℕ, p: Path): Path
     knowing(p, if z.ty = names.Word("Bool") ∧ ¬isValue(z) then facts.assume(same, facts.iff(facts.Is(y, true), z.formula)) else same)
 }
 
-// 前の部分の結果 before から、一段進めた値
-fn advancedBy(c: Context, f: Folding, r: Rounds, given: Got, row: ℕ, prefix: ℕ, item: ℕ, p: Path): Step
+// 列 row の後に items を書いた列の、最後の位置
+fn placeAfter(f: facts.Facts, row: ℕ, items: Seq[ℕ]): facts.Valued
 {
-    let n: facts.Valued ≔ length(p.known, prefix)
+    let n: facts.Valued ≔ length(f, row)
+    let more: facts.Valued ≔ facts.constant(n.facts, facts.integer((∑(i ∈ indices(items)) 1) − 1))
+    facts.sum(more.facts, n.value, more.value, 1)
+}
+
+// 前の部分の結果 given から、列 row の最後の位置 n にある item で一段進めた値
+fn advancedBy(c: Context, f: Folding, r: Rounds, given: Got, row: ℕ, n: facts.Valued, item: ℕ, p: Path): Step
+{
     let read: facts.Valued ≔ facts.build(n.facts, facts.ItemAt, [row, n.value])
     let all: facts.Valued ≔ facts.build(facts.unite(read.facts, read.value, item), facts.IndicesOf, [row])
     let Next(q) ≔ enters(c, n.value, all.value, knowing(p, all.facts))?

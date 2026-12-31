@@ -577,7 +577,7 @@ fn picked(c: Context, whole: typed.Expr, p: Path): Step
 {
     match whole.kind {
         typed.Quantify(_, among, _) ↦
-            let Next(q) ≔ established(c, whole, names.Assertion, "take", whole.at, p)?
+            let Next(q) ≔ established(c, whole, names.Contract, "take", whole.at, p)?
             let v: facts.Valued ≔ facts.witness(q.known)
             let Typed(limit, r) ≔ ranged(c, part(whole, 0), among, v.value, numbered(knowing(q, v.facts)))?
             let one: Got ≔ plainGot(rangeItem(part(whole, 0), among), v.value, code.Variable(r.numbers)) with { limits ≔ [limit] }
@@ -607,8 +607,8 @@ fn exhibitedFor(c: Context, goal: typed.Expr, y: Got, at: source.Pos, p: Path): 
             typed.TypeRange(t, promises) ↦ expr(at, typed.Belongs("∈", if among = "⊆" then setOf(t) else t, promises), names.Word("Bool"), [name])
             _ ↦ expr(at, typed.Operator(if among = "⊆" then "⊆" else "∈"), names.Word("Bool"), [name, range])
         }
-        let Next(q) ≔ established(withLocals(c, [y]), belongs, names.Assertion, "show", at, p)?
-        let Next(r) ≔ established(withLocals(c, [y]), part(goal, 1), names.Assertion, "show", at, q)?
+        let Next(q) ≔ established(withLocals(c, [y]), belongs, names.Contract, "show", at, p)?
+        let Next(r) ≔ established(withLocals(c, [y]), part(goal, 1), names.Contract, "show", at, q)?
         let One(z, s) ≔ eval(c, goal, r)?
         granted(c, z.formula, s)
     _ ↦ unsupported(c, "this step of a proof", at)

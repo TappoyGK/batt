@@ -6,7 +6,8 @@
 wheel1 の search が出した C をビルドし、番号の範囲を区切って動かす。一行目に
 <結果> new <今回完了した件数> reused <記録から引き継いだ件数> excluded <型や契約に合わない候補の数>
 repeated <前と同じ経路になる番号の数> next <次の番号> を続けて書き、反例があれば、違反の行と、引数と操作の行を続ける。
-関数の書き方と結果の意味は emit.spec.wh にある。
+関数の書き方と結果の意味は emit.spec.wh にある。結果が conditional なら、関数の引数が残りの引数にも許される答えを持つと仮定した違反で、
+命題を否定できない。仮定は assumed の行に書く。
 
 記録は、生成した C の全文、Clang の版、引数が同じときだけ使う。関数、契約、依存先、wheel1 のどれかが変われば C が変わり、
 最初から調べ直す。証明の結果は保存しない。前に反例があれば、その番号を先に試す。
@@ -22,6 +23,8 @@ import tempfile
 
 CC = os.environ.get("CC", "clang")
 BATCH = 50000
+# 違反に至る入力を見つけた結果。conditional は、関数の引数が残りの引数にも許される答えを持つと仮定した違反
+FOUND = ("counterexample", "conditional")
 
 
 def fresh(key):
@@ -59,7 +62,9 @@ def step(program, first, inputs, candidates, seconds, reach=1):
         status, *numbers = lines[0].split(" ")
         return status, *map(int, numbers), []
     if done.returncode == 1 and len(lines) >= 2 and lines[0].startswith("violation ") and lines[1].startswith("counterexample "):
-        return "counterexample", *map(int, lines[1].split(" ")[1:]), [lines[0], *lines[2:]]
+        # 残りの引数にも許される答えがあると仮定しただけの応答では、違反を確定できない。
+        status = "conditional" if any(line.startswith("assumed ") for line in lines) else "counterexample"
+        return status, *map(int, lines[1].split(" ")[1:]), [lines[0], *lines[2:]]
     if done.returncode == 1 and lines and lines[0].startswith("unanswered "):
         return "unanswered", *map(int, lines[0].split(" ")[1:]), lines[1:]
     return None
@@ -69,10 +74,10 @@ def search(program, state, failed, inputs, candidates, seconds, record):
     new, tried, status, detail = 0, 0, "incomplete", []
     if failed is not None and failed >= state["next"]:
         again = step(program, failed, 1, 1, seconds)
-        if again and again[0] == "counterexample":
+        if again and again[0] in FOUND:
             state["failed"] = failed
             save(record, state)
-            return "counterexample", 0, again[6]
+            return again[0], 0, again[6]
     while True:
         got = step(program, state["next"], min(BATCH, inputs - new), min(BATCH, candidates - tried), seconds, state["reach"])
         if got is None:
@@ -83,9 +88,9 @@ def search(program, state, failed, inputs, candidates, seconds, record):
         state["checked"] += checked
         state["excluded"] += excluded
         state["repeated"] += repeated
-        state["failed"] = state["next"] if status == "counterexample" else None
+        state["failed"] = state["next"] if status in FOUND else None
         save(record, state)
-        if status in ("counterexample", "unanswered", "exhaustive") or new >= inputs or tried >= candidates or checked + excluded + repeated == 0:
+        if status in (*FOUND, "unanswered", "exhaustive") or new >= inputs or tried >= candidates or checked + excluded + repeated == 0:
             return status, new, detail
 
 
@@ -116,7 +121,7 @@ def main():
         status, new, detail = search(Path(folder, "p"), state, failed, a.inputs, a.candidates, a.seconds, a.record)
     print(f"{status} new {new} reused {reused} excluded {state['excluded']} repeated {state['repeated']} next {state['failed'] if state['failed'] is not None else state['next']}")
     print("".join(f"{line}\n" for line in detail), end="")
-    sys.exit(1 if status in ("counterexample", "unanswered") else 0)
+    sys.exit(1 if status in (*FOUND, "unanswered") else 0)
 
 
 if __name__ == "__main__":

@@ -88,7 +88,7 @@ fn gather(given: Context, kind: Text, s: Got, exprs: Seq[typed.Expr], ty: names.
         let final: Path ≔ knowing(whole, v.facts)
         let learned: Path ≔ if c.static ∧ kind = "Seq" ∧ 0 ∈ indices(exprs) then shorter(c, exprs[0], s.value, v.value, final) else final
         let sized: Path ≔ if kind = "filter" ∧ 0 ∈ indices(ys) then sizeKnown(inner, ys[0].formula, s.value, v.value, learned) else learned
-        let parted: Path ≔ if kind ∈ {"∑", "∏"} ∧ 0 ∈ indices(ys) then totalParted(c, made, ty, v.value, sized) else sized
+        let parted: Path ≔ if kind ∈ {"∑", "∏"} ∧ 0 ∈ indices(ys) then totalRejoined(c, made, ty, v.value, totalParted(c, made, ty, v.value, sized)) else sized
         One(plainGot(ty, v.value, code.Variable(q.numbers)), if kind = "∑" ∧ 0 ∈ indices(ys) then totalLimited(c, made, ty, v.value, parted) else parted)
 }
 

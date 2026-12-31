@@ -63,9 +63,8 @@ def tried(compiler, folder, example, searched):
             return "unsupported" if code == 3 else "wrong", "C", why(err, out)
         if way and out == (folder / "p.c").read_text():
             break  # 同じ C なら、答えも同じ。
-        (folder / "p.c").write_text(out)
-        code, _, err = run("clang", "-std=c23", "-O0", "-o", folder / "p", folder / "p.c")
-        if code:
+        err = amount.compiled(out, folder / "p")
+        if err:
             return "wrong", "C", err[:200]
         for args, answer, *name in calls:
             code, out, err = run(folder / "p", f"m.{(name or ['f'])[0]}", *split(args))

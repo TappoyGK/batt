@@ -203,8 +203,11 @@ fn sum(f: Facts, a: ℕ, b: ℕ, times: ℤ): Valued
 
 fn multiplied(f: Facts, a: ℕ, b: ℕ): Valued
 
-// 積の展開と、二乗が負でないことも使う積。言語の自動証明の規則にはないので、証明の中では使わない。
+// 積をすぐに展開し、二乗が負でないことも使う積。二乗の符号は言語の自動証明の規則にないので、証明の中では使わない。
 fn expanded(f: Facts, a: ℕ, b: ℕ): Valued
+
+// 二つの数の式を、積を展開した多項式に直して比べる。展開した式とも等しいとし、すべての係数が同じなら二つを等しいとする。
+fn balanced(f: Facts, a: ℕ, b: ℕ): Facts
 
 // b は 0 でない。
 fn quotient(f: Facts, a: ℕ, b: ℕ): Valued

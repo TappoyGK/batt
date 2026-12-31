@@ -812,6 +812,22 @@ FEATURES = [
         induction("proof p(n: ℕ)\n    post ∃j ∈ ℕ. j = n\n    post ∃j ∈ ℕ. j = n + 1\n", "    show j ≔ n\n", "reject"),
         f("n: ℕ", "ℕ", "n", ("4", "ret 4"), public="proof p(n: ℕ)\n    pre ∃k ∈ ℕ. n = k + k\n    post ∃j ∈ ℕ. n + 2 = j + j\n",
           more="impl proof p(n: ℕ) {\n    take k ∈ ℕ. n = k + k\n    show j ≔ k + 1\n}\n")]),
+    ("08§3", "多項式の恒等式", [
+        proof("proof p(n: ℕ)\n    post n × (n + 1) = n × n + n\n"),
+        proof("proof p(a: ℚ, b: ℚ)\n    post (a + b) × (a − b) ÷ 4 = a × a × 0.25 − b × b ÷ 4\n"),
+        proof("proof p(a: ℤ, b: ℤ, c: ℤ, d: ℤ)\n    pre a × b × c = 7\n    pre c = d\n    post d × b × a = 7\n"),
+        proof("proof p(x: ℤ)\n    post (x + 1) × (x + 1) = x × x + 2 × x + 1\n"),
+        proof("proof p(n: ℤ)\n    post (n + 1) × (n + 1) = n × n + 1\n", "reject"),
+        proof("proof p(n: ℤ)\n    post n × n = n\n", "reject")]),
+    ("08§3", "∑ と ∏ の範囲の分割", [
+        proof("proof p(s: Set[ℤ])\n    post (∑(i ∈ s) i) = (∑(i ∈ s | i > 1) i) + (∑(i ∈ s | ¬(i > 1)) i)\n"),
+        proof("proof p(s: Set[ℤ])\n    post (∑(i ∈ s) i) = (∑(i ∈ s | i ≥ 1) i) + (∑(i ∈ s | i ≤ 1) i)\n", "reject"),
+        proof("proof p(s: Set[ℤ], k: ℤ)\n    pre k ∈ s\n    post (∏(i ∈ s) i) = (∏(i ∈ s ∖ {k}) i) × k\n"),
+        proof("proof p(s: Set[ℤ], k: ℤ)\n    pre k ∈ s\n    pre (∏(i ∈ s) i) = 0\n    post (∏(i ∈ s ∖ {k}) i) = 0\n", "reject")]),
+    ("08§3", "列を順に読む再帰の、書いた列と末尾に足した列", [
+        proof("fn reverse(xs: Seq[ℕ]): Seq[ℕ] {\n    fn go(i: ℕ, ys: Seq[ℕ]): Seq[ℕ] {\n        if i ∉ indices(xs) then ys else go(i + 1, [xs[i]] ++ ys)\n    }\n    go(0, [])\n}\nproof p(a: ℕ)\n    post reverse([0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11] ++ [a]) = [a] ++ [11, 10, 9, 8, 7, 6, 5, 4, 3, 2, 1, 0]\n"),
+        proof("fn reverse(xs: Seq[ℕ]): Seq[ℕ] {\n    fn go(i: ℕ, ys: Seq[ℕ]): Seq[ℕ] {\n        if i ∉ indices(xs) then ys else go(i + 1, [xs[i]] ++ ys)\n    }\n    go(0, [])\n}\nproof p(a: ℕ)\n    post reverse([0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11]) = [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11]\n", "reject"),
+        proof("fn reverse(xs: Seq[ℕ]): Seq[ℕ] {\n    fn go(i: ℕ, ys: Seq[ℕ]): Seq[ℕ] {\n        if i ∉ indices(xs) then ys else go(i + 1, [xs[i]] ++ ys)\n    }\n    go(0, [])\n}\nproof p(xs: Seq[ℕ], a: ℕ, b: ℕ, c: ℕ)\n    post reverse(xs ++ [a, b, c]) = [c, b, a] ++ reverse(xs)\n")]),
     ("08§3", "型のすべての値についての前提", [
         fold("max(0, s − effective(power[b]))", "accept", ("10", "ret 15"), ("3", "ret 3")),
         fold("s + power[b]", "accept", ("1", "ret 9")),
@@ -1021,7 +1037,6 @@ FEATURES = [
     ("08§5", "自動証明の規則の外にある根拠", [
         proof("proof p(x: ℤ)\n    post x × x ≥ 0\n", "reject"),
         induction("proof p(x: ℤ)\n    post x × x ≥ 0\n", "    if x ≥ 0 then assert x × x ≥ 0 else assert x × x ≥ 0\n"),
-        proof("proof p(x: ℤ)\n    post (x + 1) × (x + 1) = x × x + 2 × x + 1\n", "reject"),
         f("n: ℤ", "ℤ", "(n + 1) × (n + 1)", ("3", "ret 16"), contract=FAILS + "; post result = n × n + 2 × n + 1; post n × n ≥ 0"),
         proof("proof p(n: ℕ)\n    pre ∃k ∈ ℕ. n = k + k\n    post ∃k ∈ ℕ. n + 2 = k + k\n", "reject")]),
     ("08§5", "つないだ列の等しさ", [

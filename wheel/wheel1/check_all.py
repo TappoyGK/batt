@@ -47,7 +47,7 @@ def checks(wheel):
     for name in ("types", "pairing", "parser", "lexer"):
         out[f"{name} safe"] = one(name, wheel, *SAFE)
         out[f"{name} -O0"] = one(name, wheel, "-O0")
-    for name in ("arguments", "search", "descent", "game", "proofs", "bodies", "endings", "effects", "transactions", "folds", "repetition", "writes", "inner", "universals", "witnesses", "reasons", "rows", "totals", "renewal", "parts", "inclusions", "differences", "captures", "linear", "cases", "border", "births", "rationals", "memory"):
+    for name in ("arguments", "search", "descent", "game", "proofs", "bodies", "endings", "effects", "transactions", "folds", "repetition", "writes", "inner", "universals", "witnesses", "reasons", "rows", "totals", "renewal", "parts", "inclusions", "differences", "captures", "polynomials", "linear", "cases", "border", "births", "rationals", "memory"):
         out[name] = one(name, wheel)
     # 呼び出しのたびにメモリを片付け、返した所を塗りつぶす
     for name in ("meaning", "types", "pairing", "parser", "lexer"):
@@ -59,7 +59,7 @@ def checks(wheel):
         if file.stem != "check_conformance":
             out[f"design {file.stem[6:]}"] = python(file)
     # 設計側が期待値を決め、処理系の答えと比べるもの
-    for name in ("spec", "c_interface", "termination", "monotonicity", "public_proofs"):
+    for name in ("spec", "c_interface", "termination", "monotonicity", "public_proofs", "proof_rules"):
         out[f"compared {name}"] = python(ROOT / "wheel" / "design" / f"check_{name}.py", "--compiler", wheel)
     # least の提案。proposals の検査は --wheel で処理系を受け取る。
     for name in ("premises", "least"):
@@ -72,9 +72,10 @@ def main():
     if quick:
         sys.argv.remove("--quick")
         os.environ["QUICK"] = "1"
-        built = ROOT / "tmp" / "wheel" / "built"
+        # 名前が .noindex で終わるフォルダは、macOS の検索の索引に入らない。作るたびに索引を作られると、検査が遅くなる。
+        built = ROOT / "tmp" / "wheel" / "built.noindex"
         built.mkdir(parents=True, exist_ok=True)
-        for old in sorted(built.iterdir(), key=lambda p: p.stat().st_mtime)[:-1500]:
+        for old in sorted(built.iterdir(), key=lambda p: p.stat().st_mtime)[:-5000]:
             old.unlink()
         if sys.platform == "darwin":
             server = built.parent / "serve.dylib"

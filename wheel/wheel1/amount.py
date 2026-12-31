@@ -38,6 +38,33 @@ def texts():
     return {p.relative_to(HERE).as_posix(): p.read_text() for p in sources()}
 
 
+def compiled(text, program, flags=("-std=c23", "-O0")):
+    """標準のヘッダーだけを読む一枚の C を program にし、エラーを返す。短い版では、同じ C から前に作ったものを使う。
+
+    quick/clang も同じことをするが、一度に八つほどプロセスを起こす。小さいプログラムを数百個作る検査では、それが時間の大半になる。
+    """
+    source = Path(f"{program}.c")
+    source.write_text(text)
+    if not QUICK or "WH_BUILT" not in os.environ:
+        return subprocess.run(["clang", *flags, "-o", program, source], capture_output=True, text=True).stderr
+    key = hashlib.sha256("\0".join([os.environ["WH_VERSION"], *flags, text]).encode()).hexdigest()[:40]
+    made = Path(os.environ["WH_BUILT"], f"{key}.text")
+    Path(program).unlink(missing_ok=True)
+    if made.exists():
+        os.utime(made)
+    else:
+        done = subprocess.run([os.environ["WH_CLANG"], *flags, "-o", program, source], capture_output=True, text=True)
+        if done.returncode:
+            return done.stderr
+        try:
+            os.link(program, made)
+        except FileExistsError:
+            pass
+        return ""
+    os.link(made, program)
+    return ""
+
+
 def ready(compiler):
     """短い版で make が作った処理系を調べるときは、make が今のソースから作った C を使う。
 

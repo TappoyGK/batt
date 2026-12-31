@@ -35,6 +35,86 @@ fn totalParted(c: Context, d: Described, ty: names.Term, v: ℕ, p: Path): Path
     else p
 }
 
+// 同じ範囲を絞ったもの。met は、範囲の任意の要素がその条件を満たすこと。絞る前の範囲なら、いつも満たす。
+record Choosing {
+    set: ℕ
+    met: facts.Formula
+}
+
+// 総和 d の範囲が、ほかの範囲を二つに分けた片方か、分ける前の全体なら、二つの部分の総和を合わせたものを全体の総和と同じとする。
+// 分け方の候補は、同じ範囲を絞ったものと、一つの要素を除いた集合だけ。
+fn totalRejoined(c: Context, d: Described, ty: names.Term, v: ℕ, p: Path): Path
+{
+    let deeper: Context ≔ atDepth(c, c.depth + 1)
+    if isTired(c, p, 1) then p
+    else if let own: Described ≔ describedAt(p, d.range, "filter") then
+        if own.loose then p else splitsJoined(deeper, d, ty, own.range, seqs.keep(p.sets, x ↦ x.kind = "filter" ∧ ¬x.loose ∧ isSame(p, x.range, own.range)), p)
+    else if d.kind = "∑" then p
+    // 総乗は、除いた要素の項が 0 かもしれないので、項で割らずに全体の側を求める。
+    else if let xs: Seq[ℕ] ≔ facts.partsOf(p.known, d.range, facts.SetJoin("∖")) then
+        if let x: ℕ ≔ onlyItem(p, xs[1]) then restoredBy(deeper, d, ty, xs[0], x, v, p) else p
+    else p
+}
+
+fn restoredBy(c: Context, d: Described, ty: names.Term, whole: ℕ, x: ℕ, v: ℕ, p: Path): Path
+{
+    fn restored(): Step
+    {
+        let One(all, q) ≔ totalOver(c, d, [], ty, whole, 0, p)?
+        let own: Got ≔ plainGot(ty, v, code.Variable(0))
+        let One(more, r) ≔ termAdded(c, d, [], ty, x, One(own, q))?
+        let One(y, s) ≔ byMember(c, ty, x, whole, more.value, v, r)?
+        Next(quiet(p, knowing(s, facts.unite(s.known, all.value, y.value))))
+    }
+    match restored() {
+        Next(q) ↦ q
+        _ ↦ p
+    }
+}
+
+fn splitsJoined(c: Context, d: Described, ty: names.Term, base: ℕ, filters: Seq[Described], p: Path): Path
+{
+    let k: facts.Valued ≔ facts.any(p.known)
+    let start: Seq[Choosing] ≔ [Choosing { set ≔ base, met ≔ facts.Always(true) }]
+    match enters(c, k.value, base, enter(knowing(p, k.facts), facts.Always(true))) {
+        Next(q) ↦
+            let (all: Seq[Choosing], r: Path) ≔ seqs.reduce(filters, (start, q), (out, x) ↦
+                let (xs: Seq[Choosing], q: Path) ≔ out
+                match applied(c, x, 0, k.value, q) {
+                    One(y, r) ↦ (xs ++ [Choosing { set ≔ x.value, met ≔ y.formula }], r)
+                    _ ↦ out
+                })
+            let places: Seq[ℕ] ≔ [i | i ∈ indices(all)]
+            seqs.reduce(places, p, (p, i) ↦ seqs.reduce(places, p, (p, j) ↦ seqs.reduce(places, p, (p, n) ↦
+                if j ≤ i ∨ n = i ∨ n = j ∨ i ∉ indices(all) ∨ j ∉ indices(all) ∨ n ∉ indices(all) then p
+                else if ¬(isSame(p, all[i].set, d.range) ∨ isSame(p, all[j].set, d.range) ∨ isSame(p, all[n].set, d.range)) then p
+                else if areParts(r.known, all[i].met, all[j].met, all[n].met) then joinedBy(c, d, ty, all[i].set, all[j].set, all[n].set, p)
+                else p
+            )))
+        _ ↦ p
+    }
+}
+
+// x と y が同時には成り立たず、どちらかが成り立つことが whole と同じか
+fn areParts(f: facts.Facts, x: facts.Formula, y: facts.Formula, whole: facts.Formula): Bool
+≔ facts.proves(f, facts.negation(facts.both(x, y))) ∧ facts.proves(f, facts.iff(facts.either(x, y), whole))
+
+fn joinedBy(c: Context, d: Described, ty: names.Term, a: ℕ, b: ℕ, whole: ℕ, p: Path): Path
+{
+    fn joinedParts(): Step
+    {
+        let One(x, q) ≔ totalOver(c, d, [], ty, a, 0, p)?
+        let One(y, r) ≔ totalOver(c, d, [], ty, b, 0, q)?
+        let One(z, s) ≔ totalOver(c, d, [], ty, whole, 0, r)?
+        let One(sum, t) ≔ merged(d.kind, ty, x.value, y.value, s)?
+        Next(quiet(p, knowing(t, facts.unite(t.known, z.value, sum.value))))
+    }
+    match joinedParts() {
+        Next(q) ↦ q
+        _ ↦ p
+    }
+}
+
 // 範囲を含む集合についても同じ項がどれも 0 以上なら、総和 d の値 v は、その集合についての総和を超えない。
 fn totalLimited(c: Context, d: Described, ty: names.Term, v: ℕ, p: Path): Path
 {

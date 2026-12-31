@@ -51,8 +51,8 @@ def made(compiler, folder, target, direct=False):
 
 
 def build(base, source, name="p"):
-    Path(base, f"{name}.c").write_text(source)
-    subprocess.run(["clang", *FLAGS, "-o", Path(base, name), Path(base, f"{name}.c")], check=True)
+    err = amount.compiled(source, Path(base, name), FLAGS)
+    assert not err, err
     return Path(base, name)
 
 
@@ -458,6 +458,33 @@ def law(item):
     return "laws", None if got[0].startswith("sampled 3000 3000 ") else f"{target}: {got}"
 
 
+# 関数の引数の契約と、残りの引数にも答えがあると示せるか。示せなければ、違反は条件付きになる。
+ANSWERED = [
+    ("いつもある", "counterexample", "x: ℤ): ℤ post result > x", "result > x + 1"),
+    ("0 と比べて大きい方", "counterexample", "x: ℤ): ℕ post result > x", "result > x + 1"),
+    ("条件が二つ", "counterexample", "x: ℤ): ℤ post result ≥ x post result ≥ 3", "result > 3"),
+    ("型の条件", "counterexample", "x: ℤ): {k ∈ ℤ | k > 3}", "result > 4"),
+    ("負の引数にはない", "conditional", "x: ℤ): ℕ post result < x", "result < x − 1"),
+    ("平方数にしかない", "conditional", "x: ℤ): ℤ post result × result = x", "result ≠ 1"),
+    ("空になる型", "conditional", "x: ℤ): {k ∈ ℤ | k > x ∧ k < 3}", "result ≠ 1"),
+]
+
+
+def assumed(item):
+    compiler, name, want, kind, goal = item
+    problems = []
+    with tempfile.TemporaryDirectory(prefix="wheel-search-") as base:
+        record, folder = Path(base, "record"), Path(base, "in")
+        kind = kind.replace(" post", "\n        post")
+        write(folder, {"m.spec.wh": "", "m.wh": f"fn f(g: fn({kind}, x: ℤ): ℤ\n    post {goal}\n≔ g(x)\n"})
+        # 二度目は、記録から同じ違反を再生する。
+        for again in ("", " 0"):
+            done = subprocess.run([sys.executable, "-B", HERE / "search.py", "--inputs", "300", "--record", record, compiler, "m.f", folder], capture_output=True, text=True)
+            if not done.stdout.startswith(f"{want} new{again}") or ("\nassumed " in done.stdout) != (want == "conditional"):
+                problems.append(f"{name}: expected {want}, got {(done.stdout or done.stderr)[:200]}")
+    return "assumed", "\n".join(problems) or None
+
+
 # 再開
 
 def resumed(item):
@@ -527,7 +554,8 @@ def main():
     if len(sys.argv) != 2:
         sys.exit(__doc__)
     compiler, seed = os.path.abspath(sys.argv[1]), int(os.environ.get("SEED", "1"))
-    items = [("resumed", (compiler, x)) for x in ("kept", "fixed", "strict", "operations", "endless", None, {"next": 12}, {"key": ""}, {"checked": -1, "next": -1}, {"next": "x"})]
+    items = [("assumed", (compiler, *x)) for x in ANSWERED]
+    items += [("resumed", (compiler, x)) for x in ("kept", "fixed", "strict", "operations", "endless", None, {"next": 12}, {"key": ""}, {"checked": -1, "next": -1}, {"next": "x"})]
     items += [("by_hand", (compiler, x, d)) for x in GIVEN for d in (False, True)]
     items += [("law", (compiler, x)) for x in LAWS]
     items += [("enumerated", (compiler, x)) for x in ENUMERATED]

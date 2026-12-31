@@ -299,7 +299,7 @@ fn index(c: Context, x: typed.Expr, p: Path): Step
 // 列 row の i 番の要素。i は添字の範囲にあると分かっている。
 fn itemRead(c: Context, ty: names.Term, row: ℕ, i: ℕ, term: code.Value, p: Path): Step
 {
-    let v: Spot ≔ spotIn(p.known, row, i, 0)
+    let v: Spot ≔ spotIn(p.known, row, i, ∅)
     let known: facts.Class ≔ facts.classOf(v.known, row)
     let Next(q) ≔ itemMade(c, ty, v, knowing(p, v.known))?
     let Next(r) ≔ learnItems(c, v.value, known.types, q)?
@@ -351,7 +351,7 @@ record Cut {
 // 列 row の i 番を読むために分ける場合。もう決まっていれば none。
 fn cutAt(f: facts.Facts, row: ℕ, i: ℕ): Cut or none
 {
-    let v: Spot ≔ spotIn(f, row, i, 0)
+    let v: Spot ≔ spotIn(f, row, i, ∅)
     if let parts: Seq[ℕ] ≔ facts.partsOf(v.known, v.row, facts.JoinOf) then
         let n: facts.Valued ≔ length(v.known, parts[0])
         Cut { first ≔ facts.atLeast(n.facts, n.value, v.at, 1), known ≔ n.facts }
@@ -389,18 +389,18 @@ record Spot {
 }
 
 // 列 xs の i 番の要素。つないだ列なら、どちらの列の位置か分かるとき、つなぐ前の列の要素として読む。
-// 列が自分自身を部分に持つと分かることもあるので、6 段で止める。
-fn spotIn(f: facts.Facts, xs: ℕ, i: ℕ, depth: ℕ): Spot
+// 列が自分自身を部分に持つと分かることもあるので、たどった列 seen に戻ったら止める。
+fn spotIn(f: facts.Facts, xs: ℕ, i: ℕ, seen: Set[ℕ]): Spot
 {
     let here: facts.Valued ≔ writtenAt(f, xs, i)
     let own: Spot ≔ Spot { row ≔ xs, at ≔ i, value ≔ here.value, known ≔ here.facts }
-    if depth ≥ 6 then own
+    if facts.groupOf(f, xs) ∈ seen then own
     else if let row: Seq[ℕ] ≔ facts.partsOf(f, xs, facts.JoinOf) then
         let n: facts.Valued ≔ length(here.facts, row[0])
-        if facts.proves(n.facts, facts.atLeast(n.facts, n.value, i, 1)) then sameSpot(own, spotIn(n.facts, row[0], i, depth + 1))
+        if facts.proves(n.facts, facts.atLeast(n.facts, n.value, i, 1)) then sameSpot(own, spotIn(n.facts, row[0], i, seen ∪ {facts.groupOf(f, xs)}))
         else if facts.proves(n.facts, facts.atLeast(n.facts, i, n.value, 0)) then
             let k: facts.Valued ≔ facts.sum(n.facts, i, n.value, −1)
-            sameSpot(own, spotIn(k.facts, row[1], k.value, depth + 1))
+            sameSpot(own, spotIn(k.facts, row[1], k.value, seen ∪ {facts.groupOf(f, xs)}))
         else own
     else own
 }
@@ -660,6 +660,10 @@ fn rational(x: Got): Got
     if x.ty = names.Word("ℤ") then plainGot(names.Word("ℚ"), x.value, code.RationalOf(x.term)) else x
 }
 
+// 数の等しさを調べる前に、両辺の積を展開する。
+fn balanced(a: Got, b: Got, p: Path): Path
+≔ if a.ty ∈ {names.Word("ℕ"), names.Word("ℤ"), names.Word("ℚ")} then knowing(p, facts.balanced(p.known, a.value, b.value)) else p
+
 fn operated(c: Context, x: typed.Expr, w: Text, a: Got, b: Got, r: Path): Step
     pre 1 ∈ indices(x.parts)
 {
@@ -672,17 +676,17 @@ fn operated(c: Context, x: typed.Expr, w: Text, a: Got, b: Got, r: Path): Step
     else if w = "−" then made(r, facts.sum(f, a.value, b.value, −1), x.ty, y)
     else if w = "×" then made(r, if c.static then facts.multiplied(f, a.value, b.value) else facts.expanded(f, a.value, b.value), x.ty, y)
     else if w = "++" then
-        let v: facts.Valued ≔ if c.static then concatenated(f, a.value, b.value, 0) else facts.build(f, facts.JoinOf, [a.value, b.value])
+        let v: facts.Valued ≔ if c.static then concatenated(f, a.value, b.value, ∅) else facts.build(f, facts.JoinOf, [a.value, b.value])
         let m: facts.Valued ≔ length(v.facts, a.value)
         let n: facts.Valued ≔ length(m.facts, b.value)
         let s: facts.Valued ≔ facts.sum(n.facts, m.value, n.value, 1)
         One(plainGot(x.ty, v.value, y), knowing(r, withLength(s.facts, v.value, s.value)))
     else if w ∈ {"=", "⇔"} then
-        let s: Path ≔ rowsMatched(c, a, b, matched(c, a, b, sameIndices(a.value, b.value, r)))
+        let s: Path ≔ rowsMatched(c, a, b, matched(c, a, b, sameIndices(a.value, b.value, balanced(a, b, r))))
         let same: facts.Formula ≔ equal(s.known, a, b)
         if let _: names.Term ≔ elementOf(a.ty) then condition(s, sameSets(s, a.value, b.value, same), y) else condition(s, same, y)
     else if w = "≠" then
-        let s: Path ≔ sameIndices(a.value, b.value, r)
+        let s: Path ≔ sameIndices(a.value, b.value, balanced(a, b, r))
         let same: facts.Formula ≔ equal(s.known, a, b)
         if let _: names.Term ≔ elementOf(a.ty) then condition(s, facts.negation(sameSets(s, a.value, b.value, same)), y) else condition(s, facts.negation(same), y)
     else if w ∈ {"<", "≤", ">", "≥"} then
@@ -730,17 +734,17 @@ fn zeroLength(f: facts.Facts, v: ℕ): Bool
     facts.compare(z.facts, n.value, z.value) = facts.Equal
 }
 
-// つないだ列の部分は、空の列とつないだときにその列自身と等しくなる。輪をたどり続けないように、6 段で止める。
-fn concatenated(f: facts.Facts, a: ℕ, b: ℕ, depth: ℕ): facts.Valued
+// つないだ列の部分は、空の列とつないだときにその列自身と等しくなる。輪をたどり続けないように、たどった列 seen に戻ったら止める。
+fn concatenated(f: facts.Facts, a: ℕ, b: ℕ, seen: Set[ℕ]): facts.Valued
 {
     let v: facts.Valued ≔ facts.build(f, facts.JoinOf, [a, b])
     if zeroLength(f, a) then facts.Valued { value ≔ b, facts ≔ facts.unite(v.facts, v.value, b) }
     else if zeroLength(f, b) then facts.Valued { value ≔ a, facts ≔ facts.unite(v.facts, v.value, a) }
-    else if depth ≥ 6 then v
+    else if facts.groupOf(f, b) ∈ seen then v
     else if let whole: facts.Valued ≔ writtenJoin(v.facts, a, b) then facts.Valued { value ≔ v.value, facts ≔ facts.unite(whole.facts, v.value, whole.value) }
-    else if let more: Seq[ℕ] ≔ facts.ownPartsOf(f, b, facts.JoinOf) then
-        let first: facts.Valued ≔ concatenated(v.facts, a, more[0], depth + 1)
-        let last: facts.Valued ≔ concatenated(first.facts, first.value, more[1], depth + 1)
+    else if let more: Seq[ℕ] ≔ facts.ownPartsOf(f, b, facts.JoinOf) or facts.partsOf(f, b, facts.JoinOf) then
+        let first: facts.Valued ≔ concatenated(v.facts, a, more[0], seen ∪ {facts.groupOf(f, b)})
+        let last: facts.Valued ≔ concatenated(first.facts, first.value, more[1], seen ∪ {facts.groupOf(f, b)})
         facts.Valued { value ≔ v.value, facts ≔ facts.unite(last.facts, v.value, last.value) }
     else v
 }

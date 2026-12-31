@@ -233,6 +233,75 @@ fn spread(f: Facts, x: Linear, y: Linear): Valued
     ofForm(whole.facts, whole.form)
 }
 
+// 多項式の項。factors は掛け合わせる値で、小さい順。空なら定数
+record Term {
+    factors: Seq[ℕ]
+    times: ℚ
+}
+
+fn withTerm(xs: Seq[Term], x: Term): Seq[Term]
+≔ if let i: ℕ ≔ seqs.position(xs, y ↦ y.factors = x.factors) then
+      [if k = i then x with { times ≔ xs[k].times + x.times } else xs[k] | k ∈ indices(xs)]
+  else xs ++ [x]
+
+// 値 v を、積でない値についての多項式に直す。open は、展開している途中の積。x × x = x のように、自分を部分に持つ積もある。
+fn polynomialOf(f: Facts, v: ℕ, open: Set[ℕ]): Seq[Term]
+{
+    let x: Linear ≔ formOf(f, v)
+    let start: Seq[Term] ≔ [Term { factors ≔ [], times ≔ x.plus }]
+    seqs.reduce(x.parts, start, (out, p) ↦
+        seqs.reduce(termsOf(f, p.value, open), out, (out, t) ↦ withTerm(out, t with { times ≔ t.times × p.times })))
+}
+
+fn termsOf(f: Facts, v: ℕ, open: Set[ℕ]): Seq[Term]
+≔ if v ∈ open then [Term { factors ≔ [v], times ≔ 1.0 }]
+  else if let args: Seq[ℕ] ≔ partsOf(f, v, ProductOf) then productOf(polynomialOf(f, args[0], open ∪ {v}), polynomialOf(f, args[1], open ∪ {v}))
+  else [Term { factors ≔ [v], times ≔ 1.0 }]
+
+fn productOf(xs: Seq[Term], ys: Seq[Term]): Seq[Term]
+{
+    let start: Seq[Term] ≔ []
+    seqs.reduce(xs, start, (out, x) ↦ seqs.reduce(ys, out, (out, y) ↦
+        if x.times = 0.0 ∨ y.times = 0.0 then out
+        else withTerm(out, Term { factors ≔ seqs.reduce(y.factors, x.factors, (all, v) ↦ placed(all, v)), times ≔ x.times × y.times })))
+}
+
+// 小さい順の列に v を入れる。
+fn placed(xs: Seq[ℕ], v: ℕ): Seq[ℕ]
+≔ seqs.keep(xs, x ↦ x ≤ v) ++ [v] ++ seqs.keep(xs, x ↦ x > v)
+
+// 多項式の値。同じ項は、いつも同じ順に掛けて一つの値にする。
+fn valueOf(f: Facts, xs: Seq[Term]): Valued
+{
+    let whole: Expansion ≔ seqs.reduce(xs, Expansion { form ≔ noForm(), facts ≔ f }, (out, x) ↦
+        let v: Valued ≔ multipliedAll(out.facts, x.factors)
+        Expansion { form ≔ combined(out.form, 1.0, formOf(v.facts, v.value), x.times), facts ≔ v.facts })
+    ofForm(whole.facts, whole.form)
+}
+
+fn multipliedAll(f: Facts, xs: Seq[ℕ]): Valued
+{
+    let domain: Domain ≔ if seqs.any(xs, x ↦ classOf(f, x).domain = Rational) then Rational else Whole
+    seqs.reduce(xs, constant(f, Number(1.0)), (out, x) ↦
+        let v: Valued ≔ multiplied(out.facts, out.value, x)
+        v with { facts ≔ inDomain(v.facts, v.value, domain) })
+}
+
+fn hasProduct(f: Facts, v: ℕ): Bool
+≔ seqs.any(formOf(f, v).parts, x ↦ if let _: Seq[ℕ] ≔ partsOf(f, x.value, ProductOf) then true else false)
+
+impl fn balanced(f: Facts, a: ℕ, b: ℕ): Facts {
+    if find(f, a) = find(f, b) ∨ (¬hasProduct(f, a) ∧ ¬hasProduct(f, b)) then f
+    else
+        let xs: Seq[Term] ≔ polynomialOf(f, a, ∅)
+        let ys: Seq[Term] ≔ polynomialOf(f, b, ∅)
+        if seqs.all(seqs.reduce(ys, xs, (out, y) ↦ withTerm(out, y with { times ≔ −y.times })), x ↦ x.times = 0.0) then unite(f, a, b)
+        else
+            let x: Valued ≔ valueOf(f, xs)
+            let y: Valued ≔ valueOf(unite(x.facts, a, x.value), ys)
+            unite(y.facts, b, y.value)
+}
+
 // 同じ値の積は、負でない。
 fn squared(f: Facts, a: ℕ, b: ℕ): Valued
 {

@@ -327,6 +327,58 @@ fn answerTested(inner: Context, ty: names.Term, inputs: Seq[Got], first: ℕ, p:
     answeredFrom(inner, e, returns, fits.term, p5)
 }
 
+// 前提を満たすどの引数にも、契約に合う値があると示せるか。示せれば、答えを残りの引数へ広げた関数が必ずある。
+// 候補は、条件の境目の値とその隣、0 と 1 か真偽値。正常に値を返す出口だけを調べる。
+fn alwaysAnswers(c: Context, ty: names.Term, returns: names.Term, p: Path): Bool
+{
+    let d: Context ≔ inMode(c with { plain ≔ true }, Proving(∅))
+    let contract: Contract ≔ c.routine.contract
+    // 値 v を返す出口が、契約の節をすべて満たすこと
+    fn metBy(v: ℕ, p: Path): Step
+    {
+        let yes: facts.Valued ≔ facts.constant(p.known, facts.Truth(true))
+        let no: facts.Valued ≔ facts.constant(yes.facts, facts.Truth(false))
+        let e: Exit ≔ Exit {
+            id ≔ 0, period ≔ ownPeriod(c), has ≔ yes.value, fails ≔ no.value, given ≔ plainGot(ty, v, code.Variable(0)), states ≔ [], terms ≔ []
+        }
+        let start: Step ≔ membership(d, e.given, returns, knowing(p, no.facts))
+        seqs.reduce(contract.clauses, start, (out, k) ↦
+            let Holds(all, q) ≔ out?
+            if k.kind = "pre" then out
+            else
+                let One(y, r) ≔ eval(inside(d, contract.file, c.routine.inputs, [e]), k.condition, q)?
+                Holds(facts.both(all, if k.kind = "failed" then facts.negation(y.formula) else y.formula), r))
+    }
+    // 候補のどれかが条件を満たすこと。どれが満たすかは、引数によって変わってよい。
+    fn anyMet(xs: Seq[ℕ], p: Path): Bool
+    {
+        let start: Step ≔ Holds(facts.Always(false), p)
+        let met: Step ≔ seqs.reduce(xs, start, (out, v) ↦
+            let Holds(any, q) ≔ out?
+            let Holds(y, r) ≔ metBy(v, q)?
+            Holds(facts.either(any, y), r))
+        match met {
+            Holds(x, q) ↦ facts.proves(q.known, x)
+            _ ↦ false
+        }
+    }
+    let v: facts.Valued ≔ facts.any(p.known)
+    let some: facts.Several ≔ match metBy(v.value, enter(knowing(p, v.facts), facts.Always(true))) {
+        Holds(x, q) ↦ facts.roots(q.known, x, v.value, p.known, [])
+        _ ↦ ret false
+    }
+    let one: facts.Valued ≔ facts.constant(some.facts, facts.integer(1))
+    let zero: facts.Valued ≔ facts.constant(one.facts, facts.integer(0))
+    let yes: facts.Valued ≔ facts.constant(zero.facts, facts.Truth(true))
+    let no: facts.Valued ≔ facts.constant(yes.facts, facts.Truth(false))
+    let start: facts.Several ≔ facts.Several { values ≔ if ty = names.Word("Bool") then [yes.value, no.value] else [zero.value, one.value], facts ≔ no.facts }
+    let all: facts.Several ≔ seqs.reduce(some.values, start, (out, k) ↦
+        let above: facts.Valued ≔ facts.sum(out.facts, k, one.value, 1)
+        let below: facts.Valued ≔ facts.sum(above.facts, k, one.value, −1)
+        facts.Several { values ≔ out.values ++ [k, above.value, below.value], facts ≔ below.facts })
+    anyMet(all.values, knowing(p, all.facts))
+}
+
 // 探索で選ぶ関数 x に、型 t の契約に合う答えかを調べる関数を結び付ける。外側の値は、その関数に渡しておく。
 fn testFunction(c: Context, x: Got, t: names.Term, p: Path): Step
 {
@@ -358,7 +410,7 @@ fn testFunction(c: Context, x: Got, t: names.Term, p: Path): Step
         let slot: code.Slot ≔ code.Slot { id ≔ made.numbers, ty ≔ kind }
         let allowed: code.Allowed ≔ code.Allowed {
             absent ≔ want.optional, failing ≔ ¬neverFails(want.contract.clauses), acts ≔ 0 ∈ indices(want.limit) ∨ 0 ∈ indices(want.effects)
-            limited ≔ (want.returns ≠ names.Word("ℕ") ∧ isRestricted(c with { whole ≔ c.whole with { sought ≔ [] } }, want.returns, ∅)) ∨ seqs.any(want.contract.clauses, k ↦ k.kind ∉ {"pre", "failed"})
+            limited ≔ ¬alwaysAnswers(inner, ty, want.returns, ready) ∧ ((want.returns ≠ names.Word("ℕ") ∧ isRestricted(c with { whole ≔ c.whole with { sought ≔ [] } }, want.returns, ∅)) ∨ seqs.any(want.contract.clauses, k ↦ k.kind ∉ {"pre", "failed"}))
         }
         One(truthOf(code.Binds(x.ty, x.term, code.Variable(slot.id), allowed)),
             does(made with { lifted ≔ made.lifted ++ [f] }, code.Set(slot, code.Closure(kind, place, args, [code.Variable(held[i].id) | i ∈ indices(held)]))))
