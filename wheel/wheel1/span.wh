@@ -115,9 +115,7 @@ fn spanOf(definitions: scope.Definitions, ty: names.Term, inside: Bool): Span
         names.Named(_, module, name) ↦
             if let x: names.Term ≔ shape.definitionOf(definitions, module, name, "", scope.Alias) then spanOf(definitions, x, true)
             else all()
-        names.Node(tag, xs) ↦
-            if tag ≠ "subset" ∨ seqs.len(xs) < 2 then all()
-            else both(spanOf(definitions, xs[0], false), if inside then ofCondition(xs[1]) else all())
+        names.Subset(base, condition, _) ↦ both(spanOf(definitions, base, false), if inside then ofCondition(condition) else all())
         _ ↦ all()
     }
 }
@@ -134,8 +132,7 @@ fn isRange(definitions: scope.Definitions, ty: names.Term, inside: Bool): Bool
         names.Named(_, module, name) ↦
             if let x: names.Term ≔ shape.definitionOf(definitions, module, name, "", scope.Alias) then isRange(definitions, x, true)
             else false
-        names.Node(tag, xs) ↦
-            if tag ≠ "subset" ∨ seqs.len(xs) < 2 ∨ ¬inside then false else isPlain(xs[1]) ∧ isRange(definitions, xs[0], false)
+        names.Subset(base, condition, _) ↦ inside ∧ isPlain(condition) ∧ isRange(definitions, base, false)
         _ ↦ false
     }
 }

@@ -58,6 +58,8 @@ impl fn shown(ty: names.Term): Text {
         names.Boolean ↦ "Bool"
         names.Character ↦ "Char"
         names.SetOf(item) ↦ "Set[" ++ shown(item) ++ "]"
+        // 値の集合を型に使ったところは、書いた名前で示す。
+        names.InSet(_, _, written) ↦ shown(written)
         names.TupleOf(xs) ↦ "(" ++ shownFrom(xs, 0, "") ++ ")"
         names.PartialMap(key, item) ↦ shown(key) ++ "⇀" ++ shown(item)
         names.TotalMap(key, item) ↦ shown(key) ++ "→" ++ shown(item)
@@ -70,11 +72,9 @@ impl fn shown(ty: names.Term): Text {
     }
 }
 
-// 値の集合を型に使ったところは、書いた名前で示す。
 fn shownNode(tag: Text, xs: Seq[names.Term]): Text
 {
-    if tag = "in" ∧ seqs.len(xs) ≥ 3 then shown(xs[2])
-    else if seqs.len(xs) < 2 then "?"
+    if seqs.len(xs) < 2 then "?"
     else if tag = "fn" ∧ seqs.len(xs) ≥ 3 then
         let given: Seq[names.Term] ≔ names.partsOf(xs[0])
         let returned: Seq[names.Term] ≔ names.partsOf(xs[2])

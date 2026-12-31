@@ -9,6 +9,10 @@ impl fn same(a: Term, b: Term): Bool {
         (PartialMap(k, x), PartialMap(l, y)) ↦ same(k, l) ∧ same(x, y)
         (TotalMap(k, x), TotalMap(l, y)) ↦ same(k, l) ∧ same(x, y)
         (Unordered(tag, xs), Unordered(other, ys)) ↦ tag = other ∧ within(xs, ys) ∧ within(ys, xs)
+        (Subset(x, p, i), Subset(y, q, j)) ↦ i = j ∧ same(x, y) ∧ same(p, q)
+        (InSet(i, x, p), InSet(j, y, q)) ↦ i = j ∧ same(x, y) ∧ same(p, q)
+        (SubsetWith(x, p, some), SubsetWith(y, q, held)) ↦ some = held ∧ same(x, y) ∧ same(p, q)
+        (FunctionWith(x, some), FunctionWith(y, held)) ↦ some = held ∧ same(x, y)
         _ ↦ a = b
     }
 }
@@ -37,6 +41,10 @@ impl fn partsOf(t: Term): Seq[Term]
     TupleOf(xs) ↦ xs
     PartialMap(k, x) ↦ [k, x]
     TotalMap(k, x) ↦ [k, x]
+    Subset(x, p, _) ↦ [x, p]
+    InSet(_, x, p) ↦ [x, p]
+    SubsetWith(x, p, _) ↦ [x, p]
+    FunctionWith(x, _) ↦ [x]
     _ ↦ []
 }
 
@@ -49,6 +57,10 @@ impl fn mapped(t: Term, f: fn(x: Term): Term): Term
     TupleOf(xs) ↦ TupleOf(seqs.map(xs, f))
     PartialMap(k, x) ↦ PartialMap(f(k), f(x))
     TotalMap(k, x) ↦ TotalMap(f(k), f(x))
+    Subset(x, p, i) ↦ Subset(f(x), f(p), i)
+    InSet(i, x, p) ↦ InSet(i, f(x), f(p))
+    SubsetWith(x, p, held) ↦ SubsetWith(f(x), f(p), held)
+    FunctionWith(x, held) ↦ FunctionWith(f(x), held)
     _ ↦ t
 }
 
@@ -61,6 +73,10 @@ impl fn withParts(t: Term, xs: Seq[Term]): Term
     TupleOf(_) ↦ TupleOf(xs)
     PartialMap(k, x) ↦ PartialMap(partAt(xs, 0, k), partAt(xs, 1, x))
     TotalMap(k, x) ↦ TotalMap(partAt(xs, 0, k), partAt(xs, 1, x))
+    Subset(x, p, i) ↦ Subset(partAt(xs, 0, x), partAt(xs, 1, p), i)
+    InSet(i, x, p) ↦ InSet(i, partAt(xs, 0, x), partAt(xs, 1, p))
+    SubsetWith(x, p, held) ↦ SubsetWith(partAt(xs, 0, x), partAt(xs, 1, p), held)
+    FunctionWith(x, held) ↦ FunctionWith(partAt(xs, 0, x), held)
     _ ↦ t
 }
 
@@ -102,6 +118,15 @@ impl fn isTotalMap(t: Term): Bool
     TotalMap(_, _) ↦ true
     _ ↦ false
 }
+
+impl fn regionOf(t: Term): ℕ or none
+≔ match t {
+    InSet(i, _, _) ↦ i
+    _ ↦ none
+}
+
+impl fn isInSet(t: Term): Bool
+≔ if let _: ℕ ≔ regionOf(t) then true else false
 
 impl fn keyOf(t: Term): Term or none
 ≔ match t {

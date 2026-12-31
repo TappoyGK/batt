@@ -151,8 +151,10 @@ fn advancesOf(x: Cursor, new: Seq[Cursor], out: Seq[descent.Shrink], p: Path): S
 
 // 上限の集合を書いた Set[u]
 fn isBounded(t: names.Term): Bool
-{
-    if let u: names.Term ≔ names.elementOf(t) then depends(u) ∧ ¬isNode(u, "subset") else false
+≔ match t {
+    names.SetOf(names.Subset(_, _, _)) ↦ false
+    names.SetOf(u) ↦ depends(u)
+    _ ↦ false
 }
 
 // 上限 u が同じ x: Set[u] どうしで、残り u ∖ x の大きさを比べる。その番号は、引数の数に引数の番号を足したもの。

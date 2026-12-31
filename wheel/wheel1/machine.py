@@ -45,7 +45,7 @@ def shown(ty):
             return f"Set[{shown(item)}]"
         case ("Node", "apply", [head, item]):
             return f"{shown(head)}[{shown(item)}]"
-        case ("Node", "in", [_, _, written]):
+        case ("InSet", _, _, written):
             return shown(written)
         case ("PartialMap", key, item):
             return f"{shown(key)}⇀{shown(item)}"

@@ -207,7 +207,7 @@ fn recalled(c: Context, x: typed.Expr, args: Seq[ℕ], p: Path): Step
                     let One(s, q) ≔ eval(d, k.range, p)?
                     let t: names.Term ≔ rangeItem(k.range, k.among)
                     let item: names.Term ≔ names.elementOf(t) or names.Untyped
-                    let Proven(yes, r) ≔ proveMember(d, v, names.SetOf(names.Node("in", [names.Count(s.value), item])), q)?
+                    let Proven(yes, r) ≔ proveMember(d, v, names.SetOf(names.InSet(s.value, item, item)), q)?
                     if ¬yes then Proven(false, p)
                     else
                         let Next(u) ≔ assumeEnds(withLocals(d, [plainGot(t, v, code.Variable(0))]), call, r)?

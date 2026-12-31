@@ -48,7 +48,7 @@ fn isSilent(c: Context, x: typed.Expr, d: pairing.Declared, p: Path): Bool
 // 型 t の値から、関数を取り出せるか
 fn mayCall(c: Context, t: names.Term): Bool
 {
-    isNode(t, "fn") ∨ isNode(t, "closed") ∨ seqs.any(names.partsOf(t), x ↦ mayCall(c, x)) ∨ (isDeclared(t) ∧ holdsFunction(c, [t], 0))
+    isFunctionType(t) ∨ seqs.any(names.partsOf(t), x ↦ mayCall(c, x)) ∨ (isDeclared(t) ∧ holdsFunction(c, [t], 0))
 }
 
 // types の i 番以降のデータ型が、関数を持つか。中身のデータ型を加えていく。
@@ -63,7 +63,7 @@ fn holdsFunction(c: Context, types: Seq[names.Term], i: ℕ): Bool
 
 fn hasArrow(t: names.Term): Bool
 {
-    isNode(t, "fn") ∨ isNode(t, "closed") ∨ seqs.any(names.partsOf(t), x ↦ hasArrow(x))
+    isFunctionType(t) ∨ seqs.any(names.partsOf(t), x ↦ hasArrow(x))
 }
 
 // 型 t の中の宣言した型を、まだなければ加える。

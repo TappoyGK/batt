@@ -5,6 +5,9 @@ type Space ≔ TypeName | ValueName | ProofName
 // 刻みの大きさ
 type Size ≔ { q ∈ ℚ | q > 0.0 }
 
+// 型が使う外側の値。Lent は実体、Kept は値の番号
+type Held ≔ Lent | Kept(ℕ)
+
 // 名前を宣言元と束縛の位置に置き換えた型と式。別名と束縛の綴りは残らない。
 type Term ≔
     Integer | Natural | Rational | Boolean | Character
@@ -21,7 +24,12 @@ type Term ≔
     | PartialMap(Term, Term)       // K ⇀ V
     | TotalMap(Term, Term)         // K → V
     | Grid(Term, Size)             // 刻みの基底型 ℤ か ℚ と、大きさ
-    | Node(Text, Seq[Term])        // 意味層では、値の集合である型を in(値の番号, 要素の型, 書いた型) で表す
+    | Subset(Term, Term, ℕ)        // 部分型。元の型、条件、条件の中での値の束縛の番号
+    // 次の三つは、型を書いた場所での値を使う型。意味層だけが作る
+    | InSet(ℕ, Term, Term)         // 集合に属する値。集合の番号、要素の型、書いた型
+    | SubsetWith(Term, Term, Seq[Held])   // 元の型、書いた部分型、外側の値
+    | FunctionWith(Term, Seq[Held])       // 書いた関数型、外側の値
+    | Node(Text, Seq[Term])
     | Unordered(Text, Seq[Term])   // 作用の上限と tx(…)。並びを問わない
     | Untyped                      // 型を付けないもの、または型が分からないもの
 
@@ -55,6 +63,11 @@ fn isTuple(t: Term): Bool
 fn isMap(t: Term): Bool
 
 fn isTotalMap(t: Term): Bool
+
+// 値の集合を型にしたものなら、その集合の番号
+fn regionOf(t: Term): ℕ or none
+
+fn isInSet(t: Term): Bool
 
 // 写像の型なら、キーの型
 fn keyOf(t: Term): Term or none

@@ -161,7 +161,7 @@ fn nameOf(t: names.Term): Text
 
 // 集合 s から取った値の型
 fn drawnFrom(s: ℕ, item: names.Term): Seq[names.Term]
-≔ [names.Node("in", [names.Count(s), item])]
+≔ [names.InSet(s, item, item)]
 
 // 条件の付いた部分型か
 fn isRefined(c: Context, t: names.Term): Bool
@@ -170,9 +170,20 @@ fn isRefined(c: Context, t: names.Term): Bool
 // 条件の付いた型なら、その元の型
 fn baseOf(c: Context, t: names.Term): names.Term or none
 {
-    let x: names.Term ≔ (if isNode(t, "where") ∨ isNode(t, "subset") then t else definedAs(c, t))?
-    let xs: Seq[names.Term] ≔ names.partsOf(x)
-    if (isNode(x, "subset") ∨ isNode(x, "where")) ∧ seqs.hasItems(xs) then xs[0] else none
+    let x: names.Term ≔ subsetIn(c, t)?
+    match x {
+        names.Subset(base, _, _) ↦ base
+        names.SubsetWith(base, _, _) ↦ base
+        _ ↦ none
+    }
+}
+
+// 部分型か、別名なら、その中身
+fn subsetIn(c: Context, t: names.Term): names.Term or none
+≔ match t {
+    names.Subset(_, _, _) ↦ t
+    names.SubsetWith(_, _, _) ↦ t
+    _ ↦ definedAs(c, t)
 }
 
 // 別名なら、型引数を入れた中身
@@ -190,7 +201,10 @@ fn definedAs(c: Context, t: names.Term): names.Term or none
 fn aliasOf(c: Context, t: names.Term): names.Term or none
 {
     let x: names.Term ≔ definedAs(c, t)?
-    if isNode(x, "subset") then none else x
+    match x {
+        names.Subset(_, _, _) ↦ none
+        _ ↦ x
+    }
 }
 
 fn isNode(x: names.Term, tag: Text): Bool
@@ -204,12 +218,12 @@ fn isNode(x: names.Term, tag: Text): Bool
 // 部分型なら、元の型と条件。条件を読めなければ none。
 fn refinedOf(c: Context, t: names.Term, p: Path): Refined or none
 {
-    let x: names.Term ≔ (if isNode(t, "where") ∨ isNode(t, "subset") then t else definedAs(c, t))?
-    let xs: Seq[names.Term] ≔ names.partsOf(x)
-    if seqs.len(xs) < 3 then none
-    else if isNode(x, "where") then refinedBy(c, xs[0], xs[1], keptValues(p, names.partsOf(xs[2]), []))
-    else if isNode(x, "subset") then refinedBy(c, xs[0], x, [])
-    else none
+    let x: names.Term ≔ subsetIn(c, t)?
+    match x {
+        names.Subset(base, _, _) ↦ refinedBy(c, base, x, [])
+        names.SubsetWith(base, written, held) ↦ refinedBy(c, base, written, keptValues(p, held, []))
+        _ ↦ none
+    }
 }
 
 fn refinedBy(c: Context, base: names.Term, written: names.Term, ahead: Seq[Got]): Refined or none
@@ -240,16 +254,16 @@ fn conditionWith(all: Seq[typed.Promise], whole: names.Term, t: names.Term): typ
 
 // 部分型の値の束縛の番号。それより前は、型を書いた場所の束縛。
 fn levelOf(t: names.Term): ℕ
-{
-    let xs: Seq[names.Term] ≔ names.partsOf(t)
-    if seqs.len(xs) ≥ 3 then countIn(xs[2]) else 0
+≔ match t {
+    names.Subset(_, _, level) ↦ level
+    _ ↦ 0
 }
 
 // 部分型の条件が、型を書いた場所の束縛か、同じレコードの項目を使うか
 fn usesOuter(t: names.Term): Bool
-{
-    let xs: Seq[names.Term] ≔ names.partsOf(t)
-    seqs.len(xs) ≥ 2 ∧ (mentions(xs[1], levelOf(t)) ∨ hasMember(xs[1]))
+≔ match t {
+    names.Subset(_, condition, level) ↦ mentions(condition, level) ∨ hasMember(condition)
+    _ ↦ false
 }
 
 fn hasMember(t: names.Term): Bool
@@ -319,13 +333,12 @@ fn learn(c: Context, v: ℕ, t: names.Term, p: Path): Step
         let f: facts.Facts ≔ if shapeOf(c, t) = names.Rational then facts.inDomain(p.known, v, facts.Rational) else p.known
         Next(knowing(p, facts.asMultiple(facts.asMember(f, v, names.Grid(g.base, g.size)), v, g.size)))
     else if let x: names.Term ≔ aliasOf(c, t) then learn(c, v, x, p)
-    else if isNode(t, "in") then enters(c, v, regionOf(t), p)
+    else if let s: ℕ ≔ names.regionOf(t) then enters(c, v, s, p)
     else if names.isTotalMap(t) then
         let q: Path ≔ knowing(p, facts.asMember(p.known, v, t))
-        let xs: Seq[names.Term] ≔ names.partsOf(t)
-        if seqs.hasItems(xs) ∧ isNode(xs[0], "in") then
+        if let s: ℕ ≔ names.regionOf(keyType(t)) then
             let d: facts.Valued ≔ facts.build(q.known, facts.DomainOf, [v])
-            Next(knowing(q, facts.unite(d.facts, regionOf(xs[0]), d.value)))
+            Next(knowing(q, facts.unite(d.facts, s, d.value)))
         else Next(q)
     else
         let q: Path ≔ knowing(p, facts.asMember(p.known, v, t))
@@ -395,13 +408,13 @@ fn membership(c: Context, x: Got, t: names.Term, p: Path): Step
             let Holds(b, s) ≔ subsetCondition(c, x, t, r)?
             Holds(facts.both(a, b), left(q, s))
     else if let item: names.Term ≔ names.itemOf(t) then itemsMembership(c, x, t, item, p)
-    else if isNode(t, "in") then
-        let Proven(yes, q) ≔ proveIn(c, x.value, regionOf(t), p)?
+    else if let s: ℕ ≔ names.regionOf(t) then
+        let Proven(yes, q) ≔ proveIn(c, x.value, s, p)?
         if yes then Holds(facts.Always(true), q)
-        else memberOf(x.value, regionOf(t), q)
+        else memberOf(x.value, s, q)
     else if isKnownAs(p.known, k.types, t) then Holds(facts.Always(true), p)
     else if let item: names.Term ≔ names.elementOf(t) then
-        if isNode(item, "in") ∧ expands(c, p, x.value, regionOf(item), 0) then Holds(facts.Always(true), p)
+        if (if let s: ℕ ≔ names.regionOf(item) then expands(c, p, x.value, s, 0) else false) then Holds(facts.Always(true), p)
         else if let xs: Seq[ℕ] ≔ facts.partsOf(p.known, x.value, facts.SetOf) then allMembers(c, xs, shapeOf(c, item), item, facts.Always(true), p)
         else
             // 部分集合だと分かっている元の集合の要素がどれも属するなら、部分集合の中身は調べなくてよい。
@@ -429,10 +442,10 @@ fn allAround(c: Context, types: Seq[names.Term], t: names.Term, p: Path): Step
         if i ∉ indices(types) then Proven(false, p)
         else
             let item: names.Term ≔ names.elementOf(types[i]) or names.Untyped
-            if ¬isNode(item, "in") then go(i + 1, p)
-            else
-                let Proven(yes, q) ≔ allIn(c, regionOf(item), t, p)?
+            if let s: ℕ ≔ names.regionOf(item) then
+                let Proven(yes, q) ≔ allIn(c, s, t, p)?
                 if yes then Proven(true, q) else go(i + 1, apart(p, q))
+            else go(i + 1, p)
     }
     go(0, p)
 }

@@ -495,9 +495,7 @@ fn isFinite(c: Context, t: names.Term): Bool
 }
 
 fn keyed(x: Got, t: names.Term, p: Path): Seq[code.Claim]
-{
-    if let s: code.Value ≔ regionTerm(p, regionOf(t)) then [code.Keyed(x.term, s)] else []
-}
+≔ if let region: ℕ ≔ names.regionOf(t) then (if let s: code.Value ≔ regionTerm(p, region) then [code.Keyed(x.term, s)] else []) else []
 
 // 非負の数だけの型
 fn holdsNaturals(c: Context, t: names.Term): Bool

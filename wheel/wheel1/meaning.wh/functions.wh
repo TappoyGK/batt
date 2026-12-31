@@ -16,15 +16,19 @@ use walk
 // 値の型が関数型なら、別名を中身に置き換えた型
 fn functionType(c: Context, t: names.Term): names.Term or none
 {
-    if isNode(t, "fn") ∨ isNode(t, "closed") then t
+    if isFunctionType(t) then t
     else if let x: names.Term ≔ aliasOf(c, t) then functionType(c, x)
     else none
 }
 
+// 別名でない関数型か
+fn isFunctionType(t: names.Term): Bool
+≔ isNode(writtenIn(t), "fn")
+
 fn writtenIn(t: names.Term): names.Term
-{
-    let xs: Seq[names.Term] ≔ names.partsOf(t)
-    if isNode(t, "closed") ∧ seqs.hasItems(xs) then xs[0] else t
+≔ match t {
+    names.FunctionWith(written, _) ↦ written
+    _ ↦ t
 }
 
 // 書いた関数型の契約。型引数が違うだけの宣言からも作る。
@@ -76,7 +80,7 @@ fn closing(c: Context, t: names.Term, inputs: Seq[Got], p: Path): Step
         else if seqs.len(inputs) < x.base then unsupported(c, "this function type", c.routine.about.at.at)
         else
             let some: Seq[Got] ≔ [inputs[i] | i ∈ indices(inputs) ∧ i < x.base]
-            Typed(names.Node("closed", [t, valuesIn(some)]), p with { regions ≔ p.regions ++ some })
+            Typed(names.FunctionWith(t, valuesIn(some)), p with { regions ≔ p.regions ++ some })
     else Typed(t, p)
 }
 
@@ -110,11 +114,13 @@ fn promisedBy(c: Context, t: names.Term, p: Path): Promised or none
     let ty: names.Term ≔ writtenIn(t)
     let x: typed.Promise ≔ (promiseOf(c.whole.promises, ty) or (promiseWith(c.whole.promises, ty) or unwritten(c, ty)))?
     let groups: Seq[names.Term] ≔ names.partsOf(ty)
-    let held: Seq[names.Term] ≔ names.partsOf(t)
     let dummy: Got ≔ plainGot(names.Untyped, 0, code.Truth(false))
-    let ahead: Seq[Got] ≔ if isNode(t, "closed") ∧ seqs.len(held) ≥ 2 then keptValues(p, names.partsOf(held[1]), []) else repeated(dummy, x.base, [])
+    let ahead: Seq[Got] ≔ match t {
+        names.FunctionWith(_, held) ↦ keptValues(p, held, [])
+        _ ↦ repeated(dummy, x.base, [])
+    }
     let returned: Seq[names.Term] ≔ if seqs.len(groups) ≥ 3 then names.partsOf(groups[2]) else []
-    if (¬isNode(t, "closed") ∧ (mentions(ty, x.base) ∨ hasMember(ty))) ∨ seqs.len(ahead) ≠ x.base ∨ seqs.isEmpty(returned) then none
+    if (¬isPinned(t) ∧ (mentions(ty, x.base) ∨ hasMember(ty))) ∨ seqs.len(ahead) ≠ x.base ∨ seqs.isEmpty(returned) then none
     else if seqs.len(groups) < 2 then none
     else Promised {
         contract ≔ Contract { file ≔ x.file, clauses ≔ x.clauses, backing ≔ [], states ≔ [] }, ahead ≔ ahead, effects ≔ names.partsOf(groups[0]), values ≔ names.partsOf(groups[1])
@@ -127,14 +133,15 @@ fn repeated(x: Got, n: ℕ, out: Seq[Got]): Seq[Got]
     if n = 0 then out else repeated(x, n − 1, out ++ [x])
 }
 
-fn keptValues(p: Path, xs: Seq[names.Term], out: Seq[Got]): Seq[Got]
+fn keptValues(p: Path, xs: Seq[names.Held], out: Seq[Got]): Seq[Got]
 {
     fn go(i: ℕ, out: Seq[Got]): Seq[Got]
     {
         if i ∉ indices(xs) then out
-        else if xs[i] = names.Word("entity") then go(i + 1, out ++ [entityGot(names.Untyped)])
-        else if let x: Got ≔ keptValue(p, countIn(xs[i])) then go(i + 1, out ++ [x])
-        else out
+        else match xs[i] {
+            names.Lent ↦ go(i + 1, out ++ [entityGot(names.Untyped)])
+            names.Kept(v) ↦ if let x: Got ≔ keptValue(p, v) then go(i + 1, out ++ [x]) else out
+        }
     }
     go(0, out)
 }
@@ -547,7 +554,7 @@ fn madeBefore(w: Waiting, whole: typed.Expr, x: Got, needs: Seq[names.Term], own
 
 // 型の条件が、その場所での値を使うか。同じ書き方でも、値が違えば別の検査になる。
 fn hasValue(t: names.Term): Bool
-≔ depends(t) ∨ isNode(t, "in") ∨ isNode(t, "where") ∨ isNode(t, "closed") ∨ seqs.any(names.partsOf(t), x ↦ hasValue(x))
+≔ depends(t) ∨ isPinned(t) ∨ seqs.any(names.partsOf(t), x ↦ hasValue(x))
 
 // 値として渡した匿名関数の本体を、実行時の検査を残せる場所として調べる文脈
 fn running(c: Context): Context

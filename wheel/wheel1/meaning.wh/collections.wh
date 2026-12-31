@@ -69,9 +69,19 @@ fn depends(t: names.Term): Bool
     match t {
         names.Local(_) ↦ true
         names.Member(_, _, _) ↦ true
-        names.Node(tag, xs) ↦ if shape.isRegion(t) then true else if tag = "subset" then usesOuter(t) ∨ (seqs.hasItems(xs) ∧ depends(xs[0])) else if tag = "fn" then hasMember(t) else if tag ∈ {"in", "where", "closed"} then false else anyDependent(xs)
-        _ ↦ anyDependent(names.partsOf(t))
+        names.Node(tag, xs) ↦ if shape.isRegion(t) then true else if tag = "fn" then hasMember(t) else anyDependent(xs)
+        names.Subset(base, _, _) ↦ usesOuter(t) ∨ depends(base)
+        _ ↦ ¬isPinned(t) ∧ anyDependent(names.partsOf(t))
     }
+}
+
+// 書いた場所での値に、もう置き換えた型か
+fn isPinned(t: names.Term): Bool
+≔ match t {
+    names.InSet(_, _, _) ↦ true
+    names.SubsetWith(_, _, _) ↦ true
+    names.FunctionWith(_, _) ↦ true
+    _ ↦ false
 }
 
 fn anyDependent(xs: Seq[names.Term]): Bool
@@ -85,8 +95,8 @@ fn settle(c: Context, t: names.Term, inputs: Seq[Got], self: Seq[Got], p: Path):
 {
     if isNode(t, "fn") then closing(c, t, if seqs.isEmpty(self) then inputs else self, p)
     else if ¬depends(t) ∧ ¬holdsBound(t) then Typed(t, p)
-    else if isNode(t, "subset") then refining(c, t, inputs, self, p)
     else match t {
+        names.Subset(base, _, level) ↦ refining(c, t, base, level, inputs, self, p)
         names.Local(_) ↦ region(c, t, inputs, self, p)
         names.Member(_, _, _) ↦ region(c, t, inputs, self, p)
         _ ↦ if shape.isRegion(t) then region(c, t, inputs, self, p) else settledWithin(c, t, inputs, self, p)
@@ -95,24 +105,20 @@ fn settle(c: Context, t: names.Term, inputs: Seq[Got], self: Seq[Got], p: Path):
 
 // 中の関数型のどれかが、束縛を使って契約を書いているか。外側の値を使うかどうかは、関数型ごとに closing が調べる。
 fn holdsBound(t: names.Term): Bool
-≔ match t {
-    names.Node(tag, xs) ↦ if tag = "fn" then hasBinding(t) else tag ∉ {"in", "where", "closed"} ∧ seqs.any(xs, x ↦ holdsBound(x))
-    _ ↦ seqs.any(names.partsOf(t), x ↦ holdsBound(x))
-}
+≔ if isNode(t, "fn") then hasBinding(t) else ¬isPinned(t) ∧ seqs.any(names.partsOf(t), x ↦ holdsBound(x))
 
-// 外側の値を使う部分型を、その値と組にする。
-fn refining(c: Context, t: names.Term, inputs: Seq[Got], self: Seq[Got], p: Path): Step
+// base の部分型 t が外側の値を使うなら、その値と組にする。level より前の番号が、外側の束縛
+fn refining(c: Context, t: names.Term, base: names.Term, level: ℕ, inputs: Seq[Got], self: Seq[Got], p: Path): Step
 {
-    let xs: Seq[names.Term] ≔ names.partsOf(t)
-    let Typed(base, q) ≔ (if seqs.isEmpty(xs) then Typed(t, p) else settle(c, xs[0], inputs, self, p))?
+    let Typed(under, q) ≔ settle(c, base, inputs, self, p)?
     let all: Seq[Got] ≔ if seqs.isEmpty(self) then inputs else self
-    let some: Seq[Got] ≔ if usesOuter(t) then [all[i] | i ∈ indices(all) ∧ i < levelOf(t)] else []
-    if usesOuter(t) ∧ seqs.len(some) < levelOf(t) then unsupported(c, "this type", c.routine.about.at.at)
-    else Typed(names.Node("where", [base, t, valuesIn(some)]), q with { regions ≔ q.regions ++ some })
+    let some: Seq[Got] ≔ if usesOuter(t) then [all[i] | i ∈ indices(all) ∧ i < level] else []
+    if usesOuter(t) ∧ seqs.len(some) < level then unsupported(c, "this type", c.routine.about.at.at)
+    else Typed(names.SubsetWith(under, t, valuesIn(some)), q with { regions ≔ q.regions ++ some })
 }
 
-fn valuesIn(xs: Seq[Got]): names.Term
-≔ names.Node("", [if xs[i].lent then names.Word("entity") else names.Count(xs[i].value) | i ∈ indices(xs)])
+fn valuesIn(xs: Seq[Got]): Seq[names.Held]
+≔ seqs.map(xs, x ↦ if x.lent then names.Lent else names.Kept(x.value))
 
 fn settledWithin(c: Context, t: names.Term, inputs: Seq[Got], self: Seq[Got], p: Path): Step
 {
@@ -130,7 +136,7 @@ fn settledWithin(c: Context, t: names.Term, inputs: Seq[Got], self: Seq[Got], p:
 fn region(c: Context, t: names.Term, inputs: Seq[Got], self: Seq[Got], p: Path): Step
 {
     let One(x, q) ≔ regionValue(c, t, inputs, self, p)?
-    if let item: names.Term ≔ names.elementOf(x.ty) then Typed(names.Node("in", [names.Count(x.value), item, t]), withRegion(q, x))
+    if let item: names.Term ≔ names.elementOf(x.ty) then Typed(names.InSet(x.value, item, t), withRegion(q, x))
     else unsupported(c, "this type", c.routine.about.at.at)
 }
 
@@ -182,54 +188,33 @@ fn memberValue(c: Context, y: Got, name: Text, p: Path): Step
     }
 }
 
-fn regionOf(t: names.Term): ℕ
-{
-    let xs: Seq[names.Term] ≔ names.partsOf(t)
-    if seqs.isEmpty(xs) then 0 else countIn(xs[0])
-}
-
-fn countIn(t: names.Term): ℕ
-{
-    match t {
-        names.Count(n) ↦ n
-        _ ↦ 0
-    }
-}
-
 // 同じ型か。中の集合は値で比べる。
 fn isSameType(f: facts.Facts, a: names.Term, b: names.Term): Bool
 {
-    if isNode(a, "in") ∧ isNode(b, "in") then facts.compare(f, regionOf(a), regionOf(b)) = facts.Equal
-    else if isNode(a, "where") ∧ isNode(b, "where") then isSameRefined(f, names.partsOf(a), names.partsOf(b))
-    else if isNode(a, "closed") ∧ isNode(b, "closed") then isSameClosed(f, names.partsOf(a), names.partsOf(b))
-    else match a {
-        names.Unordered(_, _) ↦ names.same(a, b)
+    match (a, b) {
+        (names.InSet(v, _, _), names.InSet(w, _, _)) ↦ facts.compare(f, v, w) = facts.Equal
+        (names.SubsetWith(base, written, some), names.SubsetWith(under, other, held)) ↦
+            names.same(written, other) ∧ isSameType(f, base, under) ∧ areSameHeld(f, written, some, held)
+        (names.FunctionWith(written, some), names.FunctionWith(other, held)) ↦ names.same(written, other) ∧ areSameHeld(f, written, some, held)
+        (names.Unordered(_, _), _) ↦ names.same(a, b)
         _ ↦ names.isAlike(a, b) ∧ areSameTypes(f, names.partsOf(a), names.partsOf(b))
     }
 }
 
-// 条件が同じで、条件の使う値がどれも等しいか
-fn isSameRefined(f: facts.Facts, xs: Seq[names.Term], ys: Seq[names.Term]): Bool
-{
-    if seqs.len(xs) < 3 ∨ seqs.len(ys) < 3 then false
-    else if ¬names.same(xs[1], ys[1]) ∨ ¬isSameType(f, xs[0], ys[0]) then false
-    else
-        let a: Seq[names.Term] ≔ names.partsOf(xs[2])
-        let b: Seq[names.Term] ≔ names.partsOf(ys[2])
-        seqs.all([i | i ∈ indices(a)], i ↦ i ∈ indices(a) ∧ i ∈ indices(b)
-            ∧ (facts.compare(f, countIn(a[i]), countIn(b[i])) = facts.Equal ∨ ¬(hasLocal(xs[1], i) ∨ hasMember(xs[1]))))
+// 型 t が使う外側の値が、どれも等しいか。レコードの項目を使うなら、レコードが等しいか
+fn areSameHeld(f: facts.Facts, t: names.Term, xs: Seq[names.Held], ys: Seq[names.Held]): Bool
+≔ ∀i ∈ indices(xs). i ∈ indices(ys) ∧ (isSameHeld(f, xs[i], ys[i]) ∨ ¬(hasLocal(t, i) ∨ hasMember(t)))
+
+fn isSameHeld(f: facts.Facts, x: names.Held, y: names.Held): Bool
+≔ match (x, y) {
+    (names.Lent, names.Lent) ↦ true
+    (names.Kept(v), names.Kept(w)) ↦ facts.compare(f, v, w) = facts.Equal
+    _ ↦ false
 }
 
-// 契約が同じで、契約の使う値がどれも等しいか。レコードの項目を使うなら、レコードが等しいか
-fn isSameClosed(f: facts.Facts, xs: Seq[names.Term], ys: Seq[names.Term]): Bool
-{
-    if seqs.len(xs) < 2 ∨ seqs.len(ys) < 2 then false
-    else
-        let a: Seq[names.Term] ≔ names.partsOf(xs[1])
-        let b: Seq[names.Term] ≔ names.partsOf(ys[1])
-        names.same(xs[0], ys[0]) ∧ seqs.all([i | i ∈ indices(a)], i ↦ i ∈ indices(a) ∧ i ∈ indices(b)
-            ∧ (a[i] = names.Word("entity") ∨ facts.compare(f, countIn(a[i]), countIn(b[i])) = facts.Equal ∨ ¬(hasLocal(xs[0], i) ∨ hasMember(xs[0]))))
-}
+// v が、値の集合である型 t の集合と同じ値か
+fn isRegionOf(p: Path, t: names.Term, v: ℕ): Bool
+≔ if let s: ℕ ≔ names.regionOf(t) then isSame(p, s, v) else false
 
 fn hasLocal(t: names.Term, i: ℕ): Bool
 {

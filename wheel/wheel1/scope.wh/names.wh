@@ -410,7 +410,7 @@ fn subset(s: Scope, name: lexer.Token, base: tree.Tree, condition: tree.Tree, e:
 {
     let One(b) ≔ annotation(s, base, e)?
     let One(c) ≔ value(s, condition, bind(e, name.spelling, names.Local(e.next), []))?
-    One(names.Node("subset", [b, c, names.Count(e.next)]))
+    One(names.Subset(b, c, e.next))
 }
 
 fn gives(s: Scope, x: tree.Tree, optional: Bool, limit: tree.Tree, e: Env): Found

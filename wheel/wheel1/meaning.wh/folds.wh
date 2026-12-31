@@ -754,7 +754,7 @@ fn piecesOf(c: Context, f: Folding, p: Path, from: ℕ): Set[ℕ]
     if from ∉ indices(p.calls) ∨ from + 1 ∈ indices(p.calls) ∨ seqs.isEmpty(f.index.limits) then ∅
     else
         let e: Event ≔ p.calls[from]
-        let row: Seq[ℕ] ≔ facts.partsOf(p.known, countedIn(f.index.limits[0]), facts.IndicesOf) or []
+        let row: Seq[ℕ] ≔ if let range: ℕ ≔ names.regionOf(f.index.limits[0]) then facts.partsOf(p.known, range, facts.IndicesOf) or [] else []
         if e.caller ≠ OfValue ∨ seqs.isEmpty(row) then ∅
         else match writtenPieces(c, p) {
             Pieces(all, q) ↦
@@ -771,17 +771,6 @@ fn piecesOf(c: Context, f: Folding, p: Path, from: ℕ): Set[ℕ]
 // この関数の trace の項
 fn writtenPieces(c: Context, p: Path): Step
 ≔ pieces(c, c.routine.contract.file, traceOf(c.routine.traces, c.routine.about.at.at), c.routine.inputs, [], p)
-
-fn countedIn(t: names.Term): ℕ
-{
-    match t {
-        names.Node(_, xs) ↦ if seqs.hasItems(xs) then (match xs[0] {
-            names.Count(n) ↦ n
-            _ ↦ 0
-        }) else 0
-        _ ↦ 0
-    }
-}
 
 // 全部の段の呼び出しを、一つの記録にする。応答を集めた状態は、応答の列と同じになる。
 fn traced(c: Context, f: Folding, turns: Seq[Turn], row: Got, xs: Seq[Got], p: Path): Step

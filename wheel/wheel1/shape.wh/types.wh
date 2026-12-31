@@ -103,6 +103,10 @@ fn shape(k: Known, t: names.Term, seen: Seq[names.Term]): Shaped
         names.Local(_) ↦ element(k, t, seen)
         names.Member(_, _, _) ↦ element(k, t, seen)
         names.Node(tag, xs) ↦ nodeShape(k, t, tag, xs, seen)
+        names.InSet(_, item, _) ↦ One(item)
+        names.Subset(base, _, _) ↦ shape(k, base, seen)
+        names.SubsetWith(base, _, _) ↦ shape(k, base, seen)
+        names.FunctionWith(written, _) ↦ shape(k, written, seen)
         names.SeqOf(_) ↦ shapedWithin(k, t, seen)
         names.SetOf(_) ↦ shapedWithin(k, t, seen)
         names.TupleOf(_) ↦ shapedWithin(k, t, seen)
@@ -142,12 +146,9 @@ fn nodeShape(k: Known, t: names.Term, tag: Text, xs: Seq[names.Term], seen: Seq[
     if tag = "apply" ∧ seqs.hasItems(xs) ∧ isAlias(k, xs[0]) then
         // 型引数を持つ部分型
         if seqs.contains(seen, t) then Unclear("type") else shape(k, solve.instantiate(aliasOf(k, xs[0]), restOf(xs, 1)), seen ++ [t])
-    else if tag = "in" ∧ seqs.len(xs) ≥ 2 then One(xs[1])
-    else if tag ∈ {"subset", "where"} ∧ seqs.hasItems(xs) then shape(k, xs[0], seen)
     else if tag = "fn" ∧ seqs.len(xs) ≥ 4 then functionShape(k, names.partsOf(xs[0]), names.partsOf(xs[1]), names.partsOf(xs[2]))
     // 契約を除いた後の形
     else if tag = "fn" then One(t)
-    else if tag = "closed" ∧ seqs.hasItems(xs) then shape(k, xs[0], seen)
     else if tag = "call" ∧ seqs.len(xs) ≥ 2 ∧ xs[0] = names.Word("indices") then One(names.Integer)
     else if tag ∈ {"", "apply", "or", "case", "active", "inputs", "returns", "effects", "variable"} then shapedWithin(k, t, seen)
     // 残りは値の式。値が集合なら、その要素の型として使う。

@@ -21,12 +21,12 @@ impl fn isPlainRegion(t: names.Term): Bool {
 // 束縛のない所に書いた型では、集合の式を、その集合に属する値の部分型として書き直す。
 impl fn closed(all: scope.Definitions, t: names.Term): names.Term {
     match t {
-        names.Node(tag, xs) ↦
+        names.Subset(base, condition, level) ↦ names.Subset(closed(all, base), condition, level)
+        names.Node(tag, _) ↦
             if isRegion(t) then (match of(all, [], t) {
-                One(item) ↦ names.Node("subset", [item, names.Node("∈", [names.Local(0), t]), names.Count(0)])
+                One(item) ↦ names.Subset(item, names.Node("∈", [names.Local(0), t]), 0)
                 _ ↦ t
             })
-            else if tag = "subset" then names.Node(tag, [if i = 0 then closed(all, xs[i]) else xs[i] | i ∈ indices(xs)])
             else if tag = "fn" then t
             else names.mapped(t, x ↦ closed(all, x))
         _ ↦ names.mapped(t, x ↦ closed(all, x))

@@ -513,12 +513,11 @@ fn unaliased(c: Context, t: names.Term): names.Term
 
 // 関数型の部分型なら、その関数型
 fn functionWithin(c: Context, t: names.Term): names.Term or none
-{
-    let xs: Seq[names.Term] ≔ names.partsOf(t)
-    if ¬isNode(t, "subset") ∨ seqs.isEmpty(xs) then none
-    else
-        let base: names.Term ≔ unaliased(c, xs[0])
+≔ match t {
+    names.Subset(under, _, _) ↦
+        let base: names.Term ≔ unaliased(c, under)
         if isNode(base, "fn") then base else none
+    _ ↦ none
 }
 
 fn bindingType(xs: Seq[scope.Binding], k: ℕ): names.Term or none

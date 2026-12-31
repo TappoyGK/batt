@@ -20,14 +20,14 @@ fn isTextInC(ty: names.Term): Bool
 
 impl fn bare(ty: names.Term): names.Term {
     match ty {
-        names.Node(tag, xs) ↦ if tag = "subset" ∧ seqs.hasItems(xs) then bare(xs[0]) else ty
+        names.Subset(base, _, _) ↦ bare(base)
         _ ↦ ty
     }
 }
 
 // 条件を付けた型。条件の中身は、C での形には要らない。
 fn conditional(ty: names.Term): names.Term
-≔ if isSubset(ty) then ty else names.Node("subset", [ty, names.Word("condition")])
+≔ if isSubset(ty) then ty else names.Subset(ty, names.Word("condition"), 0)
 
 // 別名を開き、整数の範囲を C の型の幅で表す。以下の関数に渡す型は、どれもこの形にしてある。
 fn expanded(p: meaning.Program, ty: names.Term, given: Seq[names.Term]): names.Term
@@ -43,11 +43,10 @@ fn expanded(p: meaning.Program, ty: names.Term, given: Seq[names.Term]): names.T
                 wholeOf(solve.instantiate(x, allExpanded(p, shape.argumentsOf(ty), given)), [])
             names.Node(tag, xs) ↦
                 if tag = "ranged" ∧ seqs.len(xs) ≥ 5 then Whole { range ≔ span.conditionAt(xs[3], 0), exact ≔ true }
-                else if tag ≠ "subset" ∨ seqs.len(xs) < 2 then none
-                else
-                    let base: Whole ≔ wholeOf(xs[0], given)?
-                    let level: ℕ ≔ levelIn(xs)
-                    Whole { range ≔ span.both(base.range, span.conditionAt(xs[1], level)), exact ≔ base.exact ∧ span.isPlainAt(xs[1], level) }
+                else none
+            names.Subset(under, condition, level) ↦
+                let base: Whole ≔ wholeOf(under, given)?
+                Whole { range ≔ span.both(base.range, span.conditionAt(condition, level)), exact ≔ base.exact ∧ span.isPlainAt(condition, level) }
             _ ↦ none
         }
     }
@@ -57,11 +56,11 @@ fn expanded(p: meaning.Program, ty: names.Term, given: Seq[names.Term]): names.T
             let args: Seq[names.Term] ≔ allExpanded(p, shape.argumentsOf(ty), given)
             if let x: names.Term ≔ shape.definitionOf(p.definitions, module, name, "", scope.Alias) then expanded(p, solve.instantiate(x, args), [])
             else names.mapped(ty, x ↦ expanded(p, x, given))
-        names.Node(tag, xs) ↦
-            if tag ∈ {"subset", "where"} ∧ seqs.hasItems(xs) then conditional(expanded(p, xs[0], given))
-            else if tag = "in" ∧ seqs.hasItems(xs) then
-                conditional(itemIn(p, xs[0], given) or (if seqs.len(xs) ≥ 2 then expanded(p, xs[1], given) else names.Integer))
-            else if shape.isRegion(ty) then conditional(itemIn(p, ty, given) or outlined(p, ty, given))
+        names.Subset(base, _, _) ↦ conditional(expanded(p, base, given))
+        names.SubsetWith(base, _, _) ↦ conditional(expanded(p, base, given))
+        names.InSet(_, item, _) ↦ conditional(expanded(p, item, given))
+        names.Node(_, _) ↦
+            if shape.isRegion(ty) then conditional(itemIn(p, ty, given) or outlined(p, ty, given))
             else names.mapped(ty, x ↦ expanded(p, x, given))
         names.Local(_) ↦ conditional(itemIn(p, ty, given) or outlined(p, ty, given))
         names.Member(_, _, _) ↦ conditional(itemIn(p, ty, given) or outlined(p, ty, given))
@@ -147,16 +146,6 @@ fn storedType(p: meaning.Program, owner: names.Term, field: Text): names.Term or
 record Whole {
     range: span.Span
     exact: Bool
-}
-
-// 部分型の値に付けた束縛の番号
-fn levelIn(xs: Seq[names.Term]): ℕ
-{
-    if seqs.len(xs) < 3 then 0
-    else match xs[2] {
-        names.Count(n) ↦ n
-        _ ↦ 0
-    }
 }
 
 fn numberOf(ty: names.Term, x: Whole): names.Term
@@ -346,11 +335,11 @@ fn formOf(p: meaning.Program, ty: names.Term): Carried
             else declaredFrom(p, shape.argumentsOf(ty), module, name, [], [], false)
         names.Node(tag, xs) ↦
             if tag = "placed" ∧ seqs.hasItems(xs) then Placed(xs[0])
-            // 条件は、入口が引数を受け入れるときに調べる。
-            else if tag = "subset" ∧ seqs.hasItems(xs) then formOf(p, xs[0])
             else if tag = "ranged" then Ranged(wordAt(xs, 0), wordAt(xs, 1), wordAt(xs, 2))
             else if tag = "pair" ∧ seqs.len(xs) ≥ 2 then Fields([Field { label ≔ "key", ty ≔ xs[0] }, Field { label ≔ "value", ty ≔ xs[1] }])
             else Foreign
+        // 条件は、入口が引数を受け入れるときに調べる。
+        names.Subset(base, _, _) ↦ formOf(p, base)
         names.SetOf(item) ↦ Together(item)
         names.TupleOf(xs) ↦ Fields([Field { label ≔ "p" ++ spelling.decimal(i), ty ≔ xs[i] } | i ∈ indices(xs)])
         names.PartialMap(key, item) ↦ Mapped(key, item)
@@ -367,7 +356,7 @@ fn isHidden(xs: Seq[meaning.Hidden], module: Text, name: Text): Bool
 fn isPositions(t: names.Term): Bool
 {
     match t {
-        names.Node(tag, xs) ↦ if tag = "in" ∧ seqs.hasItems(xs) then isPositions(xs[0]) else tag = "call" ∧ seqs.len(xs) ≥ 2 ∧ xs[0] = names.Word("indices") ∧ isArgument(xs[1])
+        names.Node(tag, xs) ↦ tag = "call" ∧ seqs.len(xs) ≥ 2 ∧ xs[0] = names.Word("indices") ∧ isArgument(xs[1])
         _ ↦ false
     }
 }
@@ -424,10 +413,10 @@ impl fn typeName(ty: names.Term): Text {
         names.Named(_, module, name) ↦ stem(module) ++ "_" ++ name ++ argumentNames(shape.argumentsOf(ty))
         names.Node(tag, xs) ↦
             if tag = "active" ∧ seqs.hasItems(xs) then typeName(xs[0]) ++ "__Tx"
-            else if tag = "subset" ∧ seqs.hasItems(xs) then typeName(xs[0])
             else if tag = "ranged" then wordAt(xs, 0) ++ "_t"
             else if tag = "pair" then "Wheel" ++ withinAll(xs, "__Map") ++ "__Pair"
             else "Wheel" ++ within(ty)
+        names.Subset(base, _, _) ↦ typeName(base)
         names.Grid(base, _) ↦ typeName(base)
         _ ↦ "Wheel" ++ within(ty)
     }
@@ -456,9 +445,9 @@ fn within(ty: names.Term): Text
         names.Integer ↦ "__Int"
         names.Natural ↦ "__Int"
         names.Node(tag, xs) ↦
-            if tag = "subset" ∧ seqs.hasItems(xs) then within(xs[0])
-            else if tag = "ranged" then "__" ++ capital(wordAt(xs, 0))
+            if tag = "ranged" then "__" ++ capital(wordAt(xs, 0))
             else "missing"
+        names.Subset(base, _, _) ↦ within(base)
         names.SetOf(item) ↦ "__Set" ++ within(item)
         names.TupleOf(xs) ↦ withinAll(xs, "__Tuple" ++ spelling.decimal(seqs.len(xs)))
         names.PartialMap(key, item) ↦ withinAll([key, item], "__Map")
@@ -471,9 +460,9 @@ fn within(ty: names.Term): Text
 
 impl fn exitName(ty: names.Term): Text {
     match ty {
+        names.Subset(base, _, _) ↦ exitName(base)
         names.Node(tag, xs) ↦
-            if tag = "subset" ∧ seqs.hasItems(xs) then exitName(xs[0])
-            else if tag = "ranged" then "Wheel_" ++ capital(wordAt(xs, 0)) ++ "__Exit"
+            if tag = "ranged" then "Wheel_" ++ capital(wordAt(xs, 0)) ++ "__Exit"
             else typeName(ty) ++ "__Exit"
         _ ↦ if ty = names.Boolean then "Wheel_Bool__Exit" else if ty = names.Character then "Wheel_Char__Exit" else typeName(ty) ++ "__Exit"
     }
@@ -587,7 +576,7 @@ impl fn isConditional(p: meaning.Program, ty: names.Term): Bool {
 fn isSubset(ty: names.Term): Bool
 {
     match ty {
-        names.Node(tag, _) ↦ tag = "subset"
+        names.Subset(_, _, _) ↦ true
         _ ↦ false
     }
 }

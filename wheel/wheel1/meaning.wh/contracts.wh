@@ -176,11 +176,11 @@ fn ranged(c: Context, r: typed.Expr, among: Text, v: ℕ, p: Path): Step
             let item: names.Term ≔ rangeItem(r, among)
             if among ≠ "⊆" then
                 let Next(t) ≔ enters(c, v, s.value, q)?
-                Typed(names.Node("in", [names.Count(s.value), item]), t)
+                Typed(names.InSet(s.value, item, item), t)
             else
                 let all: facts.Valued ≔ facts.build(q.known, facts.SubsetsOf, [s.value])
                 let Next(t) ≔ enters(c, v, all.value, knowing(q, all.facts))?
-                Typed(names.Node("in", [names.Count(all.value), item]), t)
+                Typed(names.InSet(all.value, item, item), t)
     }
 }
 

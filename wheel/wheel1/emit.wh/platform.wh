@@ -80,9 +80,9 @@ fn insideOf(p: meaning.Program, ty: names.Term): names.Term
 {
     match ty {
         names.Named(_, module, name) ↦ chosenFor(p.hidden, module, name, ty)
-        names.Node(tag, xs) ↦ 
+        names.Subset(base, _, _) ↦ insideOf(p, base)
+        names.Node(tag, xs) ↦
             if tag = "ranged" then names.Integer
-            else if tag = "subset" ∧ seqs.hasItems(xs) then insideOf(p, xs[0])
             else if tag = "placed" ∧ seqs.hasItems(xs) then names.PartialMap(names.Integer, insideOf(p, xs[0]))
             else names.mapped(ty, x ↦ insideOf(p, x))
         _ ↦ names.mapped(ty, x ↦ insideOf(p, x))

@@ -33,10 +33,9 @@ fn unifyKnown(s: Solved, a: names.Term, b: names.Term): Solved or none
         (names.SeqOf(x), names.SeqOf(y)) ↦ unify(s, x, y)
         (names.SetOf(x), names.SetOf(y)) ↦ unify(s, x, y)
         (names.TupleOf(xs), names.TupleOf(ys)) ↦ unifyParts(s, xs, ys)
-        (names.PartialMap(k, x), names.PartialMap(l, y)) ↦ unifyParts(s, [k, x], [l, y])
-        (names.TotalMap(k, x), names.TotalMap(l, y)) ↦ unifyParts(s, [k, x], [l, y])
         (names.Node(tag, xs), names.Node(other, ys)) ↦ if tag = other then unifyParts(s, xs, ys) else none
-        _ ↦ none
+        (names.Unordered(_, _), _) ↦ none
+        _ ↦ if names.isAlike(a, b) then unifyParts(s, names.partsOf(a), names.partsOf(b)) else none
     }
 }
 
