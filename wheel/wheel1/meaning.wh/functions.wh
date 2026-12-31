@@ -266,7 +266,9 @@ fn functionNamed(c: Context, x: typed.Expr, target: names.Place, groups: Seq[nam
             let splits: Bool ≔ c.whole.borrows ∧ ¬isActing(r.about) ∧ meetsFailure(c, target)
             let v: facts.Valued ≔ facts.build(p.known, facts.FunctionOf(target, own), [])
             let ready: Path ≔ wanting(knowing(p, v.facts), target, own)
-            One(plainGot(x.ty, v.value, code.Closure(x.ty, target, own, [])),
+            // 受け取る場所の型の契約は、値の型の形に入れない。
+            let ty: names.Term ≔ shapeOf(c, x.ty)
+            One(plainGot(ty, v.value, code.Closure(ty, target, own, [])),
                 (if splits then wanting(ready, target, own ++ [walk.joined()]) else ready) with { waiting ≔ p.waiting ++ [Waiting { value ≔ v.value, id ≔ 0, of ≔ x, within ≔ c, args ≔ own }] })
         else unsupported(c, "a function that does not determine a type parameter", x.at)
     else unsupported(c, "a function as a value here", x.at)
@@ -435,9 +437,11 @@ fn functionReceived(c: Context, x: Got, t: names.Term, at: source.Pos, p: Path):
 fn receivedOne(c: Context, x: Got, t: names.Term, kind: Text, at: source.Pos, p: Path): Step
 {
     if let f: names.Term ≔ functionType(c, t) then functionReceived(c, x, f, at, p)
-    else
-        let Next(q) ≔ receive(c, x, t, kind, at, [], p)?
-        One(x, q)
+    else match receive(c, x, t, kind, at, [], p) {
+        Next(q) ↦ One(x, q)
+        Wrong(problem) ↦ if isUnfit(problem) then recast(c, x, t, at, p) or Wrong(problem) else Wrong(problem)
+        y ↦ y
+    }
 }
 
 // 関数の契約を示せないだけで、違反するとも分かっていないか
@@ -478,21 +482,40 @@ fn remade(c: Context, x: Got, t: names.Term, at: source.Pos, p: Path): Step or n
 // 関数 x を呼ぶだけの匿名関数を、型 t で受け取る。実体を渡す関数は包まない。
 fn wrapped(c: Context, x: Got, t: names.Term, at: source.Pos, p: Path): Step or none
 {
-    let own: Promised ≔ promisedFrom(c, facts.classOf(p.known, x.value).types, p)?
+    // 名前で選んだ関数なら、その宣言をそのまま呼ぶ。
+    let named: Seq[names.Place] ≔ if let w: Waiting ≔ waitingFor(p.waiting, x) then functionIn(w.of) else []
+    let absent: Bool ≔ (if 0 ∈ indices(named) then absentIn(c, named[0])
+        else
+            let own: Promised ≔ promisedFrom(c, facts.classOf(p.known, x.value).types, p)?
+            if 0 ∈ indices(own.effects) ∨ 0 ∈ indices(own.limit) then none else own.optional)?
     let groups: Seq[names.Term] ≔ shape.partsOf(x.ty)
-    if 0 ∈ indices(own.effects) ∨ 0 ∈ indices(own.limit) ∨ 1 ∉ indices(groups) ∨ 2 ∉ indices(groups) then none
+    if 1 ∉ indices(groups) ∨ 2 ∉ indices(groups) then none
     else
         let n: ℕ ≔ countGots(c.locals)
         let types: Seq[names.Term] ≔ shape.partsOf(groups[1])
         let args: Seq[typed.Expr] ≔ [expr(at, typed.LocalValue(n + 1 + i), types[i], []) | i ∈ indices(types)]
-        let call: typed.Expr ≔ expr(at, typed.Invokes([], []), groups[2], [expr(at, typed.LocalValue(n), x.ty, [])] ++ args) with { absent ≔ own.optional }
-        let exit: typed.Expr ≔ expr(at, typed.ExitOf(tree.Tail), groups[2], [call]) with { absent ≔ own.optional }
-        let whole: typed.Expr ≔ expr(at, typed.BodyOf, groups[2], [exit]) with { absent ≔ own.optional }
+        let call: typed.Expr ≔ (if 0 ∈ indices(named) then expr(at, typed.CallOf(named[0]), groups[2], args)
+            else expr(at, typed.Invokes([], []), groups[2], [expr(at, typed.LocalValue(n), x.ty, [])] ++ args)) with { absent ≔ absent }
+        let exit: typed.Expr ≔ expr(at, typed.ExitOf(tree.Tail), groups[2], [call]) with { absent ≔ absent }
+        let whole: typed.Expr ≔ expr(at, typed.BodyOf, groups[2], [exit]) with { absent ≔ absent }
         let One(held, q) ≔ stored(c, x, p)?
         let d: Context ≔ withLocals(c, [held])
         let One(y, r) ≔ lambda(d, expr(at, typed.Lambda([]), x.ty, [whole]), q)?
         let Next(s) ≔ assigned(d, y, t, at, r)?
         One(y, s)
+}
+
+fn functionIn(x: typed.Expr): Seq[names.Place]
+≔ match x.kind {
+    typed.FunctionOf(target) ↦ [target]
+    _ ↦ []
+}
+
+// 純粋な関数なら、値を渡さないことがあるか
+fn absentIn(c: Context, target: names.Place): Bool or none
+{
+    let r: pairing.Routine ≔ linkedAt(c.whole, target)?
+    if isActing(r.about) then none else isOptional(r.about)
 }
 
 // もう作った匿名関数を、別の契約の型 t で受け取る。作った関数の中には、前に受け取った型 own の検査しかない。

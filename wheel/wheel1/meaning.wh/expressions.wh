@@ -112,13 +112,22 @@ fn calledValue(c: Context, x: typed.Expr, target: names.Place, p: Path): Step
         if ¬y.never then wrong(c, names.MayFail, "", x.at) else take(c, y, q)
 }
 
+// 関数型の三つ目の部分から、値の型だけを取り出す。
+fn resultIn(t: names.Term): names.Term
+{
+    let xs: Seq[names.Term] ≔ shape.partsOf(t)
+    if 0 ∈ indices(xs) then valueType(xs[0]) else t
+}
+
 // 型 t の書いてある値。型引数のある関数を選んだのなら、その型引数を t から決める。
 fn writtenValue(c: Context, x: typed.Expr, t: names.Term, p: Path): Step
 ≔ match x.kind {
     typed.FunctionOf(target) ↦
-        let groups: Seq[names.Term] ≔ shape.partsOf(t)
-        // 仮引数どうしに依存する型は、呼ばれるまで決まらないので、形から決める。
-        if readsBeyond(groups, countGots(c.locals)) then functionNamed(c, x, target, shape.partsOf(x.ty), p)
+        let written: Seq[names.Term] ≔ shape.partsOf(t)
+        // 四つ目からの部分は契約で、型引数を決めるのに使わない。
+        let groups: Seq[names.Term] ≔ [if i = 2 then resultIn(written[i]) else written[i] | i ∈ indices(written) ∧ i < 3]
+        // 仮引数どうしに依存する型は、呼ばれるまで決まらないので、形から決める。中に関数型があるときも、契約を除いた形で照合する。
+        if readsBeyond(groups, countGots(c.locals)) ∨ seqs.any(groups, x ↦ hasArrow(x)) then functionNamed(c, x, target, shape.partsOf(x.ty), p)
         else
             let Typed(settled, q) ≔ settle(c, names.Node("", groups), c.locals, [], p)?
             functionNamed(c, x, target, shape.partsOf(settled), q)
@@ -200,7 +209,7 @@ fn hasSubset(t: names.Term): Bool
 
 fn sequenceWritten(c: Context, x: typed.Expr, p: Path): Step
 {
-    let Many(xs, q) ≔ evals(hoping(c, heldIn(c, c.hoped)), x.parts, p, [])?
+    let Many(xs, q) ≔ (if hasArrow(x.ty) then partsWritten(c, x.parts, seqs.map(x.parts, y ↦ heldIn(c, c.hoped)), p) else evals(hoping(c, heldIn(c, c.hoped)), x.parts, p, []))?
     let v: facts.Valued ≔ facts.build(q.known, facts.ListOf, valuesOf(xs))
     let n: facts.Valued ≔ facts.constant(v.facts, facts.integer(count(x.parts)))
     One(plainGot(x.ty, v.value, code.Items(x.ty, codesOf(xs))), knowing(q, withLength(n.facts, v.value, n.value)))
@@ -309,17 +318,23 @@ fn caseOpened(c: Context, x: Got, how: facts.How, types: Seq[names.Term], p: Pat
     if let _: Seq[ℕ] ≔ facts.partsOf(p.known, x.value, how) then Many(xs, q) else Many(xs, matchesLearnt(x.value, q))
 }
 
+// 組や列に書いた式の値。types は、それぞれを受け取る型。関数は、ここで受け取る。
+fn partsWritten(c: Context, xs: Seq[typed.Expr], types: Seq[names.Term], p: Path): Step
+{
+    fn go(i: ℕ, p: Path, out: Seq[Got]): Step
+    {
+        if i ∉ indices(xs) then Many(out, p)
+        else
+            let One(y, q) ≔ receivedHere(c, xs[i], if i ∈ indices(types) then types[i] else names.Untyped, p)?
+            go(i + 1, q, out ++ [y])
+    }
+    go(0, p, [])
+}
+
 fn tupleWritten(c: Context, x: typed.Expr, p: Path): Step
 {
     let types: Seq[names.Term] ≔ if isNode(c.hoped, "tuple") then shape.partsOf(c.hoped) else []
-    fn go(i: ℕ, p: Path, out: Seq[Got]): Step
-    {
-        if i ∉ indices(x.parts) then Many(out, p)
-        else
-            let One(y, q) ≔ eval(hoping(c, if i ∈ indices(types) then types[i] else names.Untyped), x.parts[i], p)?
-            go(i + 1, q, out ++ [y])
-    }
-    let Many(xs, q) ≔ go(0, p, [])?
+    let Many(xs, q) ≔ partsWritten(c, x.parts, types, p)?
     let r: Path ≔ tied(xs, q)
     made(r, facts.build(r.known, facts.RecordOf("", "tuple"), valuesOf(xs)), x.ty, code.Fields(x.ty, codesOf(xs)))
 }
@@ -333,7 +348,8 @@ fn setWritten(c: Context, x: typed.Expr, p: Path): Step
 fn mapWritten(c: Context, x: typed.Expr, p: Path): Step
 {
     // 鍵に関数は置けないので、値の型だけを届ける。形の違う型は使われない。
-    let Many(xs, q) ≔ evals(hoping(c, heldIn(c, c.hoped)), x.parts, p, [])?
+    let item: names.Term ≔ heldIn(c, c.hoped)
+    let Many(xs, q) ≔ (if hasArrow(x.ty) then partsWritten(c, x.parts, seqs.map(x.parts, y ↦ if hasArrow(y.ty) then item else names.Untyped), p) else evals(hoping(c, item), x.parts, p, []))?
     pairsOf(c, x, xs, q)
 }
 

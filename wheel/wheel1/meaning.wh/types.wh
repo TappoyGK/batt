@@ -577,6 +577,33 @@ fn functionsTaken(c: Context, v: ℕ, t: names.Term, at: source.Pos, p: Path): S
     else Next(p)
 }
 
+// 型 t の値 v の中の関数が、どれも t の契約を満たすと分かっているか
+fn isTaken(c: Context, v: ℕ, t: names.Term, p: Path): Bool
+{
+    let known: facts.Facts ≔ p.known
+    if ¬hasArrow(t) ∨ isKnownAs(known, facts.classOf(known, v).types, t) then true
+    else if isFunction(c, t) then false
+    else if let u: names.Term ≔ aliasOf(c, t) or baseOf(c, t) then isTaken(c, v, u, p)
+    else if let item: names.Term ≔ itemOf(t) then
+        if let xs: Seq[ℕ] ≔ facts.partsOf(known, v, facts.ListOf) then seqs.all(xs, x ↦ isTaken(c, x, item, p))
+        else if let xs: Seq[ℕ] ≔ facts.partsOf(known, v, facts.JoinOf) then seqs.all(xs, x ↦ isTaken(c, x, t, p))
+        else false
+    else if isMap(t) then
+        let parts: Seq[names.Term] ≔ shape.partsOf(t)
+        // 鍵の条件は違っていてもよい。
+        if seqs.any(facts.classOf(known, v).types, u ↦ isMap(u) ∧ 1 ∈ indices(parts) ∧ 1 ∈ indices(shape.partsOf(u)) ∧ isSameType(known, shape.partsOf(u)[1], parts[1])) then true
+        else if let xs: Seq[ℕ] ≔ facts.partsOf(known, v, facts.PairsOf) then 1 ∈ indices(parts) ∧ seqs.all(everySecond(xs, 1, []), x ↦ 1 ∈ indices(parts) ∧ isTaken(c, x, parts[1], p))
+        else false
+    else if isNode(t, "tuple") then
+        if let xs: Seq[ℕ] ≔ facts.partsOf(known, v, facts.RecordOf("", "tuple")) then seqs.agree(xs, shape.partsOf(t), (x, y) ↦ isTaken(c, x, y, p)) else false
+    else if let k: scope.Definition ≔ caseOf(c, v, t, p) then
+        if let xs: Seq[ℕ] ≔ facts.partsOf(known, v, facts.CaseOf(moduleOf(t), nameOf(t), k.field)) then seqs.agree(xs, payload(c, t, moduleOf(t), nameOf(t), k.field), (x, y) ↦ isTaken(c, x, y, p))
+        else false
+    else if let xs: Seq[ℕ] ≔ facts.partsOf(known, v, facts.RecordOf(moduleOf(t), nameOf(t))) then
+        seqs.agree(xs, seqs.map(fieldNames(c.definitions, t, []), w ↦ fieldType(c, t, w)), (x, y) ↦ isTaken(c, x, y, p))
+    else false
+}
+
 fn eachTaken(c: Context, xs: Seq[ℕ], types: Seq[names.Term], at: source.Pos, p: Path): Step
 {
     fn go(i: ℕ, p: Path): Step
@@ -604,6 +631,9 @@ fn caseOf(c: Context, v: ℕ, t: names.Term, p: Path): scope.Definition or none
 fn receiveData(c: Context, x: Got, t: names.Term, kind: Text, at: source.Pos, exit: Seq[ℕ], p0: Path): Step
 {
     let Next(p) ≔ (if hasArrow(x.ty) then functionsTaken(c, x.value, t, at, p0) else Next(p0))?
+    // 関数が契約を守るかは、実行時に値を見ても分からない。
+    if hasArrow(x.ty) ∧ ¬isTaken(c, x.value, t, p) then unsupported(c, unfitting(), at)
+    else
     let Holds(y, q) ≔ membershipHere(c, x, t, p)?
     // 届かない場所には、破る値も検査もない。
     if y = facts.Always(true) ∨ q.known.impossible then

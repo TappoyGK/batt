@@ -86,7 +86,7 @@ fn receivedAs(c: Context, x: typed.Expr, t: names.Term, env: Seq[Got], kind: Tex
 fn receivedHere(c: Context, x: typed.Expr, t: names.Term, p: Path): Step
 {
     let item: names.Term ≔ heldIn(c, t)
-    if ¬c.plain ∧ ¬depends(t) ∧ isPromised(c, t, p) ∧ isFunction(c, t) then receivedAs(c, x, t, [], "field", Pure, p)
+    if ¬c.plain ∧ ¬depends(t) ∧ hasArrow(t) ∧ isPromised(c, t, p) then receivedAs(c, x, t, [], "field", Pure, p)
     else if ¬isAwaiting(c, x) ∨ depends(if isMap(t) then item else t) ∨ ¬isPromised(c, item, p) then eval(hoping(c, t), x, p)
     else receivedAs(c, x, if isMap(t) then names.Node("⇀", [keyType(shapeOf(c, t)), item]) else t, [], "field", Pure, p)
 }

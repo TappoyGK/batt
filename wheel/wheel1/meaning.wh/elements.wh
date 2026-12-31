@@ -831,6 +831,12 @@ fn changeAt(xs: Seq[typed.Expr], name: Text): ℕ or none
     seqs.position(xs, x ↦ if let w: Text ≔ changeName(x) then w = name else false)
 }
 
+// 一部の要素を置き換えた集まり y の中の関数は、残した要素も新しい要素も、項目の型 t の要素の型で受け取ってある。
+fn itemsKept(c: Context, y: Got, t: names.Term, p: Path): Path
+≔ if ¬hasArrow(y.ty) ∨ depends(t) then p
+  else if let u: names.Term ≔ aliasOf(c, t) or baseOf(c, t) then itemsKept(c, y, u, p)
+  else knowing(p, facts.asMember(p.known, y.value, t))
+
 fn fieldsAfter(c: Context, x: typed.Expr, base: Got, fields: Seq[Text], targets: Seq[Got], values: Seq[Got], p: Path, out: Seq[Got]): Step
 {
     fn go(i: ℕ, p: Path, out: Seq[Got]): Step
@@ -846,12 +852,12 @@ fn fieldsAfter(c: Context, x: typed.Expr, base: Got, fields: Seq[Text], targets:
                     else
                         let One(row, r) ≔ stored(c, old, q)?
                         let One(y, s) ≔ rowAfter(c, x.parts[k], isWay(x.parts[k], typed.OneKey), row, targets[k − 1], values[k − 1], r)?
-                        go(i + 1, s, out ++ [y])
+                        go(i + 1, itemsKept(c, y, fieldType(c, x.ty, fields[i]), s), out ++ [y])
                 else
                 let v: facts.Valued ≔ facts.build(q.known, facts.Replaced, [old.value, values[k − 1].value])
                 let b: facts.Valued ≔ facts.build(v.facts, facts.DomainOf, [old.value])
                 let y: Got ≔ plainGot(old.ty, v.value, code.Replaced(old.ty, old.term, values[k − 1].term))
-                go(i + 1, knowing(q, withDomain(b.facts, v.value, b.value)), out ++ [y])
+                go(i + 1, itemsKept(c, y, fieldType(c, x.ty, fields[i]), knowing(q, withDomain(b.facts, v.value, b.value))), out ++ [y])
         else
             let One(y, q) ≔ memberValue(c, base, fields[i], p)?
             go(i + 1, q, out ++ [y])

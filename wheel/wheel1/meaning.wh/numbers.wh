@@ -37,7 +37,8 @@ fn isPromised(c: Context, t: names.Term, p: Path): Bool
 {
     if ¬hasArrow(t) then true
     else if let u: names.Term ≔ functionType(c, t) then (if let _: Promised ≔ promisedBy(c, u, p) then true else false)
-    else false
+    else if let u: names.Term ≔ aliasOf(c, t) or baseOf(c, t) then isPromised(c, u, p)
+    else seqs.all(if 0 ∈ indices(shape.argumentsOf(t)) then shape.argumentsOf(t) else shape.partsOf(t), x ↦ isPromised(c, x, p))
 }
 
 fn keptFrom(c: Context, xs: Seq[typed.Expr], types: Seq[names.Term], p: Path, out: Seq[Got]): Step

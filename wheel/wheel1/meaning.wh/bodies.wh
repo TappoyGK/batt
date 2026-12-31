@@ -145,11 +145,15 @@ fn openedAs(c: Context, x: typed.Expr, y: Got, asked: Seq[Asked], pattern: typed
     match pattern {
         typed.Declared(types, flags, _) ↦
             if 1 ∈ indices(types) then
-                let Next(q1) ≔ (if ¬hasArrow(y.ty) then Next(q)
+                let One(y1, q1) ≔ (if ¬hasArrow(y.ty) then One(y, q)
                     else
                         let Typed(whole, s) ≔ settle(c, names.Node("tuple", types), c.locals, [], q)?
-                        functionsTaken(c, y.value, whole, x.at, s))?
-                let One(z, r) ≔ stored(c, y, q1)?
+                        match functionsTaken(c, y.value, whole, x.at, s) {
+                            Next(taken) ↦ One(y, taken)
+                            Wrong(problem) ↦ if isUnfit(problem) then recast(c, y, whole, x.at, s) or Wrong(problem) else Wrong(problem)
+                            other ↦ other
+                        })?
+                let One(z, r) ≔ stored(c, y1, q1)?
                 opened(c, z, pattern, x.at, r)
             else if 0 ∉ indices(types) ∨ 0 ∉ indices(flags) then unsupported(c, "this pattern", x.at)
             else

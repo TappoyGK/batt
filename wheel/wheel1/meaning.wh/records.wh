@@ -103,6 +103,8 @@ record Context {
     open: Seq[names.Term]
     // if や match で選んだ関数を受け取る型。枝の末尾の値を、その枝の中でこの型として受け取る。
     awaited: Seq[names.Term]
+    // 中の関数を受け取り直している値の型
+    recasting: Seq[names.Term]
     // 調べている式の値を受け取る場所の型。型引数を決める候補に使う。分からなければ Untyped
     hoped: names.Term
     // 停止を調べている本体から読んだ計算項目の中か。その中の呼び出しも、本体の呼び出しに数える。
