@@ -137,6 +137,8 @@ fn choosesFunction(c: Context, x: tree.Tree, l: Locals): Bool
         tree.Tuple(xs) ↦ seqs.any(xs, y ↦ choosesFunction(c, y, l))
         tree.Map(xs) ↦ seqs.any(xs, y ↦ choosesFunction(c, y, l))
         tree.Pair(_, y) ↦ choosesFunction(c, y, l)
+        tree.Record(_, fields) ↦ seqs.any(fields, y ↦ choosesFunction(c, y, l))
+        tree.Field(_, y) ↦ choosesFunction(c, y, l)
         tree.Chosen(tree.Set(_), _) ↦ false
         tree.Chosen(whole, _) ↦ choosesFunction(c, whole, l)
         tree.Binary(op, a, b) ↦ op.spelling = "++" ∧ (choosesFunction(c, a, l) ∨ choosesFunction(c, b, l))

@@ -147,10 +147,11 @@ fn nodeShape(k: Known, t: names.Term, tag: Text, xs: Seq[names.Term], seen: Seq[
     else if tag = "fn" then One(t)
     else if tag = "closed" ∧ 0 ∈ indices(xs) then shape(k, xs[0], seen)
     else if tag = "call" ∧ 1 ∈ indices(xs) ∧ xs[0] = names.Word("indices") then One(names.Word("ℤ"))
-    else if isRegion(t) then element(k, t, seen)
-    else
+    else if tag ∈ {"", "apply", "⇀", "→", "tuple", "or", "case", "active", "inputs", "returns", "effects", "variable"} then
         let Many(ys) ≔ shapes(k, xs, seen, [])?
         One(names.Node(if tag = "→" then "⇀" else tag, ys))
+    // 残りは値の式。値が集合なら、その要素の型として使う。
+    else element(k, t, seen)
 }
 
 // 宣言した部分型か刻みの型の中身。ほかの型ならそのまま。

@@ -72,9 +72,14 @@ class Machine:
                 self.aliases[d["module"], d["name"]] = d["body"]
         self.types, self.lines = [], []
         self.names = {}
+        self.folds = []  # 囲む反復の、状態、添字、添字の進み方
         self.env = {"Case": Case, "Record": Record, "Stopped": Stopped, "T": self.types, "member": self.member,
                     "chars": characters, "Group": Group, "Fraction": Fraction, "partial": partial, "group": group, "domain": lambda m: Group.fromkeys(m),
                     "subsets": lambda s: [Group.fromkeys(x) for n in range(len(s) + 1) for x in combinations(s, n)]}
+        # 部分型の条件と計算で決まる項目も、関数を呼ぶ。
+        for i, f in enumerate(program["functions"]):
+            for place in [f["at"], *f["public"]]:
+                self.names[key(place), str(f["args"])] = f"f{i}"
         self.subsets = {}
         self.derived = {(str(d["ty"]), d["field"]): f"d{i}" for i, d in enumerate(program["derived"])}
         for i, d in enumerate(program["derived"]):
@@ -82,9 +87,6 @@ class Machine:
         for i, s in enumerate(program["subsets"]):
             self.side(f"s{i}", s["condition"])
             self.subsets[str(s["ty"])] = (s["base"], f"s{i}")
-        for i, f in enumerate(program["functions"]):
-            for place in [f["at"], *f["public"]]:
-                self.names[key(place), str(f["args"])] = f"f{i}"
         self.public = {}
         for f in program["functions"]:
             self.function(f)
@@ -168,7 +170,8 @@ class Machine:
             case ("Replaced", _, a, b):
                 return f"Group({{**{v(a)}, **{v(b)}}})"
             case ("Fields", ty, xs):
-                names = [str(i) for i in range(len(xs))] if ty[1] == "tuple" else self.fields.get(ty[2:], [])
+                head = ty[2][0] if ty[:2] == ("Node", "apply") else ty
+                names = [str(i) for i in range(len(xs))] if ty[1] == "tuple" else self.fields.get(head[2:], [])
                 assert len(names) == len(xs)
                 return f"Record({{{', '.join(f'{n!r}: {v(a)}' for n, a in zip(names, xs))}}})"
             case ("CaseValue", _, name, xs):
@@ -214,7 +217,15 @@ class Machine:
         match b["end"]:
             case ("Return", n):
                 self.put(depth, f"return e{n}")
+            case ("Next", xs):
+                states, item, pace = self.folds[-1]
+                if xs:
+                    self.put(depth, f"{states}, = {''.join(self.value(x) + ', ' for x in xs)}")
+                self.put(depth, f"{item} += {pace}")
+                self.put(depth, "continue")
             case ("Again", _, xs):
+                if self.folds:
+                    raise ValueError("a call of the function itself from a fold")
                 if xs:
                     self.put(depth, f"{self.params}, = {''.join(self.value(x) + ', ' for x in xs)}")
                 self.put(depth, "continue")
@@ -257,6 +268,16 @@ class Machine:
                     self.put(depth, f"if {test}: raise Stopped(({kind!r}, {key(place)!r}))")
                 case ("Here", _, _):
                     pass
+                case ("Fold", slot, states, starts, _, a, item, course, body):
+                    names, at = ", ".join(f"v{x['id']}" for x in states), f"v{item['id']}"
+                    if states:
+                        self.put(depth, f"{names}, = {''.join(v(x) + ', ' for x in starts)}")
+                    self.put(depth, f"{at} = {v(course['start'])}")
+                    self.put(depth, f"while {at} < len({v(a)}):")
+                    self.folds.append((names, at, course["pace"]))
+                    self.block(body, depth + 1)
+                    self.folds.pop()
+                    self.put(depth, f"v{slot['id']} = " + (names if len(states) == 1 else "Record({" + ", ".join(f"'{i}': v{x['id']}" for i, x in enumerate(states)) + "})"))
                 case ("Loop", slot, kind, _, a, item, inner, xs):
                     to, start, line = f"v{slot['id']}", *LOOPS[kind]
                     self.put(depth, f"{to} = {start}")

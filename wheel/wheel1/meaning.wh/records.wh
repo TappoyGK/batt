@@ -105,7 +105,7 @@ record Context {
     awaited: Seq[names.Term]
     // 中の関数を受け取り直している値の型
     recasting: Seq[names.Term]
-    // 本体を開いて値を求めている途中の関数。その中の匿名関数の本体を調べるときにも持つ。
+    // 本体を開いて値を求めている途中の関数と、計算している途中の契約の節。その中の匿名関数の本体を調べるときにも持つ。
     opened: Set[names.Place]
     // 調べている式の値を受け取る場所の型。型引数を決める候補に使う。分からなければ Untyped
     hoped: names.Term

@@ -423,11 +423,16 @@ fn writtenOf(c: Context, l: Locals, x: typed.Expr): names.Term
         typed.IndexOf ↦
             if 0 ∉ indices(x.parts) then names.Untyped
             else
-                let whole: names.Term ≔ writtenOf(c, l, x.parts[0])
-                let parts: Seq[names.Term] ≔ shape.partsOf(whole)
-                if isMap(whole) ∧ 1 ∈ indices(parts) then parts[1] else itemOf(whole, "Seq") or names.Untyped
+                pickedFrom(writtenOf(c, l, x.parts[0])) or names.Untyped
         _ ↦ names.Untyped
     })
+}
+
+// 列の要素か、写像の値の型
+fn pickedFrom(whole: names.Term): names.Term or none
+{
+    let parts: Seq[names.Term] ≔ shape.partsOf(whole)
+    if isMap(whole) ∧ 1 ∈ indices(parts) then parts[1] else itemOf(whole, "Seq")
 }
 
 // 呼び出す関数 x の、入力、出口、作用の上限を読むための型。契約が実引数を使っていても、この三つは決まる。
@@ -435,10 +440,11 @@ fn calledAs(c: Context, l: Locals, x: typed.Expr): names.Term
 {
     let t: names.Term ≔ match x.kind {
         typed.CallOf(target) ↦ if let r: pairing.Routine ≔ pairing.routineAt(c.linked, target) then
-                (if 0 ∈ indices(r.about.signature.generics) ∨ 0 ∉ indices(r.about.signature.returned) then writtenOf(c, l, x) else unaliased(c, present(r.about.signature.returned[0])))
+                (if 0 ∈ indices(r.about.signature.generics) ∨ 0 ∉ indices(r.about.signature.returned) then unaliased(c, instantiatedReturn(c, l, target, x.parts) or names.Untyped) else unaliased(c, present(r.about.signature.returned[0])))
             else names.Untyped
         typed.Invokes(_, _) ↦ unaliased(c, returnedAs(c, l, x) or names.Untyped)
         typed.OrElse ↦ if 0 ∈ indices(x.parts) then calledAs(c, l, x.parts[0]) else names.Untyped
+        typed.IndexOf ↦ if 0 ∈ indices(x.parts) then unaliased(c, pickedFrom(calledAs(c, l, x.parts[0])) or names.Untyped) else names.Untyped
         _ ↦ writtenOf(c, l, x)
     }
     let parts: Seq[names.Term] ≔ shape.partsOf(t)
@@ -459,11 +465,18 @@ fn returnedAs(c: Context, l: Locals, x: typed.Expr): names.Term or none
             if 0 ∈ indices(returned) then present(returned[0]) else none
 }
 
-// 型引数のある関数が渡す、関数の入った値の型。実引数に書いた型から、型引数を決める。
+// 型引数のある関数が渡す、関数の入った値の型。
 fn returnedWith(c: Context, l: Locals, target: names.Place, xs: Seq[typed.Expr]): names.Term or none
 {
+    let t: names.Term ≔ instantiatedReturn(c, l, target, xs)?
+    if readsInput([t]) then none else t
+}
+
+// 実引数に書いた型から型引数を決めた戻り型。契約は、呼ばれる関数の仮引数を使ったままである。
+fn instantiatedReturn(c: Context, l: Locals, target: names.Place, xs: Seq[typed.Expr]): names.Term or none
+{
     let r: pairing.Routine ≔ pairing.routineAt(c.linked, target)?
-    if 0 ∉ indices(r.about.signature.returned) ∨ readsInput([r.about.signature.returned[0]]) then none
+    if 0 ∉ indices(r.about.signature.returned) then none
     else
         let args: Seq[names.Term] ≔ declaredArguments(c, r.about, xs, l)
         let returned: names.Term ≔ present(r.about.signature.returned[0])

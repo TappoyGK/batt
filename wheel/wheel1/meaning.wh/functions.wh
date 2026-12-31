@@ -342,7 +342,9 @@ fn assigned(c: Context, x: Got, t: names.Term, at: source.Pos, p: Path): Step
     if isKnownAs(p.known, k.types, t) ∧ ¬isUnmade(c, x, p) then Next(p)
     else if let want: Promised ≔ promisedBy(c, t, p) then
         let q: Path ≔ p with { steps ≔ [], waiting ≔ [] }
-        if let w: Waiting ≔ waitingFor(p.waiting, x) then
+        if isReading(c, want.contract) then unsupported(c, "a call in a contract that is not known to end", at)
+        else if let made: Waiting ≔ waitingFor(p.waiting, x) then
+            let w: Waiting ≔ takenIn(c, made)
             match w.of.kind {
                 typed.Lambda(needs) ↦
                     if seqs.any(p.slots, y ↦ y.id = w.id) then
@@ -540,11 +542,19 @@ fn hasValue(t: names.Term): Bool
 
 // 値として渡した匿名関数の本体を、実行時の検査を残せる場所として調べる文脈
 fn running(c: Context): Context
-≔ c with { plain ≔ false, mode ≔ Running, within ≔ false, opened ≔ c.opened ∪ c.routine.stopping ∪ (match c.mode {
+≔ c with { plain ≔ false, mode ≔ Running, within ≔ false, opened ≔ openedIn(c) }
+
+// 本体を開いている途中の関数。この中の関数の本体は、もう一度は開かない。
+fn openedIn(c: Context): Set[names.Place]
+≔ c.opened ∪ c.routine.stopping ∪ (match c.mode {
     Proving(xs) ↦ xs
     Stopping(xs) ↦ xs
     _ ↦ ∅
-}) }
+})
+
+// 匿名関数 w を、受け取る所 c で調べる。c で開いている途中の関数も引き継ぐ。
+fn takenIn(c: Context, w: Waiting): Waiting
+≔ w with { within ≔ w.within with { opened ≔ w.within.opened ∪ openedIn(c) } }
 
 fn body(w: Waiting, x: Got, needs: Seq[names.Term], want: Promised, t: names.Term, at: source.Pos, p: Path, start: Path): Step
     pre 0 ∈ indices(w.of.parts)

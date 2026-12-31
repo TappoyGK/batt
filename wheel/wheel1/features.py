@@ -182,6 +182,13 @@ TIED = ("record Fun {\n    k: ℤ\n    act: fn(x: ℤ): ℤ\n        failed ⇔ 
 REGIONS = ("fn h(xs: Seq[ℕ]): Seq[ℕ]\n    failed ⇔ false\n≔ xs ++ [7, 8]\nfn e(n: ℕ): Set[ℕ]\n    failed ⇔ false\n≔ {n, n + 2}\n"
            "fn hidden(k: ℕ): ℕ\n    failed ⇔ false\n≔ total({k})\nfn total(s: Set[ℕ]): ℕ\n    failed ⇔ false\n≔ ∑(x ∈ s) x\n")
 
+# 中の関数型の契約が、同じ宣言の仮引数 n を使う
+HELD = ("type O[T] ≔ N | S(T)\nrecord R[T] {\n    v: T\n}\n"
+        "fn us(n: ℤ, gs: Seq[(fn(x: ℤ): ℤ\n    post result ≥ n)]): ℤ\n    post result ≥ n\n≔ if 0 ∈ indices(gs) then gs[0](n) else n\n"
+        "fn mk(n: ℤ): Seq[(fn(x: ℤ): ℤ\n    post result ≥ n)] ≔ [x ↦ n]\n"
+        "fn ou(n: ℤ, o: O[(fn(x: ℤ): ℤ\n    post result ≥ n)]): ℤ\n    post result ≥ n\n≔ match o {\n    N ↦ n\n    S(g) ↦ g(0)\n}\n"
+        "fn ru(n: ℤ, o: R[(fn(x: ℤ): ℤ\n    post result ≥ n)]): ℤ\n    post result ≥ n\n≔ o.v(0)\n")
+
 FALLS = "fn h(n: ℕ): ℕ\n    failed ⇔ n = 0\n≔ if n = 0 then fail 1 else n\n"
 LACKS = "fn h(n: ℕ): ℕ or none\n    failed ⇔ false\n≔ if n > 0 then n else none\n"
 
@@ -360,7 +367,30 @@ FEATURES = [
         f("n: ℤ", "(ℕ, ℤ)", "g(n)", want="reject", more="fn g(n: ℤ): (g(n), ℤ)\n    failed ⇔ false\n≔ (n, 0)\n"),
         f("xs: Seq[ℤ]", "Bool", "xs ∈ Seq[{[]}]", want="reject"),
         f("xs: Seq[ℤ], k: ℤ", "Bool", "xs ∈ Seq[if k > 1 then {1} else (x ↦ {2})]", want="reject"),
-        f("n: dom((x ↦ x))", "ℤ", "0", want="reject")]),
+        f("n: dom((x ↦ x))", "ℤ", "0", want="reject"),
+        f("xs: Seq[ℤ]", "Bool", "xs ∈ Seq[(x ↦ x)]", want="reject")]),
+    ("08§3", "計算している途中の節を持つ型での関数の受け取りの拒否", [
+        f("n: ℤ", "ℤ", "p([x ↦ x − 1])", want="reject", more="fn li(gs: Seq[fn(x: ℤ): ℤ\n        failed ⇔ false\n        post p([x ↦ x − 1]) > x]): ℤ\n    failed ⇔ false\n≔ if 0 ∈ indices(gs) then gs[0](1) else 0\nfn p(gs: Seq[fn(x: ℤ): ℤ\n        failed ⇔ false]): ℤ\n    failed ⇔ false\n≔ li(gs)\n"),
+        f("n: ℤ", "ℤ", "hj(nam)", want="reject", more="fn hj(g: fn(x: ℤ): ℤ\n        failed ⇔ false\n        post result > hj(nam)): ℤ\n    failed ⇔ false\n≔ g(1)\nfn nam[T](x: T): T\n    failed ⇔ false\n≔ x\n")]),
+    ("09§2", "呼び出しの結果から取り出した関数の呼び出し", [
+        f("n: ℤ", "ℤ", "mk(n)[0](5)", ("3", "ret 8"), more="fn mk(n: ℤ): Seq[(fn(x: ℤ): ℤ\n    post result ≥ x + n)] ≔ [x ↦ x + n]\n"),
+        f("n: ℤ", "ℤ", "mk(n)[1](5)", ("3", "ret 8"), more="fn mk(n: ℤ): (ℤ ⇀ (fn(x: ℤ): ℤ\n    post result ≥ x + n)) ≔ {1 ↦ (x ↦ x + n)}\n"),
+        f("n: ℤ", "ℤ", "mk(n, true)[0](5)", ("3", "ret 8"), more="fn mk[T](n: ℤ, y: T): Seq[(fn(x: ℤ): ℤ\n    post result ≥ x + n)] ≔ [x ↦ x + n]\n"),
+        f("n: ℤ", "ℤ", "mk(n).v[0](5)", ("3", "ret 8"), more="record R[T] {\n    v: Seq[T]\n}\nfn mk(n: ℤ): R[(fn(x: ℤ): ℤ\n    post result ≥ x + n)] ≔ R { v ≔ [x ↦ x + n] }\n"),
+        f("n: ℤ", "ℤ", "mk(n)[0](5)", want="reject", more="fn mk(n: ℤ): Seq[(fn(x: ℤ): ℤ or none)] ≔ [x ↦ x + n]\n")]),
+    ("05§3", "型の位置に書いた、総称レコードの値の項目", [
+        f("xs: Seq[ℤ], n: ℤ", "Bool", "xs ∈ Seq[R { v ≔ {n} }.v]", more="record R[T] {\n    v: T\n}\n"),
+        f("xs: Seq[ℤ]", "Bool", "xs ∈ Seq[∑(x ∈ {1, 2}) x]", want="reject"),
+        f("xs: Seq[ℤ]", "Bool", "xs ∈ Seq[∀x ∈ ℕ. x ≥ 0]", want="reject")]),
+    ("09§2", "値の中の関数型の契約が、型を書いた場所の値を使うこと", [
+        f("n: ℤ", "ℤ", "us(n, [x ↦ n + 1])", ("-2", "ret -1"), ("3", "ret 4"), more=HELD),
+        f("n: ℤ", "ℤ", "us(n, [x ↦ n − 1])", want="reject", more=HELD),
+        f("n: ℤ", "ℤ", "us(n − 1, mk(n))", ("3", "ret 3"), more=HELD),
+        f("n: ℤ", "ℤ", "us(n + 1, mk(n))", ("3", "violation post"), more=HELD),
+        f("n: ℤ", "ℤ", "ou(n, S(x ↦ n))", ("3", "ret 3"), more=HELD),
+        f("n: ℤ", "ℤ", "ou(n, S(x ↦ n − 2))", want="reject", more=HELD),
+        f("n: ℤ", "ℤ", "ru(n, R { v ≔ x ↦ n })", ("3", "ret 3"), more=HELD),
+        f("n: ℤ", "ℤ", "ru(n, R { v ≔ x ↦ x − n − 1 })", ("-2", "ret 1"), ("3", "violation post"), more=HELD)]),
     ("08§3", "契約が自分の関数を呼ぶ匿名関数の受け取りの拒否", [
         f("n: ℤ", "ℤ", "above(x ↦ x − 1)", want="reject", more="fn above(g: fn(x: ℤ): ℤ\n        failed ⇔ false\n        post result > f(x)): ℤ\n    failed ⇔ false\n≔ g(1)\n")]),
     ("03§5", "集合でない型引数を集合として使う宣言の拒否", [

@@ -437,13 +437,22 @@ fn assumePremises(c: Context, p: Path): Step
             let Next(q) ≔ takePledge(inside(c, contract.file, c.routine.inputs, [notYet() with { states ≔ contract.states }]), contract.clauses[i].condition, p)?
             go(i + 1, q)
         else
-            let One(y, q) ≔ eval(inside(c, contract.file, c.routine.inputs, [notYet() with { states ≔ contract.states }]), contract.clauses[i].condition, p)?
+            let own: Context ≔ readingClause(inside(c, contract.file, c.routine.inputs, [notYet() with { states ≔ contract.states }]), contract.clauses[i])
+            let One(y, q) ≔ eval(own, contract.clauses[i].condition, p)?
             let Next(r) ≔ granted(c, y.formula, withSteps(q, p.steps))?
             let Next(s) ≔ followMade(c, p, r)?
             go(i + 1, s)
     }
     go(0, p)
 }
+
+// 節 k を計算する文脈。この中で同じ節を持つ関数型として関数を受け取ると、その検査がまた k を計算し、終わらない。
+fn readingClause(c: Context, k: typed.Clause): Context
+≔ c with { opened ≔ c.opened ∪ {names.Place { file ≔ c.file, at ≔ k.at }} }
+
+// 契約の節のどれかを、計算している途中か
+fn isReading(c: Context, x: Contract): Bool
+≔ seqs.any(x.clauses, k ↦ names.Place { file ≔ x.file, at ≔ k.at } ∈ c.opened)
 
 // 関数がこの出口で終わる。given なら post、そうでなければ defined と failed を示すか、検査として残す。
 // 値のある出口では post を、どの出口でも defined、failed の順に調べる。同じ種類の節は書いた順になる。
@@ -466,7 +475,7 @@ fn keepKind(c: Context, e: Exit, kind: Text, p: Path): Step
             if k.kind ≠ kind then go(i + 1, p)
             else
                 let own: Exit ≔ e with { states ≔ if 0 ∈ indices(contract.states) then [contract.states[0]] ++ valuesOf(p.standing) else [] }
-                let Next(q) ≔ keepClause(inside(c, contract.file, c.routine.inputs, [own]), k, own, p)?
+                let Next(q) ≔ keepClause(readingClause(inside(c, contract.file, c.routine.inputs, [own]), k), k, own, p)?
                 go(i + 1, q)
     }
     go(0, p)

@@ -108,7 +108,7 @@ fn operated(k: Known, x: names.Term, tag: Text, xs: Seq[names.Term], seen: Seq[n
     else if tag ∈ {"with", "by"} then valueType(k, xs[0], seen)
     else if tag = "record" then
         let One(t) ≔ shape(k, xs[0], seen)?
-        if parametersOf(k, t) = 0 then One(t) else Undecided("")
+        recorded(k, t, restOf(xs, 1), seen)
     else if tag = "tuple" then
         let Many(ys) ≔ valueTypes(k, xs, seen)?
         One(names.Node("tuple", ys))
@@ -289,6 +289,28 @@ fn constructed(k: Known, module: Text, name: Text, args: Seq[names.Term]): Shape
         let whole: names.Term ≔ if n = 0 then ty else names.Node("apply", [ty] ++ solve.variables(solve.Solved { all ≔ [], next ≔ 0 }, n))
         fitted(k with { opened ≔ k.opened ++ [self] }, n, partsOf(d.body), args, whole) or Unclear("")
     else Undecided("")
+}
+
+// 項目に値を書く式 x の、項目の名前と値
+fn targetOf(x: names.Term): names.Term
+≔ seqs.first(partsOf(x), y ↦ true) or names.Untyped
+
+fn givenTo(x: names.Term): names.Term
+≔ seqs.last(partsOf(x)) or names.Untyped
+
+// レコードの値。型引数は、項目に書いた値の型から決める。
+fn recorded(k: Known, t: names.Term, fields: Seq[names.Term], seen: Seq[names.Term]): Shaped
+{
+    let n: ℕ ≔ parametersOf(k, t)
+    match t {
+        names.Named(_, module, name) ↦
+            if n = 0 then One(t)
+            else
+                let wants: Seq[names.Term] ≔ seqs.map(fields, x ↦ definitionOf(k.all, module, name, wordOf(targetOf(x)), scope.Stored) or names.Untyped)
+                let args: Seq[names.Term] ≔ seqs.map(fields, x ↦ if isLambda(givenTo(x)) then names.Untyped else typeOr(valueType(k, givenTo(x), seen)))
+                fitted(k, n, wants, args, names.Node("apply", [t] ++ solve.variables(solve.Solved { all ≔ [], next ≔ 0 }, n))) or Unclear(name)
+        _ ↦ Unclear("")
+    }
 }
 
 fn isLambda(t: names.Term): Bool
