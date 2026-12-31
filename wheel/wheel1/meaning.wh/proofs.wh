@@ -90,7 +90,7 @@ fn equatedItems(c: Context, v: ℕ, p: Path): Step
 
 // 書いた要素が分かる前に作った、集合 s の要素の数と、s についての総和
 fn retotalled(c: Context, s: ℕ, p: Path): Path
-≔ seqs.reduce(p.sets, resized(s, p), (p, d) ↦ if d.kind ∈ {Collects(collect.Sum), Collects(collect.Product)} ∧ ¬d.loose ∧ isSame(p, d.range, s) then totalParted(c, d, names.Integer, d.value, p) else p)
+≔ seqs.reduce(p.sets, resized(s, p), (p, d) ↦ if totals(d) ∧ ¬d.loose ∧ isSame(p, d.range, s) then totalParted(c, d, names.Integer, d.value, p) else p)
 
 fn resized(s: ℕ, p: Path): Path
 {
@@ -548,6 +548,7 @@ fn byCases(c: Context, x: typed.Expr, reason: names.Reason, what: Text, at: sour
     let One(y, q) ≔ eval(c, x, p)?
     let whole: Step ≔ mustHold(c, y.formula, reason, what, at, marked(q, if depth = 0 then q.reached else open, q.asked))
     if ¬isUnsupported(whole) then whole
+    else if holdsBySpots(c, x, 0, p, q) then Next(p)
     else if depth > 3 then located(c, x, p, whole)
     else if let z: Got ≔ splitIn([x]) then
         let all: Seq[scope.Definition] ≔ seqs.keep(scope.ownOf(c.definitions, moduleOf(z.ty), nameOf(z.ty)), d ↦ d.meaning = scope.CaseOf)
@@ -676,7 +677,7 @@ fn applied(c: Context, x: typed.Expr, target: names.Place, p: Path): Step
 {
     if let d: typing.Routine ≔ routineAt(c.whole, target) then
         if let args: Seq[names.Term] ≔ generic.argumentsOf(d.about, typesOf(typed.argsOf(x)), x.ty) then
-            let Kinds(known, start) ≔ conditioned(c, d.about, typed.argsOf(x), args, [], p)?
+            let Kinds(known, start) ≔ conditioned(c, d.about, typed.argsOf(x), args, [], x.at, p)?
             let r: typing.Routine ≔ generic.routineWith(d, known)
             let Many(xs, q) ≔ received(c, typed.argsOf(x), r.about.signature.values, "argument", start, [])?
             let Next(s) ≔ meets(c, r, xs, x.at, q)?

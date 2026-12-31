@@ -28,7 +28,7 @@ fn calledRoutine(c: Context, x: typed.Expr, target: names.Place, p: Path): Chose
         else if isInner(c, target) then Chosen { routine ≔ routineHere(c, target), args ≔ argumentsHere(c, target), path ≔ p }
         else
             let args: Seq[names.Term] ≔ generic.argumentsOf(r.about, typesOf(typed.argsOf(x)), x.ty)?
-            match conditioned(c, r.about, typed.argsOf(x), args, [], p) {
+            match conditioned(c, r.about, typed.argsOf(x), args, [], x.at, p) {
                 Kinds(known, q) ↦ Chosen { routine ≔ generic.routineWith(r, known), args ≔ known, path ≔ q }
                 _ ↦ none
             }
@@ -442,7 +442,7 @@ fn argumentsFor(c: Context, d: pairing.Declared, x: typed.Expr, p: Path): Seq[na
 {
     let args: Seq[names.Term] ≔ generic.argumentsOf(d, typesOf(typed.argsOf(x)), x.ty) or []
     if isInner(c, d.at) then argumentsHere(c, d.at)
-    else match conditioned(c, d, typed.argsOf(x), args, [], p) {
+    else match conditioned(c, d, typed.argsOf(x), args, [], x.at, p) {
         Kinds(known, _) ↦ known
         _ ↦ args
     }
@@ -514,7 +514,7 @@ fn direct(c: Context, x: typed.Expr, r: typing.Routine, xs: Seq[Got], p: Path): 
             else if ¬endsWith(c.whole.routines[i], r.about.at) then go(i + 1, p)
             else if let args: Seq[names.Term] ≔ generic.argumentsOf(d.about, typesOf(typed.argsOf(x)), names.Untyped) then
                 // 前提は、実引数の型の条件を残した型引数について調べる。
-                let known: Seq[names.Term] ≔ match conditioned(c, d.about, typed.argsOf(x), args, [], p) {
+                let known: Seq[names.Term] ≔ match conditioned(c, d.about, typed.argsOf(x), args, [], x.at, p) {
                     Kinds(known, _) ↦ known
                     _ ↦ args
                 }

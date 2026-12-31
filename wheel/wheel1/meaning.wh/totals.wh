@@ -23,6 +23,13 @@ fn siftedFrom(p: Path, range: ℕ, tests: Seq[Described]): Sifted
       if d.loose then Sifted { base ≔ range, tests ≔ tests } else siftedFrom(p, d.range, [d] ++ tests)
   else Sifted { base ≔ range, tests ≔ tests }
 
+// 範囲に要素がないなら、総乗 d の値 v は 1 になる。inner は、範囲の任意の要素について調べた後。総和が 0 になることは、項の限りから分かる。
+fn productOfNone(d: Described, inner: Path, v: ℕ, p: Path): Path
+{
+    let one: facts.Valued ≔ number(p, 1)
+    if d.kind = Collects(collect.Product) ∧ facts.proves(inner.known, facts.Always(false)) then knowing(p, facts.unite(one.facts, v, one.value)) else p
+}
+
 // 総和 d の値 v は、範囲を分けて求めた部分の総和を合わせたものと同じ。分けられなければ、何も加えない。
 fn totalParted(c: Context, d: Described, ty: names.Term, v: ℕ, p: Path): Path
 {
@@ -36,20 +43,25 @@ fn totalParted(c: Context, d: Described, ty: names.Term, v: ℕ, p: Path): Path
     else p
 }
 
-// 同じ範囲を絞ったもの。met は、範囲の任意の要素がその条件を満たすこと。絞る前の範囲なら、いつも満たす。
+// 同じ範囲を絞ったもの。tests はその条件で、met は、範囲の任意の要素がその条件を満たすこと。絞る前の範囲なら、いつも満たす。
 record Choosing {
     set: ℕ
+    tests: Seq[Described]
     met: facts.Formula
 }
 
 // 総和 d の範囲が、ほかの範囲を二つに分けた片方か、分ける前の全体なら、二つの部分の総和を合わせたものを全体の総和と同じとする。
-// 分け方の候補は、同じ範囲を絞ったものと、一つの要素を除いた集合だけ。
+// 枝の中で絞ったものも、任意の要素について条件を計算できれば使う。
+// 分け方の候補は、同じ範囲を絞ったものと、一つの要素を除いた集合だけ。絞ったものどうしは、要素が一つ増えただけか、同じかも調べる。
 fn totalRejoined(c: Context, d: Described, ty: names.Term, v: ℕ, p: Path): Path
 {
     let deeper: Context ≔ atDepth(c, c.depth + 1)
+    fn filtersOf(base: ℕ): Seq[Described]
+    ≔ seqs.keep(p.sets, x ↦ x.kind = Collects(collect.Kept) ∧ isSame(p, x.range, base))
     if isTired(c, p, 1) then p
     else if let own: Described ≔ describedAt(p, d.range, collect.Kept) then
-        if own.loose then p else splitsJoined(deeper, d, ty, own.range, seqs.keep(p.sets, x ↦ x.kind = Collects(collect.Kept) ∧ ¬x.loose ∧ isSame(p, x.range, own.range)), p)
+        splitsJoined(deeper, d, ty, own.range, filtersOf(own.range), p)
+    else if seqs.hasItems(filtersOf(d.range)) then splitsJoined(deeper, d, ty, d.range, filtersOf(d.range), p)
     else if d.kind = Collects(collect.Sum) then p
     // 総乗は、除いた要素の項が 0 かもしれないので、項で割らずに全体の側を求める。
     else if let xs: Seq[ℕ] ≔ facts.partsOf(p.known, d.range, facts.SetJoin("∖")) then
@@ -76,25 +88,73 @@ fn restoredBy(c: Context, d: Described, ty: names.Term, whole: ℕ, x: ℕ, v: �
 fn splitsJoined(c: Context, d: Described, ty: names.Term, base: ℕ, filters: Seq[Described], p: Path): Path
 {
     let k: facts.Valued ≔ facts.any(p.known)
-    let start: Seq[Choosing] ≔ [Choosing { set ≔ base, met ≔ facts.Always(true) }]
+    let start: Seq[Choosing] ≔ [Choosing { set ≔ base, tests ≔ [], met ≔ facts.Always(true) }]
     match enters(c, k.value, base, enter(knowing(p, k.facts), facts.Always(true))) {
         Next(q) ↦
             let (all: Seq[Choosing], r: Path) ≔ seqs.reduce(filters, (start, q), (out, x) ↦
                 let (xs: Seq[Choosing], q: Path) ≔ out
                 match applied(c, x, 0, k.value, q) {
-                    One(y, r) ↦ (xs ++ [Choosing { set ≔ x.value, met ≔ y.formula }], r)
+                    One(y, r) ↦ (xs ++ [Choosing { set ≔ x.value, tests ≔ [x], met ≔ y.formula }], r)
                     _ ↦ out
                 })
             let places: Seq[ℕ] ≔ [i | i ∈ indices(all)]
-            seqs.reduce(places, p, (p, i) ↦ seqs.reduce(places, p, (p, j) ↦ seqs.reduce(places, p, (p, n) ↦
+            let joined: Path ≔ seqs.reduce(places, p, (p, i) ↦ seqs.reduce(places, p, (p, j) ↦ seqs.reduce(places, p, (p, n) ↦
                 if j ≤ i ∨ n = i ∨ n = j ∨ i ∉ indices(all) ∨ j ∉ indices(all) ∨ n ∉ indices(all) then p
                 else if ¬(isSame(p, all[i].set, d.range) ∨ isSame(p, all[j].set, d.range) ∨ isSame(p, all[n].set, d.range)) then p
                 else if areParts(r.known, all[i].met, all[j].met, all[n].met) then joinedBy(c, d, ty, all[i].set, all[j].set, all[n].set, p)
                 else p
             )))
+            // 増える要素の候補。属すると分かっている値のほか、範囲の条件に書ける、見えている束縛
+            let seen: Seq[Got] ≔ seqs.keep(d.inner.locals, x ↦ ¬x.lent ∧ names.same(shapeOf(c, x.ty), shapeOf(c, d.item)))
+            let items: Seq[ℕ] ≔ itemsOf(p, base) ++ seqs.map(seen, x ↦ x.value)
+            seqs.reduce(all, joined, (p, x) ↦ seqs.reduce(all, p, (p, y) ↦
+                if isSame(p, x.set, y.set) ∨ ¬(isSame(p, x.set, d.range) ∨ isSame(p, y.set, d.range)) then p
+                else widened(c, d, ty, x, y, base, k.value, items, r.known, p)
+            ))
         _ ↦ p
     }
 }
+
+// small と large は、範囲 base を絞ったもの。small の要素がどれも large に属するとき、large が small と同じか、items の一つの要素だけ多ければ、総和の関係を加える。
+// f は、範囲の任意の要素 k について分かっていること。
+fn widened(c: Context, d: Described, ty: names.Term, small: Choosing, large: Choosing, base: ℕ, k: ℕ, items: Seq[ℕ], f: facts.Facts, p: Path): Path
+{
+    let more: facts.Formula ≔ facts.both(large.met, facts.negation(small.met))
+    fn isOnlyMore(x: ℕ): Bool
+    ≔ facts.proves(f, facts.either(facts.negation(more), facts.Same(k, x, true, isNumber(shapeOf(c, d.item)))))
+    fn withItems(added: Seq[ℕ]): Step
+    {
+        let One(least, q) ≔ totalOver(c, d, [], ty, small.set, 0, p)?
+        let One(most, r) ≔ totalOver(c, d, [], ty, large.set, 0, q)?
+        let One(sum, s) ≔ seqs.reduce(added, One(least, r), (out, x) ↦ termAdded(c, d, large.tests, ty, x, out))?
+        Next(quiet(p, knowing(s, facts.unite(s.known, most.value, sum.value))))
+    }
+    // 増える要素。関係が分からなければ none
+    fn added(): Seq[ℕ] or none
+    ≔ if ¬facts.proves(f, facts.either(facts.negation(small.met), large.met)) then none
+        else if facts.proves(f, facts.negation(more)) then []
+        else if let x: ℕ ≔ seqs.first(items, x ↦ isOnlyMore(x)) then (if isInside(c, x, base, p) ∧ isLeftOut(c, small.tests, x, p) then [x] else none)
+        else none
+    if let xs: Seq[ℕ] ≔ added() then
+        (match withItems(xs) {
+            Next(q) ↦ q
+            _ ↦ p
+        })
+    else p
+}
+
+fn isInside(c: Context, x: ℕ, s: ℕ, p: Path): Bool
+≔ match proveIn(c, x, s, p) {
+    Proven(yes, _) ↦ yes
+    _ ↦ false
+}
+
+// 要素 x が、条件 tests のどれかを満たさないと分かるか
+fn isLeftOut(c: Context, tests: Seq[Described], x: ℕ, p: Path): Bool
+≔ seqs.any(tests, t ↦ match applied(c, t, 0, x, p) {
+    One(y, q) ↦ facts.proves(q.known, facts.negation(y.formula))
+    _ ↦ false
+})
 
 // x と y が同時には成り立たず、どちらかが成り立つことが whole と同じか
 fn areParts(f: facts.Facts, x: facts.Formula, y: facts.Formula, whole: facts.Formula): Bool
@@ -264,11 +324,7 @@ fn newTermAdded(c: Context, d: Described, tests: Seq[Described], ty: names.Term,
 fn byMember(c: Context, ty: names.Term, x: ℕ, s: ℕ, yes: ℕ, no: ℕ, p: Path): Step
 {
     let Holds(own, q) ≔ memberOf(x, s, p)?
-    let known: Bool ≔ match proveIn(c, x, s, q) {
-        Proven(b, _) ↦ b
-        _ ↦ false
-    }
-    if known then One(plainGot(ty, yes, code.Variable(0)), q)
+    if isInside(c, x, s, q) then One(plainGot(ty, yes, code.Variable(0)), q)
     else if facts.proves(q.known, facts.negation(own)) then One(plainGot(ty, no, code.Variable(0)), q)
     else
         let v: facts.Valued ≔ facts.any(q.known)
@@ -332,7 +388,7 @@ fn totalWhole(c: Context, d: Described, tests: Seq[Described], ty: names.Term, b
     let s: Path ≔ left(r, inner)
     let f: facts.Facts ≔ if isNatural(inner, y.value) ∨ isNeverNegative(inner.known, y.value) then facts.asNatural(s.known, w.value) else s.known
     let whole: facts.Valued ≔ if d.kind = Collects(collect.Sum) then totalled(f, inner.known, y.value, range.value, w.value) else facts.Valued { value ≔ w.value, facts ≔ f }
-    One(plainGot(ty, whole.value, code.Variable(0)), knowing(s, whole.facts))
+    One(plainGot(ty, whole.value, code.Variable(0)), productOfNone(own, inner, whole.value, knowing(s, whole.facts)))
 }
 
 // 要素の条件から 0 以上と分かる値か

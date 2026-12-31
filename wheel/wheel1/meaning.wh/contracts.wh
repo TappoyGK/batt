@@ -489,7 +489,7 @@ fn keepKind(c: Context, e: Exit, kind: role.Clause, p: Path): Step
             if k.kind ≠ kind then go(i + 1, p)
             else
                 let own: Exit ≔ e with { states ≔ if seqs.isEmpty(contract.states) then []  else [contract.states[0]] ++ valuesOf(p.standing)}
-                let Next(q) ≔ keepClause(readingClause(inside(c, contract.file, c.routine.inputs, [own]), k), k, own, p)?
+                let Next(q) ≔ keepClause(readingClause(inside(c, contract.file, c.routine.inputs, [own]), k), k, own, seqs.any(contract.clauses, x ↦ x.kind = kind ∧ x.at.byte > k.at.byte), p)?
                 go(i + 1, q)
     }
     go(0, p)
@@ -519,7 +519,8 @@ record Claim {
     formula: facts.Formula
 }
 
-fn keepClause(c: Context, k: typed.Clause, e: Exit, p: Path): Step
+// 節 k を示すか、検査として残す。more は、この後に同じ種類の節があること。
+fn keepClause(c: Context, k: typed.Clause, e: Exit, more: Bool, p: Path): Step
 {
     // 停止を調べている間は、契約から呼ぶ同じモジュールの関数も、集めた呼び出しの全体で調べる。
     let One(y, q) ≔ eval(if c.routine.stopping = ∅ then c else c with { counted ≔ true }, k.condition, renewed(c, p))?
@@ -529,15 +530,22 @@ fn keepClause(c: Context, k: typed.Clause, e: Exit, p: Path): Step
     let claim: Claim ≔ if k.kind = role.Post then claimOf(y, yes.value) else Claim { x ≔ y.value, y ≔ v, formula ≔ facts.iff(y.formula, z.formula) }
     let f: facts.Facts ≔ r.known
     let same: facts.Relation ≔ facts.compare(f, claim.x, claim.y)
-    // 示し終えた節の途中の値は、次の節へ持ち越さない。
+    // 後の節を調べるのは、この節が成り立ったとき。後の節がなければ、分かったことを持ち越さない。
+    fn passed(): Path
+    ≔ if ¬more then apart(p, r)
+      else match granted(c, claim.formula, withSteps(r, p.steps)) {
+          Next(s) ↦ quiet(p, s)
+          _ ↦ apart(p, r)
+      }
     // 停止を調べている間は、相手の契約を仮定して示しているので、節からの呼び出しの記録は残す。
-    if same = facts.Equal ∨ f.impossible then Next(apart(p, r) with { sites ≔ r.sites })
+    if same = facts.Equal ∨ f.impossible then Next(passed() with { sites ≔ r.sites })
     else if facts.proves(f, claim.formula) ∨ showsPressed(r, claim.formula) then
         // 状態の節は、前の節が示したことを使って書ける。
         if k.kind = role.Post ∧ seqs.hasItems(e.states) then
             let Next(s) ≔ granted(c, claim.formula, withSteps(r, p.steps))?
             Next(withSteps(s, p.steps))
-        else Next(apart(p, r) with { sites ≔ r.sites })
+        else Next(passed() with { sites ≔ r.sites })
+    else if k.kind = role.Post ∧ holdsBySpots(c, k.condition, 0, p, r) then Next(passed() with { sites ≔ r.sites })
     else if r.reached ∧ (same = facts.Different ∨ (¬isDerived(f, claim.x) ∧ ¬isDerived(f, claim.y) ∧ f.free) ∨ keepsReached(f, facts.negation(claim.formula)) ∨ facts.proves(f, facts.negation(claim.formula))) then
         wrong(c, names.Contract, role.word(k.kind), k.at)
     else if enumerates(r.steps, p.steps) then located(c, k.condition, renewed(c, p), wrong(c, names.Unproven, "a contract over subsets or every value of a type", k.at))
@@ -551,9 +559,9 @@ fn keepClause(c: Context, k: typed.Clause, e: Exit, p: Path): Step
         let at: names.Place ≔ names.Place { file ≔ c.file, at ≔ k.at }
         let s: Path ≔ does(doubting(c, r, claim.formula), code.Keep(e.id, k.kind, y.term, at))
         let note: Kept ≔ Kept { module ≔ c.routine.about.module, name ≔ c.routine.about.name, kind ≔ role.word(k.kind), at ≔ at }
-        // 後の節を調べるのは、この節が成り立ったとき。先に破れる入力があるかもしれない。
-        // 途中の値は次の節へ持ち越さない。
-        let t: Path ≔ marked(s with { known ≔ p.known, sets ≔ p.sets, regions ≔ p.regions, slots ≔ p.slots, waiting ≔ p.waiting, standing ≔ p.standing }, false, s.asked)
+        // 先に破れる入力があるかもしれない。
+        let next: Path ≔ passed()
+        let t: Path ≔ marked(s with { known ≔ next.known, sets ≔ next.sets, numbers ≔ next.numbers, wanted ≔ next.wanted, regions ≔ p.regions, slots ≔ p.slots, waiting ≔ p.waiting, standing ≔ p.standing }, false, s.asked)
         Next(if seqs.contains(t.kept, note) then t else noted(t, note))
 }
 

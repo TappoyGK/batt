@@ -10,6 +10,7 @@ use seqs
 use shape
 use solve
 use source
+use span
 use tree
 use typed
 use typing
@@ -405,9 +406,53 @@ fn spotIn(f: facts.Facts, xs: ℕ, i: ℕ, seen: Set[ℕ]): Spot
         if facts.proves(n.facts, facts.atLeast(n.facts, n.value, i, 1)) then sameSpot(own, spotIn(n.facts, row[0], i, seen ∪ {facts.groupOf(f, xs)}))
         else if facts.proves(n.facts, facts.atLeast(n.facts, i, n.value, 0)) then
             let k: facts.Valued ≔ facts.sum(n.facts, i, n.value, −1)
-            sameSpot(own, spotIn(k.facts, row[1], k.value, seen ∪ {facts.groupOf(f, xs)}))
+            // 位置が一つに決まるなら、元の列の位置とも結び付ける。
+            let known: facts.Facts ≔ if let j: ℤ ≔ onlyInteger(k.facts, k.value) then
+                    let at: facts.Valued ≔ facts.constant(k.facts, facts.integer(j))
+                    let whole: facts.Valued ≔ facts.sum(at.facts, n.value, at.value, 1)
+                    facts.unite(facts.unite(whole.facts, k.value, at.value), i, whole.value)
+                else k.facts
+            sameSpot(own, spotIn(known, row[1], k.value, seen ∪ {facts.groupOf(f, xs)}))
         else own
     else own
+}
+
+// 範囲が一つの整数だけなら、その整数
+fn onlyInteger(f: facts.Facts, v: ℕ): ℤ or none
+{
+    let range: span.Span ≔ facts.rangeOf(f, v)
+    match (range.low, range.high) {
+        (span.At(m), span.At(n)) ↦ if m = n then m else none
+        _ ↦ none
+    }
+}
+
+// つないだ列か書いた列を、どの位置か決まらない番号で読んでいれば、その場合分け。from より後に読んだものだけを調べる。
+// 途中で置いた任意の値は、条件の外では決まらないので分けない。
+fn undecidedSpot(from: facts.Facts, f: facts.Facts): Cut or none
+{
+    fn isGiven(i: ℕ): Bool
+    ≔ i < from.count ∨ (if let x: facts.Linear ≔ facts.formIn(f, i) then seqs.all(x.parts, y ↦ y.value < from.count) else false)
+    seqs.firstOf([f.made[i] | i ∈ indices(f.made) ∧ i ∉ indices(from.made)], x ↦
+        if x.how = facts.ItemAt ∧ seqs.len(x.args) ≥ 2 ∧ isGiven(x.args[1]) then cutAt(f, x.args[0], x.args[1]) else none
+    )
+}
+
+// 条件 x を、読む位置の場合ごとに示せるか。p は x を計算する前、q は計算した後。場合の数は倍々に増えるので、分けるのは 4 回までにする。
+fn holdsBySpots(c: Context, x: typed.Expr, depth: ℕ, p: Path, q: Path): Bool
+{
+    fn holdsWhen(known: facts.Facts, y: facts.Formula): Bool
+    {
+        let start: Path ≔ assume(knowing(p, known), y)
+        if start.known.impossible then true
+        else match eval(c, x, start) {
+            One(z, r) ↦ shows(r, z.formula) ∨ holdsBySpots(c, x, depth + 1, p, r)
+            _ ↦ false
+        }
+    }
+    if depth ≥ 4 then false
+    else if let cut: Cut ≔ undecidedSpot(p.known, q.known) then holdsWhen(cut.known, cut.first) ∧ holdsWhen(cut.known, facts.negation(cut.first))
+    else false
 }
 
 fn sameSpot(whole: Spot, x: Spot): Spot
@@ -1099,10 +1144,10 @@ fn everyValue(c: Context, op: collect.Kind, t: names.Term, x: typed.Expr, at: so
     let item: Got ≔ plainGot(shapeOf(c, t), v.value, code.Variable(q.numbers)) with { limits ≔ [t] }
     let tried: Step ≔ eval(withLocals(c, [item]) with { plain ≔ true }, x, r)
     match tried {
-        One(y, s) ↦ match quantified(s, op, [y], 0) {
-            facts.Always(b) ↦ truth(apart(p, s), b, code.Truth(b))
-            _ ↦ eachValue(c, op, t, x, overAll(c, op, t, x, at, p), p)
-        }
+        One(y, s) ↦
+            let every: Bool ≔ op = collect.Every
+            if facts.proves(s.known, if every then y.formula else facts.negation(y.formula)) then truth(apart(p, s), every, code.Truth(every))
+            else eachValue(c, op, t, x, overAll(c, op, t, x, at, p), p)
         _ ↦ if isUnsupported(tried) then eachValue(c, op, t, x, tried, p) else tried
     }
 }

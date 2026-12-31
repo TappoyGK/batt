@@ -78,7 +78,7 @@ impl proof p(a: Seq[ℕ], b: Seq[ℕ]) {
 assert true
 }
 '''
-add("merge と、添字を進める tail", L, M, "violation")
+add("merge と、添字を進める tail", L, M, "accept")
 D = "impl fn drop(xs: Seq[ℤ], n: ℤ): ℤ ≔ if let k: ℕ ≔ last(xs) then drop([xs[i] | i ∈ indices(xs) ∧ i < k], n) else n\nfn last(xs: Seq[ℤ]): ℕ or none"+F+"≔ if 0 ∈ indices(xs) then 0 else none\nimpl proof p(xs: Seq[ℤ], n: ℤ) {\nassert true\n}\n"
 S2 = "fn sub(xs: Seq[ℤ], ys: Seq[ℤ]): ℤ"+F+"proof p(xs: Seq[ℤ], ys: Seq[ℤ])\n    post sub(xs, ys)↓\n"
 add("ケースの中の列", TREE.replace("Tree", "L").replace("Node(L, ℤ, L)", "More(ℤ, L)")+"fn len(t: L): ℕ"+F+"proof p(t: L)\n    post len(t)↓\n    post len(t) ≥ 0\n", "impl fn len(t: L): ℕ {\nmatch t {\nLeaf ↦ 0\nMore(_, r) ↦ len(r) + 1\n}\n}\nimpl proof p(t: L) {\nassert true\n}\n", "accept")

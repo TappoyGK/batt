@@ -50,7 +50,7 @@ fn call(c: Context, x: typed.Expr, target: names.Place, p: Path): Step
             let One(held, s) ≔ stored(c, y, q)?
             call(withLocals(c, [held]), withArgument(x, i, seqs.len(c.locals)), target, s)
         else if let args: Seq[names.Term] ≔ generic.argumentsOf(r.about, typesOf(typed.argsOf(x)), x.ty) then
-            let Kinds(known, q) ≔ conditioned(c, r.about, typed.argsOf(x), args, [], p)?
+            let Kinds(known, q) ≔ conditioned(c, r.about, typed.argsOf(x), args, [], x.at, p)?
             let inner: Context ≔ c with { hoped ≔ names.Untyped }
             let tries: Seq[Seq[names.Term]] ≔ if c.plain ∨ c.static then [] else narrowed(c, r.about, args, known)
             if let y: Step ≔ closest(inner, x, r, args, tries, q) then y
@@ -90,7 +90,7 @@ fn narrowed(c: Context, d: pairing.Declared, args: Seq[names.Term], known: Seq[n
     let found: Seq[Evidence] ≔ if c.hoped = names.Untyped then [] else evidence(c, returnsOf(d), c.hoped)
     fn hopedFor(k: ℕ, wide: names.Term, other: names.Term): names.Term
     {
-        let x: Evidence ≔ seqs.first(found, x ↦ x.generic = k) or Evidence { generic ≔ k, ty ≔ other }
+        let x: Evidence ≔ seqs.first(found, x ↦ x.generic = k) or Evidence { generic ≔ k, ty ≔ other, made ≔ false }
         if names.same(shapeOf(c, x.ty), wide) then x.ty else other
     }
     fn chosen(k: ℕ, wide: names.Term, natural: Bool): names.Term
@@ -111,18 +111,19 @@ fn naturals(t: names.Term): names.Term
 fn typesOf(xs: Seq[typed.Expr]): Seq[names.Term]
 ≔ seqs.map(xs, x ↦ x.ty)
 
-// 型引数の位置にある、実引数の型
+// 型引数の位置にある、実引数の型。made は、関数の式の形から決めた型で、契約を書いていないこと。
 record Evidence {
     generic: ℕ
     ty: names.Term
+    made: Bool
 }
 
 // 実引数に書いた型の条件を、型引数に残す。別々の条件なら、条件を外した args の型のままにする。
-fn conditioned(c: Context, d: pairing.Declared, xs: Seq[typed.Expr], args: Seq[names.Term], found: Seq[Evidence], p: Path): Step
+fn conditioned(c: Context, d: pairing.Declared, xs: Seq[typed.Expr], args: Seq[names.Term], found: Seq[Evidence], at: source.Pos, p: Path): Step
 {
     fn go(i: ℕ, found: Seq[Evidence], p: Path): Step
     {
-        if i ∉ indices(xs) ∨ i ∉ indices(d.signature.values) then Kinds([agreed(c, p, seqs.keep(found, x ↦ x.generic = k), args[k]) | k ∈ indices(args)], p)
+        if i ∉ indices(xs) ∨ i ∉ indices(d.signature.values) then agreed(c, found, args, at, p)
         else
             let Typed(t, q) ≔ (match xs[i].kind {
                 typed.Written(t, _) ↦ settle(c, t, c.locals, [], p)
@@ -131,7 +132,12 @@ fn conditioned(c: Context, d: pairing.Declared, xs: Seq[typed.Expr], args: Seq[n
                 _ ↦ Typed(xs[i].ty, p)
             })?
             let empty: Bool ≔ xs[i].kind = typed.SequenceOf([])
-            go(i + 1, if empty then found else found ++ evidence(c, d.signature.values[i], t), q)
+            let made: Bool ≔ match xs[i].kind {
+                typed.Lambda(_, _) ↦ true
+                typed.FunctionOf(_) ↦ true
+                _ ↦ false
+            }
+            go(i + 1, if empty then found else found ++ seqs.map(evidence(c, d.signature.values[i], t), y ↦ y with { made ≔ made }), q)
     }
     go(0, found, p)
 }
@@ -143,29 +149,32 @@ fn typeOfLocal(c: Context, j: ℕ, p: Path): names.Term or none
     seqs.head(x.limits) or (if names.isFunction(x.ty) then seqs.first(facts.classOf(p.known, x.value).types, t ↦ if let _: Promised ≔ promisedBy(c, t, p) then true else false) else none)
 }
 
-// 同じ型引数の位置にある型 xs から決めた型引数。契約だけが違う関数なら、どれも受け取れる、出口と値の条件のない型にする。
-fn agreed(c: Context, p: Path, xs: Seq[Evidence], other: names.Term): names.Term
+// 同じ型引数の位置にある型 xs から、型引数 args を決める。別々の条件の付いた値なら、条件を外した型にする。
+// 関数型は、契約を外した共通の型を作らない。書いた関数型があれば、匿名関数と名前で渡す関数はその型で受け取る。
+fn agreed(c: Context, xs: Seq[Evidence], args: Seq[names.Term], at: source.Pos, p: Path): Step
 {
-    if seqs.isEmpty(xs) then other
-    else
-        let ty: names.Term ≔ xs[0].ty
-        if seqs.all(xs, x ↦ isSameType(p.known, x.ty, ty)) then ty
-        else if ¬names.isFunction(other) then other
+    fn go(k: ℕ, out: Seq[names.Term]): Step
+    {
+        if k ∉ indices(args) then Kinds(out, p)
         else
-            let known: Seq[Promised] ≔ seqs.flat(xs, x ↦ if let s: Promised ≔ promisedBy(c, x.ty, p) then [s] else [])
-            if seqs.len(known) = seqs.len(xs) ∧ seqs.all(known, s ↦ takesAll(s)) then
-                plainForm(other, Exits { fails ≔ seqs.any(known, s ↦ ¬neverFails(s.contract.clauses)), absent ≔ seqs.any(known, s ↦ s.optional) })
-            else other
+            let own: Seq[Evidence] ≔ seqs.keep(xs, x ↦ x.generic = k)
+            let written: Seq[Evidence] ≔ seqs.keep(own, x ↦ ¬x.made ∧ (match x.ty {
+                names.Function(_) ↦ false
+                _ ↦ true
+            }))
+            let all: Seq[Evidence] ≔ if names.isFunction(args[k]) ∧ seqs.hasItems(written) then written else own
+            if seqs.isEmpty(all) then go(k + 1, out ++ [args[k]])
+            else if seqs.all(all, x ↦ isSameType(p.known, x.ty, all[0].ty)) then go(k + 1, out ++ [all[0].ty])
+            else if seqs.hasItems(written) ∧ names.isFunction(args[k]) then wrong(c, names.TypeMismatch, "", at)
+            else go(k + 1, out ++ [args[k]])
+    }
+    go(0, [])
 }
-
-// どの入力も受け取り、作用がない関数の型か
-fn takesAll(s: Promised): Bool
-≔ seqs.isEmpty(s.effects) ∧ seqs.isEmpty(s.limit) ∧ ¬seqs.any(s.contract.clauses, k ↦ k.kind = role.Pre)
 
 fn evidence(c: Context, declared: names.Term, t: names.Term): Seq[Evidence]
 {
     match declared {
-        names.Generic(k) ↦ [Evidence { generic ≔ k, ty ≔ t }]
+        names.Generic(k) ↦ [Evidence { generic ≔ k, ty ≔ t, made ≔ false }]
         _ ↦
             if names.isFunction(declared) ∨ seqs.isEmpty(names.partsOf(declared)) then []
             else if let y: names.Term ≔ aliasOf(c, t) then evidence(c, declared, y)

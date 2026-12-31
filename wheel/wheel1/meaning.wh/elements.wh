@@ -53,13 +53,7 @@ fn gather(given: Context, kind: collect.Kind, s: Got, exprs: Seq[typed.Expr], ty
         code.Loop(slot, kind, s.ty, s.term, code.Slot { id ≔ a.numbers, ty ≔ item }, inner.steps, values))
     if collect.quantifies(kind) then
         let extra: Path ≔ if kind = collect.Every ∧ c.static ∧ seqs.hasItems(exprs) then excluded(c, exprs[0], s.value, w.value, t) else t
-        let plain: facts.Formula ≔ quantified(inner, kind, ys, w.value)
-        let checked: facts.Formula ≔ if kind = collect.Every ∧ seqs.hasItems(ys) ∧ plain ≠ facts.Always(true) ∧ c.depth = 0 then
-                atPosition(c, s.value, v.value, p.sets, ys[0].formula, plain, inner)
-            else plain
-        let split: facts.Formula ≔ if kind = collect.Every ∧ checked ≠ facts.Always(true) ∧ c.depth = 0 ∧ holdsOnParts(c, s, item, exprs, p) then facts.Always(true)
-            else if kind = collect.Some ∧ ¬isDecided(checked) ∧ c.depth < 2 ∧ hasWitness(c, item, exprs, s.value, p) then facts.Always(true)
-            else checked
+        let split: facts.Formula ≔ if let answer: Bool ≔ quantifiedAs(c, kind, s, x, exprs, ys, b, inner, p) then facts.Always(answer) else facts.Is(w.value, true)
         let each: Seq[Item] ≔ if isDecided(split) ∨ c.depth > 1 then [] else writtenItems(extra.known, s.value)
         match overWritten(c, kind, item, exprs, each, extra) {
             Holds(y, u) ↦ condition(u, y, code.Variable(q.numbers))
@@ -73,8 +67,30 @@ fn gather(given: Context, kind: collect.Kind, s: Got, exprs: Seq[typed.Expr], ty
         let final: Path ≔ knowing(whole, v.facts)
         let learned: Path ≔ if c.static ∧ kind = collect.Row ∧ seqs.hasItems(exprs) then shorter(c, exprs[0], s.value, v.value, final) else final
         let sized: Path ≔ if kind = collect.Kept ∧ seqs.hasItems(ys) then sizeKnown(inner, ys[0].formula, s.value, v.value, learned) else learned
-        let parted: Path ≔ if kind ∈ {collect.Sum, collect.Product} ∧ seqs.hasItems(ys) then totalRejoined(c, made, ty, v.value, totalParted(c, made, ty, v.value, sized)) else sized
+        let parted: Path ≔ if totals(made) ∧ seqs.hasItems(ys) then totalRejoined(c, made, ty, v.value, totalParted(c, made, ty, v.value, productOfNone(made, inner, v.value, sized))) else sized
         One(plainGot(ty, v.value, code.Variable(q.numbers)), if kind = collect.Sum ∧ seqs.hasItems(ys) then totalLimited(c, made, ty, v.value, parted) else parted)
+}
+
+// ∀ か ∃ の真偽。どの要素でも同じ真偽になるか、逆の真偽になる要素が一つあれば決まる。
+// x は範囲 s の任意の要素で、b は x を置いた後、inner は条件 exprs を計算して ys を得た後。
+fn quantifiedAs(c: Context, kind: collect.Kind, s: Got, x: Got, exprs: Seq[typed.Expr], ys: Seq[Got], b: Path, inner: Path, p: Path): Bool or none
+{
+    let every: Bool ≔ kind = collect.Every
+    let written: typed.Expr ≔ seqs.head(exprs)?
+    let y: Got ≔ seqs.head(ys)?
+    // ∃ は、どの要素でも条件が成り立たないことを示せば偽になる。
+    let claim: typed.Expr ≔ if every then written else denied(written)
+    let goal: facts.Formula ≔ if every then y.formula else facts.negation(y.formula)
+    if facts.proves(inner.known, goal) then every
+    else if c.depth = 0 ∧ (atPosition(c, s.value, x.value, p.sets, goal, inner) ∨ holdsOnParts(c, s, x.ty, claim, p) ∨ holdsBySpots(withLocals(c, [x]), claim, 0, b, inner)) then every
+    else if c.depth < (if every then 1 else 2) ∧ hasWitness(c, x.ty, denied(claim), s.value, p) then ¬every
+    else none
+}
+
+fn denied(x: typed.Expr): typed.Expr
+≔ match x.kind {
+    typed.Unary(w, y) ↦ if w = "¬" then y else x with { kind ≔ typed.Unary("¬", x) }
+    _ ↦ x with { kind ≔ typed.Unary("¬", x) }
 }
 
 // 量化の範囲に書いた要素。列の位置か、集合の要素の値
@@ -131,7 +147,7 @@ fn samesIn(x: facts.Formula): Seq[(ℕ, ℕ)]
 
 // 範囲に属すると示せる値のどれかで、条件が成り立つと示せるか。
 // 属すると分かっている値のほかに、条件の一次式を解いた値、前に真と分かった存在の条件を満たす値、等しいとしている値で同じ所にある値も試す。
-fn hasWitness(c: Context, item: names.Term, exprs: Seq[typed.Expr], range: ℕ, p: Path): Bool
+fn hasWitness(c: Context, item: names.Term, x: typed.Expr, range: ℕ, p: Path): Bool
 {
     fn isIn(v: ℕ, p: Path): Bool
     ≔ match proveIn(atDepth(c, c.depth + 1), v, range, p) {
@@ -139,7 +155,7 @@ fn hasWitness(c: Context, item: names.Term, exprs: Seq[typed.Expr], range: ℕ, 
         _ ↦ false
     }
     fn holdsAs(v: ℕ, p: Path): Bool
-    ≔ match evals(withLocals(atDepth(c, c.depth + 1), [plainGot(item, v, code.Truth(false))]), exprs, enter(p, facts.Always(true)), []) {
+    ≔ match evals(withLocals(atDepth(c, c.depth + 1), [plainGot(item, v, code.Truth(false))]), [x], enter(p, facts.Always(true)), []) {
         Many(ys, q) ↦ seqs.hasItems(ys) ∧ facts.proves(q.known, ys[0].formula)
         _ ↦ false
     }
@@ -147,7 +163,7 @@ fn hasWitness(c: Context, item: names.Term, exprs: Seq[typed.Expr], range: ℕ, 
     else
         let v: facts.Valued ≔ facts.any(p.known)
         match enters(c, v.value, range, enter(knowing(p, v.facts), facts.Always(true))) {
-            Next(q) ↦ match evals(withLocals(atDepth(c, c.depth + 1), [plainGot(item, v.value, code.Truth(false))]), exprs, q, []) {
+            Next(q) ↦ match evals(withLocals(atDepth(c, c.depth + 1), [plainGot(item, v.value, code.Truth(false))]), [x], q, []) {
                 Many(ys, r) ↦
                     if seqs.isEmpty(ys) then false
                     else
@@ -166,15 +182,15 @@ fn hasWitness(c: Context, item: names.Term, exprs: Seq[typed.Expr], range: ℕ, 
 }
 
 // つないだ列の位置すべてについての条件を、つなぐ前の列ごとの位置に分けて示す。和集合の要素すべてについての条件も、集合ごとに分ける。
-fn holdsOnParts(c: Context, s: Got, item: names.Term, exprs: Seq[typed.Expr], p: Path): Bool
+fn holdsOnParts(c: Context, s: Got, item: names.Term, x: typed.Expr, p: Path): Bool
 {
     // 位置 at について条件が成り立つか。own は列 xs の中での位置で、xs についての全称を own に適用する。
     fn holdsFor(at: ℕ, xs: ℕ, own: ℕ, p: Path): Bool
     {
         let range: facts.Valued ≔ facts.build(p.known, facts.IndicesOf, [xs])
-        match evals(withLocals(c, [plainGot(item, at, code.Truth(false))]), exprs, knowing(p, range.facts), []) {
+        match evals(withLocals(c, [plainGot(item, at, code.Truth(false))]), [x], knowing(p, range.facts), []) {
             Many(ys, q) ↦
-                seqs.hasItems(ys) ∧ (facts.proves(q.known, ys[0].formula) ∨ atPosition(c, range.value, own, p.sets, ys[0].formula, facts.Always(false), q) = facts.Always(true))
+                seqs.hasItems(ys) ∧ (facts.proves(q.known, ys[0].formula) ∨ atPosition(c, range.value, own, p.sets, ys[0].formula, q))
             _ ↦ false
         }
     }
@@ -206,7 +222,7 @@ fn holdsOnParts(c: Context, s: Got, item: names.Term, exprs: Seq[typed.Expr], p:
     fn holdsIn(u: ℕ, depth: ℕ, p: Path): Bool
     {
         fn holdsAs(v: ℕ, p: Path): Bool
-        ≔ match evals(withLocals(c, [plainGot(item, v, code.Truth(false))]), exprs, p, []) {
+        ≔ match evals(withLocals(c, [plainGot(item, v, code.Truth(false))]), [x], p, []) {
             Many(ys, q) ↦ seqs.hasItems(ys) ∧ facts.proves(q.known, ys[0].formula)
             _ ↦ false
         }
@@ -490,49 +506,34 @@ fn sizeOf(f: facts.Facts, s: ℕ): facts.Valued
         facts.Valued { value ≔ n.value, facts ≔ facts.asNatural(n.facts, n.value) }
 }
 
-// 任意の要素について真偽が決まれば、量化した条件の真偽も決まる。空の範囲でもそれと合うものだけを使う。
-fn quantified(p: Path, kind: collect.Kind, ys: Seq[Got], v: ℕ): facts.Formula
-{
-    if seqs.isEmpty(ys) then facts.Is(v, true)
-    else if kind = collect.Every ∧ facts.proves(p.known, ys[0].formula) then facts.Always(true)
-    else if kind = collect.Some ∧ facts.proves(p.known, facts.negation(ys[0].formula)) then facts.Always(false)
-    else facts.Is(v, true)
-}
-
-// 同じ列の位置について既に示した全称を、今調べている任意の位置に適用する。
-// 仮定を持ち出さず、新しい全称が成立したかだけを返す。
-fn atPosition(c: Context, range: ℕ, v: ℕ, all: Seq[Described], goal: facts.Formula, other: facts.Formula, p: Path): facts.Formula
-{
-    if facts.isMadeBy(p.known, range, facts.IndicesOf) then
-        if seqs.any(all, d ↦ holdsAt(c, range, v, d, goal, p)) then facts.Always(true) else other
-    else other
-}
+// 同じ列の位置について既に示した ∀ と、偽と示した ∃ を、今調べている任意の位置 v に適用する。
+// 仮定を持ち出さず、goal が成立したかだけを返す。
+fn atPosition(c: Context, range: ℕ, v: ℕ, all: Seq[Described], goal: facts.Formula, p: Path): Bool
+≔ facts.isMadeBy(p.known, range, facts.IndicesOf) ∧ seqs.any(all, d ↦ holdsAt(c, range, v, d, goal, p))
 
 fn holdsAt(c: Context, range: ℕ, v: ℕ, d: Described, goal: facts.Formula, p: Path): Bool
 {
-    // 枝の中で作った全称も、真と分かった所では、その枝の条件が成り立っている。
-    if d.kind ≠ Collects(collect.Every) ∨ ¬isSame(p, range, d.range) then false
-    else if ¬isTrue(p, d.value) ∧ ¬facts.proves(p.known, facts.Is(d.value, true)) then false
+    let every: Bool ≔ d.kind = Collects(collect.Every)
+    // 枝の中で作った量化も、真偽が分かった所では、その枝の条件が成り立っている。
+    if ¬quantifies(d) ∨ ¬isSame(p, range, d.range) ∨ ¬facts.proves(p.known, facts.Is(d.value, every)) then false
     else match applied(c, d, 0, v, p) {
         One(y, q) ↦
-            let f: facts.Facts ≔ facts.assume(q.known, y.formula)
+            let f: facts.Facts ≔ facts.assume(q.known, if every then y.formula else facts.negation(y.formula))
             facts.proves(f, goal) ∨ splitAtRead(f, c.locals ++ d.inner.locals, range, v, goal)
         _ ↦ false
     }
 }
 
-// この列の読み出しに使った位置 i があれば、j < i, j = i, i < j の三通りを調べる。
+// この列の読み出しに使った位置 i のどれかについて、j < i、j = i、i < j の三通りに分ければ示せるか。
 fn splitAtRead(f: facts.Facts, xs: Seq[Got], range: ℕ, j: ℕ, goal: facts.Formula): Bool
 {
     fn isRead(row: Seq[ℕ], x: Got): Bool
     ≔ x.ty = names.Integer ∧ seqs.hasItems(row) ∧ facts.isKnown(f, facts.ItemAt, [row[0], x.value])
-    if let row: Seq[ℕ] ≔ facts.partsOf(f, range, facts.IndicesOf) then
-        if let x: Got ≔ seqs.first(xs, x ↦ isRead(row, x)) then
-            facts.proves(facts.assume(f, facts.atLeast(f, x.value, j, 1)), goal)
-                ∧ facts.proves(facts.assume(f, facts.Same(x.value, j, true, true)), goal)
-                ∧ facts.proves(facts.assume(f, facts.atLeast(f, j, x.value, 1)), goal)
-        else false
-    else false
+    fn holdsAround(i: ℕ): Bool
+    ≔ facts.proves(facts.assume(f, facts.atLeast(f, i, j, 1)), goal)
+        ∧ facts.proves(facts.assume(f, facts.Same(i, j, true, true)), goal)
+        ∧ facts.proves(facts.assume(f, facts.atLeast(f, j, i, 1)), goal)
+    if let row: Seq[ℕ] ≔ facts.partsOf(f, range, facts.IndicesOf) then seqs.any(seqs.keep(xs, x ↦ isRead(row, x)), x ↦ holdsAround(x.value)) else false
 }
 
 fn gatheredFacts(f: facts.Facts, kind: collect.Kind, v: ℕ, range: ℕ, natural: Bool): facts.Facts

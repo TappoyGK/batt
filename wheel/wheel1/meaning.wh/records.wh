@@ -154,6 +154,10 @@ record Described {
 fn makesSet(d: Described): Bool
 ≔ d.kind ∈ {Collects(collect.Kept), Collects(collect.Group), Collects(collect.Union), Collects(collect.Common)}
 
+// ∑ か ∏ で合わせた数か
+fn totals(d: Described): Bool
+≔ d.kind ∈ {Collects(collect.Sum), Collects(collect.Product)}
+
 // ∀ か ∃ で作った命題か
 fn quantifies(d: Described): Bool
 ≔ d.kind ∈ {Collects(collect.Every), Collects(collect.Some)}

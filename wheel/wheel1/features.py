@@ -26,6 +26,14 @@ def files(want="accept", **named):
     return {k.replace("_", ".") + ".wh": v for k, v in named.items()}, (), want
 
 
+def rounds(params, returns, post, state, step, first, *calls, out="out", want="proved"):
+    """一つずつ進む反復 go で書いた f。post は節を ; で区切って書く。"""
+    names = f"i: ℕ, {state}" if state else "i: ℕ"
+    begin = f"0, {first}" if first else "0"
+    body = f"{{\n    fn go({names}): {returns}\n    {{\n        if i ∉ indices(xs) then {out} else {step}\n    }}\n    go({begin})\n}}"
+    return f(params, returns, body, *calls, contract=f"failed ⇔ false; {post}", want=want)
+
+
 HALF = "fn g(n: ℤ): ℤ or none\n    failed ⇔ false\n{\n    if n > 0 then n else none\n}\n"
 FALL = "fn g(n: ℤ): ℤ\n    failed ⇔ n < 0\n{\n    if n < 0 then fail n else n\n}\n"
 UP = "fn g(n: ℤ): ℤ\n    failed ⇔ false\n    post result = n + 1\n≔ n + 1\n"
@@ -498,14 +506,45 @@ FEATURES = [
         f("n: ℤ", "ℤ", "two(mk(n), x ↦ x > n)(3)", ("1", "ret 4"), contract="failed ⇔ false; post result ≥ 3 + n", want="proved", more=PASSED),
         f("n: ℤ", "ℤ", "match pack(n) {\n    N ↦ 3 + n\n    S(g) ↦ id(g)(3)\n}", ("1", "ret 4"), contract="failed ⇔ false; post result ≥ 3 + n", want="proved", more=PASSED),
         f("n: ℤ", "ℤ", "id(box(n).v)(3)", ("1", "ret 4"), contract="failed ⇔ false; post result ≥ 3 + n", want="proved", more=PASSED)]),
-    ("09§2", "契約の違う関数を、同じ型引数へ渡す", [
-        f("n: ℤ", "ℤ", "pick(mk(n), mk(n + 1), x ↦ x > n)(3)", ("1", "ret 4"), ("5", "ret 9"), more=PASSED),
-        f("n: ℤ", "ℤ", "pick(y ↦ y, mk(n), x ↦ x > n)(3)", ("1", "ret 3"), ("5", "ret 8"), more=PASSED),
-        f("n: ℤ", "ℤ", "pick(risky(n), y ↦ y, x ↦ x > n)(3)", ("1", "ret 4"), ("5", "ret 3"), more=PASSED),
-        f("n: ℤ", "ℤ", "pick(rare(n), mk(n), x ↦ x > n)(3) or 0", ("1", "ret 4"), ("5", "ret 8"), more=PASSED),
+    ("05§5", "型引数へ渡す関数の型が一致しなければ、契約を外した共通の型を作らずに拒否すること", [
+        f("n: ℤ", "ℤ", "pick(mk(n), mk(n), x ↦ x > n)(3)", ("1", "ret 4"), ("5", "ret 8"), more=PASSED),
+        f("n: ℤ", "ℤ", "pick(y ↦ y + n + 1, mk(n), x ↦ x > n)(3)", ("1", "ret 5"), ("5", "ret 8"), more=PASSED),
+        f("n: ℤ", "ℤ", "pick(risky(n), y ↦ y + n + 1, x ↦ x > n)(3)", ("1", "ret 4"), ("5", "ret 9"), more=PASSED),
+        f("n: ℤ", "ℤ", "pick(mk(n), y ↦ y + n − 1, x ↦ x > n)(3)", want="reject", more=PASSED),
+        f("n: ℤ", "ℤ", "pick(mk(n), mk(n + 1), x ↦ x > n)(3)", want="reject", more=PASSED),
+        f("n: ℤ", "ℤ", "pick(rare(n), mk(n), x ↦ x > n)(3) or 0", want="reject", more=PASSED),
         f("n: ℤ", "ℤ", "pick(mk(n), rare(n), x ↦ x > n)(3)", want="reject", more=PASSED)]),
     ("08§5", "反復の post の ∀ が、読み終えた要素から示せること", [
         f("xs: Seq[ℤ]", "ℤ", "{\n    fn go(i: ℕ, out: ℤ): ℤ\n    {\n        if i ∉ indices(xs) then out else go(i + 1, if xs[i] > out then xs[i] else out)\n    }\n    go(0, xs[0])\n}", ("[2, 5, 3]", "ret 5"), contract="failed ⇔ false; pre 0 ∈ indices(xs); post ∀k ∈ indices(xs). xs[k] ≤ result", want="proved")]),
+    ("08§5", "反復で求めた総和、総乗、個数", [
+        rounds("xs: Seq[ℤ]", "ℤ", "post result = (∑(k ∈ indices(xs)) xs[k])", "out: ℤ", "go(i + 1, out + xs[i])", "0", ("[2, 5, 3]", "ret 10")),
+        rounds("xs: Seq[ℤ]", "ℤ", "post result = (∏(k ∈ indices(xs)) xs[k])", "out: ℤ", "go(i + 1, out × xs[i])", "1", ("[2, 5, 3]", "ret 30")),
+        rounds("xs: Seq[ℤ], a: ℤ", "ℤ", "post result = (∑(k ∈ indices(xs) | xs[k] > a) xs[k])", "out: ℤ", "go(i + 1, if xs[i] > a then out + xs[i] else out)", "0", ("[2, 5, 3], 2", "ret 8")),
+        rounds("xs: Seq[ℤ], a: ℤ", "ℤ", "post result = (∑(k ∈ indices(xs) | xs[k] = a) 1)", "out: ℤ", "go(i + 1, if xs[i] = a then out + 1 else out)", "0", ("[2, 5, 2], 2", "ret 2")),
+        rounds("xs: Seq[ℤ]", "ℤ", "post result = (∑(k ∈ indices(xs)) xs[k])", "out: ℤ", "go(i + 1, out + xs[i] + 1)", "0", want="reject")]),
+    ("08§5", "総和の範囲を一つ広げること", [
+        proof("proof p(xs: Seq[ℤ], i: ℕ)\n    pre i ∈ indices(xs)\n    post (∑(k ∈ indices(xs) | k < i + 1) xs[k]) = (∑(k ∈ indices(xs) | k < i) xs[k]) + xs[i]\n"),
+        proof("proof p(xs: Seq[ℤ], i: ℕ, o: ℤ)\n    pre i ∈ indices(xs) ∧ o = (∏(k ∈ indices(xs) | k < i) xs[k])\n    post o × xs[i] = (∏(k ∈ indices(xs) | k < i + 1) xs[k])\n"),
+        proof("proof p(xs: Seq[ℤ], i: ℕ)\n    pre i ∉ indices(xs)\n    post (∑(k ∈ indices(xs) | k < i) xs[k]) = (∑(k ∈ indices(xs)) xs[k])\n"),
+        proof("proof p(xs: Seq[ℤ])\n    post (∏(k ∈ indices(xs) | k < 0) xs[k]) = 1\n"),
+        proof("proof p(xs: Seq[ℤ], i: ℕ)\n    pre i ∈ indices(xs)\n    post (∑(k ∈ indices(xs) | k < i + 1) xs[k]) = (∑(k ∈ indices(xs) | k < i) xs[k])\n", "reject"),
+        proof("proof p(xs: Seq[ℤ], i: ℕ)\n    pre i ∈ indices(xs)\n    post (∑(k ∈ indices(xs) | k < i + 2) xs[k]) = (∑(k ∈ indices(xs) | k < i) xs[k]) + xs[i]\n", "reject")]),
+    ("02§4", "前の post を、後の post で使うこと", [
+        rounds("xs: Seq[ℤ], a: ℤ", "Seq[ℤ]", "post indices(result) = indices(xs); post ∀k ∈ indices(xs). result[k] = xs[k] + a", "out: Seq[ℤ]", "go(i + 1, out ++ [xs[i] + a])", "[]", ("[2, 5], 1", "ret [3, 6]")),
+        rounds("xs: Seq[ℤ], a: ℤ", "Seq[ℤ]", "post ∀k ∈ indices(xs). result[k] = xs[k] + a", "out: Seq[ℤ]", "go(i + 1, out ++ xs)", "[]", want="reject")]),
+    ("08§5", "つないだ列を、どちらの列の位置か決まらない番号で読むこと", [
+        proof("proof p(xs: Seq[ℤ], ys: Seq[ℤ], i: ℕ, a: ℤ)\n    pre ∀k ∈ indices(ys). ys[k] ≥ a\n    pre ∀k ∈ indices(xs). xs[k] ≥ a\n    pre i ∈ indices(ys ++ xs)\n    post (ys ++ xs)[i] ≥ a\n"),
+        proof("proof p(i: ℕ)\n    pre i ∈ {0, 1, 2}\n    post [2, 4, 6][i] = 2 × i + 2\n"),
+        proof("proof p(i: ℕ)\n    pre i ∈ {0, 1, 2}\n    post [2, 4, 7][i] = 2 × i + 2\n", "reject"),
+        proof("proof p(xs: Seq[ℤ], ys: Seq[ℤ], i: ℕ, a: ℤ)\n    pre ∀k ∈ indices(ys). ys[k] ≥ a\n    pre i ∈ indices(ys ++ xs)\n    post (ys ++ xs)[i] ≥ a\n", "reject")]),
+    ("08§5", "途中で抜ける反復が、∀ と ∃ の真偽を返すこと", [
+        rounds("xs: Seq[ℤ], a: ℤ", "Bool", "post result ⇔ (∀k ∈ indices(xs). xs[k] ≥ a)", "", "if xs[i] < a then false else go(i + 1)", "", ("[2, 5], 2", "ret true"), ("[2, 5], 3", "ret false"), out="true"),
+        rounds("xs: Seq[ℤ], a: ℤ", "Bool", "post result ⇔ (∃k ∈ indices(xs). xs[k] = a)", "", "if xs[i] = a then true else go(i + 1)", "", ("[2, 5], 5", "ret true"), ("[2, 5], 3", "ret false"), out="false"),
+        rounds("xs: Seq[ℤ], a: ℤ", "Bool", "post result ⇔ (∃k ∈ indices(xs). xs[k] = a)", "", "if xs[i] = a then true else go(i + 1)", "", out="true", want="reject")]),
+    ("08§5", "最初に見つけた位置を返す反復で、それより前には無いこと", [
+        rounds("xs: Seq[ℤ], a: ℤ", "ℕ or none", "defined ⇔ (∃k ∈ indices(xs). xs[k] = a); post ∀k ∈ indices(xs). k < result ⇒ xs[k] ≠ a", "", "if xs[i] = a then i else go(i + 1)", "", ("[2, 5, 5], 5", "ret 1"), ("[2, 5], 3", "ret none"), out="none"),
+        rounds("xs: Seq[ℤ], a: ℤ", "ℕ or none", "post ∀k ∈ indices(xs). k < result ⇒ xs[k] ≤ a", "", "if xs[i] < a then i else go(i + 1)", "", ("[7, 1], 5", "violation post"), out="none", want="accept"),
+        rounds("xs: Seq[ℤ], a: ℤ", "ℕ or none", "defined ⇔ (∀k ∈ indices(xs). xs[k] = a)", "", "if xs[i] = a then i else go(i + 1)", "", out="none", want="reject")]),
     ("05§3", "型の位置に書いた、総称レコードの値の項目", [
         f("xs: Seq[ℤ], n: ℤ", "Bool", "xs ∈ Seq[R { v ≔ {n} }.v]", more="record R[T] {\n    v: T\n}\n"),
         f("xs: Seq[ℤ]", "Bool", "xs ∈ Seq[∑(x ∈ {1, 2}) x]", want="reject"),

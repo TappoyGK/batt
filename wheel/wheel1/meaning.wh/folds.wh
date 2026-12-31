@@ -7,6 +7,7 @@ use role
 use seqs
 use shape
 use source
+use span
 use spelling
 use typed
 
@@ -14,7 +15,8 @@ use typed
 
 // 一段の初めにいつも成り立つ条件。Grows は、番号の状態の大きさの合計が、初期値の合計と、段の数の by 倍との和以上か以下であること。
 // 列の大きさは長さ。段の数の代わりに、添字が始めの値から進んだ幅を使う。Adapted は、この関数の post を読み終えた部分だけの条件に直したもので、束縛の最後が添字になる。
-type Condition ≔ Grows(Seq[ℕ], Bool, ℤ) | Adapted(typed.Expr)
+// Continued は、読み終えたどの位置でも、関数を終える枝を通らなかったこと。反復の始めの文脈と条件で、束縛の最後は添字の始めの値。
+type Condition ≔ Grows(Seq[ℕ], Bool, ℤ) | Adapted(typed.Expr) | Continued(Context, typed.Expr)
 
 // 完走した後の計算。lines の from 番は、反復か、反復を含む本体を受け取る let で、その後の行を続ける。
 record Goal {
@@ -44,9 +46,9 @@ record Folding {
     calls: ℕ
 }
 
-// 次の段へ進む一つの経路。gains は組ごとの大きさの増え方で、決まった数でなければ空。broken は、示せなかった条件。
+// 次の段へ進む一つの経路。gains は、組ごとの大きさが増える数の範囲。broken は、示せなかった条件。
 record Turn {
-    gains: Seq[Seq[ℤ]]
+    gains: Seq[span.Span]
     broken: Set[ℕ]
     // trace を調べる関数での、この段の呼び出し。pieces は、列の要素ごとの一回の呼び出しとして同じになる、trace の項の番号。rows は、応答を末尾に加えた状態
     events: Seq[Event]
@@ -61,11 +63,12 @@ record Onward {
     path: Path
 }
 
-// 反復の対象。row は列、value なら一段を式の値として計算する。lines の from 番からが、完走した後の計算。
+// 反復の対象。over は列を書いた式、row はその値、value なら一段を式の値として計算する。lines の from 番からが、完走した後の計算。
 record Rounds {
     body: typed.Expr
     lines: Seq[typed.Expr]
     from: ℕ
+    over: typed.Expr
     row: Got
     value: Bool
     reach: Reach
@@ -86,7 +89,7 @@ fn starting(given: Context, lines: Seq[typed.Expr], i: ℕ, x: typed.Expr, k: ty
         let Many(atoms, q4) ≔ atomsOf(c, firsts, 0, q3, [])?
         let n: facts.Valued ≔ length(q4.known, s.value)
         let q: Path ≔ collected(s, "indices", knowing(q4, n.facts))
-        let r: Rounds ≔ Rounds { body ≔ k.step, lines ≔ lines, from ≔ i + 1, row ≔ s, value ≔ c.plain ∨ reach = Pure, reach ≔ reach, changes ≔ changesState([k.step]) }
+        let r: Rounds ≔ Rounds { body ≔ k.step, lines ≔ lines, from ≔ i + 1, over ≔ k.row, row ≔ s, value ≔ c.plain ∨ reach = Pure, reach ≔ reach, changes ≔ changesState([k.step]) }
         let f: Folding ≔ Folding {
             at ≔ x.at, walk ≔ w, begin ≔ begin, full ≔ w.pace = 1 ∧ (if let n: ℤ ≔ constantOf(q, begin) then n = 0 else false), types ≔ kinds, whole ≔ x.ty
             firsts ≔ firsts, now ≔ firsts, index ≔ begin, groups ≔ groupsOf(atoms), conditions ≔ [], calls ≔ 0
@@ -656,12 +659,12 @@ fn totalOf(f: facts.Facts, xs: Seq[Got], group: Seq[ℕ]): facts.Valued
     )
 }
 
-fn gained(f: facts.Facts, old: Seq[Got], new: Seq[Got], group: Seq[ℕ]): Seq[ℤ]
+fn gained(f: facts.Facts, old: Seq[Got], new: Seq[Got], group: Seq[ℕ]): span.Span
 {
     let a: facts.Valued ≔ totalOf(f, old, group)
     let b: facts.Valued ≔ totalOf(a.facts, new, group)
     let d: facts.Valued ≔ facts.sum(b.facts, b.value, a.value, −1)
-    if let n: ℤ ≔ facts.integerIn(facts.classOf(d.facts, d.value).constant) then [n] else []
+    facts.rangeOf(d.facts, d.value)
 }
 
 fn conditionOf(c: Context, f: Folding, x: Condition, xs: Seq[Got], index: Got, p: Path): Step
@@ -674,6 +677,10 @@ fn conditionOf(c: Context, f: Folding, x: Condition, xs: Seq[Got], index: Got, p
             let start: facts.Valued ≔ totalOf(a.facts, begun, group)
             let b: facts.Valued ≔ advanced(f, start, index, rate)
             Holds(if least then facts.atLeast(b.facts, a.value, b.value, 0) else facts.atLeast(b.facts, b.value, a.value, 0), knowing(r, b.facts))
+        Continued(start, e) ↦
+            let d: Context ≔ turningAt(start, f, xs, index) with { plain ≔ true, folding ≔ [], goal ≔ [], turning ≔ false }
+            let One(y, q) ≔ eval(withLocals(d, [f.begin]), e, renewed(c, p))?
+            Holds(y.formula, withSteps(q, p.steps) with { budget ≔ p.budget, room ≔ p.room })
         Adapted(e) ↦
             let One(whole, q) ≔ wholeOf(f, xs, p)?
             let One(y, r) ≔ finishing(f, whole, q)?
@@ -825,29 +832,78 @@ fn inferred(c: Context, f: Folding, r: Rounds, slots: Seq[code.Slot], item: code
     if c.plain then Folded(b, [], first)
     else
         let grows: Seq[Condition] ≔ growing(f.walk.pace, f.groups, first.turns, [])
-        let all: Seq[Condition] ≔ grows ++ (if f.full ∧ seqs.hasItems(f.goal) then adapted(c, r.row, p) else [])
+        let all: Seq[Condition] ≔ grows ++ (if f.full ∧ seqs.hasItems(f.goal) then adapted(c, r.row, p) else []) ++ (if hasClaims(c) ∨ leavesMore(p, first) then continued(c, f, r) else [])
         let broken: Set[ℕ] ≔ brokenBy(c, f with { conditions ≔ all }, f.firsts, f.begin, p, ∅)
         let kept: Seq[Condition] ≔ [all[i] | i ∈ indices(all) ∧ i ∉ broken]
         surviving(kept, Folded(b, [], first))
 }
 
-// どの経路でも増え方が決まった数なら、その最小と最大で挟む。
+// どの経路でも増える数に限りがあれば、その最小と最大で挟む。
 fn growing(pace: ℕ, groups: Seq[Seq[ℕ]], turns: Seq[Turn], out: Seq[Condition]): Seq[Condition]
 {
+    fn gainOf(i: ℕ): span.Span or none
+    {
+        let all: Seq[span.Span] ≔ seqs.flat(turns, t ↦ if i ∈ indices(t.gains) then [t.gains[i]] else [])
+        let first: span.Span ≔ seqs.head(all)?
+        seqs.reduce(all, first, (out, x) ↦ span.either(out, x))
+    }
+    // 添字が pace 進む間の増え方。一つずつ進まないときは、添字と同じだけか、増えないかで挟む。
+    fn lowRate(least: ℤ): ℤ or none
+    ≔ if pace = 1 then least else if least ≥ pace then 1 else if least ≥ 0 then 0 else none
+    fn highRate(most: ℤ): ℤ or none
+    ≔ if pace = 1 then most else if most ≤ 0 then 0 else if most ≤ pace then 1 else none
+    fn grows(x: Seq[ℕ], least: Bool, end: span.End): Seq[Condition]
+    ≔ match end {
+        span.Open ↦ []
+        span.At(n) ↦ if let rate: ℤ ≔ if least then lowRate(n) else highRate(n) then [Grows(x, least, rate)] else []
+    }
     seqs.reduceAt(groups, out, (out, i, x) ↦
-        let gains: Seq[ℤ] ≔ seqs.reduce(turns, [], (out, t) ↦ if i ∈ indices(t.gains) then out ++ t.gains[i] else out)
-        if seqs.isEmpty(gains) ∨ seqs.len(gains) ≠ seqs.len(turns) then out
-        else
-            let least: ℤ ≔ seqs.reduce(gains, gains[0], (out, n) ↦ if n < out then n else out)
-            let most: ℤ ≔ seqs.reduce(gains, gains[0], (out, n) ↦ if n > out then n else out)
-            if pace = 1 then out ++ [Grows(x, true, least), Grows(x, false, most)]
-            else
-                // 添字が pace 進む間の増え方を、添字と同じだけか、増えないかで挟む。
-                let low: Seq[Condition] ≔ if least ≥ pace then [Grows(x, true, 1)] else if least ≥ 0 then [Grows(x, true, 0)] else []
-                let high: Seq[Condition] ≔ if most ≤ 0 then [Grows(x, false, 0)] else if most ≤ pace then [Grows(x, false, 1)] else []
-                out ++ low ++ high
-    )
+        if let gain: span.Span ≔ gainOf(i) then out ++ grows(x, true, gain.low) ++ grows(x, false, gain.high) else out)
 }
+
+// 失敗しないことと 0 以上であることのほかに、出口で示す条件のある関数か。最後の出口は、一段を調べた後で調べる。
+fn hasClaims(c: Context): Bool
+≔ seqs.any(c.routine.contract.clauses, k ↦ k.kind ∉ {role.Pre, role.May} ∧ ¬neverFails([k]))
+    ∨ (c.routine.returns ≠ names.Natural ∧ ¬names.same(shapeOf(c, c.routine.returns), c.routine.returns))
+
+// p から進んだ q に、示せずに残した検査があるか
+fn leavesMore(p: Path, q: Path): Bool
+≔ indices(q.kept) ≠ indices(p.kept) ∨ indices(q.checks) ≠ indices(p.checks)
+
+// 次の段へ進んだなら成り立つ条件。先に関数を終える枝を通らなかったことから分かる。
+fn proceedingTests(x: typed.Expr): Seq[typed.Expr]
+≔ match x.kind {
+    typed.BodyOf(lines) ↦ if seqs.len(lines) = 1 then seqs.flat(lines, y ↦ proceedingTests(y)) else []
+    typed.ExitOf(_, y) ↦ proceedingTests(y)
+    typed.Choose(k) ↦
+        if ¬repetition.endsOf(k.yes).proceeds then [denied(k.test)] ++ proceedingTests(k.no)
+        else if ¬repetition.endsOf(k.no).proceeds then [k.test] ++ proceedingTests(k.yes)
+        else []
+    _ ↦ []
+}
+
+// 一つずつ進む反復で、読み終えたどの位置でも、次の段へ進む条件が成り立ったこと。前の段の状態は分からないので、状態を使わない条件に限る。
+fn continued(c: Context, f: Folding, r: Rounds): Seq[Condition]
+{
+    let states: Set[ℕ] ≔ { f.walk.states[k] | k ∈ indices(f.walk.states) } ∖ {f.walk.index}
+    let n: ℕ ≔ seqs.len(c.locals)
+    fn isFixed(x: typed.Expr): Bool
+    ≔ readsOf(x, [], f.walk.index, ∅) ∩ states = ∅ ∧ ¬changesState([x]) ∧ ¬isTied([x])
+    fn everywhere(x: typed.Expr): typed.Expr
+    {
+        let local: fn(i: ℕ): typed.Expr ≔ i ↦ expr(x.at, typed.LocalValue(i), names.Integer)
+        let read: typed.Expr ≔ joinedBy("∧", joinedBy("≥", local(n + 1), local(n)), joinedBy("<", local(n + 1), local(f.walk.index)))
+        let own: typed.Expr ≔ readAt(pushed(pushed(x, n), n), f.walk.index, n + 1)
+        let range: typed.Expr ≔ expr(x.at, typed.BuiltIn("indices", r.over), names.SetOf(names.Integer))
+        expr(x.at, typed.Quantify(typed.Quantifier { word ≔ collect.Every, among ≔ typed.Members, count ≔ 1, range ≔ range, body ≔ joinedBy("⇒", read, own) }), names.Boolean)
+    }
+    if f.walk.pace ≠ 1 then [] else seqs.map(seqs.keep(proceedingTests(r.body), x ↦ isFixed(x)), x ↦ Continued(c, everywhere(x)))
+}
+
+// i 番の束縛の代わりに、k 番の束縛を読む式
+fn readAt(x: typed.Expr, i: ℕ, k: ℕ): typed.Expr
+≔ if x.kind = typed.LocalValue(i) then x with { kind ≔ typed.LocalValue(k) }
+  else typed.mapped(x, (part, y) ↦ readAt(y, i, k))
 
 // 関数の post を、読み終えた部分だけの条件に直す。
 fn adapted(c: Context, row: Got, p: Path): Seq[Condition]
