@@ -399,6 +399,9 @@ FEATURES = [
         proof("proof p(xs: Seq[ℤ])\n    pre 0 ∈ indices(xs)\n    pre xs[0] = 3\n    post xs ≠ [0]\n"),
         proof("proof p(r: Set[ℤ])\n    pre r ⊆ {1, 2}\n    post 2 ∉ r\n", want="reject"),
         proof("proof p(xs: Seq[ℤ])\n    pre 0 ∈ indices(xs) ⇒ xs[0] = 3\n    post xs ≠ []\n", want="reject")]),
+    ("03§2", "量化の中で、外側の値を使う匿名関数を渡す", [
+        f("n: ℤ", "ℤ", "if ∃k ∈ {1, 4}. g(x ↦ x + k, n) = n + 4 then 1 else 0", ("2", "ret 1"), more="fn g(f: fn(ℤ): ℤ, x: ℤ): ℤ ≔ f(x)\n", contract=""),
+        f("n: ℤ", "ℤ", "if ∀j ∈ {1, 2}. ∃k ∈ {j, 3}. g(x ↦ x × k, j) > n then 1 else 0", ("2", "ret 1"), ("3", "ret 0"), more="fn g(f: fn(ℤ): ℤ, x: ℤ): ℤ ≔ f(x)\n", contract="")]),
     ("05§5", "型から選んだ値と、組の型への所属", [
         f("k: ℤ", "Bool", "k ∈ { m ∈ ℤ | m > 3 }", ("4", "ret true"), ("3", "ret false")),
         f("k: ℤ", "Bool", "k ∉ { m ∈ { j ∈ ℕ | j > 2 } | m < 5 }", ("4", "ret false"), ("2", "ret true"), ("5", "ret true")),

@@ -448,11 +448,10 @@ fn bodyValue(c: Context, xs: Seq[typed.Expr], i: ℕ, at: source.Pos, p: Path): 
         else unsupported(c, "that this call in a contract gives a value", at)
     else if i ∉ indices(xs) then unsupported(c, "this body in a proof", at)
     else match xs[i].kind {
-        typed.LetOf(pattern, passes) ↦
-            if passes then unsupported(c, "? in a call in a proof", xs[i].at)
-            else
-                let Opened(more, q) ≔ binding(c, xs[i], pattern, false, Pure, p)?
-                bodyValue(withLocals(c, more), xs, i + 1, at, q)
+        // `?` で終わり得る本体は、上の bodyExit で計算している。
+        typed.LetOf(pattern, _) ↦
+            let Opened(more, q) ≔ binding(c, xs[i], pattern, false, Pure, p)?
+            bodyValue(withLocals(c, more), xs, i + 1, at, q)
         typed.Declares(_) ↦ bodyValue(c, xs, i + 1, at, p)
         typed.Repeats(w) ↦
             let Entered(d, q) ≔ folded(c, xs, i, w, Pure, p)?

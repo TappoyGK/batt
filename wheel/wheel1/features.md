@@ -13,7 +13,7 @@ python3 -B wheel/wheel1/check_features.py tmp/wheel/wheel --write    # 表を書
 - 表の後には、処理系が未対応と答える理由のうち、例が触れていないものを並べる。推論で示せないだけのものと、通常は出ないものを含む。
 
 <!-- ここから check_features.py が書く -->
-規則 168 件のうち、通らない例がある未完成の規則は 0 件。残る 168 件は置いた例が通るだけで、完成とは限らない。例は 694 個のうち 694 個が通る。
+規則 169 件のうち、通らない例がある未完成の規則は 0 件。残る 169 件は置いた例が通るだけで、完成とは限らない。例は 696 個のうち 696 個が通る。
 
 | 仕様 | 規則 | 状態 | 通る例 | 足りないもの |
 | --- | --- | --- | --- | --- |
@@ -51,6 +51,7 @@ python3 -B wheel/wheel1/check_features.py tmp/wheel/wheel --write    # 表を書
 | [08§3](../design/spec/08-contracts.md) | 契約の検査が自分に戻って終わらない関数の拒否 | 例は通る | 8/8 |  |
 | [06§3](../design/spec/06-operations.md) | 型から選んだ値についての量化 | 例は通る | 9/9 |  |
 | [08§3](../design/spec/08-contracts.md) | 属さない、等しくない、含まれるという結論の証明 | 例は通る | 4/4 |  |
+| [03§2](../design/spec/03-declarations.md) | 量化の中で、外側の値を使う匿名関数を渡す | 例は通る | 2/2 |  |
 | [05§5](../design/spec/05-types.md) | 型から選んだ値と、組の型への所属 | 例は通る | 6/6 |  |
 | [09§2](../design/spec/09-effects.md) | 呼び出しの結果から取り出した関数の呼び出し | 例は通る | 5/5 |  |
 | [05§3](../design/spec/05-types.md) | 型の位置に書いた、総称レコードの値の項目 | 例は通る | 3/3 |  |
@@ -186,10 +187,9 @@ python3 -B wheel/wheel1/check_features.py tmp/wheel/wheel --write    # 表を書
 | [10§3](../design/spec/10-tests.md) | 作用を持つ関数の探索 | 例は通る | 1/1 |  |
 | [10§3](../design/spec/10-tests.md) | 個体を受け取る関数の探索 | 例は通る | 2/2 |  |
 
-例が触れていない未対応の理由は 60 種類ある。
+例が触れていない未対応の理由は 58 種類ある。
 
 - `) ++ `
-- `? in a call in a proof`
 - `a call in a contract that is not known to end`
 - `a call in a proof of a function whose body is not given`
 - `a call in a proof of a function whose contract is not shown`
@@ -243,7 +243,6 @@ python3 -B wheel/wheel1/check_features.py tmp/wheel/wheel --write    # 表を書
 - `this proof`
 - `this proof given with by`
 - `this step of a proof`
-- `this trace`
 - `this type`
 - `this update`
 - `tx here`
