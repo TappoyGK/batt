@@ -334,6 +334,13 @@ FEATURES = [
           more="fn g(n: ℤ): Maybe[ℤ]\n    failed ⇔ false\n≔ if n > 0 then Some(n) else Nothing\n"),
         f("n: ℤ", "Res[Bool]", "{\n    let Good(x) ≔ g(n)?\n    Good(x > 1)\n}", ("0", "ret Bad(7)"), ("2", "ret Good(true)"),types="type Res[T] ≔ Good(T) | Bad(ℕ) | Odd\n",more="fn g(n: ℤ): Res[ℤ]\n    failed ⇔ false\n≔ if n > 0 then Good(n) else Bad(7)\n"),
         f("n: ℤ", "Res[Bool]", "{\n    let Good(Some(x)) ≔ g(n)?\n    Good(x > 1)\n}",want="reject",types="type Res[T] ≔ Good(T) | Bad(ℕ)\ntype Opt ≔ Some(ℤ) | Nothing\n",more="fn g(n: ℤ): Res[Opt]\n    failed ⇔ false\n≔ if n > 0 then Good(Some(n)) else Bad(7)\n")]),
+    ("05§3", "型の位置に書いた、集合に決まらない式の拒否", [
+        f("n: ℤ", "(ℕ, ℤ)", "g(n)", want="reject", more="fn g(n: ℤ): (g(n), ℤ)\n    failed ⇔ false\n≔ (n, 0)\n"),
+        f("xs: Seq[ℤ]", "Bool", "xs ∈ Seq[{[]}]", want="reject"),
+        f("xs: Seq[ℤ], k: ℤ", "Bool", "xs ∈ Seq[if k > 1 then {1} else (x ↦ {2})]", want="reject"),
+        f("n: dom((x ↦ x))", "ℤ", "0", want="reject")]),
+    ("08§3", "契約が自分の関数を呼ぶ匿名関数の受け取りの拒否", [
+        f("n: ℤ", "ℤ", "above(x ↦ x − 1)", want="reject", more="fn above(g: fn(x: ℤ): ℤ\n        failed ⇔ false\n        post result > f(x)): ℤ\n    failed ⇔ false\n≔ g(1)\n")]),
     ("03§5", "集合でない型引数を集合として使う宣言の拒否", [
         f("n: ℤ", "ℤ", "n", want="reject", types="type Res[T] ≔ Good(T) | Bad(Bad(ℕ))\n")]),
     ("03§5", "レコードの計算で決まる項目", [

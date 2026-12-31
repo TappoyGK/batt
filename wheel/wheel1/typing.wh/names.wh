@@ -181,7 +181,8 @@ fn shapeOf(c: Context, l: Locals, t: names.Term, at: source.Pos): Step
         shape.One(x) ↦ regular(c, x, at)
         shape.Unclear(what) ↦ wrong(c, names.Domain, what, at)
         shape.Undecided(_) ↦ unsupported(c, waitsFor(), at)
-        shape.Circular(_) ↦ unsupported(c, waitsFor(), at)
+        shape.Loose(what) ↦ wrong(c, names.NeedType, what, at)
+        shape.Circular(what) ↦ wrong(c, names.Domain, what, at)
         shape.Many(_) ↦ wrong(c, names.Domain, "", at)
     }
 }

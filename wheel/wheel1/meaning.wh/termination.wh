@@ -434,11 +434,11 @@ fn endingFrom(c: Context, xs: Seq[names.Place], i: ℕ, calls: Seq[descent.Call]
     if i ∉ indices(xs) then
         let falls: Bool ≔ descent.isDescending(calls)
         Ending { ends ≔ falls, circles ≔ ¬falls, safe ≔ safe, wanted ≔ wanted }
-    else if xs[i] ∈ c.routine.stopping then never
+    else if xs[i] ∈ c.routine.stopping ∪ c.opened then never
     else
         if let r: typing.Routine ≔ implementationOf(c.whole, xs[i]) then
             if r.about.module ≠ c.routine.about.module ∨ 0 ∉ indices(r.body) then never
-            else match (if let n: Nest ≔ seqs.first(c.nests, n ↦ n.of.routine.about.at = xs[i]) then endingHere(c, n, c.routine.stopping ∪ { xs[j] | j ∈ indices(xs) }) else function(c.whole, r, r.body[0], [], [], c.routine.stopping ∪ { xs[j] | j ∈ indices(xs) })) {
+            else match (if let n: Nest ≔ seqs.first(c.nests, n ↦ n.of.routine.about.at = xs[i]) then endingHere(c, n, c.opened ∪ c.routine.stopping ∪ { xs[j] | j ∈ indices(xs) }) else function(c.whole, r, r.body[0], [], [], c.opened ∪ c.routine.stopping ∪ { xs[j] | j ∈ indices(xs) })) {
                 Functions(_, checks, kept, used, _, sites) ↦
                     let inner: Seq[names.Place] ≔ innerPlaces(r.body, [])
                     if seqs.any(sites, x ↦ x.open ∨ (x.call.from ≠ xs[i] ∧ ¬isOpenIn(inner, x.call.from))) ∨ ¬areNoticed(r.body, sites) then never
@@ -449,7 +449,7 @@ fn endingFrom(c: Context, xs: Seq[names.Place], i: ℕ, calls: Seq[descent.Call]
                 _ ↦ never
             }
         else if let d: typing.Derived ≔ seqs.first(c.whole.derived, x ↦ x.at = xs[i] ∧ x.module = c.routine.about.module) then
-            match derivedSites(c, d, c.routine.stopping ∪ { xs[j] | j ∈ indices(xs) }) {
+            match derivedSites(c, d, c.opened ∪ c.routine.stopping ∪ { xs[j] | j ∈ indices(xs) }) {
                 Functions(_, checks, kept, used, _, sites) ↦
                     if seqs.any(sites, x ↦ x.open ∨ x.call.from ≠ xs[i]) ∨ ¬areNoticed([d.value], sites) then never
                     else

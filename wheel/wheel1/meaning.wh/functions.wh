@@ -538,10 +538,18 @@ fn hasValue(t: names.Term): Bool
     _ ↦ false
 })
 
+// 値として渡した匿名関数の本体を、実行時の検査を残せる場所として調べる文脈
+fn running(c: Context): Context
+≔ c with { plain ≔ false, mode ≔ Running, within ≔ false, opened ≔ c.opened ∪ c.routine.stopping ∪ (match c.mode {
+    Proving(xs) ↦ xs
+    Stopping(xs) ↦ xs
+    _ ↦ ∅
+}) }
+
 fn body(w: Waiting, x: Got, needs: Seq[names.Term], want: Promised, t: names.Term, at: source.Pos, p: Path, start: Path): Step
     pre 0 ∈ indices(w.of.parts)
 {
-    let c: Context ≔ w.within with { plain ≔ false, mode ≔ Running, within ≔ false }
+    let c: Context ≔ running(w.within)
     let skipped: Seq[Got] ≔ want.ahead ++ receivers(want.effects)
     let whole: typed.Expr ≔ part(w.of, 0)
     if ¬allows(want.limit, needs) then wrong(c, names.Effects, "", w.of.at)

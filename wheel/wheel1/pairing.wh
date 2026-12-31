@@ -417,6 +417,7 @@ fn shaped(definitions: scope.Definitions, r: Routine, out: Seq[Routine]): Stage
             if r.way = OperationWay then Routines(out ++ [known]) else added(known, out)
         shape.Unclear(what) ↦ failure(names.Domain, what, d.at, [])
         shape.Circular(what) ↦ failure(names.Domain, what, d.at, [])
+        shape.Loose(what) ↦ failure(names.NeedType, what, d.at, [])
         shape.Undecided(_) ↦ failure(names.Unsupported, "this type", d.at, [])
         shape.Many(_) ↦ Done
     }

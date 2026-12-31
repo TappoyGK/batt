@@ -57,9 +57,6 @@ fn valueType(k: Known, x: names.Term, seen: Seq[names.Term]): Shaped
 }
 
 // 分からない部分が残る型は、型の位置では使えない。
-fn decided(t: names.Term): Shaped
-≔ if isOpen(t) then Undecided("") else One(t)
-
 fn isOpen(t: names.Term): Bool
 ≔ match t {
     names.Untyped ↦ true
@@ -115,6 +112,8 @@ fn operated(k: Known, x: names.Term, tag: Text, xs: Seq[names.Term], seen: Seq[n
     else if tag = "tuple" then
         let Many(ys) ≔ valueTypes(k, xs, seen)?
         One(names.Node("tuple", ys))
+    // 匿名関数は、集合にも、項目や添字を読む値にもならない。
+    else if tag = "lambda" then Unclear("↦")
     else if tag = "÷" then One(names.Word("ℚ"))
     else if tag ∈ {"+", "−", "×"} then
         let Many(ys) ≔ valueTypes(k, xs, seen)?
@@ -292,6 +291,12 @@ fn constructed(k: Known, module: Text, name: Text, args: Seq[names.Term]): Shape
     else Undecided("")
 }
 
+fn isLambda(t: names.Term): Bool
+≔ match t {
+    names.Node(tag, _) ↦ tag = "lambda"
+    _ ↦ false
+}
+
 fn called(k: Known, f: names.Term, args: Seq[names.Term], seen: Seq[names.Term]): Shaped
 {
     // 引数の型が分からなくても、関数が一つに決まれば結果の型は分かる。
@@ -299,6 +304,8 @@ fn called(k: Known, f: names.Term, args: Seq[names.Term], seen: Seq[names.Term])
     match f {
         names.Word(w) ↦
             if 0 ∉ indices(args) then Undecided("")
+            // 関数に定義域や添字はない。
+            else if isLambda(args[0]) then Unclear(w)
             else if w = "indices" then One(listOf("Set", names.Word("ℤ")))
             else if w = "dom" then
                 let One(key) ≔ keys(k, args[0], seen)?
@@ -325,7 +332,14 @@ fn returned(k: Known, all: Seq[scope.Signature], args: Seq[names.Term]): Shaped
 {
     let some: Seq[Shaped] ≔ seqs.flat(all, s ↦ (if let x: Shaped ≔ returnedBy(k, s, args) then [x] else []))
     if 0 ∉ indices(some) then Unclear("")
-    else if seqs.all(some, x ↦ x = some[0]) then some[0] else Undecided("")
+    else if seqs.all(some, x ↦ x = some[0]) then some[0]
+    else seqs.first(some, x ↦ isCircular(x)) or Undecided("")
+}
+
+fn isCircular(x: Shaped): Bool
+≔ match x {
+    Circular(_) ↦ true
+    _ ↦ false
 }
 
 fn returnedBy(k: Known, s: scope.Signature, args: Seq[names.Term]): Shaped or none

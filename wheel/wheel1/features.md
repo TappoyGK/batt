@@ -13,7 +13,7 @@ python3 -B wheel/wheel1/check_features.py tmp/wheel/wheel --write    # 表を書
 - 表の後には、処理系が未対応と答える理由のうち、例が触れていないものを並べる。推論で示せないだけのものと、通常は出ないものを含む。
 
 <!-- ここから check_features.py が書く -->
-規則 155 件のうち、通らない例がある未完成の規則は 0 件。残る 155 件は置いた例が通るだけで、完成とは限らない。例は 622 個のうち 622 個が通る。
+規則 157 件のうち、通らない例がある未完成の規則は 0 件。残る 157 件は置いた例が通るだけで、完成とは限らない。例は 627 個のうち 627 個が通る。
 
 | 仕様 | 規則 | 状態 | 通る例 | 足りないもの |
 | --- | --- | --- | --- | --- |
@@ -43,6 +43,8 @@ python3 -B wheel/wheel1/check_features.py tmp/wheel/wheel --write    # 表を書
 | [03§5](../design/spec/03-declarations.md) | 型引数を持つ部分型 | 例は通る | 2/2 |  |
 | [03§5](../design/spec/03-declarations.md) | 直和型、再帰する直和型 | 例は通る | 1/1 |  |
 | [03§5](../design/spec/03-declarations.md) | 型引数を持つデータ | 例は通る | 5/5 |  |
+| [05§3](../design/spec/05-types.md) | 型の位置に書いた、集合に決まらない式の拒否 | 例は通る | 4/4 |  |
+| [08§3](../design/spec/08-contracts.md) | 契約が自分の関数を呼ぶ匿名関数の受け取りの拒否 | 例は通る | 1/1 |  |
 | [03§5](../design/spec/03-declarations.md) | 集合でない型引数を集合として使う宣言の拒否 | 例は通る | 1/1 |  |
 | [03§5](../design/spec/03-declarations.md) | レコードの計算で決まる項目 | 例は通る | 7/7 |  |
 | [03§4](../design/spec/03-declarations.md) | 関数型の部分型 | 例は通る | 4/4 |  |

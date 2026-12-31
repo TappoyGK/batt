@@ -89,10 +89,10 @@ fn totalOr(c: Context, x: typed.Expr, r: typing.Routine, xs: Seq[Got], other: St
 // 本体を計算して、止まることだけを示す。
 fn reaching(c: Context, x: typed.Expr, r: typing.Routine, xs: Seq[Got], p: Path): Step
 {
-    let open: Set[names.Place] ≔ match c.mode {
+    let open: Set[names.Place] ≔ c.opened ∪ (match c.mode {
         Stopping(xs) ↦ xs
         _ ↦ ∅
-    }
+    })
     if r.about.at ∈ open then unsupported(c, "a proof that this recursive call ends", x.at)
     else if let whole: typing.Routine ≔ implementationOf(c.whole, r.about.at) then
         let body: Seq[typed.Expr] ≔ bodyIn(generic.routineWith(whole, argumentsFor(c, whole.about, x, p)))
@@ -388,10 +388,10 @@ fn assumed(c: Context, x: typed.Expr, r: typing.Routine, xs: Seq[Got], p: Path):
 // 同じモジュールの関数は、実装の本体を計算する。戻り型と契約を守ることもここで示す。
 fn expanded(c: Context, x: typed.Expr, r: typing.Routine, xs: Seq[Got], p: Path): Step
 {
-    let open: Set[names.Place] ≔ match c.mode {
+    let open: Set[names.Place] ≔ c.opened ∪ (match c.mode {
         Proving(xs) ↦ xs
         _ ↦ ∅
-    }
+    })
     if r.about.at ∈ open then unsupported(c, "a call in a proof of a recursive function", x.at)
     else if let whole: typing.Routine ≔ implementationOf(c.whole, r.about.at) then
         let args: Seq[names.Term] ≔ argumentsFor(c, whole.about, x, p)

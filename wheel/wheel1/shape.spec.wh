@@ -2,8 +2,8 @@ use names
 use scope
 
 // 所属条件を外した入力型。同じ形の宣言は、同じ名前で重ねられない。
-// Unclear はソースの誤り。Undecided は、型の位置に書いた値の型を決められないこと。Circular は、型を決めるのにその型自身が要ること。
-type Shaped ≔ One(names.Term) | Many(Seq[names.Term]) | Unclear(Text) | Undecided(Text) | Circular(Text)
+// Unclear はソースの誤り。Undecided は、型の位置に書いた値の型を決められないこと。Circular は、型を決めるのにその型自身が要ること。Loose は、型の位置に書いた集合の要素の型が、その式だけでは決まらないこと。
+type Shaped ≔ One(names.Term) | Many(Seq[names.Term]) | Unclear(Text) | Undecided(Text) | Circular(Text) | Loose(Text)
 
 fn inputs(all: scope.Definitions, signature: scope.Signature): Shaped
 

@@ -130,7 +130,7 @@ fn element(k: Known, t: names.Term, seen: Seq[names.Term]): Shaped
     let One(x) ≔ valueType(k, t, seen)?
     match x {
         names.Node(tag, xs) ↦
-            if tag = "apply" ∧ 1 ∈ indices(xs) ∧ xs[0] = names.Word("Set") then decided(xs[1]) else Unclear("set")
+            if tag = "apply" ∧ 1 ∈ indices(xs) ∧ xs[0] = names.Word("Set") then (if isOpen(xs[1]) then Loose("set") else One(xs[1])) else Unclear("set")
         _ ↦ Unclear("set")
     }
 }

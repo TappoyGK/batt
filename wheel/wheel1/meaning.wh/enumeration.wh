@@ -334,13 +334,13 @@ fn testFunction(c: Context, x: Got, t: names.Term, p: Path): Step
     if let want: Promised ≔ promisedBy(c, t, p) then
         let skipped: Seq[Got] ≔ want.ahead ++ receivers(want.effects)
         let truth: names.Term ≔ names.Word("Bool")
-        let Opened(inputs, q) ≔ anyInputs(c with { plain ≔ false, mode ≔ Running, within ≔ false }, want.values, p with { steps ≔ [], waiting ≔ [] }, skipped)?
+        let Opened(inputs, q) ≔ anyInputs(running(c), want.values, p with { steps ≔ [], waiting ≔ [] }, skipped)?
         let params: Seq[Got] ≔ [inputs[i] | i ∈ indices(inputs) ∧ i ≥ countGots(skipped)]
         let shaped: layout.Shape ≔ layout.functionOf(x.ty)
         let ty: names.Term ≔ shaped.returned
         let first: ℕ ≔ q.numbers + 1
         let place: names.Place ≔ names.Place { file ≔ c.file, at ≔ at }
-        let inner: Context ≔ keeping(withLocals(c with { plain ≔ false, mode ≔ Running, within ≔ false }, params), place, want, inputs, want.returns, q)
+        let inner: Context ≔ keeping(withLocals(running(c), params), place, want, inputs, want.returns, q)
         let answer: Seq[code.Slot] ≔ [code.Slot { id ≔ first, ty ≔ truth }, code.Slot { id ≔ first + 1, ty ≔ truth }, code.Slot { id ≔ first + 2, ty ≔ ty }]
         let Next(ready) ≔ assumePremises(inner, numbered(numbered(numbered(q))) with { slots ≔ p.slots ++ slotsOf(params) ++ answer })?
         let One(all, r) ≔ answerTested(inner, ty, inputs, first, ready)?
