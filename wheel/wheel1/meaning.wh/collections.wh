@@ -523,7 +523,8 @@ fn follow(c: Context, x: facts.Formula, p: Path): Step
                 let Next(q1) ≔ entersMade(atDepth(c, c.depth + 1), xs[0], xs[1], q)?
                 let k: facts.Class ≔ facts.classOf(q1.known, xs[1])
                 let Next(r) ≔ entersTypes(c, xs[0], k.types, q1)?
-                specialized(c, xs[0], xs[1], sure(), r)
+                let Next(u) ≔ entersWider(c, xs[0], facts.relatedTo(r.known, facts.SetJoin("⊆"), 0, xs[1]), r)?
+                specialized(c, xs[0], xs[1], sure(), u)
             else if let xs: Seq[ℕ] ≔ facts.ownPartsOf(p.known, v, facts.SetJoin("⊆")) then
                 if isTired(c, p, 2) then Next(p)
                 else
@@ -533,7 +534,7 @@ fn follow(c: Context, x: facts.Formula, p: Path): Step
             else if let d: Described ≔ seqs.first(p.sets, d ↦ d.kind ∈ {"∃", "∀"} ∧ d.value = v) then
                 if d.kind = "∃" then witnessed(atDepth(c, c.depth + 1), d, p) else spread(atDepth(c, c.depth + 1), d, itemsOf(p, d.range), atEnds(atDepth(c, c.depth + 1), d, p))
             else Next(p)
-        facts.Same(a, _, yes, _) ↦ Next(if yes then sameLengths(a, p) else p)
+        facts.Same(a, _, yes, _) ↦ if ¬yes then Next(p) else if isTired(c, p, 1) then Next(sameLengths(a, p)) else equatedItems(c, a, sameLengths(a, p))
         _ ↦ Next(p)
     }
 }

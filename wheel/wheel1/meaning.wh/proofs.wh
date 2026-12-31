@@ -27,10 +27,107 @@ fn shows(p: Path, x: facts.Formula): Bool
 
 fn mustHold(c: Context, x: facts.Formula, reason: names.Reason, what: Text, at: source.Pos, p: Path): Step
 {
-    if shows(p, x) then Next(p)
+    if shows(p, x) ∨ showsByContradiction(c, x, p) then Next(p)
     else if p.reached ∧ facts.proves(p.known, facts.negation(x)) then wrong(c, reason, what, at)
     else unsupported(c, "a proof that needs more than this to show the next condition", at)
 }
+
+// ∧ で並べた条件のそれぞれを、否定を仮定すると矛盾することから示せるか。
+// 等しくない、属さないという結論は、等しい、属すると仮定したときに分かることから示す。
+fn showsByContradiction(c: Context, x: facts.Formula, p: Path): Bool
+≔ seqs.all(conjunctsOf(x), y ↦ shows(p, y) ∨ isAbsurdWith(c, facts.negation(y), p))
+
+fn isAbsurdWith(c: Context, x: facts.Formula, p: Path): Bool
+≔ match follow(c, x, renewed(c, assume(p, x))) {
+    Next(q) ↦ match equated(c, conjunctsOf(x), q) {
+        Next(r) ↦ shows(r, facts.Always(false))
+        _ ↦ false
+    }
+    _ ↦ false
+}
+
+// 条件 xs で含まれないとした集合には、はみ出す要素を一つ置く。
+fn equated(c: Context, xs: Seq[facts.Formula], p: Path): Step
+≔ seqs.reduce(xs, Next(p), (out, x) ↦ match out {
+    Next(q) ↦ match x {
+        facts.Is(v, yes) ↦ if yes then out else escaping(c, v, q)
+        _ ↦ out
+    }
+    _ ↦ out
+})
+
+// 包含 v が成り立たないなら、狭いほうに属して広いほうに属さない値がある。どの値かは分からない。
+fn escaping(c: Context, v: ℕ, p: Path): Step
+≔ if let xs: Seq[ℕ] ≔ facts.ownPartsOf(p.known, v, facts.SetJoin("⊆")) then
+      let k: facts.Valued ≔ facts.any(p.known)
+      let Next(q) ≔ enters(atDepth(c, c.depth + 1), k.value, xs[0], knowing(p, k.facts))?
+      let Holds(y, r) ≔ memberOf(k.value, xs[1], q)?
+      Next(knowing(r, facts.assume(r.known, facts.negation(y))))
+  else Next(p)
+
+// 等しいと分かった値の片方が v。どちらかに属すると分かっていた値は、書いた要素のどれかで、v を含む集合にも属する。
+// v と等しい列は、書いた要素を同じ位置に持つ。
+fn equatedItems(c: Context, v: ℕ, p: Path): Step
+{
+    let written: Bool ≔ (if let _: Seq[ℕ] ≔ facts.partsOf(p.known, v, facts.SetOf) then true else false)
+    let Next(r) ≔ rejoined(c, itemsOf(p, v), v, if written then retotalled(c, v, p) else p)?
+    let Next(q) ≔ seqs.reduce(facts.relatedTo(r.known, facts.SetJoin("⊆"), 0, v), Next(r), (out, s) ↦ match out {
+        Next(q) ↦ widened(atDepth(c, c.depth + 1), itemsOf(q, v), s, q)
+        _ ↦ out
+    })?
+    if let items: Seq[ℕ] ≔ facts.partsOf(q.known, v, facts.ListOf) then
+        if 8 ∈ indices(items) then Next(q) else equatedMade(c, v, items, equatedReads(v, items, q))
+    else Next(q)
+}
+
+// 書いた要素が分かる前に作った、集合 s の要素の数と、s についての総和
+fn retotalled(c: Context, s: ℕ, p: Path): Path
+≔ seqs.reduce(p.sets, resized(s, p), (p, d) ↦ if d.kind ∈ {"∑", "∏"} ∧ ¬d.loose ∧ isSame(p, d.range, s) then totalParted(c, d, names.Word("ℤ"), d.value, p) else p)
+
+fn resized(s: ℕ, p: Path): Path
+{
+    let items: Seq[ℕ] ≔ facts.partsOf(p.known, s, facts.SetOf) or []
+    if ¬areDistinct(p, items) then p
+    else
+        let n: facts.Valued ≔ sizeOf(p.known, s)
+        let m: facts.Valued ≔ facts.constant(n.facts, facts.integer(∑(i ∈ indices(items)) 1))
+        knowing(p, facts.unite(m.facts, n.value, m.value))
+}
+
+// 集合 s の要素 xs を、s について今分かっていることに照らす。
+fn rejoined(c: Context, xs: Seq[ℕ], s: ℕ, p: Path): Step
+≔ seqs.reduce(xs, Next(p), (out, x) ↦ match out {
+    Next(q) ↦
+        let v: facts.Valued ≔ facts.build(q.known, facts.MemberOf, [x, s])
+        let Next(r) ≔ entersMade(c, x, s, holding(knowing(q, v.facts), v.value))?
+        specialized(c, x, s, 1, r)
+    _ ↦ out
+})
+
+// 書いた要素 items を持つ列 v から、先に読んでいた値
+fn equatedReads(v: ℕ, items: Seq[ℕ], p: Path): Path
+≔ seqs.reduce(facts.madeWith(p.known, facts.ItemAt, v), p, (p, x) ↦
+    if 0 ∉ indices(x.args) ∨ 1 ∉ indices(x.args) ∨ ¬isSame(p, x.args[0], v) then p
+    else match inRange(p, x.args[1], v) {
+        // 添字が範囲にあれば、どれかの要素になる。
+        Holds(y, q) ↦ knowing(q, facts.assume(q.known, facts.either(facts.negation(y), readFrom(items, x.args[1], x.value, q))))
+        _ ↦ p
+    })
+
+// 位置 i の値 v が、どの要素かで分けた条件
+fn readFrom(items: Seq[ℕ], i: ℕ, v: ℕ, p: Path): facts.Formula
+≔ if let n: ℤ ≔ facts.integerIn(facts.classOf(p.known, i).constant) then
+      if n ∈ indices(items) then facts.Same(v, items[n], true, false) else facts.Always(true)
+  else oneOf(items, v, facts.Always(false))
+
+// 書いた要素 items を持つ列 v が、内包表記で作った列とも等しいとき、要素ごとに作った値と比べる。
+fn equatedMade(c: Context, v: ℕ, items: Seq[ℕ], p: Path): Step
+≔ seqs.reduceAt(items, Next(p), (out, i, x) ↦ match out {
+    Next(q) ↦
+        let at: facts.Valued ≔ facts.constant(q.known, facts.integer(i))
+        itemMade(c, names.Untyped, Spot { row ≔ v, at ≔ at.value, value ≔ x, known ≔ at.facts }, knowing(q, at.facts))
+    _ ↦ out
+})
 
 // 既に分かっていることから従う条件を加える。ここに届く入力は減らない。
 fn noting(c: Context, x: facts.Formula, p: Path): Step

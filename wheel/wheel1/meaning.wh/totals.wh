@@ -7,8 +7,8 @@ use typed
 // 総和と総乗を、範囲の部分ごとに分けること
 
 // 範囲の分け方。Joined は前後の列、Disjoint は重ならない二つの集合、WrittenRow は書いた列の要素の数だけの位置、
-// Items は互いに違う要素、With と Without は、集合に一つの要素を足したものと除いたもの。その要素は、もとの集合に属することも、属さないこともある。
-type Division ≔ Joined(ℕ, ℕ) | Disjoint(ℕ, ℕ) | WrittenRow(Seq[ℕ]) | Items(Seq[ℕ]) | With(ℕ, ℕ) | Without(ℕ, ℕ) | Alike(ℕ)
+// Items は互いに違う要素、Repeated は同じものがあり得る要素、With と Without は、集合に一つの要素を足したものと除いたもの。その要素は、もとの集合に属することも、属さないこともある。
+type Division ≔ Joined(ℕ, ℕ) | Disjoint(ℕ, ℕ) | WrittenRow(Seq[ℕ]) | Items(Seq[ℕ]) | Repeated(Seq[ℕ]) | With(ℕ, ℕ) | Without(ℕ, ℕ) | Alike(ℕ)
 
 // 総和の範囲を、絞る前の範囲と、内側から順に並べた条件に分けたもの
 record Sifted {
@@ -35,13 +35,39 @@ fn totalParted(c: Context, d: Described, ty: names.Term, v: ℕ, p: Path): Path
     else p
 }
 
+// 範囲を含む集合についても同じ項がどれも 0 以上なら、総和 d の値 v は、その集合についての総和を超えない。
+fn totalLimited(c: Context, d: Described, ty: names.Term, v: ℕ, p: Path): Path
+{
+    let deeper: Context ≔ atDepth(c, c.depth + 1)
+    fn limitedBy(s: ℕ, p: Path): Path
+    ≔ if ¬isTermNatural(deeper, d, s, p) then p
+      else match totalOver(deeper, d, [], ty, s, 0, p) {
+          One(all, q) ↦ knowing(quiet(p, q), facts.assume(q.known, facts.atLeast(q.known, all.value, v, 0)))
+          _ ↦ p
+      }
+    if isTired(c, p, 1) then p else seqs.reduce(facts.relatedTo(p.known, facts.SetJoin("⊆"), 0, d.range), p, (p, s) ↦ limitedBy(s, p))
+}
+
+// 集合 s のどの要素についても、d の項が 0 以上か
+fn isTermNatural(c: Context, d: Described, s: ℕ, p: Path): Bool
+{
+    let k: facts.Valued ≔ facts.any(p.known)
+    match enters(c, k.value, s, enter(knowing(p, k.facts), facts.Always(true))) {
+        Next(q) ↦ match applied(c, d, 0, k.value, q) {
+            One(y, r) ↦ isNatural(r, y.value) ∨ isNeverNegative(r.known, y.value)
+            _ ↦ false
+        }
+        _ ↦ false
+    }
+}
+
 fn divisionOf(c: Context, base: ℕ, additive: Bool, p: Path): Division or none
 ≔ if let row: Seq[ℕ] ≔ facts.partsOf(p.known, base, facts.IndicesOf) then
       if let xs: Seq[ℕ] ≔ facts.partsOf(p.known, row[0], facts.JoinOf) then Joined(xs[0], xs[1])
       else if let xs: Seq[ℕ] ≔ facts.partsOf(p.known, row[0], facts.ListOf) then WrittenRow(xs)
       else none
   else if let xs: Seq[ℕ] ≔ facts.partsOf(p.known, base, facts.SetOf) then
-      if areDistinct(p, xs) then Items(xs) else none
+      if areDistinct(p, xs) then Items(xs) else if 4 ∈ indices(xs) then none else Repeated(xs)
   else if let xs: Seq[ℕ] ≔ facts.partsOf(p.known, base, facts.SetJoin("∪")) then unionDivided(c, xs[0], xs[1], p)
   else if ¬additive then none
   else if let xs: Seq[ℕ] ≔ facts.partsOf(p.known, base, facts.SetJoin("∖")) then
@@ -121,6 +147,9 @@ fn totalBy(c: Context, d: Described, tests: Seq[Described], ty: names.Term, how:
                 Placed { at ≔ out.at ++ [k.value], known ≔ k.facts })
             terms(places.at, knowing(p, places.known))
         Items(items) ↦ terms(items, p)
+        Repeated(items) ↦
+            let start: facts.Valued ≔ number(p, 0)
+            seqs.reduceAt(items, One(plainGot(ty, start.value, code.Variable(0)), knowing(p, start.facts)), (out, i, x) ↦ newTermAdded(c, d, tests, ty, [items[k] | k ∈ indices(items) ∧ k < i], x, out))
         With(whole, x) ↦
             let One(all, q) ≔ over(whole, p)?
             let One(more, r) ≔ termAdded(c, d, tests, ty, x, One(all, q))?
@@ -133,6 +162,21 @@ fn totalBy(c: Context, d: Described, tests: Seq[Described], ty: names.Term, how:
             byMember(c, ty, x, whole, less.value, all.value, knowing(r, less.facts))
         Alike(s) ↦ over(s, p)
     }
+}
+
+// 要素 x が前の要素 sooner のどれかと同じなら、もう数えた項なので加えない。
+fn newTermAdded(c: Context, d: Described, tests: Seq[Described], ty: names.Term, sooner: Seq[ℕ], x: ℕ, out: Step): Step
+{
+    let One(sofar, p) ≔ out?
+    let One(more, q) ≔ termAdded(c, d, tests, ty, x, One(sofar, p))?
+    let seen: facts.Formula ≔ oneOf(sooner, x, facts.Always(false))
+    if facts.proves(q.known, facts.negation(seen)) then One(more, q)
+    else
+        let v: facts.Valued ≔ facts.any(q.known)
+        One(plainGot(ty, v.value, code.Variable(0)), knowing(q, facts.assume(v.facts, facts.either(
+            facts.both(seen, facts.Same(v.value, sofar.value, true, true)),
+            facts.both(facts.negation(seen), facts.Same(v.value, more.value, true, true))
+        ))))
 }
 
 // 要素 x が集合 s に属するなら値 yes、属さないなら値 no になる値

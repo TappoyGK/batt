@@ -394,6 +394,11 @@ FEATURES = [
         f("k: ℤ", "Bool", "∃x ∈ ({ m ∈ ℕ | m < 3 }, Bool). x = (k, true)", ("2", "ret true"), ("3", "ret false")),
         f("k: ℤ", "ℤ", "k", more="proof p(n: ℤ, k: ℤ)\n    pre n > k\n    post ∃x ∈ { m ∈ ℤ | m > k }. x = n\n{ auto }\n"),
         f("k: ℤ", "Bool", "{ m ∈ ℤ | m > k } = {k}", want="reject")]),
+    ("08§3", "属さない、等しくない、含まれるという結論の証明", [
+        proof("proof p(r: Set[ℤ])\n    pre r ⊆ {1, 2}\n    post 3 ∉ r\n    post r ≠ {3}\n    post r ⊆ {1, 2, 3}\n    post ∑(k ∈ r) 1 ≤ 2\n"),
+        proof("proof p(xs: Seq[ℤ])\n    pre 0 ∈ indices(xs)\n    pre xs[0] = 3\n    post xs ≠ [0]\n"),
+        proof("proof p(r: Set[ℤ])\n    pre r ⊆ {1, 2}\n    post 2 ∉ r\n", want="reject"),
+        proof("proof p(xs: Seq[ℤ])\n    pre 0 ∈ indices(xs) ⇒ xs[0] = 3\n    post xs ≠ []\n", want="reject")]),
     ("05§5", "型から選んだ値と、組の型への所属", [
         f("k: ℤ", "Bool", "k ∈ { m ∈ ℤ | m > 3 }", ("4", "ret true"), ("3", "ret false")),
         f("k: ℤ", "Bool", "k ∉ { m ∈ { j ∈ ℕ | j > 2 } | m < 5 }", ("4", "ret false"), ("2", "ret true"), ("5", "ret true")),
