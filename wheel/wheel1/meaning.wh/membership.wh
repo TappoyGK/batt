@@ -85,6 +85,7 @@ fn allApplied(c: Context, d: Described, i: ℕ, t: names.Term, p: Path): Step
 // 型に属する値の数。一つずつ挙げられるなら、その値。
 type Extent ≔
     EachOf(Seq[Got])
+    | Within(Seq[Got])                            // どの値もこの中にある。どれが属するかは、入力で決まる
     | Exactly(ℕ)
     | CountedAs(code.Value)                       // 実行時に数える集合が、型の中にある
     | Endless
@@ -153,6 +154,7 @@ fn tallied(x: Extent): Extent
 {
     match x {
         EachOf(xs) ↦ Exactly(countGots(xs))
+        Within(_) ↦ Uncounted
         _ ↦ x
     }
 }
@@ -164,6 +166,7 @@ fn isUnclear(x: Extent): Bool
 {
     match x {
         Uncounted ↦ true
+        Within(_) ↦ true
         CountedAs(_) ↦ true
         _ ↦ false
     }
@@ -358,12 +361,13 @@ fn extentRefined(c: Context, t: names.Term, base: names.Term, within: Seq[names.
                 let Spanned(own, q) ≔ extentOf(c, base, within, p)?
                 match own {
                     EachOf(xs) ↦ sifted(c, t, xs, [], q)
+                    Within(xs) ↦ sifted(c, t, xs, [], q)
                     _ ↦ extent(if isNone(own) then own else Uncounted, q)
                 }
     }
 }
 
-// 条件に合うと示せたものを残す。どちらとも示せないものがあれば、数は分からない。
+// 条件に合うと示せたものを残す。どちらとも示せないものがあれば、数は分からず、xs の中にあることだけが分かる。
 fn sifted(c: Context, t: names.Term, xs: Seq[Got], out: Seq[Got], p: Path): Step
 {
     fn go(i: ℕ, out: Seq[Got], p: Path): Step
@@ -373,7 +377,7 @@ fn sifted(c: Context, t: names.Term, xs: Seq[Got], out: Seq[Got], p: Path): Step
             Holds(x, q) ↦
                 if shows(q, x) then go(i + 1, out ++ [xs[i]], knowing(p, q.known))
                 else if facts.proves(q.known, facts.negation(x)) then go(i + 1, out, knowing(p, q.known))
-                else extent(Uncounted, p)
+                else extent(Within(xs), p)
             _ ↦ extent(Uncounted, p)
         }
     }

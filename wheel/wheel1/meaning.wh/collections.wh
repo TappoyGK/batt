@@ -44,14 +44,6 @@ fn keyType(t: names.Term): names.Term
     if 0 ∈ indices(xs) then xs[0] else names.Untyped
 }
 
-fn isTypeRange(kind: typed.Kind): Bool
-{
-    match kind {
-        typed.TypeRange(_, _) ↦ true
-        _ ↦ false
-    }
-}
-
 fn isSame(p: Path, a: ℕ, b: ℕ): Bool
 {
     facts.compare(p.known, a, b) = facts.Equal

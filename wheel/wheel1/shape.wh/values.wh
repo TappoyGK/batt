@@ -117,7 +117,8 @@ fn operated(k: Known, x: names.Term, tag: Text, xs: Seq[names.Term], seen: Seq[n
     else if tag = "÷" then One(names.Word("ℚ"))
     else if tag ∈ {"+", "−", "×"} then
         let Many(ys) ≔ valueTypes(k, xs, seen)?
-        One(if names.Word("ℚ") ∈ {ys[i] | i ∈ indices(ys)} then names.Word("ℚ") else joinedAll(ys))
+        if 1 ∉ indices(xs) ∧ isBuilt(joinedAll(ys)) then Unclear(tag)
+        else One(if names.Word("ℚ") ∈ {ys[i] | i ∈ indices(ys)} then names.Word("ℚ") else joinedAll(ys))
     else if tag ∈ {"∪", "∩", "∖", "△", "++", "or"} then
         let Many(ys) ≔ valueTypes(k, xs, seen)?
         One(joinedAll(ys))
@@ -137,8 +138,17 @@ fn operated(k: Known, x: names.Term, tag: Text, xs: Seq[names.Term], seen: Seq[n
     else if tag ∈ {"∑", "∏", "⋃", "⋂"} then
         let One(item) ≔ element(k, xs[0], seen)?
         let last: names.Term ≔ seqs.last(xs) or names.Untyped
-        valueType(k with { assigned ≔ k.assigned ++ [item] }, last, seen)
+        let One(t) ≔ valueType(k with { assigned ≔ k.assigned ++ [item] }, last, seen)?
+        // 和と積は数なので、集合や列にはならない。
+        if tag ∈ {"∑", "∏"} ∧ isBuilt(t) then Unclear(tag) else One(t)
     else Undecided("")
+}
+
+// 型引数や部品から組み立てた型か
+fn isBuilt(t: names.Term): Bool
+≔ match t {
+    names.Node(_, _) ↦ true
+    _ ↦ false
 }
 
 fn joinedAll(xs: Seq[names.Term]): names.Term

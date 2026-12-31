@@ -369,6 +369,8 @@ FEATURES = [
         f("xs: Seq[ℤ], k: ℤ", "Bool", "xs ∈ Seq[if k > 1 then {1} else (x ↦ {2})]", want="reject"),
         f("n: dom((x ↦ x))", "ℤ", "0", want="reject"),
         f("xs: Seq[ℤ]", "Bool", "xs ∈ Seq[(x ↦ x)]", want="reject"),
+        f("xs: Seq[ℤ]", "Bool", "xs ∈ Seq[∑(j ∈ indices(xs)) {j}]", want="reject"),
+        f("xs: Seq[ℤ]", "Bool", "xs ∈ Seq[−{1}]", want="reject"),
         f("n: ℤ", "ℤ", "{\n    fn go(i: ℕ): Seq[go(i)] ≔ []\n    n\n}", want="reject")]),
     ("08§3", "計算している途中の節を持つ型での関数の受け取りの拒否", [
         f("n: ℤ", "ℤ", "p([x ↦ x − 1])", want="reject", more="fn li(gs: Seq[fn(x: ℤ): ℤ\n        failed ⇔ false\n        post p([x ↦ x − 1]) > x]): ℤ\n    failed ⇔ false\n≔ if 0 ∈ indices(gs) then gs[0](1) else 0\nfn p(gs: Seq[fn(x: ℤ): ℤ\n        failed ⇔ false]): ℤ\n    failed ⇔ false\n≔ li(gs)\n"),
@@ -382,6 +384,23 @@ FEATURES = [
         f("n: ℤ", "ℤ", "4", contract="failed ⇔ false; post f(n) > 3", want="reject", public="proof ends(n: ℤ)\n    post f(n)↓\n", more="impl proof ends(n: ℤ) { auto }\n"),
         f("n: ℕ", "ℤ", "n", ("3", "ret 3"), contract="failed ⇔ false; post n > 0 ⇒ result = f(n − 1) + 1"),
         f("n: ℕ", "ℤ", "n", ("3", "ret 3"), contract="failed ⇔ false; post n > 0 ⇒ g(n − 1) = result − 1", public="fn g(n: ℕ): ℤ\n    failed ⇔ false\n    post f(n) = result\n", more="impl fn g(n: ℕ): ℤ ≔ n\n")]),
+    ("06§3", "型から選んだ値についての量化", [
+        f("k: ℤ", "Bool", "∀x ∈ { m ∈ ℤ | m > k }. x > k", ("3", "ret true")),
+        f("k: ℤ", "Bool", "∀x ∈ { m ∈ ℕ | m < 10 }. x < k", ("10", "ret true"), ("9", "ret false")),
+        f("k: ℤ", "Bool", "∀x ∈ { m ∈ ℕ | m < 10 ∧ m > k }. x > 3", ("3", "ret true"), ("2", "ret false")),
+        f("k: ℤ", "Bool", "∃x ∈ { m ∈ ℕ | m < 10 ∧ m > k }. x > 3", ("8", "ret true"), ("9", "ret false")),
+        f("k: ℤ", "Bool", "∀x, y ∈ { m ∈ ℕ | m < 3 ∧ m > k }. x = y", ("1", "ret true"), ("0", "ret false")),
+        f("k: ℤ", "Bool", "∀s ⊆ { m ∈ ℕ | m < 3 }. s ⊆ {0, 1, k}", ("2", "ret true"), ("3", "ret false")),
+        f("k: ℤ", "Bool", "∃x ∈ ({ m ∈ ℕ | m < 3 }, Bool). x = (k, true)", ("2", "ret true"), ("3", "ret false")),
+        f("k: ℤ", "ℤ", "k", more="proof p(n: ℤ, k: ℤ)\n    pre n > k\n    post ∃x ∈ { m ∈ ℤ | m > k }. x = n\n{ auto }\n"),
+        f("k: ℤ", "Bool", "{ m ∈ ℤ | m > k } = {k}", want="reject")]),
+    ("05§5", "型から選んだ値と、組の型への所属", [
+        f("k: ℤ", "Bool", "k ∈ { m ∈ ℤ | m > 3 }", ("4", "ret true"), ("3", "ret false")),
+        f("k: ℤ", "Bool", "k ∉ { m ∈ { j ∈ ℕ | j > 2 } | m < 5 }", ("4", "ret false"), ("2", "ret true"), ("5", "ret true")),
+        f("k: ℤ", "Bool", "(k, true) ∈ (ℕ, Bool)", ("0", "ret true"), ("-1", "ret false")),
+        f("k: ℤ", "Bool", "[(k, 1)] ∈ Seq[(ℕ, {1, 2})]", ("0", "ret true"), ("-1", "ret false")),
+        f("k: ℤ", "Bool", "B { x ≔ k } ∈ B[ℕ]", ("0", "ret true"), ("-1", "ret false"), more="record B[T] {\n    x: T\n}\n"),
+        f("k: ℤ", "Bool", "(k, 1) ∈ (1, 2)", want="reject")]),
     ("09§2", "呼び出しの結果から取り出した関数の呼び出し", [
         f("n: ℤ", "ℤ", "mk(n)[0](5)", ("3", "ret 8"), more="fn mk(n: ℤ): Seq[(fn(x: ℤ): ℤ\n    post result ≥ x + n)] ≔ [x ↦ x + n]\n"),
         f("n: ℤ", "ℤ", "mk(n)[1](5)", ("3", "ret 8"), more="fn mk(n: ℤ): (ℤ ⇀ (fn(x: ℤ): ℤ\n    post result ≥ x + n)) ≔ {1 ↦ (x ↦ x + n)}\n"),

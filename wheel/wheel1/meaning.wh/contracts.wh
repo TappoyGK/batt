@@ -171,9 +171,9 @@ fn rangeItem(r: typed.Expr, among: Text): names.Term
 // v は範囲 r の要素か、部分集合
 fn ranged(c: Context, r: typed.Expr, among: Text, v: ℕ, p: Path): Step
 {
-    match r.kind {
+    match written(r).kind {
         typed.TypeRange(t, _) ↦
-            let Typed(u, q) ≔ settle(c, if among = "⊆" then setOf(t) else t, c.locals, [], p)?
+            let Typed(u, q) ≔ settle(c, if among = "⊆" then setOf(t) else t, whereWritten(c, r).locals, [], p)?
             let Next(s) ≔ learn(c, v, u, q)?
             Typed(u, s)
         _ ↦
@@ -384,6 +384,7 @@ fn isComparable(c: Context, x: typed.Kind): Bool
         typed.Invokes(entities, limit) ↦ 0 ∉ indices(entities) ∧ 0 ∉ indices(limit)
         typed.Literal(_) ↦ true
         typed.LocalValue(_) ↦ true
+        typed.Outside(_) ↦ true
         typed.BuiltIn(_) ↦ true
         typed.Construct(_, _, _) ↦ true
         typed.RecordOf(_) ↦ true

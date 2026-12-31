@@ -68,6 +68,7 @@ fn evaluated(c: Context, x: typed.Expr, p: Path): Step
             else if 1 ∈ indices(x.parts) then binary(c, x, w, p)
             else unary(c, x, w, p)
         typed.Belongs(w, t, _) ↦ belongsTo(c, x, w, t, p)
+        typed.Outside(_) ↦ eval(whereWritten(c, x), part(x, 0), p)
         typed.SequenceOf ↦ sequenceWritten(c, x, p)
         typed.Choose ↦ pick(c, x, false, Pure, p)
         typed.Returns ↦ if c.static then endsIn(c, part(x, 0), p) else endsPlainly(c, part(x, 0), p)
@@ -190,7 +191,7 @@ fn belongsTo(c: Context, x: typed.Expr, w: Text, t: names.Term, p: Path): Step
     pre 0 ∈ indices(x.parts)
 {
     let One(y, q0) ≔ eval(c, part(x, 0), p)?
-    if ¬depends(t) ∧ ¬hasSubset(t) then
+    if isTestable(c, t) then
         let Holds(z, q) ≔ membership(c, y, t, q0)?
         let Holds(a, r) ≔ asked(y.value, t, z, q)?
         belongs(r, w = "∈", a, code.IsMember(t, y.term))
@@ -203,9 +204,10 @@ fn belongsTo(c: Context, x: typed.Expr, w: Text, t: names.Term, p: Path): Step
         belongs(r, w = "∈", a, test.term)
 }
 
-// 名前を付けずに書いた部分型を含むか。C には、その検査だけをする関数がない。
-fn hasSubset(t: names.Term): Bool
-≔ isNode(t, "subset") ∨ (¬isNode(t, "fn") ∧ seqs.any(shape.partsOf(t), x ↦ hasSubset(x)))
+// 所属だけを調べる C の関数がある型か。ほかの型は、部分ごとの検査に分ける。
+fn isTestable(c: Context, t: names.Term): Bool
+≔ t = names.Word("ℕ") ∨ isNamedSubset(c, t) ∨ isBare(c, t)
+  ∨ (if let _: shape.Grid ≔ gridOf(c, t) then true else if let item: names.Term ≔ itemOf(t) or elementOf(t) then isTestable(c, item) else false)
 
 fn sequenceWritten(c: Context, x: typed.Expr, p: Path): Step
 {

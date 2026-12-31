@@ -340,7 +340,19 @@ impl fn isRangeType(s: Scope, x: tree.Tree, e: Env): Bool {
     match x {
         tree.Index(head, _) ↦ namesType(s, head, e)
         tree.Leaf(t) ↦ t.spelling ∈ {"ℕ", "ℤ", "ℚ"} ∨ namesType(s, x, e)
+        tree.Chosen(tree.Set(xs), _) ↦ 0 ∈ indices(xs) ∧ choosesFromType(s, xs[0], e)
+        // 組の値は集合ではないので、型の組だけを書ける。
+        tree.Tuple(_) ↦ true
         _ ↦ namesType(s, x, e)
+    }
+}
+
+// { x ∈ T | 条件 } の x ∈ T で、T が型か。集合から選ぶ式は、値の集合のまま読む。
+fn choosesFromType(s: Scope, x: tree.Tree, e: Env): Bool
+{
+    match x {
+        tree.Binary(op, tree.Leaf(name), base) ↦ op.spelling = "∈" ∧ name.kind = lexer.Name ∧ isRangeType(s, base, e)
+        _ ↦ false
     }
 }
 

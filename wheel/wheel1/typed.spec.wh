@@ -29,6 +29,7 @@ fn isFormed(kind: Kind, xs: Seq[Expr]): Bool
         IndexOf ↦ 0 ∈ indices(xs) ∧ 1 ∈ indices(xs)
         OrElse ↦ 0 ∈ indices(xs) ∧ 1 ∈ indices(xs)
         Quantify(_, _, _) ↦ 0 ∈ indices(xs) ∧ 1 ∈ indices(xs)
+        Outside(_) ↦ 0 ∈ indices(xs)
         Combine(_, more) ↦ 0 ∈ indices(xs) ∧ 1 ∈ indices(xs) ∧ (more ⇒ 2 ∈ indices(xs))
         Filter(_) ↦ 0 ∈ indices(xs) ∧ 1 ∈ indices(xs)
         Build(kind, more) ↦ 0 ∈ indices(xs) ∧ 1 ∈ indices(xs) ∧ (more ∨ kind = "→" ⇒ 2 ∈ indices(xs)) ∧ (more ∧ kind = "→" ⇒ 3 ∈ indices(xs))
@@ -88,6 +89,7 @@ type Kind ≔
     | MapOf                               // キーと値が交互に並ぶ
     | OrElse
     | Quantify(Text, Text, ℕ)             // ∀ か ∃、∈ か ⊆、名前の数。範囲、条件
+    | Outside(ℕ)                          // 先頭からこの数の束縛だけが見える所で書いた式。名前を重ねた量化の、内側の範囲に使う
     | Combine(Text, Bool)                 // ∑ など。Bool は絞り込みの有無。範囲、絞り込み、項
     | Filter(Text)                        // 集まりの種類。範囲、条件
     | Build(Text, Bool)                   // 範囲、導入に続く条件、要素。写像ならキーと値

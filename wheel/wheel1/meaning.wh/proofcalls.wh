@@ -126,6 +126,7 @@ fn isOverType(x: typed.Expr): Bool
 {
     match x.kind {
         typed.TypeRange(_, _) ↦ true
+        typed.Outside(_) ↦ isOverType(part(x, 0))
         _ ↦ false
     }
 }
@@ -203,8 +204,10 @@ fn recalled(c: Context, x: typed.Expr, args: Seq[ℕ], p: Path): Step
                 let inner: typed.Expr ≔ withinName(c, x, op, among, n)
                 if let v: ℕ ≔ chosenFor(askedIn([inner]), countGots(c.locals), args) then
                     let r: typed.Expr ≔ part(x, 0)
-                    let Proven(yes, q) ≔ (match r.kind {
-                        typed.TypeRange(t, _) ↦ belongs(c, v, t, p)
+                    let Proven(yes, q) ≔ (match written(r).kind {
+                        typed.TypeRange(t, _) ↦
+                            let Typed(u, q0) ≔ settle(c, t, whereWritten(c, r).locals, [], p)?
+                            belongs(c, v, u, q0)
                         _ ↦ isWithin(c, v, r, p)
                     })?
                     if ¬yes then Proven(false, p)

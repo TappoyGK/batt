@@ -916,14 +916,28 @@ fn withinName(c: Context, x: typed.Expr, op: Text, among: Text, n: ℕ): typed.E
 {
     if n ≤ 1 then part(x, 1)
     else
-        let from: ℕ ≔ countGots(c.locals)
-        x with { kind ≔ typed.Quantify(op, among, n − 1), parts ≔ [if i = 0 then pushed(x.parts[i], from) else x.parts[i] | i ∈ indices(x.parts)] }
+        x with { kind ≔ typed.Quantify(op, among, n − 1), parts ≔ [if i = 0 then fromOutside(x.parts[i], countGots(c.locals)) else x.parts[i] | i ∈ indices(x.parts)] }
+}
+
+// 先頭から n 個の束縛だけが見える所で書いた式
+fn fromOutside(x: typed.Expr, n: ℕ): typed.Expr
+≔ match x.kind {
+    typed.Outside(_) ↦ x
+    _ ↦ x with { kind ≔ typed.Outside(n), parts ≔ [x], evidence ≔ [] }
 }
 
 // from 番以降の束縛を、一つ後の番号で指す式
 fn pushed(x: typed.Expr, from: ℕ): typed.Expr
     post indices(result.parts) = indices(x.parts)
-≔ x with { kind ≔ pushedKind(x, from), parts ≔ seqs.map(x.parts, y ↦ pushed(y, from)), evidence ≔ seqs.map(x.evidence, y ↦ pushed(y, from)) }
+≔ if isBefore(x.kind, from) then x
+  else x with { kind ≔ pushedKind(x, from), parts ≔ seqs.map(x.parts, y ↦ pushed(y, from)), evidence ≔ seqs.map(x.evidence, y ↦ pushed(y, from)) }
+
+// from 番より前の束縛だけが見える式か
+fn isBefore(kind: typed.Kind, from: ℕ): Bool
+≔ match kind {
+    typed.Outside(n) ↦ n ≤ from
+    _ ↦ false
+}
 
 fn pushedKind(x: typed.Expr, from: ℕ): typed.Kind
     post typed.isFormed(result, x.parts)
@@ -936,6 +950,7 @@ fn pushedKind(x: typed.Expr, from: ℕ): typed.Kind
     typed.Taken(t, promises) ↦ typed.Taken(pushedTerm(t, from), promises)
     typed.Belongs(w, t, promises) ↦ typed.Belongs(w, pushedTerm(t, from), promises)
     typed.TypeRange(t, promises) ↦ typed.TypeRange(pushedTerm(t, from), promises)
+    typed.Outside(n) ↦ typed.Outside(n + 1)
     _ ↦ x.kind
 }
 
@@ -1044,43 +1059,51 @@ fn pushedTerm(t: names.Term, from: ℕ): names.Term
     }
 }
 
+// Outside の中の式と、それを書いた所の文脈
+fn written(x: typed.Expr): typed.Expr
+≔ match x.kind {
+    typed.Outside(_) ↦ part(x, 0)
+    _ ↦ x
+}
+
+fn whereWritten(c: Context, x: typed.Expr): Context
+≔ match x.kind {
+    typed.Outside(n) ↦ c with { locals ≔ [c.locals[i] | i ∈ indices(c.locals) ∧ i < n] }
+    _ ↦ c
+}
+
 // 量化。名前が複数なら、同じ範囲についての量化を重ねる。
 fn quantify(c: Context, x: typed.Expr, op: Text, among: Text, n: ℕ, p: Path): Step
     pre 1 ∈ indices(x.parts)
     pre 0 ∈ indices(x.parts)
 {
     let inner: typed.Expr ≔ withinName(c, x, op, among, n)
-    let r: typed.Expr ≔ part(x, 0)
+    let r: typed.Expr ≔ written(part(x, 0))
+    let there: Context ≔ whereWritten(c, part(x, 0))
     match r.kind {
-        typed.TypeRange(t, _) ↦ everyValue(c, op, if among = "⊆" then setOf(t) else t, inner, x.at, p)
+        typed.TypeRange(t, _) ↦
+            let Typed(u, q) ≔ settle(c, t, there.locals, [], p)?
+            everyValue(c, op, if among = "⊆" then setOf(u) else u, inner, x.at, q)
         _ ↦
-            let One(s, q) ≔ eval(c, r, p)?
-            if among ≠ "⊆" then gather(c, op, s, [inner], x.ty, q)
-            else
-                let v: facts.Valued ≔ facts.build(q.known, facts.SubsetsOf, [s.value])
-                let One(z, t) ≔ gather(c, op, plainGot(setOf(s.ty), v.value, code.SubsetsOf(s.ty, s.term)), [inner], x.ty, knowing(q, v.facts))?
-                // 示せた命題のために、部分集合を実行時に列挙しない。
-                if c.plain ∧ op ∈ {"∀", "∃"} ∧ z.formula = facts.Always(true) then truth(apart(q, t), true, code.Truth(true))
-                else if c.plain ∧ op ∈ {"∀", "∃"} ∧ z.formula = facts.Always(false) then truth(apart(q, t), false, code.Truth(false))
-                else One(z, t)
+            let One(s, q) ≔ eval(there, r, p)?
+            if among = "⊆" then eachSubset(c, op, s, inner, x.ty, q) else gather(c, op, s, [inner], x.ty, q)
     }
 }
 
-// 型のすべての値についての命題。任意の値について示せなければ、値を一つずつ挙げられる型だけ、その全部を調べる。
+// 型 t のすべての値についての命題。t の中の束縛は、値にしてある。任意の値について示せなければ、値を一つずつ挙げられる型だけ、その全部を調べる。
 fn everyValue(c: Context, op: Text, t: names.Term, x: typed.Expr, at: source.Pos, p: Path): Step
 {
-    let Typed(u, q0) ≔ settle(c, t, c.locals, [], p)?
-    let q: Path ≔ numbered(q0)
+    let q: Path ≔ numbered(p)
     let v: facts.Valued ≔ facts.any(q.known)
-    let Next(r) ≔ learn(c, v.value, u, enter(knowing(q, v.facts), facts.Always(true)))?
-    let item: Got ≔ plainGot(shapeOf(c, u), v.value, code.Variable(q.numbers)) with { limits ≔ [u] }
+    let Next(r) ≔ learn(c, v.value, t, enter(knowing(q, v.facts), facts.Always(true)))?
+    let item: Got ≔ plainGot(shapeOf(c, t), v.value, code.Variable(q.numbers)) with { limits ≔ [t] }
     let tried: Step ≔ eval(withLocals(c, [item]) with { plain ≔ true }, x, r)
     match tried {
         One(y, s) ↦ match quantified(s, op, [y], 0) {
             facts.Always(b) ↦ truth(apart(p, s), b, code.Truth(b))
-            _ ↦ eachValue(c, op, u, x, overAll(c, op, u, x, at, q0), q0)
+            _ ↦ eachValue(c, op, t, x, overAll(c, op, t, x, at, p), p)
         }
-        _ ↦ if isUnsupported(tried) then eachValue(c, op, u, x, tried, q0) else tried
+        _ ↦ if isUnsupported(tried) then eachValue(c, op, t, x, tried, p) else tried
     }
 }
 
@@ -1096,19 +1119,51 @@ fn overAll(c: Context, op: Text, t: names.Term, x: typed.Expr, at: source.Pos, p
     else unsupported(c, undecided(), at)
 }
 
-// 型 t の値を一つずつ挙げて調べる。挙げられなければ other。契約の検査に残さないので、部分集合の全部は挙げない。
+// 型 t の値を一つずつ挙げて調べる。挙げられなければ other。部分集合の全部を調べる検査は、契約には残さない。
 fn eachValue(c: Context, op: Text, t: names.Term, x: typed.Expr, other: Step, p: Path): Step
 {
-    if let _: names.Term ≔ elementOf(t) then other
-    else
-        let Spanned(all, q) ≔ extentOf(c, t, [], p)?
-        match all {
-            EachOf(xs) ↦
-                let every: facts.Valued ≔ facts.build(q.known, facts.SetOf, valuesOf(xs))
-                let ty: names.Term ≔ setOf(shapeOf(c, t))
-                gather(c, op, plainGot(ty, every.value, code.Group(ty, seqs.map(xs, x ↦ x.term))), [x], names.Word("Bool"), knowing(q, every.facts))
-            _ ↦ other
-        }
+    let subsets: Bool ≔ (if let _: names.Term ≔ elementOf(t) then true else false)
+    let Spanned(all, q) ≔ extentOf(c, elementOf(t) or t, [], p)?
+    match all {
+        EachOf(xs) ↦
+            let One(range, r) ≔ groupOf(c, elementOf(t) or t, xs, q)?
+            if subsets then eachSubset(c, op, range, x, names.Word("Bool"), r) else gather(c, op, range, [x], names.Word("Bool"), r)
+        // 属する値を選ぶ条件も、一つずつ調べる。
+        Within(xs) ↦
+            if subsets then other
+            else
+                let One(range, r) ≔ groupOf(c, t, xs, q)?
+                gather(c, op, range, [amongType(c, op, t, x)], names.Word("Bool"), r)
+        _ ↦ other
+    }
+}
+
+// 型 t の値 xs を集めた集合
+fn groupOf(c: Context, t: names.Term, xs: Seq[Got], p: Path): Step
+{
+    let every: facts.Valued ≔ facts.build(p.known, facts.SetOf, valuesOf(xs))
+    let ty: names.Term ≔ setOf(shapeOf(c, t))
+    One(plainGot(ty, every.value, code.Group(ty, seqs.map(xs, x ↦ x.term))), knowing(p, every.facts))
+}
+
+// 型 t に属する値についてだけ調べる条件。∀ なら t に属するときに x、∃ なら t に属して x
+fn amongType(c: Context, op: Text, t: names.Term, x: typed.Expr): typed.Expr
+{
+    let bool: names.Term ≔ names.Word("Bool")
+    let value: typed.Expr ≔ x with { kind ≔ typed.LocalValue(countGots(c.locals)), ty ≔ shapeOf(c, t), absent ≔ false, parts ≔ [], evidence ≔ [] }
+    let belongs: typed.Expr ≔ x with { kind ≔ typed.Belongs("∈", t, []), ty ≔ bool, absent ≔ false, parts ≔ [value], evidence ≔ [] }
+    x with { kind ≔ typed.Operator(if op = "∀" then "⇒" else "∧"), ty ≔ bool, absent ≔ false, parts ≔ [belongs, x], evidence ≔ [] }
+}
+
+// 集合 s のすべての部分集合についての量化
+fn eachSubset(c: Context, op: Text, s: Got, x: typed.Expr, ty: names.Term, p: Path): Step
+{
+    let v: facts.Valued ≔ facts.build(p.known, facts.SubsetsOf, [s.value])
+    let One(z, t) ≔ gather(c, op, plainGot(setOf(s.ty), v.value, code.SubsetsOf(s.ty, s.term)), [x], ty, knowing(p, v.facts))?
+    // 示せた命題のために、部分集合を実行時に列挙しない。
+    if c.plain ∧ op ∈ {"∀", "∃"} ∧ z.formula = facts.Always(true) then truth(apart(p, t), true, code.Truth(true))
+    else if c.plain ∧ op ∈ {"∀", "∃"} ∧ z.formula = facts.Always(false) then truth(apart(p, t), false, code.Truth(false))
+    else One(z, t)
 }
 
 // キーを計算する写像。違う要素からは違うキーができることを示すか、できた対応の数を調べる検査を残す。
