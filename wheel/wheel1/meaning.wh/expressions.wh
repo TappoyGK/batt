@@ -458,6 +458,7 @@ fn calledPlainly(c: Context, x: typed.Expr, target: names.Place, p: Path): Step
             else assumed(c, x, k.routine, xs, r)
         else unsupported(c, "this call", x.at)
     else if isEnding(c, target, ∅) then valueCalled(c, x, target, p)
+    else if let known: Ending ≔ endingKnown(c, target) then valueCalled(c, x, target, withWanted(p, p.wanted ++ known.wanted))
     else match callIn(inMode(c, Proving(∅)), x, target, p) {
         One(_, q) ↦ valueCalled(c, x, target, withWanted(quiet(p, q), p.wanted))
         Wrong(problem) ↦

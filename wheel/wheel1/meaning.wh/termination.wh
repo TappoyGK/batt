@@ -381,6 +381,15 @@ fn endingOf(c: Context, target: names.Place): Ending
     else endingFrom(c, [target], 0, [], true, [])
 }
 
+// 前に一度調べて、必ず終わると分かっている関数か
+fn endingKnown(c: Context, target: names.Place): Ending or none
+{
+    let r: typing.Routine ≔ implementationOf(c.whole, target)?
+    let own: names.Place ≔ r.about.at
+    if own ∈ c.routine.stopping ∨ r.about.module ≠ c.routine.about.module ∨ ¬seqs.any(c.whole.ended, x ↦ x.at = own ∧ x.ends) then none
+    else endingOf(c, target)
+}
+
 // 本体を見れば、必ず終わるかを調べられる呼び出しか
 fn mayEnd(c: Context, f: Callee): Bool
 ≔ ¬f.acts ∧ 0 ∉ indices(f.self) ∧ 0 ∉ indices(f.entities) ∧ (if let r: typing.Routine ≔ implementationOf(c.whole, f.at) then r.about.module = c.routine.about.module ∧ 0 ∈ indices(r.body) else false)
@@ -433,7 +442,7 @@ fn withEnded(whole: typing.Program, c: Context, xs: Set[names.Place]): typing.Pr
 fn ended(at: names.Place, x: Ending): typing.Ended
 ≔ typing.Ended { at ≔ at, ends ≔ x.ends, circles ≔ x.circles, safe ≔ x.safe, wanted ≔ seqs.map(x.wanted, y ↦ typing.Basis { target ≔ y.target, args ≔ y.args, sizes ≔ y.sizes }) }
 
-// 契約と証明から呼ぶ関数の停止を、呼び出し先から順に一度ずつ調べておく。
+// 契約、証明、型の条件から呼ぶ関数の停止を、呼び出し先から順に一度ずつ調べておく。
 fn withEndings(whole: typing.Program): typing.Program
 {
     fn visited(target: names.Place, v: Visit): Visit
@@ -446,7 +455,8 @@ fn withEndings(whole: typing.Program): typing.Program
                 w with { all ≔ w.all ++ [target] }
         else v
     }
-    let roots: Seq[names.Place] ≔ seqs.reduce(whole.routines, [], (out, r) ↦ callees(seqs.map(r.clauses, x ↦ x.condition) ++ (if r.proves then r.body else []), out))
+    let promised: Seq[names.Place] ≔ seqs.reduce(whole.promises, [], (out, x) ↦ callees(seqs.map(x.clauses, k ↦ k.condition), out))
+    let roots: Seq[names.Place] ≔ seqs.reduce(whole.routines, promised, (out, r) ↦ callees(seqs.map(r.clauses, x ↦ x.condition) ++ (if r.proves then r.body else []), out))
     let all: Seq[names.Place] ≔ seqs.reduce(roots, Visit { seen ≔ ∅, all ≔ [] }, (v, x) ↦ visited(x, v)).all
     seqs.reduce(all, withFailing(whole), (w, target) ↦
         if let r: typing.Routine ≔ implementationOf(w, target) then

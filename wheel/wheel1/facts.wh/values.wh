@@ -232,6 +232,7 @@ fn isAnswer(f: Facts, v: ℕ): Bool
 fn isOfCall(how: How): Bool
 ≔ match how {
     Called(_) ↦ true
+    Echo(_) ↦ true
     Outcome(_, _) ↦ true
     Promised(_, _, _) ↦ true
     _ ↦ false

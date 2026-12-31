@@ -733,7 +733,8 @@ fn subsets(whole: typing.Program, recursions: Seq[repetition.Judgement]): Meanin
         entities ≔ if 0 ∈ indices(whole.linked.scopes) then entitiesFrom(whole.linked.definitions, whole.linked.scopes[0].whole.symbols) else []
         endless ≔ [], recursions ≔ recursions
     }
-    match functions(withEndings(whole), nowhere(watchingTypes(whole), outsideRoutines(whole)), empty) {
+    let known: typing.Program ≔ withEndings(whole)
+    match functions(known, nowhere(watchingTypes(known), outsideRoutines(whole)), empty) {
         Assembled(p) ↦ Sound(p)
         Wrong(problem) ↦ Unsound(judged(problem))
         _ ↦ Sound(empty)
