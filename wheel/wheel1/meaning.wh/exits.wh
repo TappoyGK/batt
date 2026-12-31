@@ -38,7 +38,7 @@ fn isChoosing(x: typed.Expr): Bool
     match x.kind {
         typed.Choose(_) ↦ true
         typed.ChooseValue(_, _) ↦ true
-        typed.MatchOf(_) ↦ true
+        typed.MatchOf(_, _) ↦ true
         typed.OrElse(_, _) ↦ true
         typed.Build(_, _, _) ↦ true
         typed.BuildMap(_, _, _) ↦ true
@@ -148,32 +148,23 @@ fn presentAfter(x: Asked, p: Path): Path
 ≔ if x.optional then marked(p, p.reached ∧ isThereIn(x, p), p.asked) else p
 
 // 二つに分かれた道のもう一方。Whole は式、Body は本体、Cases は i 番から後の枝。
-type Other ≔ Whole(typed.Expr) | Body(typed.Expr) | Cases(Got, Seq[typed.Pattern], ℕ)
-
-// 残りの枝の本体が、どれも x の部分にあること
-fn leadsOn(x: typed.Expr, other: Other): Bool
-    post result = (match other {
-        Cases(_, patterns, _) ↦ ∀i ∈ indices(patterns). i + 1 ∈ indices(x.parts)
-        _ ↦ true
-    })
-≔ match other {
-    Cases(_, patterns, _) ↦ ∀i ∈ indices(patterns). i + 1 ∈ indices(x.parts)
-    _ ↦ true
-}
+type Other ≔ Whole(typed.Expr) | Body(typed.Expr) | Cases(Got, Seq[typed.Arm], ℕ)
 
 fn restOf(c: Context, x: typed.Expr, other: Other, whole: Bool, reach: Reach, p: Path): Step
-    pre leadsOn(x, other)
 {
     match other {
         Whole(y) ↦ resultOf(c, y, whole, reach, p)
-        Body(y) ↦ branchOf(c, y.parts, whole, reach, p)
-        Cases(z, patterns, i) ↦ chooseCase(c, x, z, patterns, i, whole, reach, p)
+        Body(y) ↦ branchOf(c, typed.linesOf(y), whole, reach, p)
+        Cases(z, arms, i) ↦ chooseCase(c, x, z, arms, i, whole, reach, p)
     }
 }
 
 // 枝の本体。束縛の後の末尾式の結果を渡す。
 fn branchOf(c: Context, xs: Seq[typed.Expr], whole: Bool, reach: Reach, p: Path): Step
 {
+    // 途中で関数を終える行
+    fn early(c: Context, x: typed.Expr, way: tree.Way, p: Path): Step
+    ≔ if reach = Pure then leaves(c, wordOf(way), x.at) else leaving(c, x, p)
     fn go(i: ℕ, c: Context, p: Path): Step
     {
         if i ∉ indices(xs) then unsupported(c, "this body", c.routine.about.at.at)
@@ -186,14 +177,12 @@ fn branchOf(c: Context, xs: Seq[typed.Expr], whole: Bool, reach: Reach, p: Path)
             typed.Declares(ys) ↦
                 let Entered(d, q) ≔ declaring(c, ys, p)?
                 go(i + 1, d, q)
-            typed.Repeats(w) ↦
+            typed.Repeats(k) ↦
                 let goal: Seq[Goal] ≔ if seqs.isEmpty(c.goal) then [] else [Goal { within ≔ c, lines ≔ xs, from ≔ i }] ++ c.goal
-                let Entered(d, q) ≔ folded(c with { goal ≔ goal }, xs, i, w, reach, p)?
+                let Entered(d, q) ≔ folded(c with { goal ≔ goal }, xs, i, k, reach, p)?
                 go(i + 1, d with { goal ≔ c.goal }, q)
-            typed.ExitOf(way) ↦
-                if way ≠ tree.Tail then if reach = Pure then leaves(c, wordOf(way), xs[i].at) else leaving(c, xs[i], way, p)
-                else if seqs.hasItems(xs[i].parts) then resultOf(c, xs[i].parts[0], whole, reach, p)
-                else settledExit(c, xs[i].ty, [], p)
+            typed.ExitOf(way, y) ↦ if way = tree.Tail then resultOf(c, y, whole, reach, p) else early(c, xs[i], way, p)
+            typed.AbsentOf(way) ↦ if way = tree.Tail then settledExit(c, xs[i].ty, [], p) else early(c, xs[i], way, p)
             _ ↦ unsupported(c, "this body", xs[i].at)
         }
     }
@@ -228,13 +217,11 @@ fn pick(c: Context, x: typed.Expr, k: typed.Choice, whole: Bool, reach: Reach, p
         parted(c, x, d, restOf(c, x, Body(k.yes), whole, reach, start), Body(k.no), whole, reach, q)
 }
 
-fn pickCase(c: Context, x: typed.Expr, patterns: Seq[typed.Pattern], whole: Bool, reach: Reach, p: Path): Step
-    pre ∀i ∈ indices(patterns). i + 1 ∈ indices(x.parts)
-    pre seqs.hasItems(x.parts)
+fn pickCase(c: Context, x: typed.Expr, of: typed.Expr, arms: Seq[typed.Arm], whole: Bool, reach: Reach, p: Path): Step
 {
-    let One(y, q) ≔ reached(calm(c), part(x, 0), reach, p)?
+    let One(y, q) ≔ reached(calm(c), of, reach, p)?
     let One(z, r) ≔ stored(c, y, q)?
-    chooseCase(c, x, z, patterns, 0, whole, reach, r)
+    chooseCase(c, x, z, arms, 0, whole, reach, r)
 }
 
 // 値を選ぶ if let。値がなければ else の枝を選ぶ。
@@ -303,7 +290,6 @@ fn orElse(c: Context, x: typed.Expr, first: typed.Expr, other: typed.Expr, whole
 // 条件 d で分かれる二つの道の結果を合わせる。first は d が真の道の結果、p は分かれる前の経路。
 // 片方が関数から出るなら、もう片方だけがその後に続く。
 fn parted(c: Context, x: typed.Expr, d: Got, first: Step, other: Other, whole: Bool, reach: Reach, p: Path): Step
-    pre leadsOn(x, other)
 {
     let not: facts.Formula ≔ facts.negation(d.formula)
     match first {
@@ -317,7 +303,6 @@ fn parted(c: Context, x: typed.Expr, d: Got, first: Step, other: Other, whole: B
 }
 
 fn partedFrom(c: Context, x: typed.Expr, d: Got, first: Step, one: Path, other: Other, whole: Bool, reach: Reach, p: Path): Step
-    pre leadsOn(x, other)
 {
     let not: facts.Formula ≔ facts.negation(d.formula)
     let r: Path ≔ left(p, one)
@@ -361,9 +346,9 @@ fn remembersCase(c: Context, x: typed.Expr, other: Other, p: Path): Bool
 // other の手前の枝に進む条件と、進まない条件。match の枝なら、分けた値がその枝のケースの値であること。one は、その枝の終わり
 fn takenAs(other: Other, test: facts.Formula, not: facts.Formula, one: Path, p: Path): Step
 ≔ match other {
-    Cases(z, patterns, i) ↦
-        if i − 1 ∉ indices(patterns) then Parted(test, not, p)
-        else match patterns[i − 1] {
+    Cases(z, arms, i) ↦
+        if i − 1 ∉ indices(arms) then Parted(test, not, p)
+        else match arms[i − 1].pattern {
             typed.OfCase(module, ty, name, ps) ↦
                 let how: facts.How ≔ facts.CaseOf(module, ty, name)
                 if let xs: Seq[ℕ] ≔ facts.partsOf(one.known, z.value, how) then
@@ -616,35 +601,29 @@ fn failsNever(x: Asked): Bool
 }
 
 // 失敗だけを詰め替えて関数から出る。続く経路では、失敗していない。
-fn converted(c: Context, x: typed.Expr, patterns: Seq[typed.Pattern], gone: Seq[typed.Pattern], p: Path): Step
-    pre ∀i ∈ indices(patterns). i + 1 ∈ indices(x.parts)
-    pre seqs.hasItems(gone) ⇒ seqs.len(patterns) + 1 ∈ indices(x.parts)
-    pre seqs.hasItems(x.parts)
+fn converted(c: Context, x: typed.Expr, of: typed.Expr, arms: Seq[typed.Arm], gone: Seq[typed.Arm], p: Path): Step
 {
     // 詰め替えは、そのまま渡す規則より先に決まる。
-    let Called(y, q) ≔ exitOf(c with { mended ≔ true }, part(x, 0), Receiving, p)?
-    convertedFrom(c, x, y, patterns, gone, q)
+    let Called(y, q) ≔ exitOf(c with { mended ≔ true }, of, Receiving, p)?
+    convertedFrom(c, x, y, arms, gone, q)
 }
 
-fn convertedFrom(c: Context, x: typed.Expr, y: Asked, patterns: Seq[typed.Pattern], gone: Seq[typed.Pattern], q: Path): Step
-    pre ∀i ∈ indices(patterns). i + 1 ∈ indices(x.parts)
-    pre seqs.hasItems(gone) ⇒ seqs.len(patterns) + 1 ∈ indices(x.parts)
+fn convertedFrom(c: Context, x: typed.Expr, y: Asked, arms: Seq[typed.Arm], gone: Seq[typed.Arm], q: Path): Step
 {
     let fault: facts.Formula ≔ facts.Is(y.exit.fails, true)
     let not: facts.Formula ≔ facts.negation(fault)
     if shows(q, not) ∧ (¬y.optional ∨ shows(absentAfter(y, q), not)) then Called(y, q)
     else
-        let n: ℕ ≔ seqs.len(patterns)
         let broken: Path ≔ marked(assume(withSteps(q, []), fault), false, q.asked)
         // 枝の中に、外側の値を引数で受け取る関数へ切り出すものがあれば、値を変数に入れる。
-        let held: Bool ≔ hasArrow(y.exit.given.ty) ∨ keepsOuter([x.parts[i] | i ∈ indices(x.parts) ∧ i > 0])
+        let held: Bool ≔ hasArrow(y.exit.given.ty) ∨ keepsOuter(seqs.map(arms ++ gone, a ↦ a.body))
         let One(z, ready) ≔ (if held then stored(c, y.exit.given, broken) else One(y.exit.given, broken))?
-        let Blocks(blocks, r) ≔ conversions(c, z, patterns, x, ready, [])?
-        let Done(some, _) ≔ matched(c, z, patterns, blocks, x.at, withSteps(r, ready.steps))?
+        let Blocks(blocks, r) ≔ conversions(c, z, arms, x.at, ready, [])?
+        let Done(some, _) ≔ matched(c, z, arms, blocks, x.at, withSteps(r, ready.steps))?
         if seqs.isEmpty(gone) then Called(settled(y, not), assume(does(resumed(q, r), code.Leave(code.Not(code.ExitFailed(y.exit.id)), some)), not))
         else
             let start: Path ≔ marked(assume(absentAfter(y, resumed(q, r)), fault), false, q.asked)
-            let Done(empty, s) ≔ conversion(c, y.exit.given, gone[0], part(x, n + 1), x.at, start)?
+            let Done(empty, s) ≔ conversion(c, y.exit.given, gone[0], x.at, start)?
             let all: code.Block ≔ code.Block { steps ≔ [], end ≔ code.Branch(code.ExitDefined(y.exit.id), some, empty) }
             Called(settled(y, not), assume(does(resumed(q, s), code.Leave(code.Not(code.ExitFailed(y.exit.id)), all)), not))
 }
@@ -655,49 +634,49 @@ fn settled(x: Asked, not: facts.Formula): Asked
     x with { never ≔ true, absent ≔ knowing(x.absent, facts.assume(x.absent.known, not)) }
 }
 
-fn conversions(c: Context, y: Got, patterns: Seq[typed.Pattern], x: typed.Expr, p: Path, out: Seq[code.Block]): Step
-    pre ∀i ∈ indices(patterns). i + 1 ∈ indices(x.parts)
+fn conversions(c: Context, y: Got, arms: Seq[typed.Arm], at: source.Pos, p: Path, out: Seq[code.Block]): Step
 {
     fn go(i: ℕ, p: Path, out: Seq[code.Block]): Step
     {
-        if i ∉ indices(patterns) then Blocks(out, p)
+        if i ∉ indices(arms) then Blocks(out, p)
         else
-            let Done(b, q) ≔ conversion(c, y, patterns[i], part(x, i + 1), x.at, passedBy(y, patterns, i, withSteps(p, [])))?
+            let Done(b, q) ≔ conversion(c, y, arms[i], at, passedBy(y, arms, i, withSteps(p, [])))?
             go(i + 1, resumed(p, q), out ++ [b])
     }
     go(0, p, out)
 }
 
 // 枝一つ。右辺は、必ず結果の決まる純粋な式に限る。
-fn conversion(c: Context, y: Got, pattern: typed.Pattern, exit: typed.Expr, at: source.Pos, p: Path): Step
+fn conversion(c: Context, y: Got, arm: typed.Arm, at: source.Pos, p: Path): Step
 {
-    let Opened(more, q) ≔ opened(c, y, pattern, at, p)?
+    let Opened(more, q) ≔ opened(c, y, arm.pattern, at, p)?
     let inner: Context ≔ withLocals(c, more)
-    if seqs.isEmpty(exit.parts) then leaving(inner, exit, tree.Fail, q)
-    else
-        let One(z, r) ≔ eval(inner, exit.parts[0], q)?
-        gave(inner, z, tree.Fail, exit.at, r)
+    match arm.body.kind {
+        typed.ExitOf(way, y) ↦
+            let One(z, r) ≔ eval(inner, y, q)?
+            gave(inner, z, way, arm.body.at, r)
+        _ ↦ leaving(inner, arm.body, q)
+    }
 }
 
 // 式の中の match。i 番の枝から後を調べる。最後の枝は、残ったものすべてを受け取る。
-fn chooseCase(c: Context, x: typed.Expr, z: Got, patterns: Seq[typed.Pattern], i: ℕ, whole: Bool, reach: Reach, outer: Path): Step
-    pre ∀i ∈ indices(patterns). i + 1 ∈ indices(x.parts)
+fn chooseCase(c: Context, x: typed.Expr, z: Got, arms: Seq[typed.Arm], i: ℕ, whole: Bool, reach: Reach, outer: Path): Step
 {
     // もっと前の枝のケースでないことは、outer にもう入っている。
-    let p: Path ≔ if i − 1 ∈ indices(patterns) then passing(z, patterns[i − 1], outer) else outer
-    if i ∉ indices(patterns) then unsupported(c, "match on this type", x.at)
-    else if c.plain ∧ i + 1 ∈ indices(patterns) ∧ isOtherCase(p.known, z.value, patterns[i]) then restOf(c, x, Cases(z, patterns, i + 1), whole, reach, p)
-    else if i + 1 ∉ indices(patterns) ∨ (c.plain ∧ isKnownCase(p.known, z.value, patterns[i])) then
-        let Opened(more, q) ≔ opened(c, z, patterns[i], x.at, p)?
-        restOf(withLocals(c, more), x, Body(part(x, i + 1)), whole, reach, q)
+    let p: Path ≔ if i − 1 ∈ indices(arms) then passing(z, arms[i − 1].pattern, outer) else outer
+    if i ∉ indices(arms) then unsupported(c, "match on this type", x.at)
+    else if c.plain ∧ i + 1 ∈ indices(arms) ∧ isOtherCase(p.known, z.value, arms[i].pattern) then restOf(c, x, Cases(z, arms, i + 1), whole, reach, p)
+    else if i + 1 ∉ indices(arms) ∨ (c.plain ∧ isKnownCase(p.known, z.value, arms[i].pattern)) then
+        let Opened(more, q) ≔ opened(c, z, arms[i].pattern, x.at, p)?
+        restOf(withLocals(c, more), x, Body(arms[i].body), whole, reach, q)
     else
         let Holds(fitted, q) ≔ fitting(p)?
-        let Opened(more, start) ≔ opened(c, z, patterns[i], x.at, marked(enter(q, facts.Always(true)), p.reached ∧ isKnownCase(p.known, z.value, patterns[i]), p.asked))?
-        let rest: Other ≔ Cases(z, patterns, i + 1)
+        let Opened(more, start) ≔ opened(c, z, arms[i].pattern, x.at, marked(enter(q, facts.Always(true)), p.reached ∧ isKnownCase(p.known, z.value, arms[i].pattern), p.asked))?
+        let rest: Other ≔ Cases(z, arms, i + 1)
         if c.plain ∧ start.known.impossible ∧ ¬p.known.impossible then restOf(c, x, rest, whole, reach, p)
         else
-            let d: Got ≔ truthOf(fits(c, z.ty, z.term, patterns[i])) with { formula ≔ fitted }
-            partedCase(c, x, d, restOf(withLocals(c, more), x, Body(part(x, i + 1)), whole, reach, start), rest, whole, reach, q)
+            let d: Got ≔ truthOf(fits(c, z.ty, z.term, arms[i].pattern)) with { formula ≔ fitted }
+            partedCase(c, x, d, restOf(withLocals(c, more), x, Body(arms[i].body), whole, reach, start), rest, whole, reach, q)
 }
 
 // 値がパターンに合うという条件。中身の分からない真偽の値にするので、合わないことからは何も推論しない。
@@ -709,7 +688,6 @@ fn fitting(p: Path): Step
 
 // どの値がこの枝に合わないかは、推論に使わない。
 fn partedCase(c: Context, x: typed.Expr, d: Got, first: Step, rest: Other, whole: Bool, reach: Reach, p: Path): Step
-    pre leadsOn(x, rest)
 {
     match first {
         Done(b, one) ↦
@@ -722,8 +700,8 @@ fn partedCase(c: Context, x: typed.Expr, d: Got, first: Step, rest: Other, whole
 
 // この値がパターンに合うと分かっていること
 // i 番の枝へ進んだとき、前の枝のケースではないと分かる。
-fn passedBy(x: Got, patterns: Seq[typed.Pattern], i: ℕ, p: Path): Path
-≔ seqs.reduce([patterns[j] | j ∈ indices(patterns) ∧ j < i], p, (q, y) ↦ passing(x, y, q))
+fn passedBy(x: Got, arms: Seq[typed.Arm], i: ℕ, p: Path): Path
+≔ seqs.reduce([arms[j] | j ∈ indices(arms) ∧ j < i], p, (q, y) ↦ passing(x, y.pattern, q))
 
 // どの値にも合うパターンだけか
 fn areOpen(ps: Seq[typed.Pattern]): Bool

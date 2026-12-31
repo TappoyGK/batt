@@ -108,7 +108,7 @@ fn reaching(c: Context, x: typed.Expr, r: typing.Routine, xs: Seq[Got], p: Path)
     else if let whole: typing.Routine ≔ implementationOf(c.whole, r.about.at) then
         let body: Seq[typed.Expr] ≔ bodyIn(generic.routineWith(whole, argumentsFor(c, whole.about, x, p)))
         if seqs.isEmpty(body) then unsupported(c, "this call", x.at)
-        else bodyValue(inMode(inside(c with { nests ≔ [] }, whole.about.at.file, xs, []), Stopping(open ∪ {r.about.at})), body[0].parts, 0, x.at, p)
+        else bodyValue(inMode(inside(c with { nests ≔ [] }, whole.about.at.file, xs, []), Stopping(open ∪ {r.about.at})), typed.linesOf(body[0]), 0, x.at, p)
     else unsupported(c, "a call in a proof of a function whose body is not given", x.at)
 }
 
@@ -420,7 +420,7 @@ fn expanded(c: Context, x: typed.Expr, r: typing.Routine, xs: Seq[Got], p: Path)
         let base: Context ≔ inMode(inside(c with { nests ≔ [] }, whole.about.at.file, xs, []), Proving(open ∪ {r.about.at}))
         if seqs.isEmpty(body) then unsupported(c, "this call", x.at)
         else
-            let One(y, q) ≔ bodyValue(base, body[0].parts, 0, x.at, p)?
+            let One(y, q) ≔ bodyValue(base, typed.linesOf(body[0]), 0, x.at, p)?
             let Typed(t, s) ≔ settle(base, returnsOf(r.about), xs, [], q)?
             let Next(u) ≔ receive(base, y, t, "tail", x.at, [], s)?
             let yes: facts.Valued ≔ facts.constant(u.known, facts.Truth(true))
@@ -468,16 +468,16 @@ fn bodyValue(c: Context, xs: Seq[typed.Expr], i: ℕ, at: source.Pos, p: Path): 
             let Opened(more, q) ≔ binding(c, xs[i], y, pattern, false, Pure, p)?
             bodyValue(withLocals(c, more), xs, i + 1, at, q)
         typed.Declares(_) ↦ bodyValue(c, xs, i + 1, at, p)
-        typed.Repeats(w) ↦
-            let Entered(d, q) ≔ folded(c, xs, i, w, Pure, p)?
+        typed.Repeats(k) ↦
+            let Entered(d, q) ≔ folded(c, xs, i, k, Pure, p)?
             bodyValue(d, xs, i + 1, at, q)
-        typed.ExitOf(way) ↦
-            if isStopping(c) ∧ seqs.isEmpty(xs[i].parts) then truth(p, true, code.Truth(true))
-            else if (way = tree.Fail ∧ ¬isStopping(c)) ∨ seqs.isEmpty(xs[i].parts) then unsupported(c, "a call in a proof that does not give a value", at)
-            else if isStopping(c) then
-                let Called(_, q) ≔ exitOf(c, xs[i].parts[0], Pure, p)?
+        typed.ExitOf(way, y) ↦
+            if isStopping(c) then
+                let Called(_, q) ≔ exitOf(c, y, Pure, p)?
                 truth(q, true, code.Truth(true))
-            else eval(c, xs[i].parts[0], p)
+            else if way = tree.Fail then unsupported(c, "a call in a proof that does not give a value", at)
+            else eval(c, y, p)
+        typed.AbsentOf(_) ↦ if isStopping(c) then truth(p, true, code.Truth(true)) else unsupported(c, "a call in a proof that does not give a value", at)
         _ ↦ unsupported(c, "this body in a proof", at)
     }
 }

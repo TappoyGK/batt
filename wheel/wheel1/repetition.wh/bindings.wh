@@ -21,7 +21,7 @@ fn readsOf(x: typed.Kind): Set[ℕ]
         typed.TypeRange(t, _) ↦ localsIn([t])
         typed.LetOf(p, _, _) ↦ typesRead([p])
         typed.ChooseValue(p, _) ↦ typesRead([p])
-        typed.MatchOf(ps) ↦ typesRead(ps)
+        typed.MatchOf(_, arms) ↦ typesRead(seqs.map(arms, a ↦ a.pattern))
         typed.Declares(ys) ↦ ⋃(i ∈ indices(ys)) { ys[i].captured[k] | k ∈ indices(ys[i].captured) }
         _ ↦ ∅
     }

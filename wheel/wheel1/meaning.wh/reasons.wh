@@ -183,10 +183,10 @@ fn knownWithin(whole: typing.Program, file: Text, x: typed.Expr, i: ℕ, through
         typed.Choose(_) ↦ if i = 0 then [] else [condition(0) with { sense ≔ if i = 2 then Denied else Plainly }]
         typed.ChooseValue(_, _) ↦ if i = 0 then [] else if i = 1 then [introduction(0)] else [condition(0) with { sense ≔ Absent }]
         typed.OrElse(_, _) ↦ if i = 0 then [] else [condition(0) with { sense ≔ Absent }]
-        typed.MatchOf(_) ↦ if i = 0 then [] else arm()
-        typed.Converts(_, _) ↦ if i = 0 then [] else arm()
-        typed.BodyOf ↦ seqs.flat([parts[j] | j ∈ indices(parts) ∧ j < i], y ↦ knownAfter(whole, file, y, [], through))
-        typed.StepsOf ↦ seqs.flat([parts[j] | j ∈ indices(parts) ∧ j < i], y ↦ knownAfter(whole, file, y, [], through))
+        typed.MatchOf(_, _) ↦ if i = 0 then [] else arm()
+        typed.Converts(_, _, _) ↦ if i = 0 then [] else arm()
+        typed.BodyOf(_) ↦ seqs.flat([parts[j] | j ∈ indices(parts) ∧ j < i], y ↦ knownAfter(whole, file, y, [], through))
+        typed.StepsOf(_) ↦ seqs.flat([parts[j] | j ∈ indices(parts) ∧ j < i], y ↦ knownAfter(whole, file, y, [], through))
         _ ↦ []
     }
 }
@@ -205,12 +205,12 @@ fn knownAfter(whole: typing.Program, file: Text, x: typed.Expr, until: Seq[ℕ],
         typed.AssertOf(y) ↦ [excerpt(file, y, [])]
         typed.TakesOf(y) ↦ [excerpt(file, y, [])]
         typed.ShowsOf(_, _) ↦ [excerpt(file, x, [])]
-        typed.BodyOf ↦ seqs.flat(x.parts, y ↦ knownAfter(whole, file, y, until, through))
-        typed.StepsOf ↦ seqs.flat(x.parts, y ↦ knownAfter(whole, file, y, until, through))
-        typed.ExitOf(way) ↦
-            if ¬isPassed(x) ∨ seqs.isEmpty(x.parts) then []
-            else if isBranching(x.parts[0]) then knownAfter(whole, file, x.parts[0], until, through)
-            else if way = tree.Fail then [] else [excerpt(file, x.parts[0], until) with { sense ≔ Gives }] ++ conclusionsOf(whole, x.parts[0])
+        typed.BodyOf(lines) ↦ seqs.flat(lines, y ↦ knownAfter(whole, file, y, until, through))
+        typed.StepsOf(lines) ↦ seqs.flat(lines, y ↦ knownAfter(whole, file, y, until, through))
+        typed.ExitOf(way, y) ↦
+            if ¬isPassed(x) then []
+            else if isBranching(y) then knownAfter(whole, file, y, until, through)
+            else if way = tree.Fail then [] else [excerpt(file, y, until) with { sense ≔ Gives }] ++ conclusionsOf(whole, y)
         _ ↦ if isBranching(x) then passed() else []
     }
 }
@@ -219,7 +219,7 @@ fn isBranching(x: typed.Expr): Bool
 ≔ match x.kind {
     typed.Choose(_) ↦ true
     typed.ChooseValue(_, _) ↦ true
-    typed.MatchOf(_) ↦ true
+    typed.MatchOf(_, _) ↦ true
     _ ↦ false
 }
 
@@ -245,7 +245,7 @@ fn premisesOf(whole: typing.Program, r: typing.Routine, at: names.Place): Seq[Ex
     ≔ file = at.file ∧ (k.at = at.at ∨ holdsPlace(k.condition, at.at))
     fn usable(kind: Text): Seq[typed.Clause]
     ≔ [all[i] | i ∈ indices(all) ∧ all[i].kind = kind ∧ ¬seqs.any([all[j] | j ∈ indices(all) ∧ j ≤ i ∧ all[j].kind = kind], k ↦ holds(k))]
-    let concluding: Bool ≔ seqs.any(r.body, x ↦ x.kind = typed.StepsOf) ∧ seqs.any(all, k ↦ k.kind = "post" ∧ holds(k))
+    let concluding: Bool ≔ r.proves ∧ seqs.any(all, k ↦ k.kind = "post" ∧ holds(k))
     seqs.map(usable("pre") ++ (if concluding then usable("post") else []), k ↦ excerpt(file, k.condition, []))
 }
 

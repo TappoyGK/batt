@@ -346,11 +346,12 @@ fn limitOfValue(c: Context, l: Locals, x: typed.Expr): Step
     match x.kind {
         typed.Choose(k) ↦ limitOfAny(c, l, [k.yes, k.no])
         typed.ChooseValue(_, k) ↦ limitOfAny(c, l, [k.yes, k.no])
-        typed.MatchOf(_) ↦ limitOfAny(c, l, seqs.tail(x.parts))
+        typed.MatchOf(_, arms) ↦ limitOfAny(c, l, seqs.map(arms, a ↦ a.body))
         typed.OrElse(a, b) ↦ limitOfAny(c, l, [a, b])
-        typed.BodyOf ↦ if let y: typed.Expr ≔ seqs.last(x.parts) then limitOfValue(c, l, y) else Limits([])
+        typed.BodyOf(lines) ↦ if let y: typed.Expr ≔ seqs.last(lines) then limitOfValue(c, l, y) else Limits([])
         // ほかの出口は、ここへ値を渡さない。
-        typed.ExitOf(way) ↦ if way = tree.Tail then limitOfAny(c, l, x.parts) else Limits([])
+        typed.AbsentOf(_) ↦ Limits([])
+        typed.ExitOf(way, y) ↦ if way = tree.Tail then limitOfValue(c, l, y) else Limits([])
         typed.FunctionOf(target) ↦ Limits(declaredLimit(c.linked, target))
         typed.Lambda(needs, _) ↦ Limits(needs)
         typed.Written(t, y) ↦ if isNode(t, "fn") then Limits(seqs.map(limitIn(t), z ↦ placed(z))) else limitOfValue(c, l, y)
@@ -639,10 +640,11 @@ fn isChosen(x: typed.Expr): Bool
 ≔ match x.kind {
     typed.Choose(_) ↦ true
     typed.ChooseValue(_, _) ↦ true
-    typed.MatchOf(_) ↦ true
+    typed.MatchOf(_, _) ↦ true
     typed.OrElse(_, _) ↦ true
-    typed.BodyOf ↦ true
-    typed.ExitOf(_) ↦ true
+    typed.BodyOf(_) ↦ true
+    typed.ExitOf(_, _) ↦ true
+    typed.AbsentOf(_) ↦ true
     typed.FieldOf(_, _) ↦ true
     typed.IndexOf(_, _) ↦ true
     _ ↦ false
@@ -672,10 +674,11 @@ fn heldOf(c: Context, l: Locals, x: typed.Expr): names.Term
                 if isMap(whole) then typeAt(shape.partsOf(whole), 1) else itemOf(whole, "Seq") or names.Untyped
         typed.Choose(k) ↦ heldByAll(c, l, [k.yes, k.no])
         typed.ChooseValue(_, k) ↦ heldByAll(c, l, [k.yes, k.no])
-        typed.MatchOf(_) ↦ heldByAll(c, l, seqs.tail(x.parts))
+        typed.MatchOf(_, arms) ↦ heldByAll(c, l, seqs.map(arms, a ↦ a.body))
         typed.OrElse(a, b) ↦ heldByAll(c, l, [a, b])
-        typed.BodyOf ↦ if let y: typed.Expr ≔ seqs.last(x.parts) then heldOf(c, l, y) else names.Untyped
-        typed.ExitOf(way) ↦ if way = tree.Tail then heldByAll(c, l, x.parts) else names.Untyped
+        typed.BodyOf(lines) ↦ if let y: typed.Expr ≔ seqs.last(lines) then heldOf(c, l, y) else names.Untyped
+        typed.ExitOf(way, y) ↦ if way = tree.Tail then heldOf(c, l, y) else names.Untyped
+        typed.AbsentOf(_) ↦ names.Untyped
         _ ↦ writtenOf(c, l, x)
     }
 }
@@ -703,8 +706,9 @@ fn filledFrom(t: names.Term, u: names.Term): names.Term
 
 fn isLeaving(x: typed.Expr): Bool
 ≔ match x.kind {
-    typed.BodyOf ↦ if let y: typed.Expr ≔ seqs.last(x.parts) then isLeaving(y) else false
-    typed.ExitOf(way) ↦ way ≠ tree.Tail
+    typed.BodyOf(lines) ↦ if let y: typed.Expr ≔ seqs.last(lines) then isLeaving(y) else false
+    typed.ExitOf(way, _) ↦ way ≠ tree.Tail
+    typed.AbsentOf(way) ↦ way ≠ tree.Tail
     _ ↦ false
 }
 

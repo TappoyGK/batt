@@ -15,7 +15,7 @@ use typing
 
 fn block(c: Context, x: typed.Expr, p: Path): Step
 {
-    blockFrom(c, x.parts, p)
+    blockFrom(c, typed.linesOf(x), p)
 }
 
 fn blockFrom(c: Context, xs: Seq[typed.Expr], p: Path): Step
@@ -34,10 +34,11 @@ fn blockFrom(c: Context, xs: Seq[typed.Expr], p: Path): Step
             typed.Declares(ys) ↦
                 let Entered(d, q) ≔ declaring(c, ys, p)?
                 go(i + 1, d, q)
-            typed.Repeats(w) ↦
-                let Entered(d, q) ≔ folded(c with { goal ≔ [Goal { within ≔ c, lines ≔ xs, from ≔ i }] }, xs, i, w, Receiving, p)?
+            typed.Repeats(k) ↦
+                let Entered(d, q) ≔ folded(c with { goal ≔ [Goal { within ≔ c, lines ≔ xs, from ≔ i }] }, xs, i, k, Receiving, p)?
                 go(i + 1, d with { goal ≔ c.goal }, q)
-            typed.ExitOf(way) ↦ passing(c, [names.Place { file ≔ c.file, at ≔ xs[i].at }], leaving(c, xs[i], way, p))
+            typed.ExitOf(_, _) ↦ passing(c, [names.Place { file ≔ c.file, at ≔ xs[i].at }], leaving(c, xs[i], p))
+            typed.AbsentOf(_) ↦ passing(c, [names.Place { file ≔ c.file, at ≔ xs[i].at }], leaving(c, xs[i], p))
             _ ↦ unsupported(c, "this body", xs[i].at)
         }
     }
@@ -86,21 +87,13 @@ fn mayFail(c: Context, x: typed.Expr): Bool
         typed.Invokes(_) ↦ true
         typed.Choose(k) ↦ mayFail(c, k.yes) ∨ mayFail(c, k.no)
         typed.ChooseValue(_, k) ↦ mayFail(c, k.yes) ∨ mayFail(c, k.no)
-        typed.MatchOf(_) ↦ anyMayFail(c, x.parts, 1)
+        typed.MatchOf(_, arms) ↦ seqs.any(arms, a ↦ mayFail(c, a.body))
         typed.OrElse(a, b) ↦ mayFail(c, a) ∨ mayFail(c, b)
-        typed.BodyOf ↦ mayFail(c, lastPart(x))
-        typed.ExitOf(way) ↦ way = tree.Tail ∧ anyMayFail(c, x.parts, 0)
+        typed.BodyOf(lines) ↦ if let y: typed.Expr ≔ seqs.last(lines) then mayFail(c, y) else false
+        typed.ExitOf(way, y) ↦ way = tree.Tail ∧ mayFail(c, y)
         _ ↦ false
     }
 }
-
-fn lastPart(x: typed.Expr): typed.Expr
-{
-    seqs.last(x.parts) or x
-}
-
-fn anyMayFail(c: Context, xs: Seq[typed.Expr], from: ℕ): Bool
-≔ ∃i ∈ indices(xs). i ≥ from ∧ mayFail(c, xs[i])
 
 fn isNeverFailing(c: Context, target: names.Place): Bool
 {
@@ -460,17 +453,23 @@ fn done(p: Path, end: code.End): Step
     Done(code.Block { steps ≔ p.steps, end ≔ end }, p)
 }
 
-fn leaving(c: Context, x: typed.Expr, way: tree.Way, p: Path): Step
+// 出口の行 x で関数を終える。
+fn leaving(c: Context, x: typed.Expr, p: Path): Step
+≔ match x.kind {
+    typed.ExitOf(way, y) ↦ if way = tree.Tail then tail(c, y, x.at, p) else give(c with { folding ≔ [] }, y, way, x.at, p)
+    typed.AbsentOf(way) ↦ leavingEmpty(c, way, p)
+    _ ↦ unsupported(c, "this body", x.at)
+}
+
+// 値を渡さずに関数を終える。
+fn leavingEmpty(c: Context, way: tree.Way, p: Path): Step
 {
-    if seqs.isEmpty(x.parts) then
-        let q: Path ≔ numbered(p)
-        let no: facts.Valued ≔ facts.constant(q.known, facts.Truth(false))
-        let fails: facts.Valued ≔ facts.constant(no.facts, facts.Truth(way = tree.Fail))
-        let r: Path ≔ does(knowing(q, fails.facts), makeExit(c, q.numbers, code.Truth(way = tree.Fail), []))
-        let Next(s) ≔ keepContract(c, withoutValue(c, q.numbers, no.value, fails.value), false, r)?
-        done(ending(c, withoutValue(c, q.numbers, no.value, fails.value), false, s), code.Return(q.numbers))
-    else if way = tree.Tail then tail(c, x.parts[0], x.at, p)
-    else give(c with { folding ≔ [] }, x.parts[0], way, x.at, p)
+    let q: Path ≔ numbered(p)
+    let no: facts.Valued ≔ facts.constant(q.known, facts.Truth(false))
+    let fails: facts.Valued ≔ facts.constant(no.facts, facts.Truth(way = tree.Fail))
+    let r: Path ≔ does(knowing(q, fails.facts), makeExit(c, q.numbers, code.Truth(way = tree.Fail), []))
+    let Next(s) ≔ keepContract(c, withoutValue(c, q.numbers, no.value, fails.value), false, r)?
+    done(ending(c, withoutValue(c, q.numbers, no.value, fails.value), false, s), code.Return(q.numbers))
 }
 
 // 末尾の呼び出し。outer は、反復の一段の途中かどうかが分かる文脈
@@ -484,7 +483,7 @@ fn tail(given: Context, x: typed.Expr, at: source.Pos, p: Path): Step
 {
     let c: Context ≔ hoping(if repetition.endsOf(x).proceeds then given else given with { folding ≔ [] }, given.routine.returns)
     match x.kind {
-        typed.Proceeds(_) ↦ turning(c, x, p)
+        typed.Proceeds(_, xs) ↦ turning(c, x.at, xs, p)
         typed.CallOf(target) ↦ endCall(c, given, x, target, at, p)
         typed.Performs(target, _) ↦ endCall(c, given, x, target, at, p)
         typed.Transacts(i, j, whole) ↦
@@ -509,14 +508,14 @@ fn tail(given: Context, x: typed.Expr, at: source.Pos, p: Path): Step
             let yes: code.Block ≔ code.Block { steps ≔ r.steps, end ≔ code.Return(y.exit.id) }
             let Done(no, s) ≔ tail(c, other, at, absentAfter(y, resumed(q, r)))?
             done(resumed(q, s), code.Branch(code.ExitDefined(y.exit.id), yes, no))
-        typed.Converts(patterns, gone) ↦
-            let Called(y, q) ≔ converted(c, x, patterns, gone, p)?
+        typed.Converts(of, arms, gone) ↦
+            let Called(y, q) ≔ converted(c, x, of, arms, gone, p)?
             passExit(c, y, at, q)
-        typed.MatchOf(patterns) ↦
-            let Took(y, _, q) ≔ valueOf(unhoped(c), part(x, 0), p)?
+        typed.MatchOf(of, arms) ↦
+            let Took(y, _, q) ≔ valueOf(unhoped(c), of, p)?
             let One(z, r) ≔ stored(c, y, q)?
-            let Blocks(blocks, s) ≔ arms(c, z, patterns, x, r, [])?
-            matched(c, z, patterns, blocks, x.at, resumed(r, s))
+            let Blocks(blocks, s) ≔ armBlocks(c, z, arms, x.at, r, [])?
+            matched(c, z, arms, blocks, x.at, resumed(r, s))
         _ ↦ give(c, x, tree.Tail, at, p)
     }
 }
@@ -615,15 +614,15 @@ fn chooseValue(c: Context, at: source.Pos, pattern: typed.Pattern, k: typed.Choi
         done(resumed(q, t), code.Branch(code.ExitDefined(y.exit.id), yes, other))
 }
 
-fn arms(c: Context, x: Got, patterns: Seq[typed.Pattern], whole: typed.Expr, p: Path, out: Seq[code.Block]): Step
-    pre ∀i ∈ indices(patterns). i + 1 ∈ indices(whole.parts)
+// 枝ごとの本体
+fn armBlocks(c: Context, x: Got, arms: Seq[typed.Arm], at: source.Pos, p: Path, out: Seq[code.Block]): Step
 {
     fn go(i: ℕ, p: Path, out: Seq[code.Block]): Step
     {
-        if i ∉ indices(patterns) then Blocks(out, p)
+        if i ∉ indices(arms) then Blocks(out, p)
         else
-            let Opened(more, q) ≔ opened(c, x, patterns[i], whole.at, marked(passedBy(x, patterns, i, withSteps(p, [])), p.reached ∧ isKnownCase(p.known, x.value, patterns[i]), p.asked))?
-            let Done(b, r) ≔ block(withLocals(c, more), part(whole, i + 1), chosen(q, isOf(x, patterns[i], q)))?
+            let Opened(more, q) ≔ opened(c, x, arms[i].pattern, at, marked(passedBy(x, arms, i, withSteps(p, [])), p.reached ∧ isKnownCase(p.known, x.value, arms[i].pattern), p.asked))?
+            let Done(b, r) ≔ block(withLocals(c, more), arms[i].body, chosen(q, isOf(x, arms[i].pattern, q)))?
             go(i + 1, resumed(p, r), out ++ [b])
     }
     go(0, p, out)
@@ -643,20 +642,20 @@ fn caseIn(pattern: typed.Pattern): Text
 }
 
 // 最後の枝は、残ったものすべてを受け取る。
-fn matched(c: Context, x: Got, patterns: Seq[typed.Pattern], blocks: Seq[code.Block], at: source.Pos, p: Path): Step
+fn matched(c: Context, x: Got, arms: Seq[typed.Arm], blocks: Seq[code.Block], at: source.Pos, p: Path): Step
 {
     let n: ℕ ≔ last(blocks)
     if n ∉ indices(blocks) then unsupported(c, "match on this type", at)
     else if n = 0 then Done(code.Block { steps ≔ p.steps ++ blocks[0].steps, end ≔ blocks[0].end }, p)
     else
-        let whole: code.Block ≔ chained(c, x, patterns, blocks, 0, n)
+        let whole: code.Block ≔ chained(c, x, arms, blocks, 0, n)
         Done(code.Block { steps ≔ p.steps, end ≔ whole.end }, p)
 }
 
-fn chained(c: Context, x: Got, patterns: Seq[typed.Pattern], blocks: Seq[code.Block], i: ℕ, n: ℕ): code.Block
+fn chained(c: Context, x: Got, arms: Seq[typed.Arm], blocks: Seq[code.Block], i: ℕ, n: ℕ): code.Block
 {
-    if i ∈ indices(blocks) ∧ i ∈ indices(patterns) ∧ i < n then code.Block {
-        steps ≔ [], end ≔ code.Branch(fits(c, x.ty, x.term, patterns[i]), blocks[i], chained(c, x, patterns, blocks, i + 1, n))
+    if i ∈ indices(blocks) ∧ i ∈ indices(arms) ∧ i < n then code.Block {
+        steps ≔ [], end ≔ code.Branch(fits(c, x.ty, x.term, arms[i].pattern), blocks[i], chained(c, x, arms, blocks, i + 1, n))
     }
     else if i ∈ indices(blocks) then blocks[i]
     else code.Block { steps ≔ [], end ≔ code.Return(0) }

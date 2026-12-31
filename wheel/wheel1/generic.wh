@@ -119,12 +119,15 @@ fn kindWith(x: typed.Expr, args: Seq[names.Term]): typed.Kind
         typed.TypeRange(t, promises) ↦ typed.TypeRange(solve.instantiate(t, args), promises)
         typed.ChooseValue(p, k) ↦ typed.ChooseValue(patternWith(p, args), k)
         typed.LetOf(p, passes, y) ↦ typed.LetOf(patternWith(p, args), passes, y)
-        typed.Repeats(w) ↦ typed.Repeats(w with { types ≔ typesWith(w.types, args) })
-        typed.Proceeds(w) ↦ typed.Proceeds(w with { types ≔ typesWith(w.types, args) })
-        typed.MatchOf(ps) ↦ typed.MatchOf(patternsWith(ps, args))
+        typed.Repeats(k) ↦ typed.Repeats(k with { walk ≔ walkWith(k.walk, args) })
+        typed.Proceeds(w, xs) ↦ typed.Proceeds(walkWith(w, args), xs)
+        typed.MatchOf(y, arms) ↦ typed.MatchOf(y, seqs.map(arms, a ↦ a with { pattern ≔ patternWith(a.pattern, args) }))
         _ ↦ x.kind
     }
 }
+
+fn walkWith(w: typed.Walk, args: Seq[names.Term]): typed.Walk
+≔ w with { types ≔ typesWith(w.types, args) }
 
 fn patternWith(x: typed.Pattern, args: Seq[names.Term]): typed.Pattern
 {
@@ -133,7 +136,3 @@ fn patternWith(x: typed.Pattern, args: Seq[names.Term]): typed.Pattern
         _ ↦ x
     }
 }
-
-fn patternsWith(xs: Seq[typed.Pattern], args: Seq[names.Term]): Seq[typed.Pattern]
-    post indices(result) = indices(xs)
-≔ seqs.map(xs, x ↦ patternWith(x, args))

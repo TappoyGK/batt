@@ -37,7 +37,7 @@ fn copied(c: Context, v: typed.Expr): typed.Expr or none
             expr(at, typed.BuildMap(typed.Source { range ≔ range, conditions ≔ [] }, key, expr(at, typed.IndexOf(v, key), parts[1], [])), v.ty, [])
     else if isNode(v.ty, "tuple") then
         let xs: Seq[typed.Expr] ≔ boundFrom(c, at, n, shape.partsOf(v.ty))
-        expr(at, typed.MatchOf([typed.OfTuple(seqs.map(xs, x ↦ typed.Named))]), v.ty, [v, alone(expr(at, typed.TupleOf, v.ty, xs))])
+        expr(at, typed.MatchOf(v, [typed.Arm { pattern ≔ typed.OfTuple(seqs.map(xs, x ↦ typed.Named)), body ≔ alone(expr(at, typed.TupleOf, v.ty, xs)) }]), v.ty, [])
     else
         let module: Text ≔ moduleOf(v.ty)
         let name: Text ≔ nameOf(v.ty)
@@ -45,8 +45,14 @@ fn copied(c: Context, v: typed.Expr): typed.Expr or none
         let cases: Seq[Text] ≔ [own[i].field | i ∈ indices(own) ∧ own[i].meaning = scope.CaseOf]
         let fields: Seq[Text] ≔ fieldNames(c.definitions, v.ty, [])
         if seqs.hasItems(cases) then
-            expr(at, typed.MatchOf(seqs.map(cases, w ↦ typed.OfCase(module, name, w, seqs.map(payload(c, v.ty, module, name, w), x ↦ typed.Named)))), v.ty,
-                [v] ++ seqs.map(cases, w ↦ alone(expr(at, typed.Construct(module, name, w), v.ty, boundFrom(c, at, n, payload(c, v.ty, module, name, w))))))
+            let arms: Seq[typed.Arm] ≔ seqs.map(cases, w ↦
+                let types: Seq[names.Term] ≔ payload(c, v.ty, module, name, w)
+                typed.Arm {
+                    pattern ≔ typed.OfCase(module, name, w, seqs.map(types, x ↦ typed.Named))
+                    body ≔ alone(expr(at, typed.Construct(module, name, w), v.ty, boundFrom(c, at, n, types)))
+                }
+            )
+            expr(at, typed.MatchOf(v, arms), v.ty, [])
         else if seqs.hasItems(fields) then
             expr(at, typed.RecordOf(fields), v.ty, seqs.map(fields, w ↦ expr(at, typed.FieldOf(w, v), shapeOf(c, fieldType(c, v.ty, w)), [])))
         else none

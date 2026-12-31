@@ -117,7 +117,8 @@ fn repeated(me: Own, clauses: Seq[typed.Clause], body: typed.Expr): Attempt
         let whole: names.Term ≔ wholeOf([shapes[k] | k ∈ indices(shapes) ∧ seqs.contains(states, me.entities + k)])
         let step: typed.Expr ≔ if let x: typed.Expr ≔ turned(me, w, whole, g.yes) then x else ret Unmet("something is left to do after it calls itself")
         let checked: typed.Expr ≔ seqs.reduce(g.rest, step, (out, x) ↦ chosen(body, x, out, g.no, whole))
-        Repeated(body with { kind ≔ typed.BodyOf, parts ≔ [first with { kind ≔ typed.Repeats(w), ty ≔ whole, absent ≔ false, parts ≔ [g.row, checked], evidence ≔ [] }] ++ g.no.parts })
+        let loop: typed.Expr ≔ first with { kind ≔ typed.Repeats(typed.Loop { walk ≔ w, row ≔ g.row, step ≔ checked }), ty ≔ whole, absent ≔ false, parts ≔ [], evidence ≔ [] }
+        Repeated(body with { kind ≔ typed.BodyOf([loop] ++ typed.linesOf(g.no)) })
 }
 
 // k 番の束縛が値の仮引数なら、その順番
@@ -140,20 +141,25 @@ fn isPlainIndex(types: Seq[names.Term], k: ℕ): Bool
 // 本体の全体が、添字の範囲を調べる if か
 fn guarded(body: typed.Expr): Guard or none
 {
-    let exit: typed.Expr ≔ onlyPart(body)?
-    let x: typed.Expr ≔ onlyPart(exit)?
-    if body.kind ≠ typed.BodyOf ∨ exit.kind ≠ typed.ExitOf(tree.Tail) then none
+    let lines: Seq[typed.Expr] ≔ typed.linesOf(body)
+    let exit: typed.Expr ≔ seqs.head(lines)?
+    let x: typed.Expr ≔ tailOf(exit)?
+    if seqs.len(lines) ≥ 2 then none
     else match x.kind {
         typed.Choose(k) ↦ guardOf(k.test, k.yes, k.no)
         _ ↦ none
     }
 }
 
+// 末尾の出口なら、渡す値
+fn tailOf(exit: typed.Expr): typed.Expr or none
+≔ match exit.kind {
+    typed.ExitOf(way, y) ↦ if way = tree.Tail then y else none
+    _ ↦ none
+}
+
 fn partAt(x: typed.Expr, i: ℕ): typed.Expr or none
 ≔ if i ∈ indices(x.parts) then x.parts[i] else none
-
-fn onlyPart(x: typed.Expr): typed.Expr or none
-≔ if seqs.len(x.parts) = 1 then x.parts[0] else none
 
 fn guardOf(condition: typed.Expr, yes: typed.Expr, no: typed.Expr): Guard or none
 {
@@ -267,14 +273,15 @@ fn keepsTypes(me: Own, x: typed.Expr): Bool
 // 本体の末尾の再帰を、次の段へ進む Proceeds に置き換える。末尾のほかで自分を呼ぶなら none。
 fn turned(me: Own, w: typed.Walk, whole: names.Term, x: typed.Expr): typed.Expr or none
 {
-    let exit: typed.Expr ≔ seqs.last(x.parts)?
-    let lines: Seq[typed.Expr] ≔ [x.parts[i] | i ∈ indices(x.parts) ∧ i + 1 ∈ indices(x.parts)]
-    if callsItself(me, lines) then none
-    else if exit.kind ≠ typed.ExitOf(tree.Tail) then (if callsItself(me, [exit]) then none else x)
-    else if let y: typed.Expr ≔ onlyPart(exit) then
+    let lines: Seq[typed.Expr] ≔ typed.linesOf(x)
+    let exit: typed.Expr ≔ seqs.last(lines)?
+    let earlier: Seq[typed.Expr] ≔ [lines[i] | i ∈ indices(lines) ∧ i + 1 ∈ indices(lines)]
+    if callsItself(me, earlier) then none
+    else if let y: typed.Expr ≔ tailOf(exit) then
         let z: typed.Expr ≔ ended(me, w, whole, y)?
-        let last: typed.Expr ≔ exit with { absent ≔ z.absent, ty ≔ z.ty, parts ≔ [z] }
-        x with { absent ≔ z.absent, ty ≔ z.ty, parts ≔ [if i + 1 ∈ indices(x.parts) then x.parts[i] else last | i ∈ indices(x.parts)] }
+        let last: typed.Expr ≔ exit with { absent ≔ z.absent, ty ≔ z.ty, kind ≔ typed.ExitOf(tree.Tail, z) }
+        x with { absent ≔ z.absent, ty ≔ z.ty, kind ≔ typed.BodyOf(earlier ++ [last]) }
+    else if callsItself(me, [exit]) then none
     else x
 }
 
@@ -282,7 +289,7 @@ fn ended(me: Own, w: typed.Walk, whole: names.Term, x: typed.Expr): typed.Expr o
 {
     if isOwnCall(me, x.kind) then
         if callsItself(me, x.parts) then none
-        else x with { kind ≔ typed.Proceeds(w), ty ≔ whole, absent ≔ false, parts ≔ [x.parts[k] | k ∈ indices(x.parts) ∧ seqs.contains(w.states, me.entities + k)] }
+        else x with { kind ≔ typed.Proceeds(w, [x.parts[k] | k ∈ indices(x.parts) ∧ seqs.contains(w.states, me.entities + k)]), ty ≔ whole, absent ≔ false, parts ≔ [] }
     else if ¬callsItself(me, [x]) then x
     else if ¬branches(x.kind) then none
     else
@@ -298,14 +305,14 @@ fn branches(x: typed.Kind): Bool
     post result = (match x {
         typed.Choose(_) ↦ true
         typed.ChooseValue(_, _) ↦ true
-        typed.MatchOf(_) ↦ true
+        typed.MatchOf(_, _) ↦ true
         _ ↦ false
     })
 {
     match x {
         typed.Choose(_) ↦ true
         typed.ChooseValue(_, _) ↦ true
-        typed.MatchOf(_) ↦ true
+        typed.MatchOf(_, _) ↦ true
         _ ↦ false
     }
 }
@@ -319,16 +326,15 @@ fn chosen(body: typed.Expr, condition: typed.Expr, yes: typed.Expr, no: typed.Ex
 {
     let plain: typed.Expr ≔ typed.Expr { at ≔ condition.at, kind ≔ typed.Choose(typed.Choice { test ≔ condition, yes ≔ yes, no ≔ no }), ty ≔ body.ty, absent ≔ false, parts ≔ [], evidence ≔ [] }
     let x: typed.Expr ≔ joined(plain, whole)
-    let exit: typed.Expr ≔ x with { kind ≔ typed.ExitOf(tree.Tail), parts ≔ [x] }
-    x with { kind ≔ typed.BodyOf, parts ≔ [exit] }
+    x with { kind ≔ typed.BodyOf([x with { kind ≔ typed.ExitOf(tree.Tail, x) }]) }
 }
 
 impl fn endsOf(x: typed.Expr): Ends {
     let here: Ends ≔ Ends { proceeds ≔ false, leaves ≔ true }
     match x.kind {
-        typed.Proceeds(_) ↦ Ends { proceeds ≔ true, leaves ≔ false }
-        typed.BodyOf ↦ if let y: typed.Expr ≔ seqs.last(x.parts) then endsOf(y) else here
-        typed.ExitOf(way) ↦ if way = tree.Tail ∧ seqs.hasItems(x.parts) then endsOf(x.parts[0]) else here
+        typed.Proceeds(_, _) ↦ Ends { proceeds ≔ true, leaves ≔ false }
+        typed.BodyOf(lines) ↦ if let y: typed.Expr ≔ seqs.last(lines) then endsOf(y) else here
+        typed.ExitOf(way, y) ↦ if way = tree.Tail then endsOf(y) else here
         _ ↦
             if ¬branches(x.kind) then here
             else

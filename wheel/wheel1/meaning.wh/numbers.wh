@@ -1346,11 +1346,11 @@ fn reached(c: Context, x: typed.Expr, reach: Reach, p: Path): Step
             takeValue(c, y, q)
         typed.Bears ↦ bear(x, p)
         typed.Choose(k) ↦ pick(c, x, k, false, reach, p)
-        typed.MatchOf(patterns) ↦ pickCase(c, x, patterns, false, reach, p)
+        typed.MatchOf(of, arms) ↦ pickCase(c, x, of, arms, false, reach, p)
         typed.ChooseValue(pattern, k) ↦ pickValue(c, x, pattern, k, false, reach, p)
         typed.OrElse(a, b) ↦ orElse(c, x, a, b, false, reach, p)
-        typed.Converts(patterns, gone) ↦
-            let Called(y, q) ≔ converted(c, x, patterns, gone, p)?
+        typed.Converts(of, arms, gone) ↦
+            let Called(y, q) ≔ converted(c, x, of, arms, gone, p)?
             takeValue(c, y, q)
         _ ↦ eval(c, x, p)
     }
@@ -1368,13 +1368,12 @@ fn passFailure(c: Context, x: typed.Expr, y: Asked, p: Path): Step
 {
     if ¬c.within ∨ c.mended then Called(y, p)
     else
-        let failing: typed.Expr ≔ x with { kind ≔ typed.ExitOf(tree.Fail), absent ≔ true, parts ≔ [], evidence ≔ [] }
-        let whole: typed.Expr ≔ failing with { absent ≔ false, parts ≔ [failing with { kind ≔ typed.LocalValue(seqs.len(c.locals)), absent ≔ false }] }
+        let failing: typed.Expr ≔ x with { kind ≔ typed.AbsentOf(tree.Fail), absent ≔ true, parts ≔ [], evidence ≔ [] }
+        let whole: typed.Expr ≔ failing with { kind ≔ typed.ExitOf(tree.Fail, failing with { kind ≔ typed.LocalValue(seqs.len(c.locals)), absent ≔ false }), absent ≔ false }
         let same: Bool ≔ names.same(shapeOf(c, writtenIn(c.routine.returns)), shapeOf(c, x.ty))
-        let gone: Seq[typed.Pattern] ≔ if ¬x.absent then [] else [if c.routine.optional then typed.NoValue else typed.Excluded(typed.NoValue)]
-        let ways: Seq[typed.Pattern] ≔ [if same then typed.Named else typed.Excluded(typed.Anything)]
-        let all: typed.Expr ≔ x with { kind ≔ typed.Converts(ways, gone), parts ≔ [x, if same then whole else failing] ++ (if x.absent then [failing] else []), evidence ≔ [] }
-        convertedFrom(c, all, y, ways, gone, p)
+        let ways: Seq[typed.Arm] ≔ [if same then typed.Arm { pattern ≔ typed.Named, body ≔ whole } else typed.Arm { pattern ≔ typed.Excluded(typed.Anything), body ≔ failing }]
+        let gone: Seq[typed.Arm] ≔ if ¬x.absent then [] else [typed.Arm { pattern ≔ if c.routine.optional then typed.NoValue else typed.Excluded(typed.NoValue), body ≔ failing }]
+        convertedFrom(c, x, y, ways, gone, p)
 }
 
 // 式の出口を受け取る。Called の経路では、値があると分かっている。途中で関数から出るなら Done。
@@ -1397,10 +1396,10 @@ fn exitOf(c: Context, x: typed.Expr, reach: Reach, p: Path): Step
                 let Called(y, q) ≔ callValue(c, x, k, p)?
                 if reach = Pure ∧ ¬y.never then wrong(c, names.MayFail, "", x.at) else passFailure(c, x, y, q)
         typed.Choose(k) ↦ pick(c, x, k, true, reach, p)
-        typed.MatchOf(patterns) ↦ pickCase(c, x, patterns, true, reach, p)
+        typed.MatchOf(of, arms) ↦ pickCase(c, x, of, arms, true, reach, p)
         typed.ChooseValue(pattern, k) ↦ pickValue(c, x, pattern, k, true, reach, p)
         typed.OrElse(a, b) ↦ orElse(c, x, a, b, true, reach, p)
-        typed.Converts(patterns, gone) ↦ if reach = Pure then leaves(c, "fail", x.at) else converted(c, x, patterns, gone, p)
+        typed.Converts(of, arms, gone) ↦ if reach = Pure then leaves(c, "fail", x.at) else converted(c, x, of, arms, gone, p)
         _ ↦
             let One(y, q) ≔ reached(c, x, reach, p)?
             settledExit(c, x.ty, [y], q)

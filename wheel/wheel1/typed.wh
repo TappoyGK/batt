@@ -9,11 +9,7 @@ impl fn isFormed(kind: Kind, xs: Seq[Expr]): Bool
     Updated ↦ seqs.hasItems(xs)
     Change(_, way) ↦ seqs.hasItems(xs) ∧ (way ≠ Whole ⇒ seqs.len(xs) ≥ 2)
     RecordOf(written) ↦ indices(written) = indices(xs)
-    BodyOf ↦ seqs.hasItems(xs)
     Backs(_) ↦ seqs.hasItems(xs)
-    MatchOf(ps) ↦ seqs.hasItems(xs) ∧ (∀i ∈ indices(ps). i + 1 ∈ indices(xs))
-    Converts(ps, gone) ↦ seqs.hasItems(xs) ∧ (∀i ∈ indices(ps). i + 1 ∈ indices(xs)) ∧ (seqs.hasItems(gone) ⇒ seqs.len(ps) + 1 ∈ indices(xs))
-    Repeats(_) ↦ seqs.len(xs) ≥ 2
     _ ↦ true
 }
 
@@ -37,6 +33,13 @@ impl fn partsOf(x: Expr): Seq[Expr]
     TakesOf(y) ↦ [y]
     ShowsOf(_, y) ↦ [y]
     Invokes(k) ↦ [k.function] ++ k.args
+    MatchOf(y, arms) ↦ [y] ++ bodiesOf(arms)
+    Converts(y, arms, gone) ↦ [y] ++ bodiesOf(arms ++ gone)
+    BodyOf(lines) ↦ lines
+    StepsOf(lines) ↦ lines
+    ExitOf(_, y) ↦ [y]
+    Repeats(k) ↦ [k.row, k.step]
+    Proceeds(_, xs) ↦ xs
     Unary(_, y) ↦ [y]
     Binary(_, a, b) ↦ [a, b]
     IndexOf(a, b) ↦ [a, b]
@@ -47,6 +50,13 @@ impl fn partsOf(x: Expr): Seq[Expr]
     Build(_, s, item) ↦ sourceParts(s) ++ [item]
     BuildMap(s, key, value) ↦ sourceParts(s) ++ [key, value]
     _ ↦ x.parts
+}
+
+impl fn linesOf(x: Expr): Seq[Expr]
+≔ match x.kind {
+    BodyOf(lines) ↦ lines
+    StepsOf(lines) ↦ lines
+    _ ↦ []
 }
 
 impl fn indexed(x: Expr): Expr or none
@@ -70,6 +80,17 @@ impl fn sidesOf(x: Expr, word: Text): Sides or none
 impl fn isActing(k: Invocation): Bool
 ≔ seqs.hasItems(k.entities) ∨ seqs.hasItems(k.limit)
 
+// f で置き換えた並び。from は、先頭の、部分としての番号
+fn eachWith(xs: Seq[Expr], from: ℕ, f: fn(i: ℕ, y: Expr): Expr): Seq[Expr]
+≔ [f(from + i, xs[i]) | i ∈ indices(xs)]
+
+fn bodiesOf(arms: Seq[Arm]): Seq[Expr]
+≔ [arms[i].body | i ∈ indices(arms)]
+
+// 本体を f で置き換えた枝。from は、先頭の枝の本体の、部分としての番号
+fn armsWith(arms: Seq[Arm], from: ℕ, f: fn(i: ℕ, y: Expr): Expr): Seq[Arm]
+≔ [arms[i] with { body ≔ f(from + i, arms[i].body) } | i ∈ indices(arms)]
+
 fn choiceParts(k: Choice): Seq[Expr]
 ≔ [k.test, k.yes, k.no]
 
@@ -77,7 +98,7 @@ fn sourceParts(s: Source): Seq[Expr]
 ≔ [s.range] ++ s.conditions
 
 fn sourceWith(s: Source, f: fn(i: ℕ, y: Expr): Expr): Source
-≔ Source { range ≔ f(0, s.range), conditions ≔ [f(i + 1, s.conditions[i]) | i ∈ indices(s.conditions)] }
+≔ Source { range ≔ f(0, s.range), conditions ≔ eachWith(s.conditions, 1, f) }
 
 // 範囲と条件の次の部分の番号
 fn beyond(s: Source): ℕ
@@ -102,7 +123,14 @@ impl fn mapped(x: Expr, f: fn(i: ℕ, y: Expr): Expr): Expr
     AssertOf(y) ↦ x with { kind ≔ AssertOf(f(0, y)) }
     TakesOf(y) ↦ x with { kind ≔ TakesOf(f(0, y)) }
     ShowsOf(at, y) ↦ x with { kind ≔ ShowsOf(at, f(0, y)) }
-    Invokes(k) ↦ x with { kind ≔ Invokes(k with { function ≔ f(0, k.function), args ≔ [f(i + 1, k.args[i]) | i ∈ indices(k.args)] }) }
+    Invokes(k) ↦ x with { kind ≔ Invokes(k with { function ≔ f(0, k.function), args ≔ eachWith(k.args, 1, f) }) }
+    MatchOf(y, arms) ↦ x with { kind ≔ MatchOf(f(0, y), armsWith(arms, 1, f)) }
+    Converts(y, arms, gone) ↦ x with { kind ≔ Converts(f(0, y), armsWith(arms, 1, f), armsWith(gone, seqs.len(arms) + 1, f)) }
+    BodyOf(lines) ↦ x with { kind ≔ BodyOf(eachWith(lines, 0, f)) }
+    StepsOf(lines) ↦ x with { kind ≔ StepsOf(eachWith(lines, 0, f)) }
+    ExitOf(way, y) ↦ x with { kind ≔ ExitOf(way, f(0, y)) }
+    Repeats(k) ↦ x with { kind ≔ Repeats(k with { row ≔ f(0, k.row), step ≔ f(1, k.step) }) }
+    Proceeds(w, xs) ↦ x with { kind ≔ Proceeds(w, eachWith(xs, 0, f)) }
     Unary(w, y) ↦ x with { kind ≔ Unary(w, f(0, y)) }
     Binary(w, a, b) ↦ x with { kind ≔ Binary(w, f(0, a), f(1, b)) }
     IndexOf(a, b) ↦ x with { kind ≔ IndexOf(f(0, a), f(1, b)) }

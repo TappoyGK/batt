@@ -392,7 +392,7 @@ fn bodyFrom(c: Context, at: source.Pos, lets: Seq[tree.Tree], exit: tree.Tree, l
     {
         if i ∉ indices(lets) then
             let One(x, more) ≔ leaving(c, exit, l, st, want, omit)?
-                One(branching(at, typed.BodyOf, want, out ++ [x], x.absent), more)
+                One(branching(at, typed.BodyOf(out ++ [x]), want, [], x.absent), more)
         else match lets[i] {
             tree.Inner(xs) ↦
                 let Within(d, x, local) ≔ nested(c, xs, l)?
@@ -433,22 +433,21 @@ fn leaving(c: Context, x: tree.Tree, l: Locals, st: State, want: names.Term, omi
 {
     match x {
         tree.Exit(at, way, y) ↦
-            let kind: typed.Kind ≔ typed.ExitOf(way)
             if way = tree.Tail then
-                if isNone(y) then absence(c, at, kind, want, omit, true, st)
+                if isNone(y) then absence(c, at, way, want, omit, true, st)
                 else
                     let One(x, more) ≔ given(c, y, l, st, want, omit)?
                     let z: typed.Expr ≔ limited(c, l, x)
-                    if seqs.hasItems(st.waits) then One(branching(at, kind, want, [z], z.absent), more)
+                    if seqs.hasItems(st.waits) then One(branching(at, typed.ExitOf(way, z), want, [], z.absent), more)
                     else
                         let Finished(v) ≔ finish(c, z, more)?
-                        One(branching(at, kind, want, [v], v.absent), restored(st, more))
+                        One(branching(at, typed.ExitOf(way, v), want, [], v.absent), restored(st, more))
             else if c.clause ≠ "body" ∨ seqs.isEmpty(c.returned) then wrong(c, names.WrongKind, "", at)
-            else if isNone(y) then absence(c, at, kind, c.returned[0], c.optional, false, st)
+            else if isNone(y) then absence(c, at, way, c.returned[0], c.optional, false, st)
             else
                 let One(z, more) ≔ given(c, y, l, isolated(st), c.returned[0], false)?
                 let Finished(v) ≔ finish(c, z, more)?
-                One(branching(at, kind, c.returned[0], [v], false), restored(st, more))
+                One(branching(at, typed.ExitOf(way, v), c.returned[0], [], false), restored(st, more))
         _ ↦ wrong(c, names.WrongKind, "", place(c, x))
     }
 }
@@ -461,10 +460,9 @@ fn isNone(x: tree.Tree): Bool
     }
 }
 
-fn absence(c: Context, at: source.Pos, kind: typed.Kind, ty: names.Term, allowed: Bool, absent: Bool, st: State): Step
-    pre typed.isFormed(kind, [])
+fn absence(c: Context, at: source.Pos, way: tree.Way, ty: names.Term, allowed: Bool, absent: Bool, st: State): Step
 {
-    if allowed then One(branching(at, kind, ty, [], absent), st) else wrong(c, names.NoAbsence, "none", at)
+    if allowed then One(branching(at, typed.AbsentOf(way), ty, [], absent), st) else wrong(c, names.NoAbsence, "none", at)
 }
 
 // 束縛。omit なら右辺に値がなくてよく、passes なら合わないものを囲む関数から返す。

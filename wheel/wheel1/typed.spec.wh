@@ -10,11 +10,7 @@ fn isFormed(kind: Kind, xs: Seq[Expr]): Bool
         Updated ↦ seqs.hasItems(xs)
         Change(_, way) ↦ seqs.hasItems(xs) ∧ (way ≠ Whole ⇒ seqs.len(xs) ≥ 2)
         RecordOf(written) ↦ indices(written) = indices(xs)
-        BodyOf ↦ seqs.hasItems(xs)
         Backs(_) ↦ seqs.hasItems(xs)
-        MatchOf(ps) ↦ seqs.hasItems(xs) ∧ (∀i ∈ indices(ps). i + 1 ∈ indices(xs))
-        Converts(ps, gone) ↦ seqs.hasItems(xs) ∧ (∀i ∈ indices(ps). i + 1 ∈ indices(xs)) ∧ (seqs.hasItems(gone) ⇒ seqs.len(ps) + 1 ∈ indices(xs))
-        Repeats(_) ↦ seqs.len(xs) ≥ 2
         _ ↦ true
     })
 
@@ -47,6 +43,9 @@ proof listed(x: Expr)
 fn mapped(x: Expr, f: fn(i: ℕ, y: Expr): Expr): Expr
     post indices(result.parts) = indices(x.parts)
 
+// 本体か証明の行。どちらでもなければ空
+fn linesOf(x: Expr): Seq[Expr]
+
 // indices(列) と書いた式なら、その列
 fn indexed(x: Expr): Expr or none
 
@@ -76,6 +75,12 @@ record Choice {
     test: Expr
     yes: Expr
     no: Expr
+}
+
+// match の枝
+record Arm {
+    pattern: Pattern
+    body: Expr
 }
 
 // ∀ か ∃。among は ∈ か ⊆、count は同じ範囲から取る名前の数
@@ -133,17 +138,18 @@ type Kind ≔
     | TypeRange(names.Term, Seq[Promise])        // 量化の範囲に書いた型。型の中の条件
     | Choose(Choice)
     | ChooseValue(Pattern, Choice)        // if let
-    | MatchOf(Seq[Pattern])               // 対象、各枝の本体
-    | Converts(Seq[Pattern], Seq[Pattern])    // 呼び出し、値のある失敗の各枝、値のない失敗の枝。枝の本体は fail の出口
-    | Repeats(Walk)                       // 本体の行。状態の束縛を、その番号のまま、反復した後の値に置き換える。parts は、位置をたどる列と一段の本体
-    | Proceeds(Walk)                      // 一段の末尾で、次の段へ進む。parts は状態の次の値
-    | BodyOf                              // LetOf の並びと ExitOf
+    | MatchOf(Expr, Seq[Arm])             // 対象、枝
+    | Converts(Expr, Seq[Arm], Seq[Arm])    // 呼び出し、値のある失敗の枝、値のない失敗の枝。枝の本体は fail の出口
+    | Repeats(Loop)                       // 本体の行。状態の束縛を、その番号のまま、反復した後の値に置き換える
+    | Proceeds(Walk, Seq[Expr])           // 一段の末尾で、次の段へ進む。状態の次の値
+    | BodyOf(Seq[Expr])                   // 行の並び。最後は出口
     | LetOf(Pattern, Bool, Expr)          // Bool は ? の有無。右辺
-    | ExitOf(tree.Way)                    // none なら parts は空
+    | ExitOf(tree.Way, Expr)              // 値を渡す出口
+    | AbsentOf(tree.Way)                  // 値のない出口
     | Declares(Seq[Nested])               // 本体の中で続けて宣言した関数。どれも同じ位置の値を使う
 
     // 証明の手順。Choose と MatchOf の枝は手順一つになる。
-    | StepsOf                             // LetOf か手順の並び
+    | StepsOf(Seq[Expr])                  // LetOf か手順の並び
     | AssertOf(Expr)
     | TakesOf(Expr)                       // take。∃ の式。範囲と条件に合う値の束縛を一つ加える
     | ShowsOf(source.Pos, Expr)           // show。証拠を与える結論の位置、証拠の式
@@ -167,6 +173,13 @@ record Walk {
     pace: ℕ
     states: Seq[ℕ]
     types: Seq[names.Term]
+}
+
+// 反復。row は位置をたどる列、step は一段の本体
+record Loop {
+    walk: Walk
+    row: Expr
+    step: Expr
 }
 
 record Clause {

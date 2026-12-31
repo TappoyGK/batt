@@ -819,7 +819,7 @@ fn changedFrom(c: Context, xs: Seq[typed.Expr], base: Got, targets: Seq[Got], ea
 
 // 式一つの本体
 fn alone(x: typed.Expr): typed.Expr
-≔ expr(x.at, typed.BodyOf, x.ty, [expr(x.at, typed.ExitOf(tree.Tail), x.ty, [x])])
+≔ expr(x.at, typed.BodyOf([expr(x.at, typed.ExitOf(tree.Tail, x), x.ty, [])]), x.ty, [])
 
 // 項目をまとめて置き換える対応の型
 fn changesType(t: names.Term): names.Term

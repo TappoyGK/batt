@@ -74,9 +74,9 @@ fn evaluated(c: Context, x: typed.Expr, p: Path): Step
         typed.Returns(y) ↦ if c.static then endsIn(c, y, p) else endsPlainly(c, y, p)
         typed.OrElse(a, b) ↦ orElse(c, x, a, b, false, Pure, p)
         typed.ChooseValue(pattern, k) ↦ pickValue(c, x, pattern, k, false, Pure, p)
-        typed.Converts(_, _) ↦ leaves(c, "fail", x.at)
-        typed.MatchOf(patterns) ↦ matchedValue(c, x, patterns, p)
-        typed.Proceeds(_) ↦ proceeding(c, x, p)
+        typed.Converts(_, _, _) ↦ leaves(c, "fail", x.at)
+        typed.MatchOf(of, arms) ↦ matchedValue(c, x, of, arms, p)
+        typed.Proceeds(_, xs) ↦ proceeding(c, x.ty, xs, p)
         typed.TupleOf ↦ tupleWritten(c, x, p)
         typed.SetOf ↦ setWritten(c, x, p)
         typed.MapOf ↦ mapWritten(c, x, p)
@@ -228,13 +228,11 @@ fn sequenceWritten(c: Context, x: typed.Expr, p: Path): Step
     One(y, gatheredAs(c, y, if item = names.Untyped then writtenForm(x.ty) else sequence(item), knowing(q, withLength(n.facts, v.value, n.value))))
 }
 
-fn matchedValue(c: Context, x: typed.Expr, patterns: Seq[typed.Pattern], p: Path): Step
-    pre ∀i ∈ indices(patterns). i + 1 ∈ indices(x.parts)
-    pre seqs.hasItems(x.parts)
+fn matchedValue(c: Context, x: typed.Expr, of: typed.Expr, arms: Seq[typed.Arm], p: Path): Step
 {
-    let One(y, q) ≔ eval(calm(c), part(x, 0), p)?
+    let One(y, q) ≔ eval(calm(c), of, p)?
     let One(z, r1) ≔ stored(c, y, q)?
-    let waits: Bool ≔ c.waits ∧ c.plain ∧ x.ty = names.Word("Bool") ∧ seqs.hasItems(patterns) ∧ isCase(patterns[0])
+    let waits: Bool ≔ c.waits ∧ c.plain ∧ x.ty = names.Word("Bool") ∧ seqs.hasItems(arms) ∧ isCase(arms[0].pattern)
     // ケースは、前に仮定した条件の選択が決まって初めて分かることがある。
     let r: Path ≔ if waits ∧ ¬facts.hasCase(r1.known, z.value) then knowing(r1, facts.simplified(r1.known)) else r1
     if waits ∧ ¬facts.hasCase(r.known, z.value) then
@@ -242,7 +240,7 @@ fn matchedValue(c: Context, x: typed.Expr, patterns: Seq[typed.Pattern], p: Path
         let v: facts.Valued ≔ facts.any(r.known)
         One(plainGot(x.ty, v.value, code.Truth(false)) with { formula ≔ facts.Is(v.value, true) }, waiting(c, x, z, v.value, knowing(r, v.facts)))
     else
-        let One(whole, s) ≔ restOf(c, x, Cases(z, patterns, 0), false, Pure, r)?
+        let One(whole, s) ≔ restOf(c, x, Cases(z, arms, 0), false, Pure, r)?
         // 値がまだ決まらなければ、分ける値のケースが分かった所で計算し直す。
         One(whole, if ¬c.plain ∨ facts.hasCase(s.known, z.value) ∨ whole.formula = facts.Always(true) then s else waiting(c, x, z, whole.value, s))
 }
@@ -310,16 +308,16 @@ fn pressed(waiting: Seq[Described], p: Path): Path
 fn showsEach(waiting: Seq[Described], d: Described, i: ℕ, p: Path, x: facts.Formula): Bool
 ≔ if seqs.isEmpty(d.exprs) then false
   else match d.exprs[0].kind {
-      typed.MatchOf(patterns) ↦
-          if i ∉ indices(patterns) then true
+      typed.MatchOf(of, arms) ↦
+          if i ∉ indices(arms) then true
           else
-              let z: Got ≔ plainGot(part(d.exprs[0], 0).ty, d.range, code.Truth(false))
-              match opened(d.inner, z, patterns[i], d.exprs[0].at, enter(p, facts.Always(true))) {
+              let z: Got ≔ plainGot(of.ty, d.range, code.Truth(false))
+              match opened(d.inner, z, arms[i].pattern, d.exprs[0].at, enter(p, facts.Always(true))) {
                   Opened(_, q) ↦
                       // このケースと決めたことで d の値と等しくなった値も、同じケースになる。
                       let r: Path ≔ knowing(q, facts.simplified(q.known))
                       (r.known.impossible ∨ shows(pressed(seqs.keep(waiting, e ↦ isSame(r, e.range, d.range)), r), x))
-                          ∧ showsEach(waiting, d, i + 1, passing(z, patterns[i], p), x)
+                          ∧ showsEach(waiting, d, i + 1, passing(z, arms[i].pattern, p), x)
                   _ ↦ false
               }
       _ ↦ false
@@ -587,7 +585,7 @@ fn computedExit(c: Context, x: typed.Expr, r: typing.Routine, xs: Seq[Got], y: A
         let body: Seq[typed.Expr] ≔ bodyIn(generic.routineWith(whole, argumentsFor(c, whole.about, x, p)))
         let base: Context ≔ inMode(inside(c with { nests ≔ [] }, whole.about.at.file, xs, []), Proving(open ∪ {r.about.at}))
         if seqs.isEmpty(body) then Called(y, p)
-        else match bodyExit(base, x.ty, body[0].parts, 0, [], withoutAnswer(y, p)) {
+        else match bodyExit(base, x.ty, typed.linesOf(body[0]), 0, [], withoutAnswer(y, p)) {
             Called(z, q) ↦
                 // 本体の出口は、契約から分かる出口と同じもの。
                 let start: facts.Facts ≔ facts.unite(facts.unite(z.absent.known, z.exit.has, y.exit.has), z.exit.fails, y.exit.fails)
@@ -614,31 +612,35 @@ fn bodyExit(c: Context, ty: names.Term, xs: Seq[typed.Expr], i: ℕ, onward: Seq
                 let Opened(more, q) ≔ binding(c, xs[i], from, pattern, false, Pure, p)?
                 bodyExit(withLocals(c, more), ty, xs, i + 1, onward, q)
         typed.Declares(_) ↦ bodyExit(c, ty, xs, i + 1, onward, p)
-        typed.Repeats(w) ↦
-            if leavesFrom(c, [xs[i]]) then foldExit(c, ty, xs, i, w, onward, p)
+        typed.Repeats(k) ↦
+            if leavesFrom(c, [xs[i]]) then foldExit(c, ty, xs, i, k, onward, p)
             else
-                let Entered(d, q) ≔ folded(c, xs, i, w, Pure, p)?
+                let Entered(d, q) ≔ folded(c, xs, i, k, Pure, p)?
                 bodyExit(d, ty, xs, i + 1, onward, q)
-        typed.ExitOf(way) ↦
-            let next: Seq[After] ≔ if way = tree.Tail then onward else [Leaves(way = tree.Fail)]
-            if seqs.hasItems(xs[i].parts) then exitThrough(c, ty, xs[i].parts[0], next, p)
-            else
-                let Called(y, q) ≔ settledExit(c, ty, [], p)?
-                arrive(c, ty, y, next, xs[i].at, q)
+        typed.ExitOf(way, y) ↦ exitThrough(c, ty, y, afterExit(way, onward), p)
+        typed.AbsentOf(way) ↦
+            let Called(y, q) ≔ settledExit(c, ty, [], p)?
+            arrive(c, ty, y, afterExit(way, onward), xs[i].at, q)
         _ ↦ unsupported(c, "this body in a proof", xs[i].at)
     }
 }
 
+// 出口 way の後の続き。途中の ret と fail は、残りの計算を捨てる。
+fn afterExit(way: tree.Way, onward: Seq[After]): Seq[After]
+≔ if way = tree.Tail then onward else [Leaves(way = tree.Fail)]
+
 // 途中で関数を出るか、失敗し得る呼び出しの結果を受け取る式か
 fn leavesFrom(c: Context, xs: Seq[typed.Expr]): Bool
 ≔ seqs.any(xs, x ↦ x.absent ∨ mayFail(c, x) ∨ (match x.kind {
-    typed.Converts(_, _) ↦ true
+    typed.Converts(_, _, _) ↦ true
     typed.LetOf(_, passes, y) ↦ passes ∨ leavesFrom(c, [y])
-    typed.ExitOf(way) ↦ way ≠ tree.Tail ∨ leavesFrom(c, x.parts)
+    typed.ExitOf(way, y) ↦ way ≠ tree.Tail ∨ leavesFrom(c, [y])
+    typed.AbsentOf(way) ↦ way ≠ tree.Tail
+    typed.BodyOf(lines) ↦ leavesFrom(c, lines)
     // 一段の途中で関数を終えるか
-    typed.Repeats(_) ↦ repetition.endsOf(part(x, 1)).leaves ∨ leavesFrom(c, x.parts)
+    typed.Repeats(k) ↦ repetition.endsOf(k.step).leaves ∨ leavesFrom(c, [k.row, k.step])
     // ほかの式の部分は、値を直接使う位置にある。
-    _ ↦ (isChoosing(x) ∨ x.kind = typed.BodyOf) ∧ leavesFrom(c, typed.partsOf(x))
+    _ ↦ isChoosing(x) ∧ leavesFrom(c, typed.partsOf(x))
 }))
 
 fn isRound(onward: Seq[After]): Bool
@@ -661,10 +663,10 @@ fn exitThrough(c: Context, ty: names.Term, x: typed.Expr, onward: Seq[After], p:
         arriveWith(c, ty, y, [], onward, x.at, q)
     else match x.kind {
         typed.Choose(k) ↦ exitThrough(c, ty, k.test, [Chooses(c, x)] ++ onward, p)
-        typed.MatchOf(_) ↦ exitThrough(c, ty, part(x, 0), [Chooses(c, x)] ++ onward, p)
+        typed.MatchOf(y, _) ↦ exitThrough(c, ty, y, [Chooses(c, x)] ++ onward, p)
         typed.ChooseValue(_, k) ↦ exitThrough(c, ty, k.test, [Chooses(c, x)] ++ onward, p)
         typed.OrElse(y, _) ↦ exitThrough(c, ty, y, [Chooses(c, x)] ++ onward, p)
-        typed.Converts(_, _) ↦ exitThrough(c, ty, part(x, 0), [Chooses(c, x)] ++ onward, p)
+        typed.Converts(y, _, _) ↦ exitThrough(c, ty, y, [Chooses(c, x)] ++ onward, p)
         _ ↦
             // 値を渡すと示せる呼び出しは、その値を使う。
             let plain: Step ≔ if x.absent then unsupported(c, "this call", x.at) else eval(c, x, p)
@@ -713,7 +715,7 @@ fn arriveWith(c: Context, ty: names.Term, v: Got, from: Seq[Asked], onward: Seq[
                 if ¬open ∨ shows(known, there) then stepArrived(d, ty, f, r, v, k, sizes, rest, p)
                 else unsupported(c, "this body in a proof", at)
             Chooses(d, x) ↦ match x.kind {
-                typed.Converts(_, _) ↦ convertArrived(d, ty, v, from, rest, at, p)
+                typed.Converts(_, _, _) ↦ convertArrived(d, ty, v, from, rest, at, p)
                 _ ↦
                     if ¬open ∨ shows(known, there) then chooseArrived(d, ty, x, v, from, 0, rest, p)
                     else if shows(known, facts.negation(there)) then goneArrived(d, ty, x, rest, known)
@@ -730,7 +732,7 @@ fn goneArrived(c: Context, ty: names.Term, x: typed.Expr, onward: Seq[After], p:
 {
     match x.kind {
         typed.OrElse(_, y) ↦ exitThrough(c, ty, y, onward, p)
-        typed.ChooseValue(_, k) ↦ bodyExit(c, ty, k.no.parts, 0, onward, p)
+        typed.ChooseValue(_, k) ↦ bodyExit(c, ty, typed.linesOf(k.no), 0, onward, p)
         _ ↦ unsupported(c, "this body in a proof", x.at)
     }
 }
@@ -764,27 +766,27 @@ fn chooseArrived(c: Context, ty: names.Term, x: typed.Expr, v: Got, from: Seq[As
         typed.OrElse(_, _) ↦ arriveWith(c, ty, v, seqs.map(from, y ↦ present(y)), onward, x.at, p)
         typed.Choose(k) ↦
             let not: facts.Formula ≔ facts.negation(v.formula)
-            if shows(p, v.formula) then bodyExit(c, ty, k.yes.parts, 0, onward, p)
-            else if shows(p, not) then bodyExit(c, ty, k.no.parts, 0, onward, p)
+            if shows(p, v.formula) then bodyExit(c, ty, typed.linesOf(k.yes), 0, onward, p)
+            else if shows(p, not) then bodyExit(c, ty, typed.linesOf(k.no), 0, onward, p)
             else
                 let Next(start) ≔ follow(c, v.formula, taken(p, v.formula))?
-                let first: Step ≔ bodyExit(c, ty, k.yes.parts, 0, onward, start)
+                let first: Step ≔ bodyExit(c, ty, typed.linesOf(k.yes), 0, onward, start)
                 let Next(q) ≔ follow(c, not, otherwise(first, p, p.known, not))?
-                bothExits(c, ty, v.formula, first, bodyExit(c, ty, k.no.parts, 0, onward, q), p)
+                bothExits(c, ty, v.formula, first, bodyExit(c, ty, typed.linesOf(k.no), 0, onward, q), p)
         typed.ChooseValue(pattern, k) ↦
             let Opened(more, q) ≔ opened(c, v, pattern, x.at, p)?
-            bodyExit(withLocals(c, more), ty, k.yes.parts, 0, onward, q)
-        typed.MatchOf(patterns) ↦
-            if i ∉ indices(patterns) then unsupported(c, "match on this type", x.at)
-            else if i + 1 ∉ indices(patterns) ∨ isKnownCase(p.known, v.value, patterns[i]) then
-                let Opened(more, q) ≔ opened(c, v, patterns[i], x.at, passedBy(v, patterns, i, p))?
-                bodyExit(withLocals(c, more), ty, part(x, i + 1).parts, 0, onward, q)
+            bodyExit(withLocals(c, more), ty, typed.linesOf(k.yes), 0, onward, q)
+        typed.MatchOf(_, arms) ↦
+            if i ∉ indices(arms) then unsupported(c, "match on this type", x.at)
+            else if i + 1 ∉ indices(arms) ∨ isKnownCase(p.known, v.value, arms[i].pattern) then
+                let Opened(more, q) ≔ opened(c, v, arms[i].pattern, x.at, passedBy(v, arms, i, p))?
+                bodyExit(withLocals(c, more), ty, typed.linesOf(arms[i].body), 0, onward, q)
             else
                 let Holds(fits, w) ≔ fitting(p)?
-                let Opened(more, q) ≔ opened(c, v, patterns[i], x.at, enter(passedBy(v, patterns, i, w), facts.Always(true)))?
+                let Opened(more, q) ≔ opened(c, v, arms[i].pattern, x.at, enter(passedBy(v, arms, i, w), facts.Always(true)))?
                 if q.known.impossible ∧ ¬p.known.impossible then chooseArrived(c, ty, x, v, from, i + 1, onward, p)
                 else
-                    let first: Step ≔ bodyExit(withLocals(c, more), ty, part(x, i + 1).parts, 0, onward, q)
+                    let first: Step ≔ bodyExit(withLocals(c, more), ty, typed.linesOf(arms[i].body), 0, onward, q)
                     let r: Path ≔ otherwise(first, w, w.known, facts.negation(fits))
                     bothExits(c, ty, fits, first, chooseArrived(c, ty, x, v, from, i + 1, onward, r), w)
         _ ↦ unsupported(c, "this body in a proof", x.at)

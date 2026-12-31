@@ -39,7 +39,7 @@ fn calledAt(x: typed.Kind): names.Place or none
 
 // 反復で始まり、関数の宣言も取引もない本体。宣言した関数や取引の本体は、写すたびに別の関数になってしまう。
 fn isPlaceable(x: typed.Expr): Bool
-≔ seqs.hasItems(x.parts) ∧ isLoop(x.parts[0]) ∧ ¬makesFunctions(x)
+≔ (if let first: typed.Expr ≔ seqs.head(typed.linesOf(x)) then isLoop(first) else false) ∧ ¬makesFunctions(x)
 
 fn makesFunctions(x: typed.Expr): Bool
 ≔ (match x.kind {
@@ -59,9 +59,10 @@ fn isLoop(x: typed.Expr): Bool
 // 途中で関数を終えるか、値のない出口があるか
 fn exitsEarly(x: typed.Expr): Bool
 ≔ x.absent ∨ (match x.kind {
-    typed.ExitOf(way) ↦ way ≠ tree.Tail
+    typed.ExitOf(way, _) ↦ way ≠ tree.Tail
+    typed.AbsentOf(way) ↦ way ≠ tree.Tail
     typed.LetOf(_, passes, _) ↦ passes
-    typed.Repeats(_) ↦ repetition.endsOf(part(x, 1)).leaves
+    typed.Repeats(k) ↦ repetition.endsOf(k.step).leaves
     _ ↦ false
 }) ∨ seqs.any(typed.partsOf(x), y ↦ exitsEarly(y))
 
@@ -102,5 +103,5 @@ fn valueWithin(c: Context, x: typed.Expr, r: typing.Routine, goal: Goal, p: Path
 {
     let Entered(d, q) ≔ entering(c, x, r, p)?
     if seqs.isEmpty(r.body) then unsupported(c, "this body", x.at)
-    else branchOf(d with { goal ≔ [goal] }, r.body[0].parts, false, Receiving, q)
+    else branchOf(d with { goal ≔ [goal] }, typed.linesOf(r.body[0]), false, Receiving, q)
 }

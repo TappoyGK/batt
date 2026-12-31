@@ -334,7 +334,8 @@ fn endsAbsent(xs: Seq[typed.Expr]): Bool
     typed.Transacts(_, _, _) ↦ false
     // 別のケースを渡す ? は、値のある出口になる。
     typed.LetOf(_, passes, y) ↦ (passes ∧ y.absent) ∨ endsAbsent([y])
-    typed.ExitOf(way) ↦ (way ≠ tree.Tail ∧ (x.absent ∨ seqs.isEmpty(x.parts) ∨ (seqs.hasItems(x.parts) ∧ x.parts[0].absent))) ∨ endsAbsent(x.parts)
+    typed.ExitOf(way, y) ↦ (way ≠ tree.Tail ∧ (x.absent ∨ y.absent)) ∨ endsAbsent([y])
+    typed.AbsentOf(way) ↦ way ≠ tree.Tail
     _ ↦ endsAbsent(typed.partsOf(x))
 })
 
@@ -695,16 +696,14 @@ fn converted(c: Context, at: source.Pos, y: tree.Tree, arms: Seq[tree.Tree], l: 
         let ty: names.Term ≔ known(st1, x.ty)
         if isVar(ty) then wrong(c, names.NeedType, "", x.at)
         else
-            let Converted(all, st2) ≔ conversions(c, x, ty, arms, l, st1, Conversions { patterns ≔ [], bodies ≔ [], gone ≔ [], last ≔ [] })?
-            One(branching(at, typed.Converts(all.patterns, all.gone), x.ty, [x] ++ all.bodies ++ all.last, x.absent), st2)
+            let Converted(all, st2) ≔ conversions(c, x, ty, arms, l, st1, Conversions { arms ≔ [], gone ≔ [] })?
+            One(branching(at, typed.Converts(x, all.arms, all.gone), x.ty, [], x.absent), st2)
 }
 
-// last は、値のない失敗の枝の本体
+// 値のある失敗の枝と、値のない失敗の枝
 record Conversions {
-    patterns: Seq[typed.Pattern]
-    bodies: {xs ∈ Seq[typed.Expr] | indices(xs) = indices(patterns)}
-    gone: Seq[typed.Pattern]
-    last: {xs ∈ Seq[typed.Expr] | indices(xs) = indices(gone)}
+    arms: Seq[typed.Arm]
+    gone: Seq[typed.Arm]
 }
 
 fn conversions(c: Context, x: typed.Expr, ty: names.Term, arms: Seq[tree.Tree], l: Locals, st: State, out: Conversions): Step
@@ -712,11 +711,9 @@ fn conversions(c: Context, x: typed.Expr, ty: names.Term, arms: Seq[tree.Tree], 
     // 書いた枝が扱わない値。同じ型ならそのまま渡し、違えば届かないことを後で示す。
     fn passing(out: Conversions): Conversions
     {
-        if let p: typed.Pattern ≔ uncovered(c, out.patterns, ty) then
-            if seqs.hasItems(c.returned) ∧ names.same(ty, c.returned[0]) then out with {
-                patterns ≔ out.patterns ++ [typed.Named], bodies ≔ out.bodies ++ [branching(x.at, typed.ExitOf(tree.Fail), ty, [expr(x.at, typed.LocalValue(l.env.next), ty, [])], false)]
-            }
-            else passing(out with { patterns ≔ out.patterns ++ [typed.Excluded(p)], bodies ≔ out.bodies ++ [failing(x)] })
+        if let p: typed.Pattern ≔ uncovered(c, patternsOf(out.arms), ty) then
+            if seqs.hasItems(c.returned) ∧ names.same(ty, c.returned[0]) then withArm(out, typed.Named, branching(x.at, typed.ExitOf(tree.Fail, expr(x.at, typed.LocalValue(l.env.next), ty, [])), ty, [], false))
+            else passing(withArm(out, typed.Excluded(p), failing(x)))
         else out
     }
     fn go(i: ℕ, st: State, out: Conversions): Step
@@ -729,13 +726,13 @@ fn conversions(c: Context, x: typed.Expr, ty: names.Term, arms: Seq[tree.Tree], 
                 if ¬x.absent ∨ seqs.hasItems(out.gone) then wrong(c, names.BadPattern, "none", place(c, p))
                 else
                     let One(y, more) ≔ conversion(c, armBody(arms[i]), l, st)?
-                    go(i + 1, more, out with { gone ≔ [typed.NoValue], last ≔ [y] })
+                    go(i + 1, more, out with { gone ≔ [typed.Arm { pattern ≔ typed.NoValue, body ≔ y }] })
             else
                 let Taken(q, local) ≔ patternIn(c, p, ty, writtenOf(c, l, x), l)?
-                if isCovered(c, out.patterns, q, ty) then wrong(c, names.BadPattern, patternText(q), place(c, p))
+                if isCovered(c, patternsOf(out.arms), q, ty) then wrong(c, names.BadPattern, patternText(q), place(c, p))
                 else
                     let One(y, more) ≔ conversion(c, armBody(arms[i]), local, st)?
-                    go(i + 1, more, out with { patterns ≔ out.patterns ++ [q], bodies ≔ out.bodies ++ [y] })
+                    go(i + 1, more, withArm(out, q, y))
     }
     go(0, st, out)
 }
@@ -749,12 +746,16 @@ fn conversion(c: Context, y: tree.Tree, l: Locals, st: State): Step
 fn withAbsence(c: Context, x: typed.Expr, out: Conversions): Conversions
 {
     if ¬x.absent ∨ seqs.hasItems(out.gone) then out
-    else out with { gone ≔ [if c.optional then typed.NoValue else typed.Excluded(typed.NoValue)], last ≔ [failing(x)] }
+    else out with { gone ≔ [typed.Arm { pattern ≔ if c.optional then typed.NoValue else typed.Excluded(typed.NoValue), body ≔ failing(x) }] }
 }
+
+// 値のある失敗の枝を一つ加える。
+fn withArm(out: Conversions, pattern: typed.Pattern, body: typed.Expr): Conversions
+≔ out with { arms ≔ out.arms ++ [typed.Arm { pattern ≔ pattern, body ≔ body }] }
 
 fn failing(x: typed.Expr): typed.Expr
 {
-    branching(x.at, typed.ExitOf(tree.Fail), x.ty, [], true)
+    branching(x.at, typed.AbsentOf(tree.Fail), x.ty, [], true)
 }
 
 fn operate(c: Context, at: source.Pos, op: lexer.Token, x: typed.Expr, y: typed.Expr, st: State): Step

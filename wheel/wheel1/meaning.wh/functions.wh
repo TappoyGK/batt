@@ -263,7 +263,7 @@ fn appliedHere(c: Context, x: typed.Expr, w: Waiting, given: Seq[Got], p: Path):
 {
     let d: Context ≔ if c.static then c else inMode(c, Proving(∅))
     match w.of.kind {
-        typed.Lambda(_, y) ↦ bodyValue(inside(w.within, w.within.file, w.within.locals ++ given, w.within.ended) with { mode ≔ d.mode, within ≔ false, depth ≔ c.depth }, y.parts, 0, x.at, p)
+        typed.Lambda(_, y) ↦ bodyValue(inside(w.within, w.within.file, w.within.locals ++ given, w.within.ended) with { mode ≔ d.mode, within ≔ false, depth ≔ c.depth }, typed.linesOf(y), 0, x.at, p)
         typed.FunctionOf(target) ↦
             let inner: Context ≔ withLocals(d with { locals ≔ [] }, given)
             let args: Seq[typed.Expr] ≔ [expr(x.at, typed.LocalValue(i), given[i].ty, []) | i ∈ indices(given)]
@@ -520,8 +520,8 @@ fn wrapped(c: Context, x: Got, t: names.Term, at: source.Pos, p: Path): Step or 
         let args: Seq[typed.Expr] ≔ [expr(at, typed.LocalValue(n + 1 + i), types[i], []) | i ∈ indices(types)]
         let call: typed.Expr ≔ (if seqs.hasItems(named) then expr(at, typed.CallOf(named[0]), groups[2], args)
             else expr(at, typed.Invokes(typed.Invocation { function ≔ expr(at, typed.LocalValue(n), x.ty, []), args ≔ args, entities ≔ [], limit ≔ [] }), groups[2], [])) with { absent ≔ absent }
-        let exit: typed.Expr ≔ expr(at, typed.ExitOf(tree.Tail), groups[2], [call]) with { absent ≔ absent }
-        let whole: typed.Expr ≔ expr(at, typed.BodyOf, groups[2], [exit]) with { absent ≔ absent }
+        let exit: typed.Expr ≔ expr(at, typed.ExitOf(tree.Tail, call), groups[2], []) with { absent ≔ absent }
+        let whole: typed.Expr ≔ expr(at, typed.BodyOf([exit]), groups[2], []) with { absent ≔ absent }
         let One(held, q) ≔ stored(c, x, p)?
         let d: Context ≔ withLocals(c, [held])
         let One(y, r) ≔ lambda(d, expr(at, typed.Lambda([], whole), x.ty, []), q)?
@@ -836,7 +836,7 @@ fn defines(k: typed.Clause): Bool
 
 fn branches(xs: Seq[typed.Expr]): Bool
 ≔ seqs.any(xs, x ↦ (match x.kind {
-    typed.MatchOf(_) ↦ true
+    typed.MatchOf(_, _) ↦ true
     typed.Quantify(_) ↦ true
     _ ↦ false
 }) ∨ branches(typed.partsOf(x)))
