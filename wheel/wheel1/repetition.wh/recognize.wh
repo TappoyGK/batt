@@ -103,7 +103,7 @@ fn repeated(me: Own, clauses: Seq[typed.Clause], body: typed.Expr): Attempt
     let states: Seq[ℕ] ≔ [me.entities + k | k ∈ indices(types) ∧ me.entities + k ∉ fixed ∧ (me.entities + k ≠ g.index ∨ late)]
     // 列、型、契約が段ごとに変わる値を読むなら、一段ごとの検査が要る。
     // 仮引数の型の中で、その仮引数より後の番号は、型の中で導入した名前を指す。
-    let steady: Set[ℕ] ≔ readsIn([g.row] ++ seqs.map(clauses, x ↦ x.condition)) ∪ localsIn(me.about.signature.returned)
+    let steady: Set[ℕ] ≔ readsIn([g.row] ++ seqs.map(clauses, x ↦ x.condition)) ∪ localsIn(me.about.signature.returned ++ me.about.signature.limit)
         ∪ { n ∈ moving | ∃k ∈ indices(types). n < me.entities + k ∧ n ∈ localsIn([types[k]]) }
     if ¬isPlainIndex(types, index) then Unmet("the type of the index is neither ℤ nor ℕ")
     else if ¬isPure(g.row) then Unmet("computing the sequence may do more than give a value")
@@ -125,10 +125,7 @@ fn placeAmong(me: Own, k: ℕ): ℕ or none
 ≔ if k ≥ me.entities ∧ k − me.entities ∈ indices(me.about.signature.values) then k − me.entities else none
 
 fn shapesOf(me: Own): Seq[names.Term]
-{
-    let groups: Seq[names.Term] ≔ names.partsOf(me.about.inputs)
-    if seqs.len(groups) ≥ 2 then names.partsOf(groups[1]) else []
-}
+≔ me.about.inputs.values
 
 // 状態の全体の型。状態がなければ、使わない真偽値を置く。
 fn wholeOf(types: Seq[names.Term]): names.Term

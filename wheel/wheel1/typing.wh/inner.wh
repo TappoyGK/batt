@@ -114,7 +114,7 @@ fn lifted(c: Context, x: tree.Tree, l: Locals, all: Seq[Seq[ℕ]], given: Seq[�
                     scope.Signed(y, env) ↦
                         let signature: scope.Signature ≔ y with { generics ≔ c.generics, values ≔ own ++ y.values }
                         match shape.inputs(c.linked.definitions, signature) {
-                            shape.One(z) ↦ Lifted(pairing.Routine {
+                            shape.Taking(z) ↦ Lifted(pairing.Routine {
                                 way ≔ pairing.Within, proves ≔ false, within ≔ s, env ≔ env, clauses ≔ cs, body ≔ body, source ≔ source
                                 about ≔ pairing.Declared {
                                     module ≔ s.file.module, name ≔ t.spelling, at ≔ names.Place { file ≔ s.file.path, at ≔ t.start }, signature ≔ signature, inputs ≔ z

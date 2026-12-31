@@ -163,8 +163,7 @@ fn headed(c: Context, x: typed.Expr, target: names.Place, n: ℕ, at: source.Pos
         let outer: Context ≔ inClause(plain(c.linked, r.within, r.about.at.at), "pre")
         let m: ℕ ≔ seqs.len(r.about.signature.generics)
         let vars: Seq[names.Term] ≔ solve.variables(st.solved, m)
-        let given: names.Term ≔ names.Node("", typesOf(typed.argsOf(x)))
-        let some: solve.Solved ≔ solve.unify(solve.advance(st.solved, m), given, solve.instantiate(valuesOf(r.about.inputs), vars)) or st.solved
+        let some: solve.Solved ≔ solve.unifyAll(solve.advance(st.solved, m), typesOf(typed.argsOf(x)), solve.instantiateAll(r.about.inputs.values, vars)) or st.solved
         let Limits(types) ≔ headedIn(outer, r.clauses, Locals { env ≔ r.env, shapes ≔ allOf(r.about.inputs) }, n)?
         if seqs.isEmpty(types) then wrong(c, names.Contract, "by", at)
         else Headed([solve.known(some, solve.instantiate(types[i], vars)) | i ∈ indices(types)], st with { solved ≔ some })

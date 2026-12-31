@@ -14,7 +14,7 @@ record Declared {
     name: Text
     at: names.Place
     signature: scope.Signature
-    inputs: names.Term
+    inputs: names.Inputs
 }
 
 // Within は、本体の中で宣言した関数。型検査が、捕捉した値を値の仮引数の先頭に加えて並べる。

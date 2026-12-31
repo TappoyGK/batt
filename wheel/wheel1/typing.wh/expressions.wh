@@ -116,7 +116,7 @@ fn passedOn(c: Context, own: names.Term, x: tree.Tree, l: Locals, st: State, wan
 {
     if let arrow: names.Arrow ≔ names.arrowOf(want) then
         let g: names.Term ≔ if let g: names.Term ≔ functionIn(c, x, l) then g else ret infer(c, x, l, st, omit)
-        let One(y, more) ≔ functionNamed(c, place(c, x), moduleOf(g), nameOf(g), inputsOf(arrow.effects, arrow.values), st)?
+        let One(y, more) ≔ functionNamed(c, place(c, x), moduleOf(g), nameOf(g), [names.Inputs { effects ≔ arrow.effects, values ≔ arrow.values }], st)?
         // 型引数は、形ではなく、宣言した型から決める。
         One(if names.isFunction(own) ∧ isWhole(own) then expr(y.at, typed.Written(own, y), y.ty) else y, more)
     else infer(c, x, l, st, omit)
@@ -181,15 +181,15 @@ fn functionIn(c: Context, x: tree.Tree, l: Locals): names.Term or none
     }
 }
 
-// 入力の型の形だけで候補を決める。want は入力の型で、分からなければ型変数。
-fn functionNamed(c: Context, at: source.Pos, module: Text, name: Text, want: names.Term, st: State): Step
+// 入力の型の形だけで候補を決める。want は入力の型で、分からなければ空。
+fn functionNamed(c: Context, at: source.Pos, module: Text, name: Text, want: Seq[names.Inputs], st: State): Step
 {
     let Chosen(d, st1) ≔ selectFrom(c, at, module, name, false, want, st)?
     let n: ℕ ≔ seqs.len(d.signature.generics)
     let vars: Seq[names.Term] ≔ solve.variables(st1.solved, n)
     let returned: names.Term ≔ seqs.head(d.signature.returned) or names.Untyped
     let Shape(r) ≔ shapeOf(c, Locals { env ≔ scope.empty(), shapes ≔ allOf(d.inputs) }, names.present(returned), at)?
-    let ty: names.Term ≔ solve.instantiate(names.Function(names.Arrow { effects ≔ effectsOf(d.inputs), values ≔ names.partsOf(valuesOf(d.inputs)), gives ≔ r }), vars)
+    let ty: names.Term ≔ solve.instantiate(names.Function(names.Arrow { effects ≔ d.inputs.effects, values ≔ d.inputs.values, gives ≔ r }), vars)
     let Next(st2) ≔ limitsFree(c, unknowns(st1, n, at), d.signature, vars, at)?
     One(expr(at, typed.FunctionOf(d.at), ty), st2)
 }
@@ -202,7 +202,7 @@ fn limitsFree(c: Context, st: State, x: scope.Signature, vars: Seq[names.Term], 
         if i ∉ indices(vars) then Next(st)
         else if ¬shape.isLimit(x, i) then go(i + 1, st)
         else
-            let Next(more) ≔ meet(c, st, vars[i], word("!"), at)?
+            let Next(more) ≔ meet(c, st, vars[i], names.AnyLimit, at)?
             go(i + 1, more)
     }
     go(0, st)
@@ -440,8 +440,7 @@ fn named(c: Context, x: tree.Tree, l: Locals, st: State): Step
         names.Named(_, module, name) ↦
             if isCase(c, module, name) then construct(c, at, module, name, [], l, st, [])
             else
-                let open: State ≔ st with { solved ≔ solve.advance(st.solved, 1) }
-                match functionNamed(c, at, module, name, names.Var(st.solved.next), open) {
+                match functionNamed(c, at, module, name, [], st) {
                     Wrong(problem) ↦ if problem.reason = names.Ambiguous then wrong(c, names.NeedType, name, at) else Wrong(problem)
                     One(y, more) ↦ One(y, more)
                     _ ↦ wrong(c, names.WrongKind, name, at)

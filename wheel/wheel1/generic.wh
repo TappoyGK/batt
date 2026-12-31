@@ -11,9 +11,7 @@ impl fn argumentsOf(d: pairing.Declared, given: Seq[names.Term], returned: names
     let n: ℕ ≔ seqs.len(d.signature.generics)
     let start: solve.Solved ≔ solve.Solved { all ≔ [], next ≔ 0 }
     let vars: Seq[names.Term] ≔ solve.variables(start, n)
-    let groups: Seq[names.Term] ≔ names.partsOf(d.inputs)
-    let inputs: names.Term ≔ if seqs.len(groups) ≥ 2 then groups[1] else names.Node("", [])
-    let some: solve.Solved ≔ solve.unify(solve.advance(start, n), names.Node("", given), solve.instantiate(inputs, vars))?
+    let some: solve.Solved ≔ solve.unifyAll(solve.advance(start, n), given, solve.instantiateAll(d.inputs.values, vars))?
     if let all: Seq[names.Term] ≔ solved(some, d.signature, vars, []) then all
     else if seqs.isEmpty(d.signature.returned) ∨ returned = names.Untyped then none
     else
@@ -31,7 +29,7 @@ fn solved(s: solve.Solved, x: scope.Signature, vars: Seq[names.Term], out: Seq[n
         else
             let t: names.Term ≔ solve.known(s, vars[i])
             if ¬solve.isOpen(t) then go(i + 1, out ++ [t])
-            else if shape.isLimit(x, i) then go(i + 1, out ++ [names.Word("!")])
+            else if shape.isLimit(x, i) then go(i + 1, out ++ [names.AnyLimit])
             else none
     }
     go(0, out)
@@ -42,8 +40,8 @@ impl fn routineWith(r: typing.Routine, args: Seq[names.Term]): typing.Routine {
     typing.Routine {
         about ≔ r.about with { signature ≔ scope.Signature {
                 generics ≔ [], effects ≔ typesWith(s.effects, args), values ≔ typesWith(s.values, args)
-                returned ≔ typesWith(s.returned, args)
-            }, inputs ≔ solve.instantiate(r.about.inputs, args) }
+                returned ≔ typesWith(s.returned, args), limit ≔ typesWith(s.limit, args)
+            }, inputs ≔ names.Inputs { effects ≔ typesWith(r.about.inputs.effects, args), values ≔ typesWith(r.about.inputs.values, args) } }
         proves ≔ r.proves, clauses ≔ clausesWith(r.clauses, args), body ≔ exprsWith(r.body, args), needs ≔ r.needs, gaps ≔ r.gaps, promises ≔ [], traces ≔ []
     }
 }
@@ -64,7 +62,7 @@ fn matchedFrom(s: solve.Solved, vars: Seq[names.Term], out: Seq[names.Term]): Se
 {
     seqs.reduce(vars, out, (out, x) ↦
         let t: names.Term ≔ solve.known(s, x)
-        out ++ [if solve.isOpen(t) then names.Word("!") else t]
+        out ++ [if solve.isOpen(t) then names.AnyLimit else t]
     )
 }
 

@@ -19,8 +19,13 @@ fn isOpen(t: names.Term): Bool
 // 同じ構成子の同じ位置を合わせる。合わなければ none。
 fn unify(s: Solved, a: names.Term, b: names.Term): Solved or none
 
+// 並びの同じ位置を、順に合わせる。
+fn unifyAll(s: Solved, xs: Seq[names.Term], ys: Seq[names.Term]): Solved or none
+
 // Generic(i) を args[i] に置き換える。
 fn instantiate(t: names.Term, args: Seq[names.Term]): names.Term
+
+fn instantiateAll(xs: Seq[names.Term], args: Seq[names.Term]): Seq[names.Term]
 
 // n 個の新しい変数
 fn variables(s: Solved, n: ℕ): Seq[names.Term]

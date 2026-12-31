@@ -109,7 +109,7 @@ fn leaf(s: Scope, t: lexer.Token, e: Env, space: names.Space, arity: ℕ): Found
 fn isLimit(x: names.Term): Bool
 {
     match x {
-        names.Unordered(tag, _) ↦ tag = "limit"
+        names.Limit(_) ↦ true
         _ ↦ false
     }
 }
@@ -170,7 +170,7 @@ fn operation(s: Scope, x: tree.Tree, t: lexer.Token, e: Env): Found
         names.Named(_, module, receiver) ↦ package.hasOperation(s.whole, module, receiver, t.spelling)
         _ ↦ false
     }
-    if offered then One(names.Node("!", [y, names.Word(t.spelling)])) else wrong(s, names.Unknown, t)
+    if offered then One(names.Operation(y, t.spelling)) else wrong(s, names.Unknown, t)
 }
 
 // 式と型
@@ -208,12 +208,6 @@ fn values(s: Scope, tag: Text, xs: Seq[tree.Tree], e: Env): Found
     node(s, tag, xs, e, names.ValueName)
 }
 
-fn unordered(s: Scope, tag: Text, xs: Seq[tree.Tree], e: Env): Found
-{
-    let Many(ys) ≔ many(s, xs, e, names.ValueName, [])?
-    One(names.Unordered(tag, ys))
-}
-
 impl fn types(s: Scope, xs: Seq[tree.Tree]): Found {
     many(s, xs, empty(), names.TypeName, [])
 }
@@ -249,7 +243,9 @@ impl fn term(s: Scope, x: tree.Tree, e: Env, space: names.Space): Found {
             let One(x) ≔ annotation(s, y, e)?
             One(names.Active(x))
         tree.Created(y) ↦ values(s, "created", [y], e)
-        tree.Fresh(y) ↦ node(s, "fresh", [y], e, names.TypeName)
+        tree.Fresh(y) ↦
+            let One(x) ≔ annotation(s, y, e)?
+            One(names.Fresh(x))
         tree.Tuple(xs) ↦
             let Many(ys) ≔ many(s, xs, e, space, [])?
             One(names.TupleOf(ys))
@@ -264,8 +260,12 @@ impl fn term(s: Scope, x: tree.Tree, e: Env, space: names.Space): Found {
         tree.Subset(name, base, condition) ↦ subset(s, name, base, condition, e)
         tree.FunctionType(f, clauses) ↦ functionType(s, f, clauses, e)
         tree.Gives(y, optional, limit) ↦ gives(s, y, optional, limit, e)
-        tree.Limit(xs) ↦ unordered(s, "limit", xs, e)
-        tree.Together(xs) ↦ unordered(s, "tx", xs, e)
+        tree.Limit(xs) ↦
+            let Many(ys) ≔ many(s, xs, e, names.ValueName, [])?
+            One(names.Limit(ys))
+        tree.Together(xs) ↦
+            let Many(ys) ≔ many(s, xs, e, names.ValueName, [])?
+            One(names.Together(ys))
         tree.LimitName(t) ↦ limitName(s, t, e)
         tree.Clause(word, y) ↦ values(s, word.spelling, [y], e)
         tree.Assert(y) ↦ values(s, "assert", [y], e)
@@ -412,7 +412,11 @@ fn gives(s: Scope, x: tree.Tree, optional: Bool, limit: tree.Tree, e: Env): Foun
 {
     let One(y) ≔ annotation(s, x, e)?
     let One(l) ≔ value(s, limit, e)?
-    One(names.Node("returns", [if optional then names.Optional(y) else y, l]))
+    // 戻り型に、作用の上限を続ける。アプリがまだ選んでいない上限と作用変数は、それ一つの上限とみる。
+    Many([if optional then names.Optional(y) else y] ++ (match l {
+        names.Limit(xs) ↦ xs
+        _ ↦ [l]
+    }))
 }
 
 fn limitName(s: Scope, t: lexer.Token, e: Env): Found
@@ -424,7 +428,7 @@ fn limitName(s: Scope, t: lexer.Token, e: Env): Found
         }
     else if let x: names.Term ≔ find(e.bindings, t.spelling) then
         match x {
-            names.Generic(_) ↦ One(names.Node("variable", [x]))
+            names.Generic(_) ↦ One(names.LimitVariable(x))
             _ ↦ wrong(s, names.Unknown, t)
         }
     else wrong(s, names.Unknown, t)

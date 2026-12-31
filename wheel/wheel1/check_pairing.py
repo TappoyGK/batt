@@ -97,12 +97,18 @@ def term(x):
             return ("field", ("type", module, ty), name)
         case ("Grid", base, size):
             return ("grid", term(base), size)
-        case ("Unordered", tag, xs):
-            return (tag, frozenset(map(term, xs)))
+        case ("Together", xs):
+            return ("tx", frozenset(map(term, xs)))
+        case ("Operation", owner, name):
+            return ("!", term(owner), name)
+        case ("Fresh", item):
+            return ("fresh", term(item))
+        case ("LimitVariable", item):
+            return ("variable", term(item))
         case ("Applied", head, args):
             return ("apply", term(head), *map(term, args))
         case ("FunctionType", f):
-            return ("fn", *(tuple(map(term, f[k])) for k in ("effects", "values", "returned", "clauses")))
+            return ("fn", tuple(map(term, f["effects"])), tuple(map(term, f["values"])), returns(f), tuple(map(term, f["clauses"])))
         case ("Optional", item):
             return ("or", term(item), "none")
         case ("Active", owner):
@@ -118,6 +124,16 @@ def term(x):
     raise AssertionError(x)
 
 
+def returns(s):
+    match s["returned"], s["limit"]:
+        case [], _:
+            return ()
+        case [ty], [("Shared" | "LimitVariable", _) as limit]:
+            return (term(ty), term(limit))
+        case [ty], limit:
+            return (term(ty), ("limit", frozenset(map(term, limit))))
+
+
 def where(place):
     return f"{place['file']}:{place['at']['line']}"
 
@@ -131,7 +147,7 @@ def got(text):
     signatures = {}
     for d in parts[1]:
         s = d["signature"]
-        signatures[where(d["at"])] = (tuple(s["generics"]), *(tuple(map(term, s[k])) for k in ("effects", "values", "returned")))
+        signatures[where(d["at"])] = (tuple(s["generics"]), tuple(map(term, s["effects"])), tuple(map(term, s["values"])), returns(s))
     return ("accept", pairs, signatures)
 
 

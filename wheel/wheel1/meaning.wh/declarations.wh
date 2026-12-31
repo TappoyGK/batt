@@ -759,8 +759,8 @@ fn subsets(whole: typing.Program, recursions: Seq[repetition.Judgement]): Meanin
 fn outsideRoutines(whole: typing.Program): pairing.Declared
 ≔ if seqs.hasItems(whole.routines) then whole.routines[0].about
   else pairing.Declared {
-    module ≔ if seqs.isEmpty(whole.linked.scopes) then "" else whole.linked.scopes[0].file.module, name ≔ "", at ≔ testing(), inputs ≔ names.Untyped
-    signature ≔ scope.Signature { generics ≔ [], effects ≔ [], values ≔ [], returned ≔ [] }
+    module ≔ if seqs.isEmpty(whole.linked.scopes) then "" else whole.linked.scopes[0].file.module, name ≔ "", at ≔ testing(), inputs ≔ names.Inputs { effects ≔ [], values ≔ [] }
+    signature ≔ scope.Signature { generics ≔ [], effects ≔ [], values ≔ [], returned ≔ [], limit ≔ [] }
 }
 
 fn functions(whole: typing.Program, c: Context, empty: Program): Step

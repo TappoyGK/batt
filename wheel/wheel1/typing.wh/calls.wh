@@ -134,7 +134,7 @@ fn calledBy(c: Context, at: source.Pos, f: tree.Tree, g: names.Term, args: Seq[t
                 let Chosen(d, st2) ≔ selected(c, at, module, name, false, [], xs, st1)?
                 let One(y, st3) ≔ completed(c, d, args, l, want, called(c, at, d, typed.CallOf(d.at, xs), xs, st2, omit))?
                 // 作用変数だけの上限は、渡した関数が純粋なら空になる。
-                if seqs.isEmpty(expanded(d, typed.argsOf(y), limitOf(d), [])) then One(y, st3) else wrong(c, names.Effects, name, at)
+                if seqs.isEmpty(expanded(d, typed.argsOf(y), d.signature.limit, [])) then One(y, st3) else wrong(c, names.Effects, name, at)
         _ ↦
             if let k: ℕ ≔ scope.innerIn(g) then innerCalled(c, at, f, k, names.partsOf(g), false, [], [], args, l, st, want, omit)
             else
@@ -154,11 +154,11 @@ fn innerCalled(c: Context, at: source.Pos, f: tree.Tree, k: ℕ, xs: Seq[names.T
         let Many(rest, st1) ≔ arguments(c, args, l, st, [])?
         let ys: Seq[typed.Expr] ≔ first ++ rest
         let all: Seq[tree.Tree] ≔ seqs.map(first, x ↦ f) ++ args
-        if ¬takes(d, inputsOf(types, typesOf(ys)), st1) then wrong(c, names.NoMatch, d.name, at)
+        if ¬takes(d, names.Inputs { effects ≔ types, values ≔ typesOf(ys) }, st1) then wrong(c, names.NoMatch, d.name, at)
         else
             let kind: typed.Kind ≔ if marked then typed.Performs(d.at, given, ys) else typed.CallOf(d.at, ys)
             let One(y, st2) ≔ completed(c, d, all, l, want, called(c, at, d, kind, ys, st1, omit))?
-            if ¬marked ∧ seqs.hasItems(expanded(d, typed.argsOf(y), limitOf(d), [])) then wrong(c, names.Effects, d.name, at) else One(y, st2)
+            if ¬marked ∧ seqs.hasItems(expanded(d, typed.argsOf(y), d.signature.limit, [])) then wrong(c, names.Effects, d.name, at) else One(y, st2)
 }
 
 // 外側の型引数は、呼び出しでも同じものを指す。
@@ -204,8 +204,7 @@ fn performed(c: Context, at: source.Pos, f: tree.Tree, effects: Seq[tree.Tree], 
                     completed(c, d, args, l, want, called(c, at, d, typed.Performs(d.at, given, xs), xs, st2, omit))
             _ ↦
                 if let k: ℕ ≔ scope.innerIn(g) then innerCalled(c, at, f, k, names.partsOf(g), true, given, types, args, l, st, want, omit)
-                else if let name: Text ≔ operationIn(g) then
-                    let i: ℕ ≔ entityIn(g)
+                else if let (i: ℕ, name: Text) ≔ operationIn(g) then
                     if i ∉ indices(l.shapes) then wrong(c, names.Effects, "", at)
                     else operated(c, at, l.shapes[i], name, [i] ++ given, types, args, l, st, omit)
                 else
@@ -269,7 +268,7 @@ fn standing(k: ℕ, x: names.Term, y: names.Term): names.Term or none
     else match (x, y) {
         (names.Node(a, some), names.Node(b, other)) ↦ if a ≠ b then none else standingIn(k, some, other)
         // 契約の節の数が違っていてもよい。
-        (names.FunctionType(f), names.FunctionType(g)) ↦ standingIn(k, f.values, g.values) or standingIn(k, f.returned, g.returned)
+        (names.FunctionType(f), names.FunctionType(g)) ↦ standingIn(k, f.values, g.values) or standingIn(k, f.returned, g.returned) or standingIn(k, f.limit, g.limit)
         _ ↦ if names.isAlike(x, y) then standingIn(k, names.partsOf(x), names.partsOf(y)) else none
     }
 }
@@ -321,22 +320,12 @@ fn isReceivedAgain(x: typed.Expr): Bool
 // 仮引数の関数型の作用の上限が、変数であること
 fn setsLimit(t: names.Term): Bool
 {
-    let xs: Seq[names.Term] ≔ limitIn(t)
-    seqs.hasItems(xs) ∧ isNode(xs[0], "variable")
+    if let x: names.Term ≔ seqs.head(limitIn(t)) then names.isLimitVariable(x) else false
 }
 
 // 書いた関数型の作用の上限
 fn limitIn(t: names.Term): Seq[names.Term]
-≔ if let f: names.Header ≔ names.headerOf(t) then limitAt(f.returned) else []
-
-fn limitAt(returned: Seq[names.Term]): Seq[names.Term]
-{
-    if seqs.len(returned) < 2 then []
-    else match returned[1] {
-        names.Unordered(_, xs) ↦ xs
-        _ ↦ [returned[1]]
-    }
-}
+≔ if let f: names.Header ≔ names.headerOf(t) then f.limit else []
 
 // 関数の値が許す作用。実体は、その関数の実体の仮引数の番号で表す。
 // 選んだ値なら、選ばれ得るどの関数も入る、いちばん小さい上限にする。
@@ -353,14 +342,14 @@ fn limitOfValue(c: Context, l: Locals, x: typed.Expr): Step
         typed.ExitOf(way, y) ↦ if way = tree.Tail then limitOfValue(c, l, y) else Limits([])
         typed.FunctionOf(target) ↦ Limits(declaredLimit(c.linked, target))
         typed.Lambda(needs, _) ↦ Limits(needs)
-        typed.Written(t, y) ↦ if names.isFunction(t) then Limits(seqs.map(limitIn(t), z ↦ placed(z))) else limitOfValue(c, l, y)
+        typed.Written(t, y) ↦ if names.isFunction(t) then Limits(seqs.map(limitIn(t), z ↦ names.placed(z))) else limitOfValue(c, l, y)
         _ ↦
             let t: names.Term ≔ calledAs(c, l, x)
             let some: Seq[typed.Expr] ≔ match x.kind {
                 typed.IndexOf(xs, _) ↦ itemsIn(xs)
                 _ ↦ []
             }
-            if names.isFunction(t) then Limits(seqs.map(limitIn(t), y ↦ placed(y)))
+            if names.isFunction(t) then Limits(seqs.map(limitIn(t), y ↦ names.placed(y)))
             else if seqs.hasItems(some) then limitOfAny(c, l, some)
             else wrong(c, names.NeedType, "", x.at)
     }
@@ -387,16 +376,7 @@ fn itemsIn(x: typed.Expr): Seq[typed.Expr]
 }
 
 fn declaredLimit(x: pairing.Linked, at: names.Place): Seq[names.Term]
-≔ if let r: pairing.Routine ≔ pairing.routineAt(x, at) then limitOf(r.about) else []
-
-// 関数型の上限の実体を、宣言の上限と同じく、仮引数の番号で表す。
-fn placed(x: names.Term): names.Term
-≔ match x {
-    names.Count(k) ↦ names.Local(k)
-    names.Node(tag, xs) ↦ if tag = "!" then names.Node(tag, seqs.map(xs, y ↦ placed(y))) else x
-    names.Unordered(tag, xs) ↦ names.Unordered(tag, seqs.map(xs, y ↦ placed(y)))
-    _ ↦ x
-}
+≔ if let r: pairing.Routine ≔ pairing.routineAt(x, at) then r.about.signature.limit else []
 
 // 関数の値を渡す式に書いてある型。別名は中身に置き換える。分からなければ Untyped。
 fn writtenOf(c: Context, l: Locals, x: typed.Expr): names.Term
@@ -452,7 +432,7 @@ fn calledAs(c: Context, l: Locals, x: typed.Expr): names.Term
 // 中の関数型の契約を、分からない（Untyped）とした型。呼び出しに要る、入力、出口、作用の上限だけを残す。上限が実引数を使う関数型は分からないとする。
 fn cut(t: names.Term): names.Term
 ≔ match t {
-    names.FunctionType(f) ↦ if readsInput(limitAt(f.returned)) then names.Untyped else names.FunctionType(f with { clauses ≔ [names.Untyped] })
+    names.FunctionType(f) ↦ if readsInput(f.limit) then names.Untyped else names.FunctionType(f with { clauses ≔ [names.Untyped] })
     _ ↦ names.mapped(t, x ↦ cut(x))
 }
 
@@ -562,7 +542,7 @@ fn invoked(c: Context, at: source.Pos, f: typed.Expr, entities: Seq[ℕ], types:
             if ¬marked ∧ (seqs.hasItems(limit) ∨ seqs.hasItems(arrow.effects)) then wrong(c, names.Effects, "", at)
             else if optional ∧ ¬omit then wrong(c, names.NeedValue, "", at)
             else
-                let Next(st1) ≔ meet(c, st, names.Node("", types), names.Node("", arrow.effects), at)?
+                let Next(st1) ≔ meetAll(c, st, types, arrow.effects, at)?
                 let Many(xs, st2) ≔ passed(c, at, "", args, arrow.values, own.values, l, st1)?
                 One(typed.Expr { at ≔ at, kind ≔ typed.Invokes(typed.Invocation { function ≔ f, args ≔ xs, entities ≔ entities, limit ≔ limit }), ty ≔ arrow.gives, absent ≔ optional, evidence ≔ [] }, st2)
         else
@@ -826,7 +806,7 @@ fn holdsEffect(c: Context, t: names.Term): Bool
     match t {
         names.Named(_, _, _) ↦ isEffect(c, t)
         names.Function(f) ↦ anyHoldsEffect(c, f.values ++ [f.gives])
-        names.FunctionType(f) ↦ anyHoldsEffect(c, f.values ++ f.returned ++ f.clauses)
+        names.FunctionType(f) ↦ anyHoldsEffect(c, f.values ++ f.returned ++ f.limit ++ f.clauses)
         _ ↦ anyHoldsEffect(c, names.partsOf(t))
     }
 }
@@ -837,22 +817,18 @@ fn anyHoldsEffect(c: Context, xs: Seq[names.Term]): Bool
 fn areEffects(c: Context, xs: Seq[names.Term]): Bool
 ≔ seqs.all(xs, x ↦ isEffect(c, x))
 
-fn limitOf(d: pairing.Declared): Seq[names.Term]
-{
-    limitAt(d.signature.returned)
-}
-
+// args は受け取る入力の型。分からなければ空で、名前だけで選ぶ。
 // 引数だけから分かる形で候補を一つに決める。戻り型、作用の上限、期待する型は使わない。
 fn selected(c: Context, at: source.Pos, module: Text, name: Text, proves: Bool, effects: Seq[names.Term], xs: Seq[typed.Expr], st: State): Step
 {
-    selectFrom(c, at, module, name, proves, inputsOf(effects, typesOf(xs)), st)
+    selectFrom(c, at, module, name, proves, [names.Inputs { effects ≔ effects, values ≔ typesOf(xs) }], st)
 }
 
-fn selectFrom(c: Context, at: source.Pos, module: Text, name: Text, proves: Bool, args: names.Term, st: State): Step
+fn selectFrom(c: Context, at: source.Pos, module: Text, name: Text, proves: Bool, args: Seq[names.Inputs], st: State): Step
 {
     let found: Seq[pairing.Routine] ≔ seqs.keep(pairing.routinesOf(c.linked, module, name), r ↦ r.proves = proves
         ∧ (r.way ∈ {pairing.Declaration, pairing.OperationWay} ∨ (r.way = pairing.Helper ∧ isInside(c, module)))
-        ∧ takes(r.about, args, st))
+        ∧ seqs.all(args, x ↦ takes(r.about, x, st)))
     if seqs.isEmpty(found) then wrong(c, names.NoMatch, name, at)
     else if seqs.len(found) ≥ 2 then Wrong(names.Problem {
         reason ≔ names.Ambiguous, what ≔ name, at ≔ names.Place { file ≔ c.within.file.path, at ≔ at }
@@ -866,56 +842,38 @@ fn isInside(c: Context, module: Text): Bool
     c.within.file.module = module
 }
 
-fn takes(d: pairing.Declared, args: names.Term, st: State): Bool
+fn takes(d: pairing.Declared, args: names.Inputs, st: State): Bool
 {
     let n: ℕ ≔ seqs.len(d.signature.generics)
-    let inputs: names.Term ≔ solve.instantiate(d.inputs, solve.variables(st.solved, n))
-    if let _: solve.Solved ≔ solve.unify(solve.advance(st.solved, n), args, inputs) then true else false
-}
-
-// 作用と値の、二つの入力列
-fn inputsOf(effects: Seq[names.Term], values: Seq[names.Term]): names.Term
-≔ names.Node("inputs", [names.Node("", effects), names.Node("", values)])
-
-fn effectsOf(inputs: names.Term): Seq[names.Term]
-≔ if let x: names.Term ≔ seqs.head(names.partsOf(inputs)) then names.partsOf(x) else []
-
-// 二つの入力列のうち値の列
-fn valuesOf(inputs: names.Term): names.Term
-{
-    let xs: Seq[names.Term] ≔ names.partsOf(inputs)
-    if seqs.len(xs) ≥ 2 then xs[1] else names.Node("", [])
+    let vars: Seq[names.Term] ≔ solve.variables(st.solved, n)
+    if let some: solve.Solved ≔ solve.unifyAll(solve.advance(st.solved, n), args.effects, solve.instantiateAll(d.inputs.effects, vars)) then
+        (if let _: solve.Solved ≔ solve.unifyAll(some, args.values, solve.instantiateAll(d.inputs.values, vars)) then true else false)
+    else false
 }
 
 // 作用と値を続けた、束縛の番号の順の列
-fn allOf(inputs: names.Term): Seq[names.Term]
-≔ effectsOf(inputs) ++ names.partsOf(valuesOf(inputs))
+fn allOf(x: names.Inputs): Seq[names.Term]
+≔ x.effects ++ x.values
 
 fn called(c: Context, at: source.Pos, d: pairing.Declared, kind: typed.Kind, xs: Seq[typed.Expr], st: State, omit: Bool): Step
 {
     let n: ℕ ≔ seqs.len(d.signature.generics)
     let vars: Seq[names.Term] ≔ solve.variables(st.solved, n)
-    let inputs: names.Term ≔ solve.instantiate(valuesOf(d.inputs), vars)
     let returned: names.Term ≔ seqs.head(d.signature.returned) or names.Untyped
     let empty: Locals ≔ Locals { env ≔ scope.empty(), shapes ≔ allOf(d.inputs) }
     if names.isOptional(returned) ∧ ¬omit then wrong(c, names.NeedValue, d.name, at)
     else
         let Next(st0) ≔ limitsFree(c, unknowns(st, n, at), d.signature, vars, at)?
-        let Next(st1) ≔ meet(c, st0, names.Node("", typesOf(xs)), inputs, at)?
+        let Next(st1) ≔ meetAll(c, st0, typesOf(xs), solve.instantiateAll(d.inputs.values, vars), at)?
         let Shape(ty) ≔ shapeOf(c, empty, names.present(returned), at)?
         One(typed.Expr {
             at ≔ at, kind ≔ kind, ty ≔ solve.instantiate(ty, vars), absent ≔ names.isOptional(returned), evidence ≔ []
-        }, comparing(st1, required(c, d.signature.generics, d.inputs, ty, []), vars, at))
+        }, comparing(st1, required(c, d.signature.generics, allOf(d.inputs) ++ [ty]), vars, at))
 }
 
-// 書いた Eq に、集合の要素と写像のキーに使った型引数を加える。
-fn required(c: Context, generics: Seq[Bool], inputs: names.Term, returned: names.Term, out: Seq[Bool]): Seq[Bool]
-{
-    seqs.reduceAt(generics, out, (out, i, x) ↦
-        let needed: Bool ≔ x ∨ requires(c, inputs, i, []) ∨ requires(c, returned, i, [])
-        out ++ [needed]
-    )
-}
+// types を入力と戻り型に使う宣言の型引数が、等値を要求するか。書いた Eq に、集合の要素と写像のキーに使った型引数を加える。
+fn required(c: Context, generics: Seq[Bool], types: Seq[names.Term]): Seq[Bool]
+≔ [generics[i] ∨ anyRequires(c, types, i, []) | i ∈ indices(generics)]
 
 fn requires(c: Context, t: names.Term, i: ℕ, seen: Seq[names.Term]): Bool
 {

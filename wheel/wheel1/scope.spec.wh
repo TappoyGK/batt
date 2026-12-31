@@ -29,7 +29,8 @@ record Signature {
     generics: Seq[Bool]             // Eq を要求するか
     effects: Seq[names.Term]
     values: Seq[names.Term]
-    returned: Seq[names.Term]       // 戻り型と作用の上限。証明なら空
+    returned: Seq[names.Term]       // 戻り型。証明なら空
+    limit: Seq[names.Term]          // 作用の上限。並びを問わない
 }
 
 // Alias は部分型と刻みの型の定義。Computed は計算で決まる項目、CaseOf は中身の型を並べた Node。

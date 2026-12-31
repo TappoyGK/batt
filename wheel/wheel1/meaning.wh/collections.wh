@@ -198,7 +198,8 @@ fn isSameType(f: facts.Facts, a: names.Term, b: names.Term): Bool
         (names.SubsetWith(base, written, some), names.SubsetWith(under, other, held)) ↦
             names.same(written, other) ∧ isSameType(f, base, under) ∧ areSameHeld(f, written, some, held)
         (names.FunctionWith(written, some), names.FunctionWith(other, held)) ↦ names.same(written, other) ∧ areSameHeld(f, written, some, held)
-        (names.Unordered(_, _), _) ↦ names.same(a, b)
+        (names.Limit(_), _) ↦ names.same(a, b)
+        (names.Together(_), _) ↦ names.same(a, b)
         _ ↦ names.isAlike(a, b) ∧ areSameTypes(f, names.partsOf(a), names.partsOf(b))
     }
 }

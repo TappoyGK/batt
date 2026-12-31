@@ -8,6 +8,12 @@ type Size ≔ { q ∈ ℚ | q > 0.0 }
 // 型が使う外側の値。Lent は実体、Kept は値の番号
 type Held ≔ Lent | Kept(ℕ)
 
+// 宣言が受け取る実体と値の、型の形。束縛の番号の順に並ぶ
+record Inputs {
+    effects: Seq[Term]
+    values: Seq[Term]
+}
+
 // 値の形としての関数型。or none、作用の上限、契約は区別しない
 record Arrow {
     effects: Seq[Term]
@@ -19,7 +25,8 @@ record Arrow {
 record Header {
     effects: Seq[Term]
     values: Seq[Term]
-    returned: Seq[Term]            // 戻り型と作用の上限
+    returned: Seq[Term]            // 戻り型。書いた関数型では一つ
+    limit: Seq[Term]               // 作用の上限。並びを問わない
     clauses: Seq[Term]
 }
 
@@ -51,7 +58,12 @@ type Term ≔
     | SubsetWith(Term, Term, Seq[Held])   // 元の型、書いた部分型、外側の値
     | FunctionWith(Term, Seq[Held])       // 書いた関数型、外側の値
     | Node(Text, Seq[Term])
-    | Unordered(Text, Seq[Term])   // 作用の上限と tx(…)。並びを問わない
+    | Limit(Seq[Term])             // 作用の上限。並びを問わない
+    | Together(Seq[Term])          // 上限の tx(…)。一つの取引で行う操作。並びを問わない
+    | Operation(Term, Text)        // 実体と、その操作
+    | Fresh(Term)                  // 個体の生成
+    | LimitVariable(Term)          // 作用変数。渡した関数の上限で決まる
+    | AnyLimit                     // 作用変数に当てた、どの作用かを決めない印
     | Untyped                      // 型を付けないもの、または型が分からないもの
 
 fn same(a: Term, b: Term): Bool
@@ -93,6 +105,14 @@ fn headerOf(t: Term): Header or none
 
 // 値の形としての関数型か、書いた関数型か
 fn isFunction(t: Term): Bool
+
+// 並びの違いを除いて等しい上限か
+fn sameLimit(xs: Seq[Term], ys: Seq[Term]): Bool
+
+// 関数型の上限の実体を、宣言の上限と同じく、仮引数の番号で表した項
+fn placed(x: Term): Term
+
+fn isLimitVariable(x: Term): Bool
 
 // 型引数を付けた型。なければ、宣言した型そのもの
 fn applied(head: Term, args: Seq[Term]): Term

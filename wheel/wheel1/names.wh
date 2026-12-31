@@ -8,12 +8,17 @@ impl fn same(a: Term, b: Term): Bool {
         (TupleOf(xs), TupleOf(ys)) ↦ allSame(xs, ys)
         (PartialMap(k, x), PartialMap(l, y)) ↦ same(k, l) ∧ same(x, y)
         (TotalMap(k, x), TotalMap(l, y)) ↦ same(k, l) ∧ same(x, y)
-        (Unordered(tag, xs), Unordered(other, ys)) ↦ tag = other ∧ within(xs, ys) ∧ within(ys, xs)
+        (Limit(xs), Limit(ys)) ↦ within(xs, ys) ∧ within(ys, xs)
+        (Together(xs), Together(ys)) ↦ within(xs, ys) ∧ within(ys, xs)
+        (Operation(x, w), Operation(y, v)) ↦ w = v ∧ same(x, y)
+        (Fresh(x), Fresh(y)) ↦ same(x, y)
+        (LimitVariable(x), LimitVariable(y)) ↦ same(x, y)
         (Applied(g, xs), Applied(h, ys)) ↦ same(g, h) ∧ allSame(xs, ys)
         (Optional(x), Optional(y)) ↦ same(x, y)
         (Function(x), Function(y)) ↦ allSame(x.effects, y.effects) ∧ allSame(x.values, y.values) ∧ same(x.gives, y.gives)
         (FunctionType(x), FunctionType(y)) ↦
-            allSame(x.effects, y.effects) ∧ allSame(x.values, y.values) ∧ allSame(x.returned, y.returned) ∧ allSame(x.clauses, y.clauses)
+            allSame(x.effects, y.effects) ∧ allSame(x.values, y.values) ∧ allSame(x.returned, y.returned)
+                ∧ sameLimit(x.limit, y.limit) ∧ allSame(x.clauses, y.clauses)
         (Active(x), Active(y)) ↦ same(x, y)
         (Exit(x), Exit(y)) ↦ same(x, y)
         (Subset(x, p, i), Subset(y, q, j)) ↦ i = j ∧ same(x, y) ∧ same(p, q)
@@ -42,7 +47,11 @@ fn holds(xs: Seq[Term], x: Term): Bool
 impl fn partsOf(t: Term): Seq[Term]
 ≔ match t {
     Node(_, xs) ↦ xs
-    Unordered(_, xs) ↦ xs
+    Limit(xs) ↦ xs
+    Together(xs) ↦ xs
+    Operation(x, _) ↦ [x]
+    Fresh(x) ↦ [x]
+    LimitVariable(x) ↦ [x]
     SeqOf(x) ↦ [x]
     SetOf(x) ↦ [x]
     TupleOf(xs) ↦ xs
@@ -51,7 +60,7 @@ impl fn partsOf(t: Term): Seq[Term]
     Applied(head, xs) ↦ [head] ++ xs
     Optional(x) ↦ [x]
     Function(x) ↦ x.effects ++ x.values ++ [x.gives]
-    FunctionType(x) ↦ x.effects ++ x.values ++ x.returned ++ x.clauses
+    FunctionType(x) ↦ x.effects ++ x.values ++ x.returned ++ x.limit ++ x.clauses
     Active(x) ↦ [x]
     Exit(x) ↦ [x]
     Subset(x, p, _) ↦ [x, p]
@@ -64,7 +73,11 @@ impl fn partsOf(t: Term): Seq[Term]
 impl fn mapped(t: Term, f: fn(x: Term): Term): Term
 ≔ match t {
     Node(tag, xs) ↦ Node(tag, seqs.map(xs, f))
-    Unordered(tag, xs) ↦ Unordered(tag, seqs.map(xs, f))
+    Limit(xs) ↦ Limit(seqs.map(xs, f))
+    Together(xs) ↦ Together(seqs.map(xs, f))
+    Operation(x, name) ↦ Operation(f(x), name)
+    Fresh(x) ↦ Fresh(f(x))
+    LimitVariable(x) ↦ LimitVariable(f(x))
     SeqOf(x) ↦ SeqOf(f(x))
     SetOf(x) ↦ SetOf(f(x))
     TupleOf(xs) ↦ TupleOf(seqs.map(xs, f))
@@ -74,7 +87,8 @@ impl fn mapped(t: Term, f: fn(x: Term): Term): Term
     Optional(x) ↦ Optional(f(x))
     Function(x) ↦ Function(Arrow { effects ≔ seqs.map(x.effects, f), values ≔ seqs.map(x.values, f), gives ≔ f(x.gives) })
     FunctionType(x) ↦ FunctionType(Header {
-        effects ≔ seqs.map(x.effects, f), values ≔ seqs.map(x.values, f), returned ≔ seqs.map(x.returned, f), clauses ≔ seqs.map(x.clauses, f)
+        effects ≔ seqs.map(x.effects, f), values ≔ seqs.map(x.values, f), returned ≔ seqs.map(x.returned, f)
+        limit ≔ seqs.map(x.limit, f), clauses ≔ seqs.map(x.clauses, f)
     })
     Active(x) ↦ Active(f(x))
     Exit(x) ↦ Exit(f(x))
@@ -88,7 +102,11 @@ impl fn mapped(t: Term, f: fn(x: Term): Term): Term
 impl fn withParts(t: Term, xs: Seq[Term]): Term
 ≔ match t {
     Node(tag, _) ↦ Node(tag, xs)
-    Unordered(tag, _) ↦ Unordered(tag, xs)
+    Limit(_) ↦ Limit(xs)
+    Together(_) ↦ Together(xs)
+    Operation(x, name) ↦ Operation(partAt(xs, 0, x), name)
+    Fresh(x) ↦ Fresh(partAt(xs, 0, x))
+    LimitVariable(x) ↦ LimitVariable(partAt(xs, 0, x))
     SeqOf(x) ↦ SeqOf(partAt(xs, 0, x))
     SetOf(x) ↦ SetOf(partAt(xs, 0, x))
     TupleOf(_) ↦ TupleOf(xs)
@@ -103,10 +121,11 @@ impl fn withParts(t: Term, xs: Seq[Term]): Term
     FunctionType(x) ↦
         let values: ℕ ≔ seqs.len(x.effects)
         let returned: ℕ ≔ values + seqs.len(x.values)
-        let clauses: ℕ ≔ returned + seqs.len(x.returned)
+        let limit: ℕ ≔ returned + seqs.len(x.returned)
+        let clauses: ℕ ≔ limit + seqs.len(x.limit)
         FunctionType(Header {
             effects ≔ replaced(x.effects, xs, 0), values ≔ replaced(x.values, xs, values)
-            returned ≔ replaced(x.returned, xs, returned), clauses ≔ replaced(x.clauses, xs, clauses)
+            returned ≔ replaced(x.returned, xs, returned), limit ≔ replaced(x.limit, xs, limit), clauses ≔ replaced(x.clauses, xs, clauses)
         })
     Active(x) ↦ Active(partAt(xs, 0, x))
     Exit(x) ↦ Exit(partAt(xs, 0, x))
@@ -176,6 +195,23 @@ impl fn isFunction(t: Term): Bool
 ≔ match t {
     Function(_) ↦ true
     FunctionType(_) ↦ true
+    _ ↦ false
+}
+
+impl fn sameLimit(xs: Seq[Term], ys: Seq[Term]): Bool
+≔ within(xs, ys) ∧ within(ys, xs)
+
+impl fn placed(x: Term): Term
+≔ match x {
+    Count(k) ↦ Local(k)
+    Together(xs) ↦ Together(seqs.map(xs, y ↦ placed(y)))
+    Operation(owner, name) ↦ Operation(placed(owner), name)
+    _ ↦ x
+}
+
+impl fn isLimitVariable(x: Term): Bool
+≔ match x {
+    LimitVariable(_) ↦ true
     _ ↦ false
 }
 

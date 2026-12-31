@@ -171,7 +171,7 @@ fn afterReceivers(xs: Seq[Got], types: Seq[names.Term], out: Seq[Got]): Seq[Got]
 // 同じ引数で呼んでも、同じ値を渡すとは限らない。
 fn isActing(d: pairing.Declared): Bool
 {
-    seqs.len(d.signature.returned) ≥ 2 ∧ d.signature.returned[1] ≠ names.Unordered("limit", [])
+    seqs.hasItems(d.signature.limit)
 }
 
 fn wanting(p: Path, target: names.Place, args: Seq[names.Term]): Path

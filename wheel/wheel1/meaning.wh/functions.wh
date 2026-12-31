@@ -88,7 +88,7 @@ fn closing(c: Context, t: names.Term, inputs: Seq[Got], p: Path): Step
 fn writtenForm(t: names.Term): names.Term
 ≔ match t {
     names.Function(f) ↦ names.FunctionType(names.Header {
-        effects ≔ seqs.map(f.effects, x ↦ writtenForm(x)), values ≔ seqs.map(f.values, x ↦ writtenForm(x)), returned ≔ [writtenForm(f.gives)]
+        effects ≔ seqs.map(f.effects, x ↦ writtenForm(x)), values ≔ seqs.map(f.values, x ↦ writtenForm(x)), returned ≔ [writtenForm(f.gives)], limit ≔ []
         clauses ≔ [names.Node("failed", [names.Word("false")])]
     })
     _ ↦ names.mapped(t, x ↦ writtenForm(x))
@@ -124,7 +124,7 @@ fn promisedBy(c: Context, t: names.Term, p: Path): Promised or none
     if (¬isPinned(t) ∧ (mentions(ty, x.base) ∨ hasMember(ty))) ∨ seqs.len(ahead) ≠ x.base ∨ seqs.isEmpty(returned) then none
     else Promised {
         contract ≔ Contract { file ≔ x.file, clauses ≔ x.clauses, backing ≔ [], states ≔ [] }, ahead ≔ ahead, effects ≔ own.effects, values ≔ own.values
-        returns ≔ names.present(returned[0]), optional ≔ names.isOptional(returned[0]), limit ≔ limitFrom(returned), traces ≔ x.traces
+        returns ≔ names.present(returned[0]), optional ≔ names.isOptional(returned[0]), limit ≔ seqs.map(own.limit, y ↦ names.placed(y)), traces ≔ x.traces
     }
 }
 
@@ -148,25 +148,6 @@ fn keptValues(p: Path, xs: Seq[names.Held], out: Seq[Got]): Seq[Got]
 
 fn keptValue(p: Path, v: ℕ): Got or none
 ≔ seqs.first(p.regions, x ↦ x.value = v)
-
-// 作用の上限。その関数の実体の仮引数を、0 から数える。
-fn limitFrom(returned: Seq[names.Term]): Seq[names.Term]
-{
-    if seqs.len(returned) < 2 then []
-    else match returned[1] {
-        names.Unordered(_, xs) ↦ seqs.map(xs, x ↦ counted(x))
-        _ ↦ [returned[1]]
-    }
-}
-
-// 関数型の上限は、実体を何番目の仮引数かで表している。
-fn counted(t: names.Term): names.Term
-≔ match t {
-    names.Count(k) ↦ names.Local(k)
-    names.Node(tag, xs) ↦ if tag = "!" then names.Node(tag, seqs.map(xs, x ↦ counted(x))) else t
-    names.Unordered(tag, xs) ↦ names.Unordered(tag, seqs.map(xs, x ↦ counted(x)))
-    _ ↦ t
-}
 
 // 分かっている型のうち、契約を読める最初の関数型
 fn promisedFrom(c: Context, types: Seq[names.Term], p: Path): Promised or none
@@ -381,7 +362,7 @@ fn assigned(c: Context, x: Got, t: names.Term, at: source.Pos, p: Path): Step
                     if let own: typing.Routine ≔ routineAt(c.whole, target) then
                         let r: typing.Routine ≔ if seqs.isEmpty(w.args) then own else generic.routineWith(own, w.args)
                         let d: pairing.Declared ≔ r.about
-                        let limit: Seq[names.Term] ≔ limitFrom(d.signature.returned)
+                        let limit: Seq[names.Term] ≔ d.signature.limit
                         let inner: Path ≔ q
                         forwarded(c, x, Callee {
                             traces ≔ tracesOf(c, target), silent ≔ false
@@ -407,8 +388,8 @@ fn allows(limit: Seq[names.Term], xs: Seq[names.Term]): Bool
 fn allowsOne(limit: Seq[names.Term], x: names.Term): Bool
 {
     // 作用変数は、渡した関数の上限で決まる。取引の組は、必要な操作のすべてを含む一つの組があればよい。
-    seqs.any(limit, y ↦ names.same(y, x) ∨ y = names.Node("variable", [names.Word("!")]) ∨ (match (y, x) {
-        (names.Unordered(_, some), names.Unordered(_, all)) ↦ seqs.all(all, z ↦ seqs.any(some, w ↦ names.same(w, z)))
+    seqs.any(limit, y ↦ names.same(y, x) ∨ y = names.LimitVariable(names.AnyLimit) ∨ (match (y, x) {
+        (names.Together(some), names.Together(all)) ↦ seqs.all(all, z ↦ seqs.any(some, w ↦ names.same(w, z)))
         _ ↦ false
     }))
 }
@@ -683,7 +664,7 @@ fn forwarded(c: Context, x: Got, f: Callee, first: Seq[Got], types: Seq[names.Te
 fn limitsKept(limit: Seq[names.Term], types: Seq[names.Term], want: Promised, out: Seq[names.Term]): Seq[names.Term]
 {
     seqs.reduce(limit, out, (out, x) ↦
-        if ¬isNode(x, "variable") then out ++ [x]
+        if ¬names.isLimitVariable(x) then out ++ [x]
         else
             let from: Seq[ℕ] ≔ [j | j ∈ indices(types) ∧ (∃k ∈ indices(limitWithin(types[j])). limitWithin(types[j])[k] = x)]
             let open: Bool ≔ seqs.isEmpty(from)
@@ -694,7 +675,7 @@ fn limitsKept(limit: Seq[names.Term], types: Seq[names.Term], want: Promised, ou
 
 // 関数型 t の作用の上限
 fn limitWithin(t: names.Term): Seq[names.Term]
-≔ if let f: names.Header ≔ names.headerOf(writtenIn(t)) then limitFrom(f.returned) else []
+≔ if let f: names.Header ≔ names.headerOf(writtenIn(t)) then seqs.map(f.limit, x ↦ names.placed(x)) else []
 
 fn namesEntity(xs: Seq[typed.Expr]): Bool
 ≔ seqs.any(xs, x ↦ namesEntity(typed.partsOf(x)) ∨ (match x.kind {

@@ -109,6 +109,12 @@ fn meet(c: Context, st: State, got: names.Term, want: names.Term, at: source.Pos
     else wrong(c, names.TypeMismatch, "", at)
 }
 
+fn meetAll(c: Context, st: State, got: Seq[names.Term], want: Seq[names.Term], at: source.Pos): Step
+{
+    if let more: solve.Solved ≔ solve.unifyAll(st.solved, got, want) then Next(st with { solved ≔ more })
+    else wrong(c, names.TypeMismatch, "", at)
+}
+
 fn known(st: State, t: names.Term): names.Term
 {
     solve.known(st.solved, t)
@@ -180,6 +186,7 @@ fn shapeOf(c: Context, l: Locals, t: names.Term, at: source.Pos): Step
         shape.Loose(what) ↦ wrong(c, names.NeedType, what, at)
         shape.Circular(what) ↦ wrong(c, names.Domain, what, at)
         shape.Many(_) ↦ wrong(c, names.Domain, "", at)
+        shape.Taking(_) ↦ wrong(c, names.Domain, "", at)
     }
 }
 
@@ -296,8 +303,8 @@ fn promised(c: Context, t: names.Term, l: Locals, clauses: Seq[typed.Clause], so
 fn namesOuter(x: names.Term): Bool
 ≔ match x {
     names.Local(_) ↦ true
-    names.Node(tag, xs) ↦ tag = "!" ∧ seqs.any(xs, y ↦ namesOuter(y))
-    names.Unordered(_, xs) ↦ seqs.any(xs, y ↦ namesOuter(y))
+    names.Operation(owner, _) ↦ namesOuter(owner)
+    names.Together(xs) ↦ seqs.any(xs, y ↦ namesOuter(y))
     _ ↦ false
 }
 
@@ -310,11 +317,11 @@ fn promise(c: Context, f: tree.Tree, clauses: Seq[tree.Tree], t: names.Term, l: 
         _ ↦ ret wrong(c, names.WrongKind, "", c.within.about)
     }
     let Shape(whole) ≔ shapeOf(c, l, t, c.within.about)?
-    if ¬areEffects(c, s.effects) ∨ anyHoldsEffect(c, s.values ++ s.returned) then wrong(c, names.Effects, "", c.within.about)
+    if ¬areEffects(c, s.effects) ∨ anyHoldsEffect(c, s.values ++ s.returned ++ s.limit) then wrong(c, names.Effects, "", c.within.about)
     else
         let limit: Seq[names.Term] ≔ limitIn(t)
         // 上限に書けるのは、この関数型が受け取る実体の操作だけ。
-        let Next(_) ≔ (if seqs.any(limit, x ↦ namesOuter(x)) then wrong(c, names.Effects, "", c.within.about) else grounded(c, s.effects, seqs.map(limit, x ↦ placed(x)), c.within.about))?
+        let Next(_) ≔ (if seqs.any(limit, x ↦ namesOuter(x)) then wrong(c, names.Effects, "", c.within.about) else grounded(c, s.effects, seqs.map(limit, x ↦ names.placed(x)), c.within.about))?
         let given: Seq[names.Term] ≔ if let f: names.Arrow ≔ names.arrowOf(whole) then f.effects ++ f.values else []
         let local: Locals ≔ Locals { env ≔ env, shapes ≔ l.shapes ++ given }
         let inner: Context ≔ c with {
@@ -385,7 +392,7 @@ impl fn requirementsOf(p: Program, d: pairing.Declared): Seq[Bool] {
             shape.One(t) ↦ t
             _ ↦ written
         }
-        required(plain(p.linked, p.linked.scopes[0], source.start()), s.generics, d.inputs, returned, [])
+        required(plain(p.linked, p.linked.scopes[0], source.start()), s.generics, allOf(d.inputs) ++ [returned])
 }
 
 impl fn isComparable(p: Program, generics: Seq[Bool], ty: names.Term): Bool {

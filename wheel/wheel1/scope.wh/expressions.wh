@@ -286,7 +286,7 @@ fn body(s: Scope, tag: Text, lets: Seq[tree.Tree], exit: tree.Tree, i: ℕ, e: E
     if i ∈ indices(lets) then
         let Scoped(x, local) ≔ condition(s, lets[i], e)?
         let One(whole) ≔ body(s, tag, lets, exit, i + 1, local, out ++ [x])?
-        let Opened(_) ≔ letUsed(s, lets[i], e, partsOf(whole), i + 1)?
+        let Opened(_) ≔ letUsed(s, lets[i], e, names.partsOf(whole), i + 1)?
         One(whole)
     else
         let One(x) ≔ value(s, exit, e)?
@@ -343,7 +343,7 @@ fn readTogether(s: Scope, xs: Seq[tree.Tree], local: Env): Found
                 let here: Scope ≔ s with { about ≔ t.start }
                 let Signed(x, inner) ≔ header(here, signature, local)?
                 let Many(rest) ≔ many(here, clauses ++ bodies, inner, names.ValueName, [])?
-                go(i + 1, out ++ [names.FunctionType(names.Header { effects ≔ x.effects, values ≔ x.values, returned ≔ x.returned, clauses ≔ rest })])
+                go(i + 1, out ++ [names.FunctionType(names.Header { effects ≔ x.effects, values ≔ x.values, returned ≔ x.returned, limit ≔ x.limit, clauses ≔ rest })])
             _ ↦ vague(s, names.WrongKind, "fn")
         }
     }
@@ -362,7 +362,7 @@ fn steps(s: Scope, xs: Seq[tree.Tree], i: ℕ, e: Env, out: Seq[names.Term]): Fo
     else
         let Scoped(x, local) ≔ stepOrLet(s, xs[i], e)?
         let One(whole) ≔ steps(s, xs, i + 1, local, out ++ [x])?
-        let Opened(_) ≔ letUsed(s, xs[i], e, partsOf(whole), i + 1)?
+        let Opened(_) ≔ letUsed(s, xs[i], e, names.partsOf(whole), i + 1)?
         One(whole)
 }
 

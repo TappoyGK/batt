@@ -12,8 +12,10 @@ record Known {
 }
 
 impl fn inputs(all: scope.Definitions, signature: scope.Signature): Shaped {
-    let Many(xs) ≔ arguments(Known { all ≔ all, assigned ≔ [], opened ≔ [] }, signature.effects, signature.values)?
-    One(names.Node("inputs", xs))
+    let k: Known ≔ Known { all ≔ all, assigned ≔ [], opened ≔ [] }
+    let Many(effects) ≔ argumentsFrom(k, signature.effects, [])?
+    let Many(values) ≔ argumentsFrom(k with { assigned ≔ effects }, signature.values, [])?
+    Taking(names.Inputs { effects ≔ effects, values ≔ values })
 }
 
 impl fn of(all: scope.Definitions, assigned: Seq[names.Term], t: names.Term): Shaped {
@@ -50,7 +52,7 @@ fn restOf(xs: Seq[names.Term], from: ℕ): Seq[names.Term]
 }
 
 impl fn isLimit(x: scope.Signature, i: ℕ): Bool {
-    hasLimit(x.returned ++ x.values, names.Node("variable", [names.Generic(i)]))
+    hasLimit(x.returned ++ x.limit ++ x.values, names.LimitVariable(names.Generic(i)))
 }
 
 fn hasLimit(xs: Seq[names.Term], x: names.Term): Bool
@@ -62,14 +64,6 @@ fn isNamed(t: names.Term): Bool
         names.Named(_, _, _) ↦ true
         _ ↦ false
     }
-}
-
-// 作用の列と値の列を分けて返す。
-fn arguments(k: Known, effects: Seq[names.Term], values: Seq[names.Term]): Shaped
-{
-    let Many(xs) ≔ argumentsFrom(k, effects, [])?
-    let Many(ys) ≔ argumentsFrom(k with { assigned ≔ k.assigned ++ xs }, values, [])?
-    Many([names.Node("", xs), names.Node("", ys)])
 }
 
 fn argumentsFrom(k: Known, items: Seq[names.Term], out: Seq[names.Term]): Shaped
@@ -148,7 +142,7 @@ fn element(k: Known, t: names.Term, seen: Seq[names.Term]): Shaped
 fn nodeShape(k: Known, t: names.Term, tag: Text, xs: Seq[names.Term], seen: Seq[names.Term]): Shaped
 {
     if tag = "call" ∧ seqs.len(xs) ≥ 2 ∧ xs[0] = names.Word("indices") then One(names.Integer)
-    else if tag ∈ {"", "case", "inputs", "returns", "effects", "variable"} then shapedWithin(k, t, seen)
+    else if tag ∈ {"", "case", "effects"} then shapedWithin(k, t, seen)
     // 残りは値の式。値が集合なら、その要素の型として使う。
     else element(k, t, seen)
 }
