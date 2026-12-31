@@ -76,7 +76,7 @@ fn proofFrom(c: Context, at: source.Pos, xs: Seq[tree.Tree], l: Locals, goals: S
         else match xs[i] {
             tree.Take(tree.Quantified(op, ys, among, d, y)) ↦
                 let Finished(z) ≔ truth(c, tree.Quantified(op with { spelling ≔ "∃" }, ys, among, d, y), l)?
-                go(i + 1, introduceAll(l, fieldNames(ys), itemOf(z)), out ++ [expr(z.at, typed.TakesOf, names.Untyped, [z])])
+                go(i + 1, introduceAll(l, fieldNames(ys), itemOf(z)), out ++ [expr(z.at, typed.TakesOf(z), names.Untyped, [])])
             _ ↦
                 let Finished(y) ≔ proofStep(c, xs[i], l, goals)?
                 go(i + 1, l, out ++ [y])
@@ -103,10 +103,10 @@ fn proofStep(c: Context, x: tree.Tree, l: Locals, goals: Seq[Goal]): Step
             else
                 let One(z, st) ≔ given(c, y, l, begin(), fits[0].item, false)?
                 let Finished(v) ≔ finish(c, z, st)?
-                Finished(expr(name.start, typed.ShowsOf(fits[0].at), names.Untyped, [v]))
+                Finished(expr(name.start, typed.ShowsOf(fits[0].at, v), names.Untyped, []))
         tree.Assert(y) ↦
             let Finished(z) ≔ truth(c, y, l)?
-            Finished(expr(z.at, typed.AssertOf, names.Untyped, [z]))
+            Finished(expr(z.at, typed.AssertOf(z), names.Untyped, []))
         tree.If(at, y, yes, no) ↦
             let Finished(d) ≔ truth(c, y, l)?
             let Finished(a) ≔ proofStep(c, yes, l, goals)?
@@ -144,7 +144,7 @@ fn backed(c: Context, at: source.Pos, x: typed.Expr, evidence: tree.Tree, l: Loc
         typed.CallOf(target) ↦ headed(c, x, target, n, at, st)
         typed.Performs(target, _) ↦ headed(c, x, target, n, at, st)
         // 関数の値を呼ぶときは、全称の変数の型を、証明の引数の型から決める。
-        typed.Invokes(_, _) ↦ Headed(solve.variables(st.solved, n), unknowns(st, n, at))
+        typed.Invokes(_) ↦ Headed(solve.variables(st.solved, n), unknowns(st, n, at))
         _ ↦ wrong(c, names.WrongKind, "by", at)
     })?
     match y {

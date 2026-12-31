@@ -417,17 +417,17 @@ fn premises(c: Context, p: Path): Step
                 go(i + 1, q)
             else if promisesSubsets(k) then
                 let Pledged(_, x, d, q) ≔ allOpened(within, k, [], enter(p, facts.Always(true)))?
-                let Next(r) ≔ (if let call: typed.Expr ≔ endingCall(x) then assumeEnds(d, call, q) else unsupported(c, "this body in a proof", k.at))?
+                let Next(r) ≔ (if let call: typed.Invocation ≔ endingCall(x) then assumeEnds(d, call, q) else unsupported(c, "this body in a proof", k.at))?
                 go(i + 1, apart(p, r) with { pledges ≔ p.pledges ++ [Pledge { of ≔ k, within ≔ within }] })
             else if isPledged(k) ∧ asksEnding([k]) then
                 let Next(q) ≔ takePledge(inside(c, contract.file, c.routine.inputs, [notYet()]), k, p)?
                 go(i + 1, q)
-            else if localEquality(k) then
-                let Many(xs, q) ≔ appliedTo(within, part(k, 0), p)?
+            else if let call: typed.Invocation ≔ localEquality(k) then
+                let Many(xs, q) ≔ appliedTo(within, call, p)?
                 let One(y, r) ≔ eval(inMode(within, Assuming), k, ending(q, walk.applied(), valuesOf(xs)))?
                 let Next(s) ≔ granted(c, y.formula, r)?
                 go(i + 1, s)
-            else if let call: typed.Expr ≔ endingCall(k) then
+            else if let call: typed.Invocation ≔ endingCall(k) then
                 let Next(q) ≔ assumeEnds(within, call, p)?
                 go(i + 1, q)
             else
@@ -450,11 +450,11 @@ fn proofFrom(c: Context, xs: Seq[typed.Expr], i: ℕ, p: Path): Step
         let Next(q) ≔ concluded(c, p)?
         Paths([q])
     else match xs[i].kind {
-        typed.LetOf(pattern, _) ↦
-            let Opened(more, q) ≔ binding(c, xs[i], pattern, false, Pure, p)?
+        typed.LetOf(pattern, _, y) ↦
+            let Opened(more, q) ≔ binding(c, xs[i], y, pattern, false, Pure, p)?
             proofFrom(withLocals(c, more), xs, i + 1, q)
-        typed.TakesOf ↦
-            let Opened(more, q) ≔ picked(c, part(xs[i], 0), p)?
+        typed.TakesOf(y) ↦
+            let Opened(more, q) ≔ picked(c, y, p)?
             proofFrom(withLocals(c, more), xs, i + 1, q)
         _ ↦
             let Paths(ps) ≔ proofStep(c, xs[i], p)?
@@ -493,9 +493,9 @@ fn concluded(c: Context, p: Path): Step
 fn established(c: Context, x: typed.Expr, reason: names.Reason, what: Text, at: source.Pos, p: Path): Step
 {
     // A ∧ B は、A を示し、それを使って B を示すのと同じ。途中で示した等式も後で使える。
-    if x.kind = typed.Operator("∧") ∧ seqs.len(x.parts) ≥ 2 then
-        let Next(q) ≔ established(c, x.parts[0], reason, what, at, p)?
-        established(c, x.parts[1], reason, what, at, q)
+    if let both: typed.Sides ≔ typed.sidesOf(x, "∧") then
+        let Next(q) ≔ established(c, both.left, reason, what, at, p)?
+        established(c, both.right, reason, what, at, q)
     else
     let One(y, q) ≔ eval(c, x, p)?
     let Next(r) ≔ byCases(c, x, reason, what, at, 0, p.reached, p)?
@@ -538,7 +538,8 @@ fn byCases(c: Context, x: typed.Expr, reason: names.Reason, what: Text, at: sour
                 One(z, q) ↦ splitAmong(seqs.map(patterns, y ↦ z), patterns, q)
                 _ ↦ none
             }
-            typed.Operator(_) ↦ splitIn(x.parts)
+            typed.Unary(_, y) ↦ splitIn([y])
+            typed.Binary(_, a, b) ↦ splitIn([a, b])
             _ ↦ none
         })
     }
@@ -604,8 +605,8 @@ fn exhibitedFor(c: Context, goal: typed.Expr, y: Got, at: source.Pos, p: Path): 
     typed.Quantify(k) ↦
         let name: typed.Expr ≔ expr(at, typed.LocalValue(seqs.len(c.locals)), y.ty, [])
         let belongs: typed.Expr ≔ match k.range.kind {
-            typed.TypeRange(t, promises) ↦ expr(at, typed.Belongs("∈", if k.among = "⊆" then setOf(t) else t, promises), names.Word("Bool"), [name])
-            _ ↦ expr(at, typed.Operator(k.among), names.Word("Bool"), [name, k.range])
+            typed.TypeRange(t, promises) ↦ expr(at, typed.Belongs("∈", if k.among = "⊆" then setOf(t) else t, promises, name), names.Word("Bool"), [])
+            _ ↦ expr(at, typed.Binary(k.among, name, k.range), names.Word("Bool"), [])
         }
         let Next(q) ≔ established(withLocals(c, [y]), belongs, names.Contract, "show", at, p)?
         let Next(r) ≔ established(withLocals(c, [y]), k.body, names.Contract, "show", at, q)?
@@ -617,11 +618,11 @@ fn exhibitedFor(c: Context, goal: typed.Expr, y: Got, at: source.Pos, p: Path): 
 fn proofStep(c: Context, x: typed.Expr, p: Path): Step
 {
     match x.kind {
-        typed.ShowsOf(at) ↦
-            let Next(q) ≔ exhibited(c, part(x, 0), x.at, at, p)?
+        typed.ShowsOf(at, y) ↦
+            let Next(q) ≔ exhibited(c, y, x.at, at, p)?
             Paths([q])
-        typed.AssertOf ↦
-            let Next(s) ≔ established(c, part(x, 0), names.Assertion, "assert", x.at, p)?
+        typed.AssertOf(y) ↦
+            let Next(s) ≔ established(c, y, names.Assertion, "assert", x.at, p)?
             Paths([s])
         typed.Applies(target) ↦
             let Next(q) ≔ applying(c, x, target, p)?

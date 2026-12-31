@@ -500,10 +500,9 @@ fn scalar(p: Path, n: ℕ): Step
     Holds(facts.both(ends, gap), knowing(p, d.facts))
 }
 
-fn charOf(c: Context, x: typed.Expr, p: Path): Step
-    pre seqs.hasItems(x.parts)
+fn charOf(c: Context, x: typed.Expr, number: typed.Expr, p: Path): Step
 {
-    let One(n, q) ≔ eval(c, part(x, 0), p)?
+    let One(n, q) ≔ eval(c, number, p)?
     let Holds(y, q1) ≔ scalar(q, n.value)?
     let One(m, q2) ≔ (if shows(q1, y) then One(n, q1) else stored(c, n, q1))?
     let within: code.Value ≔ code.Operation("∧", names.Word("Bool"), limit("≥", m, "0"), limit("≤", m, "1114111"))
@@ -525,10 +524,9 @@ fn numberOf(x: Got, p: Path): Step
     One(plainGot(names.Word("ℤ"), v.value, code.NumberOf(x.term)), knowing(q, facts.assume(q.known, y)))
 }
 
-fn unary(c: Context, x: typed.Expr, w: Text, p: Path): Step
-    pre seqs.hasItems(x.parts)
+fn unary(c: Context, x: typed.Expr, w: Text, of: typed.Expr, p: Path): Step
 {
-    let One(y, q) ≔ eval(c, part(x, 0), p)?
+    let One(y, q) ≔ eval(c, of, p)?
     if w = "¬" then condition(q, facts.negation(y.formula), code.Not(y.term))
     else if y.ty = names.Word("ℚ") then
         let One(zero, r) ≔ fraction(0.0, q)?
@@ -565,14 +563,13 @@ fn learntWithin(p: Path, skipped: facts.Formula, start: Path, inner: Path): Path
 }
 
 // 右は、左だけで決まらないときに評価する。
-fn shortOf(c: Context, x: typed.Expr, w: Text, p: Path): Step
-    pre seqs.len(x.parts) ≥ 2
+fn shortOf(c: Context, w: Text, first: typed.Expr, second: typed.Expr, p: Path): Step
 {
-    let One(a, q) ≔ eval(c, part(x, 0), p)?
+    let One(a, q) ≔ eval(c, first, p)?
     let not: facts.Formula ≔ facts.negation(a.formula)
     let Next(start) ≔ followAll(c, if w = "∨" then not else a.formula, q, taken(q, if w = "∨" then not else a.formula))?
-    let Next(guarded) ≔ (if w = "⇒" then withConsequences(c, part(x, 0), start) else Next(start))?
-    let One(b, inner) ≔ eval(c, part(x, 1), guarded)?
+    let Next(guarded) ≔ (if w = "⇒" then withConsequences(c, first, start) else Next(start))?
+    let One(b, inner) ≔ eval(c, second, guarded)?
     // 左だけで決まると分かっていれば、右の呼び出しは起きない。
     // 条件が成り立てば右の値を使えることがあるので、右で作った集合の定義を残す。
     let out: Path ≔ left(q, inner) with { sets ≔ q.sets ++ loosened(c, inner.sets, q.sets) }
@@ -594,13 +591,11 @@ fn shortOf(c: Context, x: typed.Expr, w: Text, p: Path): Step
 }
 
 // x ∈ indices(xs) と x ∈ {a, b}
-fn within(c: Context, x: typed.Expr, positive: Bool, p: Path): Step
-    pre seqs.len(x.parts) ≥ 2
+fn within(c: Context, x: typed.Expr, set: typed.Expr, positive: Bool, p: Path): Step
 {
-    let One(y, q) ≔ eval(c, part(x, 0), p)?
-    let set: typed.Expr ≔ part(x, 1)
-    if set.kind = typed.BuiltIn("indices") then
-        let One(xs, r) ≔ eval(c, part(set, 0), q)?
+    let One(y, q) ≔ eval(c, x, p)?
+    if let row: typed.Expr ≔ typed.indexed(set) then
+        let One(xs, r) ≔ eval(c, row, q)?
         let Holds(z, s) ≔ inRange(r, y.value, xs.value)?
         belongs(s, positive, z, code.IsIndex(xs.ty, xs.term, y.term))
     else if set.kind = typed.SetOf then
@@ -643,19 +638,18 @@ fn among(c: Context, x: Got, xs: Seq[typed.Expr], positive: Bool, p: Path): Step
     go(0, facts.Always(false), code.Truth(false), p)
 }
 
-fn binary(c: Context, x: typed.Expr, w: Text, p: Path): Step
-    pre seqs.len(x.parts) ≥ 2
+fn binary(c: Context, x: typed.Expr, w: Text, left: typed.Expr, right: typed.Expr, p: Path): Step
 {
     // 関数を持つ列をつなぐときは、それぞれを、つないだ列の型で受け取る。
     let holds: Bool ≔ w = "++" ∧ seqs.hasItems(c.awaited)
-    let One(a, q) ≔ (if holds then receivedAs(calm(c), part(x, 0), seqs.head(c.awaited) or x.ty, [], "argument", Pure, p) else eval(c, part(x, 0), p))?
-    let One(b, r) ≔ (if holds then receivedAs(calm(c), part(x, 1), seqs.head(c.awaited) or x.ty, [], "argument", Pure, q) else eval(c, part(x, 1), q))?
+    let One(a, q) ≔ (if holds then receivedAs(calm(c), left, seqs.head(c.awaited) or x.ty, [], "argument", Pure, p) else eval(c, left, p))?
+    let One(b, r) ≔ (if holds then receivedAs(calm(c), right, seqs.head(c.awaited) or x.ty, [], "argument", Pure, q) else eval(c, right, q))?
     let f: facts.Facts ≔ r.known
     if (a.ty = names.Word("ℤ") ∧ b.ty = names.Word("ℚ")) ∨ (a.ty = names.Word("ℚ") ∧ b.ty = names.Word("ℤ")) ∨ (w = "÷" ∧ a.ty = names.Word("ℤ")) then
         // 有理数の中で使う整数は、整数と分かっている値にする。
         let more: Path ≔ knowing(r, asWhole(asWhole(f, a), b))
-        operated(c, x, w, rational(a), rational(b), more)
-    else operated(c, x, w, a, b, r)
+        operated(c, x, w, left, right, rational(a), rational(b), more)
+    else operated(c, x, w, left, right, a, b, r)
 }
 
 fn asWhole(f: facts.Facts, x: Got): facts.Facts
@@ -672,13 +666,13 @@ fn rational(x: Got): Got
 fn balanced(a: Got, b: Got, p: Path): Path
 ≔ if a.ty ∈ {names.Word("ℕ"), names.Word("ℤ"), names.Word("ℚ")} then knowing(p, facts.balanced(p.known, a.value, b.value)) else p
 
-fn operated(c: Context, x: typed.Expr, w: Text, a: Got, b: Got, r: Path): Step
-    pre seqs.len(x.parts) ≥ 2
+// 左辺 left の値 a と、右辺 right の値 b の演算
+fn operated(c: Context, x: typed.Expr, w: Text, left: typed.Expr, right: typed.Expr, a: Got, b: Got, r: Path): Step
 {
     let y: code.Value ≔ code.Operation(w, a.ty, a.term, b.term)
     let f: facts.Facts ≔ r.known
     if w = "÷" then
-        let Next(s) ≔ lackingOf(c, if isTrial(c.whole) then quotedIn(c.file, part(x, 1)) ++ [names.Said(" ≠ 0")] else [], divisible(c, b, x.at, r))?
+        let Next(s) ≔ lackingOf(c, if isTrial(c.whole) then quotedIn(c.file, right) ++ [names.Said(" ≠ 0")] else [], divisible(c, b, x.at, r))?
         made(s, facts.quotient(s.known, a.value, b.value), x.ty, y)
     else if w = "+" then made(r, facts.sum(f, a.value, b.value, 1), x.ty, y)
     else if w = "−" then made(r, facts.sum(f, a.value, b.value, −1), x.ty, y)
@@ -703,7 +697,7 @@ fn operated(c: Context, x: typed.Expr, w: Text, a: Got, b: Got, r: Path): Step
             else if w = "≤" then facts.atLeast(s.known, b.value, a.value, 0)
             else if w = ">" then facts.above(s.known, a.value, b.value)
             else facts.atLeast(s.known, a.value, b.value, 0), y)
-    else if isMap(a.ty) then lackingOf(c, if isTrial(c.whole) then [names.Said("dom(")] ++ quotedIn(c.file, part(x, 0)) ++ [names.Said(") ∩ dom(")] ++ quotedIn(c.file, part(x, 1)) ++ [names.Said(") = ∅")] else [], united(c, a, b, x.at, r))
+    else if isMap(a.ty) then lackingOf(c, if isTrial(c.whole) then [names.Said("dom(")] ++ quotedIn(c.file, left) ++ [names.Said(") ∩ dom(")] ++ quotedIn(c.file, right) ++ [names.Said(") = ∅")] else [], united(c, a, b, x.at, r))
     else
         let v: facts.Valued ≔ facts.build(f, facts.SetJoin(w), [a.value, b.value])
         if w ≠ "⊆" then made(r, joinedItems(v, w, a.value, b.value) or v, x.ty, y)
@@ -930,8 +924,8 @@ fn withinName(c: Context, x: typed.Expr, k: typed.Quantifier): typed.Expr
 // 先頭から n 個の束縛だけが見える所で書いた式
 fn fromOutside(x: typed.Expr, n: ℕ): typed.Expr
 ≔ match x.kind {
-    typed.Outside(_) ↦ x
-    _ ↦ x with { kind ≔ typed.Outside(n), parts ≔ [x], evidence ≔ [] }
+    typed.Outside(_, _) ↦ x
+    _ ↦ x with { kind ≔ typed.Outside(n, x), parts ≔ [], evidence ≔ [] }
 }
 
 // from 番以降の束縛を、一つ後の番号で指す式
@@ -943,7 +937,7 @@ fn pushed(x: typed.Expr, from: ℕ): typed.Expr
 // from 番より前の束縛だけが見える式か
 fn isBefore(kind: typed.Kind, from: ℕ): Bool
 ≔ match kind {
-    typed.Outside(n) ↦ n ≤ from
+    typed.Outside(n, _) ↦ n ≤ from
     _ ↦ false
 }
 
@@ -952,13 +946,13 @@ fn pushedKind(x: typed.Expr, from: ℕ): typed.Kind
 ≔ match x.kind {
     typed.LocalValue(i) ↦ typed.LocalValue(next(i, from))
     typed.Performs(target, xs) ↦ typed.Performs(target, seqs.map(xs, i ↦ next(i, from)))
-    typed.Transacts(i, j) ↦ typed.Transacts(next(i, from), next(j, from))
-    typed.Invokes(xs, limits) ↦ typed.Invokes(seqs.map(xs, i ↦ next(i, from)), seqs.map(limits, t ↦ pushedTerm(t, from)))
-    typed.Written(t) ↦ typed.Written(pushedTerm(t, from))
-    typed.Taken(t, promises) ↦ typed.Taken(pushedTerm(t, from), promises)
-    typed.Belongs(w, t, promises) ↦ typed.Belongs(w, pushedTerm(t, from), promises)
+    typed.Transacts(i, j, y) ↦ typed.Transacts(next(i, from), next(j, from), y)
+    typed.Invokes(k) ↦ typed.Invokes(k with { entities ≔ seqs.map(k.entities, i ↦ next(i, from)), limit ≔ seqs.map(k.limit, t ↦ pushedTerm(t, from)) })
+    typed.Written(t, y) ↦ typed.Written(pushedTerm(t, from), y)
+    typed.Taken(t, promises, y) ↦ typed.Taken(pushedTerm(t, from), promises, y)
+    typed.Belongs(w, t, promises, y) ↦ typed.Belongs(w, pushedTerm(t, from), promises, y)
     typed.TypeRange(t, promises) ↦ typed.TypeRange(pushedTerm(t, from), promises)
-    typed.Outside(n) ↦ typed.Outside(n + 1)
+    typed.Outside(n, y) ↦ typed.Outside(n + 1, y)
     _ ↦ x.kind
 }
 
@@ -1070,13 +1064,13 @@ fn pushedTerm(t: names.Term, from: ℕ): names.Term
 // Outside の中の式と、それを書いた所の文脈
 fn written(x: typed.Expr): typed.Expr
 ≔ match x.kind {
-    typed.Outside(_) ↦ part(x, 0)
+    typed.Outside(_, y) ↦ y
     _ ↦ x
 }
 
 fn whereWritten(c: Context, x: typed.Expr): Context
 ≔ match x.kind {
-    typed.Outside(n) ↦ c with { locals ≔ [c.locals[i] | i ∈ indices(c.locals) ∧ i < n] }
+    typed.Outside(n, _) ↦ c with { locals ≔ [c.locals[i] | i ∈ indices(c.locals) ∧ i < n] }
     _ ↦ c
 }
 
@@ -1157,8 +1151,8 @@ fn amongType(c: Context, op: Text, t: names.Term, x: typed.Expr): typed.Expr
 {
     let bool: names.Term ≔ names.Word("Bool")
     let value: typed.Expr ≔ x with { kind ≔ typed.LocalValue(seqs.len(c.locals)), ty ≔ shapeOf(c, t), absent ≔ false, parts ≔ [], evidence ≔ [] }
-    let belongs: typed.Expr ≔ x with { kind ≔ typed.Belongs("∈", t, []), ty ≔ bool, absent ≔ false, parts ≔ [value], evidence ≔ [] }
-    x with { kind ≔ typed.Operator(if op = "∀" then "⇒" else "∧"), ty ≔ bool, absent ≔ false, parts ≔ [belongs, x], evidence ≔ [] }
+    let belongs: typed.Expr ≔ x with { kind ≔ typed.Belongs("∈", t, [], value), ty ≔ bool, absent ≔ false, parts ≔ [], evidence ≔ [] }
+    x with { kind ≔ typed.Binary(if op = "∀" then "⇒" else "∧", belongs, x), ty ≔ bool, absent ≔ false, parts ≔ [], evidence ≔ [] }
 }
 
 // 集合 s のすべての部分集合についての量化
@@ -1343,11 +1337,11 @@ fn reached(c: Context, x: typed.Expr, reach: Reach, p: Path): Step
     else match x.kind {
         typed.CallOf(target) ↦ reachedCall(c, x, target, p)
         typed.Performs(target, _) ↦ reachedCall(c, x, target, p)
-        typed.Transacts(i, j) ↦
-            let Called(y, q) ≔ transacted(c, x, i, j, x.ty, p)?
+        typed.Transacts(i, j, whole) ↦
+            let Called(y, q) ≔ transacted(c, x, i, j, whole, x.ty, p)?
             takeValue(c, y, q)
-        typed.Invokes(entities, _) ↦
-            let Called(z, q0) ≔ callValue(c, x, entities, p)?
+        typed.Invokes(k) ↦
+            let Called(z, q0) ≔ callValue(c, x, k, p)?
             let Called(y, q) ≔ passFailure(c, x, z, q0)?
             takeValue(c, y, q)
         typed.Bears ↦ bear(x, p)
@@ -1396,11 +1390,11 @@ fn exitOf(c: Context, x: typed.Expr, reach: Reach, p: Path): Step
             else
                 let Called(y, q) ≔ call(c, x, target, p)?
                 passFailure(c, x, y, q)
-        typed.Transacts(i, j) ↦ if reach = Pure then wrong(c, names.Effects, "tx", x.at) else transacted(c, x, i, j, seqs.head(c.awaited) or x.ty, p)
-        typed.Invokes(entities, limit) ↦
-            if reach = Pure ∧ (seqs.hasItems(entities) ∨ seqs.hasItems(limit)) then wrong(c, names.Effects, "!", x.at)
+        typed.Transacts(i, j, whole) ↦ if reach = Pure then wrong(c, names.Effects, "tx", x.at) else transacted(c, x, i, j, whole, seqs.head(c.awaited) or x.ty, p)
+        typed.Invokes(k) ↦
+            if reach = Pure ∧ typed.isActing(k) then wrong(c, names.Effects, "!", x.at)
             else
-                let Called(y, q) ≔ callValue(c, x, entities, p)?
+                let Called(y, q) ≔ callValue(c, x, k, p)?
                 if reach = Pure ∧ ¬y.never then wrong(c, names.MayFail, "", x.at) else passFailure(c, x, y, q)
         typed.Choose(k) ↦ pick(c, x, k, true, reach, p)
         typed.MatchOf(patterns) ↦ pickCase(c, x, patterns, true, reach, p)

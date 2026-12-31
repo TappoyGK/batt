@@ -546,8 +546,8 @@ fn isActive(x: typed.Kind): Bool
     match x {
         typed.CallOf(_) ↦ true
         typed.Performs(_, _) ↦ true
-        typed.Transacts(_, _) ↦ true
-        typed.Invokes(_, _) ↦ true
+        typed.Transacts(_, _, _) ↦ true
+        typed.Invokes(_) ↦ true
         _ ↦ false
     }
 }

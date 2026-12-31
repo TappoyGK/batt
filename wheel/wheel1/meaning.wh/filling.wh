@@ -94,7 +94,7 @@ record Early {
 // 関数を作るだけの式か。ほかには何も計算しないので、いつ計算しても違反の順は変わらない。
 fn isMade(x: typed.Expr): Bool
 ≔ match x.kind {
-    typed.Lambda(_) ↦ true
+    typed.Lambda(_, _) ↦ true
     typed.FunctionOf(_) ↦ true
     _ ↦ false
 }

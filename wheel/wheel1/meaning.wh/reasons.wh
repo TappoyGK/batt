@@ -174,7 +174,7 @@ fn knownWithin(whole: typing.Program, file: Text, x: typed.Expr, i: ℕ, through
         [excerpt(file, parts[0], untilAt(parts, 0, [])) with { at ≔ x.at }, Excerpt { file ≔ file, at ≔ at, last ≔ at.byte, until ≔ [at.byte], sense ≔ Plainly, introduced ≔ true }]
     }
     match x.kind {
-        typed.Operator(w) ↦ if i = 0 ∨ w ∉ {"∧", "⇒", "∨"} then [] else [condition(0) with { sense ≔ if w = "∨" then Denied else Plainly }]
+        typed.Binary(w, _, _) ↦ if i = 0 ∨ w ∉ {"∧", "⇒", "∨"} then [] else [condition(0) with { sense ≔ if w = "∨" then Denied else Plainly }]
         typed.Quantify(_) ↦ if i = 0 then [] else [condition(0) with { at ≔ x.at }]
         typed.Filter(_, _) ↦ if i = 0 then [] else [introduction(i − 1)]
         typed.Build(_, s, _) ↦ if i = 0 then [] else [introduction(if seqs.hasItems(s.conditions) ∧ i > 1 then 1 else 0)]
@@ -200,11 +200,11 @@ fn knownAfter(whole: typing.Program, file: Text, x: typed.Expr, until: Seq[ℕ],
     fn passed(): Seq[Excerpt]
     ≔ seqs.flat([i | i ∈ indices(parts)], i ↦ if i ∈ indices(parts) ∧ i > 0 ∧ isPassed(parts[i]) then knownWithin(whole, file, x, i, through) ++ knownAfter(whole, file, parts[i], untilAt(parts, i, until), through) else [])
     match x.kind {
-        typed.LetOf(_, _) ↦ [excerpt(file, x, []) with { at ≔ x.at }] ++ seqs.flat(x.parts, y ↦ conclusionsOf(whole, y))
+        typed.LetOf(_, _, y) ↦ [excerpt(file, x, []) with { at ≔ x.at }] ++ conclusionsOf(whole, y)
         typed.Applies(_) ↦ [excerpt(file, x, [])] ++ conclusionsOf(whole, x)
-        typed.AssertOf ↦ [excerpt(file, part(x, 0), [])]
-        typed.TakesOf ↦ [excerpt(file, part(x, 0), [])]
-        typed.ShowsOf(_) ↦ [excerpt(file, x, [])]
+        typed.AssertOf(y) ↦ [excerpt(file, y, [])]
+        typed.TakesOf(y) ↦ [excerpt(file, y, [])]
+        typed.ShowsOf(_, _) ↦ [excerpt(file, x, [])]
         typed.BodyOf ↦ seqs.flat(x.parts, y ↦ knownAfter(whole, file, y, until, through))
         typed.StepsOf ↦ seqs.flat(x.parts, y ↦ knownAfter(whole, file, y, until, through))
         typed.ExitOf(way) ↦
@@ -276,14 +276,14 @@ fn missing(c: Context, x: typed.Expr, p: Path): Seq[names.Place]
 {
     let here: Seq[names.Place] ≔ seqs.map([x.at, lastPlace(x)], y ↦ names.Place { file ≔ c.file, at ≔ y })
     match x.kind {
-        typed.Operator(w) ↦
+        typed.Binary(w, left, right) ↦
             if w ∉ {"∧", "⇒"} then here
-            else match eval(c, part(x, 0), p) {
+            else match eval(c, left, p) {
                 One(a, q) ↦
-                    if w = "∧" ∧ ¬shows(q, a.formula) then missing(c, part(x, 0), p)
+                    if w = "∧" ∧ ¬shows(q, a.formula) then missing(c, left, p)
                     else match follow(c, a.formula, taken(q, a.formula)) {
-                        Next(r) ↦ match if w = "⇒" then withConsequences(c, part(x, 0), r) else Next(r) {
-                            Next(s) ↦ missing(c, part(x, 1), s)
+                        Next(r) ↦ match if w = "⇒" then withConsequences(c, left, r) else Next(r) {
+                            Next(s) ↦ missing(c, right, s)
                             _ ↦ here
                         }
                         _ ↦ here

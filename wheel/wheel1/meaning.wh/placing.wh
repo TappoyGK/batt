@@ -44,7 +44,7 @@ fn isPlaceable(x: typed.Expr): Bool
 fn makesFunctions(x: typed.Expr): Bool
 ≔ (match x.kind {
     typed.Declares(_) ↦ true
-    typed.Transacts(_, _) ↦ true
+    typed.Transacts(_, _, _) ↦ true
     _ ↦ false
 }) ∨ seqs.any(typed.partsOf(x), y ↦ makesFunctions(y))
 
@@ -60,7 +60,7 @@ fn isLoop(x: typed.Expr): Bool
 fn exitsEarly(x: typed.Expr): Bool
 ≔ x.absent ∨ (match x.kind {
     typed.ExitOf(way) ↦ way ≠ tree.Tail
-    typed.LetOf(_, passes) ↦ passes
+    typed.LetOf(_, passes, _) ↦ passes
     typed.Repeats(_) ↦ repetition.endsOf(part(x, 1)).leaves
     _ ↦ false
 }) ∨ seqs.any(typed.partsOf(x), y ↦ exitsEarly(y))

@@ -325,7 +325,7 @@ fn qualifier(c: Context, x: tree.Tree, l: Locals, st: State, ordered: Bool): Ste
         tree.Binary(op, a, b) ↦
             if op.spelling = "∈" then
                 let One(r, more) ≔ range(c, b, l, st, false)?
-                if ordered ∧ r.kind ≠ typed.BuiltIn("indices") then wrong(c, names.WrongKind, "order", r.at)
+                if ordered ∧ ¬typed.isIndices(r) then wrong(c, names.WrongKind, "order", r.at)
                 else Drawn(typed.Source { range ≔ r, conditions ≔ [] }, introduce(l, fieldName(a), [elementOf(more, r)], []), more)
             else if op.spelling = "∧" then
                 let Drawn(s, local, st1) ≔ qualifier(c, a, l, st, ordered)?
@@ -338,7 +338,7 @@ fn qualifier(c: Context, x: tree.Tree, l: Locals, st: State, ordered: Bool): Ste
 
 // 条件 z を加える。
 fn narrowed(at: source.Pos, s: typed.Source, z: typed.Expr): typed.Source
-≔ s with { conditions ≔ [if let y: typed.Expr ≔ seqs.head(s.conditions) then expr(at, typed.Operator("∧"), word("Bool"), [y, z]) else z] }
+≔ s with { conditions ≔ [if let y: typed.Expr ≔ seqs.head(s.conditions) then expr(at, typed.Binary("∧", y, z), word("Bool"), []) else z] }
 
 // 枝
 
@@ -411,7 +411,7 @@ fn binding(c: Context, x: tree.Tree, l: Locals, st: State): Step
         tree.Let(at, pattern, y, passes) ↦
             let Received(z, p, local, more) ≔ receive(c, at, pattern, y, l, isolated(st), passes, passes)?
             let Finished(v) ≔ finish(c, z, more)?
-            Bound(expr(at, typed.LetOf(p, passes), v.ty, [v]), local, restored(st, more))
+            Bound(expr(at, typed.LetOf(p, passes, v), v.ty, []), local, restored(st, more))
         _ ↦ wrong(c, names.WrongKind, "", place(c, x))
     }
 }
@@ -420,7 +420,7 @@ fn binding(c: Context, x: tree.Tree, l: Locals, st: State): Step
 fn limited(c: Context, l: Locals, x: typed.Expr): typed.Expr
 {
     let t: names.Term ≔ if isLocal(x) then writtenOf(c, l, x) else names.Untyped
-    if isNode(t, "fn") ∧ seqs.hasItems(limitIn(t)) then expr(x.at, typed.Written(t), x.ty, [x]) else x
+    if isNode(t, "fn") ∧ seqs.hasItems(limitIn(t)) then expr(x.at, typed.Written(t, x), x.ty, []) else x
 }
 
 fn isLocal(x: typed.Expr): Bool

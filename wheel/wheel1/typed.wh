@@ -6,17 +6,6 @@ use tree
 
 impl fn isFormed(kind: Kind, xs: Seq[Expr]): Bool
 ≔ match kind {
-    Returns ↦ seqs.hasItems(xs)
-    IsNew ↦ seqs.hasItems(xs)
-    Limited(_) ↦ seqs.hasItems(xs)
-    Taken(_, _) ↦ seqs.hasItems(xs)
-    Written(_) ↦ seqs.hasItems(xs)
-    FieldOf(_) ↦ seqs.hasItems(xs)
-    Belongs(_, _, _) ↦ seqs.hasItems(xs)
-    Lambda(_) ↦ seqs.hasItems(xs)
-    Invokes(_, _) ↦ seqs.hasItems(xs)
-    Operator(w) ↦ seqs.hasItems(xs) ∧ (w ∉ {"¬", "−"} ⇒ seqs.len(xs) ≥ 2)
-    BuiltIn(_) ↦ seqs.hasItems(xs)
     Updated ↦ seqs.hasItems(xs)
     Change(_, way) ↦ seqs.hasItems(xs) ∧ (way ≠ Whole ⇒ seqs.len(xs) ≥ 2)
     RecordOf(written) ↦ indices(written) = indices(xs)
@@ -24,13 +13,7 @@ impl fn isFormed(kind: Kind, xs: Seq[Expr]): Bool
     Backs(_) ↦ seqs.hasItems(xs)
     MatchOf(ps) ↦ seqs.hasItems(xs) ∧ (∀i ∈ indices(ps). i + 1 ∈ indices(xs))
     Converts(ps, gone) ↦ seqs.hasItems(xs) ∧ (∀i ∈ indices(ps). i + 1 ∈ indices(xs)) ∧ (seqs.hasItems(gone) ⇒ seqs.len(ps) + 1 ∈ indices(xs))
-    LetOf(_, _) ↦ seqs.hasItems(xs)
-    AssertOf ↦ seqs.hasItems(xs)
-    TakesOf ↦ seqs.hasItems(xs)
-    ShowsOf(_) ↦ seqs.hasItems(xs)
-    Outside(_) ↦ seqs.hasItems(xs)
     Repeats(_) ↦ seqs.len(xs) ≥ 2
-    Transacts(_, _) ↦ seqs.hasItems(xs)
     _ ↦ true
 }
 
@@ -38,6 +21,24 @@ impl fn partsOf(x: Expr): Seq[Expr]
 ≔ match x.kind {
     Choose(k) ↦ choiceParts(k)
     ChooseValue(_, k) ↦ choiceParts(k)
+    Transacts(_, _, y) ↦ [y]
+    Lambda(_, y) ↦ [y]
+    Limited(_, y) ↦ [y]
+    Taken(_, _, y) ↦ [y]
+    Written(_, y) ↦ [y]
+    BuiltIn(_, y) ↦ [y]
+    FieldOf(_, y) ↦ [y]
+    Belongs(_, _, _, y) ↦ [y]
+    Returns(y) ↦ [y]
+    IsNew(y) ↦ [y]
+    Outside(_, y) ↦ [y]
+    LetOf(_, _, y) ↦ [y]
+    AssertOf(y) ↦ [y]
+    TakesOf(y) ↦ [y]
+    ShowsOf(_, y) ↦ [y]
+    Invokes(k) ↦ [k.function] ++ k.args
+    Unary(_, y) ↦ [y]
+    Binary(_, a, b) ↦ [a, b]
     IndexOf(a, b) ↦ [a, b]
     OrElse(a, b) ↦ [a, b]
     Quantify(q) ↦ [q.range, q.body]
@@ -47,6 +48,27 @@ impl fn partsOf(x: Expr): Seq[Expr]
     BuildMap(s, key, value) ↦ sourceParts(s) ++ [key, value]
     _ ↦ x.parts
 }
+
+impl fn indexed(x: Expr): Expr or none
+≔ match x.kind {
+    BuiltIn(name, y) ↦ if name = "indices" then y else none
+    _ ↦ none
+}
+
+impl fn isIndices(x: Expr): Bool
+≔ match x.kind {
+    BuiltIn(name, _) ↦ name = "indices"
+    _ ↦ false
+}
+
+impl fn sidesOf(x: Expr, word: Text): Sides or none
+≔ match x.kind {
+    Binary(w, a, b) ↦ if w = word then Sides { left ≔ a, right ≔ b } else none
+    _ ↦ none
+}
+
+impl fn isActing(k: Invocation): Bool
+≔ seqs.hasItems(k.entities) ∨ seqs.hasItems(k.limit)
 
 fn choiceParts(k: Choice): Seq[Expr]
 ≔ [k.test, k.yes, k.no]
@@ -65,6 +87,24 @@ impl fn mapped(x: Expr, f: fn(i: ℕ, y: Expr): Expr): Expr
 ≔ match x.kind {
     Choose(k) ↦ x with { kind ≔ Choose(choiceWith(k, f)) }
     ChooseValue(p, k) ↦ x with { kind ≔ ChooseValue(p, choiceWith(k, f)) }
+    Transacts(owner, session, y) ↦ x with { kind ≔ Transacts(owner, session, f(0, y)) }
+    Lambda(needs, y) ↦ x with { kind ≔ Lambda(needs, f(0, y)) }
+    Limited(limit, y) ↦ x with { kind ≔ Limited(limit, f(0, y)) }
+    Taken(t, promises, y) ↦ x with { kind ≔ Taken(t, promises, f(0, y)) }
+    Written(t, y) ↦ x with { kind ≔ Written(t, f(0, y)) }
+    BuiltIn(name, y) ↦ x with { kind ≔ BuiltIn(name, f(0, y)) }
+    FieldOf(name, y) ↦ x with { kind ≔ FieldOf(name, f(0, y)) }
+    Belongs(w, t, promises, y) ↦ x with { kind ≔ Belongs(w, t, promises, f(0, y)) }
+    Returns(y) ↦ x with { kind ≔ Returns(f(0, y)) }
+    IsNew(y) ↦ x with { kind ≔ IsNew(f(0, y)) }
+    Outside(n, y) ↦ x with { kind ≔ Outside(n, f(0, y)) }
+    LetOf(p, passes, y) ↦ x with { kind ≔ LetOf(p, passes, f(0, y)) }
+    AssertOf(y) ↦ x with { kind ≔ AssertOf(f(0, y)) }
+    TakesOf(y) ↦ x with { kind ≔ TakesOf(f(0, y)) }
+    ShowsOf(at, y) ↦ x with { kind ≔ ShowsOf(at, f(0, y)) }
+    Invokes(k) ↦ x with { kind ≔ Invokes(k with { function ≔ f(0, k.function), args ≔ [f(i + 1, k.args[i]) | i ∈ indices(k.args)] }) }
+    Unary(w, y) ↦ x with { kind ≔ Unary(w, f(0, y)) }
+    Binary(w, a, b) ↦ x with { kind ≔ Binary(w, f(0, a), f(1, b)) }
     IndexOf(a, b) ↦ x with { kind ≔ IndexOf(f(0, a), f(1, b)) }
     OrElse(a, b) ↦ x with { kind ≔ OrElse(f(0, a), f(1, b)) }
     Quantify(q) ↦ x with { kind ≔ Quantify(q with { range ≔ f(0, q.range), body ≔ f(1, q.body) }) }

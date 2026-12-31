@@ -196,17 +196,17 @@ fn headOf(x: Meant): Meant
     match x {
         Formed(e, env, value) ↦ match e.kind {
             typed.LocalValue(i) ↦ if i ∈ indices(env) then headOf(env[i]) else Unmet
-            typed.Limited(_) ↦ headOf(Formed(part(e, 0), env, value))
-            typed.Written(_) ↦ headOf(Formed(part(e, 0), env, value))
-            typed.Taken(_, _) ↦ headOf(Formed(part(e, 0), env, value))
+            typed.Limited(_, y) ↦ headOf(Formed(y, env, value))
+            typed.Written(_, y) ↦ headOf(Formed(y, env, value))
+            typed.Taken(_, _, y) ↦ headOf(Formed(y, env, value))
             typed.BodyOf ↦ if seqs.len(e.parts) ≥ 2 then x else headOf(Formed(part(e, 0), env, value))
             typed.ExitOf(way) ↦ if way = tree.Fail ∨ seqs.isEmpty(e.parts) then x else headOf(Formed(part(e, 0), env, value))
-            typed.Invokes(entities, limit) ↦
-                if seqs.hasItems(entities) ∨ seqs.hasItems(limit) then Unmet
-                else match headOf(Formed(part(e, 0), env, [])) {
+            typed.Invokes(k) ↦
+                if typed.isActing(k) then Unmet
+                else match headOf(Formed(k.function, env, [])) {
                     Formed(f, outer, _) ↦ match f.kind {
-                        typed.Lambda(_) ↦
-                            headOf(Formed(part(f, 0), outer ++ [Formed(e.parts[i], env, []) | i ∈ indices(e.parts) ∧ i > 0], value))
+                        typed.Lambda(_, y) ↦
+                            headOf(Formed(y, outer ++ seqs.map(k.args, z ↦ Formed(z, env, [])), value))
                         _ ↦ x
                     }
                     _ ↦ x
@@ -261,12 +261,20 @@ fn agreesIn(c: Context, p: Path, x: typed.Expr, a: Seq[Meant], y: typed.Expr, b:
         (typed.Combine(op, s, t), typed.Combine(other, u, w)) ↦ op = other ∧ agreesDrawn(c, p, s, [t], a, u, [w], b, n)
         (typed.Build(kind, s, t), typed.Build(other, u, w)) ↦ kind = other ∧ agreesDrawn(c, p, s, [t], a, u, [w], b, n)
         (typed.BuildMap(s, k, v), typed.BuildMap(u, l, w)) ↦ agreesDrawn(c, p, s, [k, v], a, u, [l, w], b, n)
+        (typed.Invokes(k), typed.Invokes(m)) ↦ agreesAll(c, p, [k.function] ++ k.args, a, [m.function] ++ m.args, b, n)
+        (typed.Unary(w, d), typed.Unary(other, e)) ↦ w = other ∧ agreesAll(c, p, [d], a, [e], b, n)
+        (typed.Binary(w, d, u), typed.Binary(other, e, v)) ↦ w = other ∧ agreesAll(c, p, [d, u], a, [e, v], b, n)
+        (typed.BuiltIn(w, d), typed.BuiltIn(other, e)) ↦ w = other ∧ agreesAll(c, p, [d], a, [e], b, n)
+        (typed.FieldOf(name, d), typed.FieldOf(other, e)) ↦ name = other ∧ agreesAll(c, p, [d], a, [e], b, n)
+        (typed.Belongs(w, t, promises, d), typed.Belongs(other, u, more, e)) ↦ w = other ∧ t = u ∧ promises = more ∧ agreesAll(c, p, [d], a, [e], b, n)
+        (typed.Outside(k, d), typed.Outside(m, e)) ↦ k = m ∧ agreesAll(c, p, [d], a, [e], b, n)
+        (typed.Returns(d), typed.Returns(e)) ↦ agreesAll(c, p, [d], a, [e], b, n)
+        (typed.Lambda(needs, d), typed.Lambda(more, e)) ↦ needs = more ∧ agreesWith(c, p, d, a, e, b, inputsOf(x.ty), n)
         _ ↦ x.kind = y.kind ∧ (match x.kind {
             // 枝ごとに、パターンの変数の数だけ束縛が増える。
             typed.MatchOf(patterns) ↦ agreesAll(c, p, [part(x, 0)], a, [part(y, 0)], b, n) ∧ (∀i ∈ indices(patterns). agreesWith(c, p, part(x, i + 1), a, part(y, i + 1), b, namesOf([patterns[i]]), n))
-            typed.Lambda(_) ↦ agreesWith(c, p, part(x, 0), a, part(y, 0), b, inputsOf(x.ty), n)
             typed.BodyOf ↦ agreesBody(c, p, x.parts, a, y.parts, b, n)
-            _ ↦ agreesAll(c, p, x.parts, a, y.parts, b, n)
+            _ ↦ agreesAll(c, p, typed.partsOf(x), a, typed.partsOf(y), b, n)
         })
     }
 }
@@ -290,9 +298,9 @@ fn agreesBody(c: Context, p: Path, xs: Seq[typed.Expr], a: Seq[Meant], ys: Seq[t
     {
         if i ∉ indices(xs) ∨ i ∉ indices(ys) then i ∉ indices(xs) ∧ i ∉ indices(ys)
         else match (xs[i].kind, ys[i].kind) {
-            (typed.LetOf(pattern, passes), typed.LetOf(other, also)) ↦
+            (typed.LetOf(pattern, passes, d), typed.LetOf(other, also, e)) ↦
                 let more: ℕ ≔ namesOf([pattern])
-                pattern = other ∧ passes = also ∧ agreesAll(c, p, xs[i].parts, a, ys[i].parts, b, n)
+                pattern = other ∧ passes = also ∧ agreesAll(c, p, [d], a, [e], b, n)
                     ∧ agreesFrom(i + 1, a ++ boundFrom(n, more), b ++ boundFrom(n, more), n + more)
             (typed.Repeats(u), typed.Repeats(w)) ↦
                 let more: Seq[Meant] ≔ boundFrom(n, seqs.len(u.states))
@@ -369,16 +377,17 @@ fn isComparable(c: Context, x: typed.Kind): Bool
         typed.CallOf(target) ↦
             if let r: pairing.Routine ≔ linkedAt(c.whole, target) then ¬isActing(r.about) else false
         typed.TypeRange(t, _) ↦ ¬depends(t)
-        typed.Belongs(_, t, _) ↦ ¬depends(t)
-        typed.Invokes(entities, limit) ↦ seqs.isEmpty(entities) ∧ seqs.isEmpty(limit)
+        typed.Belongs(_, t, _, _) ↦ ¬depends(t)
+        typed.Invokes(k) ↦ ¬typed.isActing(k)
         typed.Literal(_) ↦ true
         typed.LocalValue(_) ↦ true
-        typed.Outside(_) ↦ true
-        typed.BuiltIn(_) ↦ true
+        typed.Outside(_, _) ↦ true
+        typed.BuiltIn(_, _) ↦ true
         typed.Construct(_, _, _) ↦ true
         typed.RecordOf(_) ↦ true
-        typed.FieldOf(_) ↦ true
-        typed.Operator(_) ↦ true
+        typed.FieldOf(_, _) ↦ true
+        typed.Unary(_, _) ↦ true
+        typed.Binary(_, _, _) ↦ true
         typed.Quantify(_) ↦ true
         typed.Combine(_, _, _) ↦ true
         typed.Filter(_, _) ↦ true
@@ -389,8 +398,8 @@ fn isComparable(c: Context, x: typed.Kind): Bool
         typed.ChooseValue(_, _) ↦ true
         typed.IndexOf(_, _) ↦ true
         typed.OrElse(_, _) ↦ true
-        typed.Lambda(_) ↦ true
-        typed.LetOf(_, _) ↦ true
+        typed.Lambda(_, _) ↦ true
+        typed.LetOf(_, _, _) ↦ true
         typed.Repeats(_) ↦ true
         typed.Proceeds(_) ↦ true
         typed.ExitOf(_) ↦ true
@@ -399,10 +408,11 @@ fn isComparable(c: Context, x: typed.Kind): Bool
         typed.Change(_, _) ↦ true
         typed.StateOf(_) ↦ true
         typed.FunctionOf(_) ↦ true
-        typed.Limited(_) ↦ true
-        typed.Written(_) ↦ true
-        typed.Taken(_, _) ↦ true
-        _ ↦ x ∈ {typed.Returns, typed.TupleOf, typed.SequenceOf, typed.SetOf, typed.MapOf}
+        typed.Limited(_, _) ↦ true
+        typed.Written(_, _) ↦ true
+        typed.Taken(_, _, _) ↦ true
+        typed.Returns(_) ↦ true
+        _ ↦ x ∈ {typed.TupleOf, typed.SequenceOf, typed.SetOf, typed.MapOf}
     }
 }
 
@@ -490,7 +500,7 @@ fn checksForever(c: Context, k: typed.Clause): Bool
 // 等しさを計算できない型の等式があること。実行時の検査には残せない。
 fn comparesUnknown(c: Context, xs: Seq[typed.Expr]): Bool
 ≔ seqs.any(xs, x ↦ comparesUnknown(c, typed.partsOf(x)) ∨ (match x.kind {
-    typed.Operator(w) ↦ w ∈ {"=", "≠"} ∧ seqs.any(x.parts, y ↦ ¬typing.isComparable(c.whole, typing.requirementsOf(c.whole, c.routine.about), y.ty))
+    typed.Binary(w, a, b) ↦ w ∈ {"=", "≠"} ∧ seqs.any([a, b], y ↦ ¬typing.isComparable(c.whole, typing.requirementsOf(c.whole, c.routine.about), y.ty))
     _ ↦ false
 }))
 

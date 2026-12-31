@@ -118,7 +118,7 @@ fn passedOn(c: Context, own: names.Term, x: tree.Tree, l: Locals, st: State, wan
     else if let g: names.Term ≔ functionIn(c, x, l) then
         let One(y, more) ≔ functionNamed(c, place(c, x), moduleOf(g), nameOf(g), shape.partsOf(want), st)?
         // 型引数は、形ではなく、宣言した型から決める。
-        One(if isNode(own, "fn") ∧ isWhole(own) then expr(y.at, typed.Written(own), y.ty, [y]) else y, more)
+        One(if isNode(own, "fn") ∧ isWhole(own) then expr(y.at, typed.Written(own, y), y.ty, []) else y, more)
     else infer(c, x, l, st, omit)
 }
 
@@ -227,7 +227,7 @@ fn lambda(c: Context, at: source.Pos, xs: Seq[tree.Tree], y: tree.Tree, l: Local
             let inner: Context ≔ c with { returned ≔ [parts[2]], optional ≔ true, clause ≔ "body", judged ≔ if c.clause = "post" then c.returned else c.judged, judging ≔ if c.clause ≠ "body" ∧ seqs.hasItems(c.returned) then c.clause else c.judging, awaits ≔ present(typeAt(gives, 0)) }
             let One(z, more) ≔ body(inner, y, introduceNames(outer, xs, types, shape.partsOf(typeAt(own, 1))), st, parts[2], true)?
             let Needed(needs) ≔ neededIn(inner, [settled(more.solved, z)])?
-            One(expr(at, typed.Lambda([limitFor(needs[i]) | i ∈ indices(needs)]), want, [z]), more)
+            One(expr(at, typed.Lambda([limitFor(needs[i]) | i ∈ indices(needs)], z), want, []), more)
 }
 
 // 関数を持つ値の変数には、宣言した型も残す。形だけでは、不在や作用の上限が分からない。
@@ -276,7 +276,7 @@ fn infer(c: Context, x: tree.Tree, l: Locals, st: State, omit: Bool): Step
         tree.Binary(op, a, b) ↦ if op.spelling = "or" then orElse(c, at, a, b, l, st, omit) else binary(c, at, op, a, b, l, st)
         tree.Returned(y) ↦
             let One(z, more) ≔ infer(c, y, l, st, true)?
-            simple(at, typed.Returns, word("Bool"), [z], more)
+            simple(at, typed.Returns(z), word("Bool"), [], more)
         tree.If(_, _, _, _) ↦ open(c, x, at, l, st, omit)
         tree.Match(_, _, _) ↦ open(c, x, at, l, st, omit)
         tree.Tuple(xs) ↦
@@ -316,24 +316,24 @@ fn transaction(c: Context, at: source.Pos, owner: tree.Tree, name: tree.Tree, y:
         else if ¬isUnstarted(c, types[0]) then wrong(c, names.Effects, "tx", at)
         else
             let session: names.Term ≔ names.Node("active", [types[0]])
-            let kind: typed.Kind ≔ typed.Transacts(given[0], l.env.next)
             let inner: Context ≔ c with { returned ≔ [want], optional ≔ true }
             let One(z, more) ≔ body(inner, y, introduce(l, boundName(name) or "_", [session], [session]), st, want, true)?
-            let Needed(_) ≔ neededIn(inner, [expr(at, kind, want, [z])])?
+            let whole: typed.Expr ≔ expr(at, typed.Transacts(given[0], l.env.next, z), want, [])
+            let Needed(_) ≔ neededIn(inner, [whole])?
             if z.absent ∧ ¬omit then wrong(c, names.NeedValue, "tx", at)
             else
                 let gone: Bool ≔ z.absent ∨ endsAbsent(typed.partsOf(z))
                 if gone ∧ ¬omit then wrong(c, names.NeedValue, "tx", at)
-                else One(typed.Expr { at ≔ at, kind ≔ kind, ty ≔ want, absent ≔ gone, parts ≔ [z], evidence ≔ [] }, more)
+                else One(whole with { absent ≔ gone }, more)
 }
 
 // この区切りの途中で、値のない出口から出ることがあるか。内側の区切りの出口は数えない。
 fn endsAbsent(xs: Seq[typed.Expr]): Bool
 ≔ seqs.any(xs, x ↦ match x.kind {
-    typed.Lambda(_) ↦ false
-    typed.Transacts(_, _) ↦ false
+    typed.Lambda(_, _) ↦ false
+    typed.Transacts(_, _, _) ↦ false
     // 別のケースを渡す ? は、値のある出口になる。
-    typed.LetOf(_, passes) ↦ (passes ∧ seqs.hasItems(x.parts) ∧ x.parts[0].absent) ∨ endsAbsent(x.parts)
+    typed.LetOf(_, passes, y) ↦ (passes ∧ y.absent) ∨ endsAbsent([y])
     typed.ExitOf(way) ↦ (way ≠ tree.Tail ∧ (x.absent ∨ seqs.isEmpty(x.parts) ∨ (seqs.hasItems(x.parts) ∧ x.parts[0].absent))) ∨ endsAbsent(x.parts)
     _ ↦ endsAbsent(typed.partsOf(x))
 })
@@ -372,7 +372,7 @@ fn newness(c: Context, at: source.Pos, x: tree.Tree, l: Locals, st: State): Step
     if c.clause ≠ "post" ∨ seqs.isEmpty(c.returned) then wrong(c, names.WrongKind, "created", at)
     else
         let One(y, more) ≔ value(c, x, l, st)?
-        if isEntity(c, known(more, y.ty)) then simple(at, typed.IsNew, word("Bool"), [y], more)
+        if isEntity(c, known(more, y.ty)) then simple(at, typed.IsNew(y), word("Bool"), [], more)
         else wrong(c, names.TypeMismatch, "created", y.at)
 }
 
@@ -484,7 +484,7 @@ fn field(c: Context, x: typed.Expr, name: Text, at: source.Pos, st: State): Step
     if solve.isOpen(ty) ∧ ¬isDeclared(ty) then wrong(c, names.NeedType, name, x.at)
     else if ¬isDeclared(ty) ∨ ¬hasPart(c, moduleOf(ty), nameOf(ty), name) then wrong(c, names.TypeMismatch, name, at)
     else match shape.ofField(c.linked.definitions, moduleOf(ty), nameOf(ty), name) {
-        shape.One(s) ↦ simple(x.at, typed.FieldOf(name), solve.instantiate(s, argsOf(ty)), [x], st)
+        shape.One(s) ↦ simple(x.at, typed.FieldOf(name, x), solve.instantiate(s, argsOf(ty)), [], st)
         shape.Undecided(_) ↦ unsupported(c, waitsFor(), at)
         shape.Loose(what) ↦ wrong(c, names.NeedType, what, at)
         shape.Circular(what) ↦ wrong(c, names.Domain, what, at)
@@ -638,13 +638,13 @@ fn unary(c: Context, op: lexer.Token, x: tree.Tree, l: Locals, st: State): Step
 {
     if op.spelling = "¬" then
         let One(y, more) ≔ given(c, x, l, st, word("Bool"), false)?
-        simple(op.start, typed.Operator("¬"), word("Bool"), [y], more)
+        simple(op.start, typed.Unary("¬", y), word("Bool"), [], more)
     else
         let One(y, more) ≔ value(c, x, l, st)?
         let ty: names.Term ≔ known(more, y.ty)
         if isVar(ty) then wrong(c, names.NeedType, "", y.at)
         else if ¬isNumber(ty) then wrong(c, names.TypeMismatch, op.spelling, y.at)
-        else simple(op.start, typed.Operator("−"), ty, [y], more)
+        else simple(op.start, typed.Unary("−", y), ty, [], more)
 }
 
 fn isNumber(t: names.Term): Bool
@@ -655,18 +655,17 @@ fn isNumber(t: names.Term): Bool
 fn binary(c: Context, at: source.Pos, op: lexer.Token, a: tree.Tree, b: tree.Tree, l: Locals, st: State): Step
 {
     let w: Text ≔ op.spelling
-    let kind: typed.Kind ≔ typed.Operator(w)
     let bool: names.Term ≔ word("Bool")
     if w ∈ {"∧", "∨", "⇒", "⇔"} then
         let One(x, st1) ≔ given(c, a, l, st, bool, false)?
         let One(y, st2) ≔ given(c, b, l, st1, bool, false)?
-        simple(at, kind, bool, [x, y], st2)
+        simple(at, typed.Binary(w, x, y), bool, [], st2)
     else if w ∈ {"∈", "∉"} ∧ scope.isRangeType(c.within, b, l.env) then
         let One(x, st1) ≔ value(c, a, l, st)?
         let Written(t, promises) ≔ annotation(c, scope.asType(c.within, b, l.env), l)?
         let Shape(s) ≔ shapeOf(c, l, t, place(c, b))?
         let Next(st2) ≔ meet(c, st1, x.ty, s, x.at)?
-        simple(at, typed.Belongs(w, t, promises), bool, [x], st2)
+        simple(at, typed.Belongs(w, t, promises, x), bool, [], st2)
     else
         let One(x, st1) ≔ value(c, a, l, st)?
         let One(y, st2) ≔ value(c, b, l, st1)?
@@ -761,7 +760,7 @@ fn failing(x: typed.Expr): typed.Expr
 fn operate(c: Context, at: source.Pos, op: lexer.Token, x: typed.Expr, y: typed.Expr, st: State): Step
 {
     let w: Text ≔ op.spelling
-    let kind: typed.Kind ≔ typed.Operator(w)
+    let kind: typed.Kind ≔ typed.Binary(w, x, y)
     let s: names.Term ≔ known(st, x.ty)
     let t: names.Term ≔ known(st, y.ty)
     let bool: names.Term ≔ word("Bool")
@@ -771,14 +770,14 @@ fn operate(c: Context, at: source.Pos, op: lexer.Token, x: typed.Expr, y: typed.
     else if w ∈ {"+", "−", "×", "÷"} then
         if isVar(s) ∨ isVar(t) then wrong(c, names.NeedType, w, at)
         else if ¬isNumber(s) ∨ ¬isNumber(t) then wrong(c, names.TypeMismatch, w, op.start)
-        else simple(at, kind, if w = "÷" ∨ s = word("ℚ") ∨ t = word("ℚ") then word("ℚ") else word("ℤ"), [x, y], st)
+        else simple(at, kind, if w = "÷" ∨ s = word("ℚ") ∨ t = word("ℚ") then word("ℚ") else word("ℤ"), [], st)
     else if w ∈ {"∈", "∉"} then
         let Next(more) ≔ meet(c, st, t, listOf("Set", s), y.at)?
-        simple(at, kind, bool, [x, y], waiting(more, s, Comparable, at))
+        simple(at, kind, bool, [], waiting(more, s, Comparable, at))
     else
         let Next(more) ≔ meet(c, st, t, s, op.start)?
         let both: names.Term ≔ known(more, s)
-        if w ∈ {"=", "≠"} then simple(at, kind, bool, [x, y], waiting(more, both, if isClaim(c) then Determined else Comparable, at))
+        if w ∈ {"=", "≠"} then simple(at, kind, bool, [], waiting(more, both, if isClaim(c) then Determined else Comparable, at))
         else if isVar(both) then wrong(c, names.NeedType, w, at)
         else if w ∈ {"<", "≤", ">", "≥"} then
             if isNumber(both) then simple(at, kind, bool, [x, y], more) else wrong(c, names.TypeMismatch, w, op.start)

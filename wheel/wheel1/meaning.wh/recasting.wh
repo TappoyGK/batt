@@ -26,14 +26,14 @@ fn copied(c: Context, v: typed.Expr): typed.Expr or none
     let at: source.Pos ≔ v.at
     let n: ℕ ≔ seqs.len(c.locals) + 1
     if let item: names.Term ≔ itemOf(v.ty) then
-        let range: typed.Expr ≔ expr(at, typed.BuiltIn("indices"), setOf(names.Word("ℤ")), [v])
+        let range: typed.Expr ≔ expr(at, typed.BuiltIn("indices", v), setOf(names.Word("ℤ")), [])
         expr(at, typed.Build("Seq", typed.Source { range ≔ range, conditions ≔ [] }, expr(at, typed.IndexOf(v, expr(at, typed.LocalValue(n), names.Word("ℤ"), [])), item, [])), v.ty, [])
     else if isMap(v.ty) then
         let parts: Seq[names.Term] ≔ shape.partsOf(v.ty)
         if seqs.len(parts) < 2 then none
         else
             let key: typed.Expr ≔ expr(at, typed.LocalValue(n), parts[0], [])
-            let range: typed.Expr ≔ expr(at, typed.BuiltIn("dom"), setOf(parts[0]), [v])
+            let range: typed.Expr ≔ expr(at, typed.BuiltIn("dom", v), setOf(parts[0]), [])
             expr(at, typed.BuildMap(typed.Source { range ≔ range, conditions ≔ [] }, key, expr(at, typed.IndexOf(v, key), parts[1], [])), v.ty, [])
     else if isNode(v.ty, "tuple") then
         let xs: Seq[typed.Expr] ≔ boundFrom(c, at, n, shape.partsOf(v.ty))
@@ -48,7 +48,7 @@ fn copied(c: Context, v: typed.Expr): typed.Expr or none
             expr(at, typed.MatchOf(seqs.map(cases, w ↦ typed.OfCase(module, name, w, seqs.map(payload(c, v.ty, module, name, w), x ↦ typed.Named)))), v.ty,
                 [v] ++ seqs.map(cases, w ↦ alone(expr(at, typed.Construct(module, name, w), v.ty, boundFrom(c, at, n, payload(c, v.ty, module, name, w))))))
         else if seqs.hasItems(fields) then
-            expr(at, typed.RecordOf(fields), v.ty, seqs.map(fields, w ↦ expr(at, typed.FieldOf(w), shapeOf(c, fieldType(c, v.ty, w)), [v])))
+            expr(at, typed.RecordOf(fields), v.ty, seqs.map(fields, w ↦ expr(at, typed.FieldOf(w, v), shapeOf(c, fieldType(c, v.ty, w)), [])))
         else none
 }
 

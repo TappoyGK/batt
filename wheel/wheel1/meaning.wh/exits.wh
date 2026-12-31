@@ -13,7 +13,7 @@ fn isCalling(x: typed.Expr): Bool
 {
     match x.kind {
         typed.CallOf(_) ↦ true
-        typed.Invokes(entities, limit) ↦ seqs.isEmpty(entities) ∧ seqs.isEmpty(limit)
+        typed.Invokes(k) ↦ ¬typed.isActing(k)
         _ ↦ false
     }
 }
@@ -42,7 +42,7 @@ fn isChoosing(x: typed.Expr): Bool
         typed.OrElse(_, _) ↦ true
         typed.Build(_, _, _) ↦ true
         typed.BuildMap(_, _, _) ↦ true
-        typed.Operator(w) ↦ w = "++"
+        typed.Binary(w, _, _) ↦ w = "++"
         _ ↦ false
     }
 }
@@ -51,10 +51,11 @@ fn isChoosing(x: typed.Expr): Bool
 fn isAwaiting(c: Context, x: typed.Expr): Bool
 ≔ ¬c.plain ∧ isChoosing(x) ∧ hasArrow(x.ty)
 
-fn isLimited(x: typed.Expr): Bool
+// 作用の上限を付けた実引数なら、その値
+fn unlimited(x: typed.Expr): typed.Expr or none
 ≔ match x.kind {
-    typed.Limited(_) ↦ true
-    _ ↦ false
+    typed.Limited(_, y) ↦ y
+    _ ↦ none
 }
 
 // 列、集合、写像の型なら、要素か値の型
@@ -76,7 +77,8 @@ fn hoping(c: Context, t: names.Term): Context
 fn receivedAs(c: Context, x: typed.Expr, t: names.Term, env: Seq[Got], kind: Text, reach: Reach, p: Path): Step
 {
     // 上限の印は、受け取る関数の作用だけを決める。
-    if seqs.hasItems(x.parts) ∧ isLimited(x) ∧ isAwaiting(c, part(x, 0)) then receivedAs(c, part(x, 0), t, env, kind, reach, p)
+    let limited: typed.Expr ≔ unlimited(x) or x
+    if ¬isAwaiting(c, x) ∧ isAwaiting(c, limited) then receivedAs(c, limited, t, env, kind, reach, p)
     else if isAwaiting(c, x) then
         let Typed(u, q) ≔ settle(c, t, env, [], p)?
         let f: names.Term ≔ functionType(c, u) or u
@@ -176,10 +178,10 @@ fn branchOf(c: Context, xs: Seq[typed.Expr], whole: Bool, reach: Reach, p: Path)
     {
         if i ∉ indices(xs) then unsupported(c, "this body", c.routine.about.at.at)
         else match xs[i].kind {
-            typed.LetOf(pattern, passes) ↦
+            typed.LetOf(pattern, passes, y) ↦
                 if passes ∧ reach = Pure then leaves(c, "?", xs[i].at)
                 else
-                    let Opened(more, q) ≔ binding(calm(c), xs[i], pattern, passes, reach, p)?
+                    let Opened(more, q) ≔ binding(calm(c), xs[i], y, pattern, passes, reach, p)?
                     go(i + 1, withLocals(c, more), q)
             typed.Declares(ys) ↦
                 let Entered(d, q) ≔ declaring(c, ys, p)?
@@ -263,8 +265,8 @@ fn openedThere(c: Context, yes: typed.Expr, y: Asked, pattern: typed.Pattern, at
 // 匿名関数か取引の本体があるか
 fn keepsOuter(xs: Seq[typed.Expr]): Bool
 ≔ seqs.any(xs, x ↦ (match x.kind {
-    typed.Lambda(_) ↦ true
-    typed.Transacts(_, _) ↦ true
+    typed.Lambda(_, _) ↦ true
+    typed.Transacts(_, _, _) ↦ true
     _ ↦ keepsOuter(typed.partsOf(x))
 }))
 

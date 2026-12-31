@@ -13,13 +13,13 @@ fn readsOf(x: typed.Kind): Set[ℕ]
     match x {
         typed.LocalValue(i) ↦ {i}
         typed.Performs(_, given) ↦ { given[i] | i ∈ indices(given) }
-        typed.Transacts(i, _) ↦ {i}
-        typed.Invokes(given, limit) ↦ { given[i] | i ∈ indices(given) } ∪ localsIn(limit)
-        typed.Written(t) ↦ localsIn([t])
-        typed.Taken(t, _) ↦ localsIn([t])
-        typed.Belongs(_, t, _) ↦ localsIn([t])
+        typed.Transacts(i, _, _) ↦ {i}
+        typed.Invokes(k) ↦ { k.entities[i] | i ∈ indices(k.entities) } ∪ localsIn(k.limit)
+        typed.Written(t, _) ↦ localsIn([t])
+        typed.Taken(t, _, _) ↦ localsIn([t])
+        typed.Belongs(_, t, _, _) ↦ localsIn([t])
         typed.TypeRange(t, _) ↦ localsIn([t])
-        typed.LetOf(p, _) ↦ typesRead([p])
+        typed.LetOf(p, _, _) ↦ typesRead([p])
         typed.ChooseValue(p, _) ↦ typesRead([p])
         typed.MatchOf(ps) ↦ typesRead(ps)
         typed.Declares(ys) ↦ ⋃(i ∈ indices(ys)) { ys[i].captured[k] | k ∈ indices(ys[i].captured) }
@@ -44,8 +44,8 @@ fn localsIn(xs: Seq[names.Term]): Set[ℕ]
 fn isPure(x: typed.Expr): Bool
 ≔ (match x.kind {
     typed.Performs(_, _) ↦ false
-    typed.Transacts(_, _) ↦ false
-    typed.Invokes(_, _) ↦ false
+    typed.Transacts(_, _, _) ↦ false
+    typed.Invokes(_) ↦ false
     typed.Bears ↦ false
     _ ↦ true
 }) ∧ seqs.all(typed.partsOf(x), y ↦ isPure(y))

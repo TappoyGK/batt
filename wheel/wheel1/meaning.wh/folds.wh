@@ -365,9 +365,9 @@ fn isTied(xs: Seq[typed.Expr]): Bool
 
 fn namesLocals(xs: Seq[typed.Expr]): Bool
 ≔ seqs.any(xs, x ↦ namesLocals(typed.partsOf(x)) ∨ (match x.kind {
-    typed.Written(t) ↦ depends(t)
-    typed.Taken(t, _) ↦ depends(t)
-    typed.Belongs(_, t, _) ↦ depends(t)
+    typed.Written(t, _) ↦ depends(t)
+    typed.Taken(t, _, _) ↦ depends(t)
+    typed.Belongs(_, t, _, _) ↦ depends(t)
     typed.TypeRange(t, _) ↦ depends(t)
     _ ↦ false
 }))
@@ -388,7 +388,7 @@ fn readsOf(x: typed.Expr, own: Seq[ℕ], index: ℕ, out: Set[ℕ]): Set[ℕ]
 fn changesState(xs: Seq[typed.Expr]): Bool
 ≔ seqs.any(xs, x ↦ changesState(typed.partsOf(x)) ∨ (match x.kind {
     typed.Performs(_, _) ↦ true
-    typed.Invokes(entities, _) ↦ seqs.hasItems(entities)
+    typed.Invokes(k) ↦ seqs.hasItems(k.entities)
     _ ↦ false
 }))
 
@@ -571,7 +571,7 @@ fn round(c: Context, f: Folding, r: Rounds, slots: Seq[code.Slot], item: code.Sl
     fn asksCalls(xs: Seq[typed.Expr]): Bool
     ≔ seqs.any(xs, x ↦ asksCalls(typed.partsOf(x)) ∨ (match x.kind {
         typed.Performs(_, _) ↦ true
-        typed.Invokes(_, _) ↦ true
+        typed.Invokes(_) ↦ true
         typed.CallOf(target) ↦ seqs.hasItems(tracesOf(c, target)) ∨ target = c.routine.own ∨ seqs.any(x.parts, y ↦ mayCall(c, y.ty))
         _ ↦ false
     }))
@@ -700,7 +700,7 @@ fn finishing(f: Folding, y: Got, p: Path): Step
             else
                 let line: typed.Expr ≔ g.lines[g.from]
                 let Entered(d, q) ≔ (match line.kind {
-                    typed.LetOf(pattern, _) ↦ entered(plain, openedAs(plain, line, y, [], pattern, p))
+                    typed.LetOf(pattern, _, _) ↦ entered(plain, openedAs(plain, line, y, [], pattern, p))
                     _ ↦
                         let Many(ys, q) ≔ statesOf(plain, f, y, p)?
                         Entered(rebound(plain, f.walk.states, ys), q)
@@ -873,7 +873,7 @@ fn adapted(c: Context, row: Got, p: Path): Seq[Condition]
 }
 
 fn conjuncts(x: typed.Expr): Seq[typed.Expr]
-≔ if x.kind = typed.Operator("∧") then conjuncts(part(x, 0)) ++ conjuncts(part(x, 1)) else [x]
+≔ if let both: typed.Sides ≔ typed.sidesOf(x, "∧") then conjuncts(both.left) ++ conjuncts(both.right) else [x]
 
 // 列 rows の添字の範囲を、n 番の束縛より前だけにする。depth は、ここで見える束縛の数。
 fn shortened(x: typed.Expr, rows: Set[ℕ], n: ℕ, depth: ℕ): typed.Expr
@@ -890,17 +890,16 @@ fn shortened(x: typed.Expr, rows: Set[ℕ], n: ℕ, depth: ℕ): typed.Expr
         typed.Filter(_, _) ↦ shortenedParts(x, rows, n, depth, 1)
         typed.Build(_, _, _) ↦ shortenedParts(x, rows, n, depth, 1)
         typed.BuildMap(_, _, _) ↦ shortenedParts(x, rows, n, depth, 1)
-        typed.Operator(w) ↦
-            if w ∉ {"∈", "∉"} ∨ seqs.len(x.parts) < 2 then shortenedParts(x, rows, n, depth, 0)
-            else if ¬coversRow(x.parts[1], rows) then shortenedParts(x, rows, n, depth, 0)
+        typed.Binary(w, a, b) ↦
+            if w ∉ {"∈", "∉"} ∨ ¬coversRow(b, rows) then shortenedParts(x, rows, n, depth, 0)
             else
-                let item: typed.Expr ≔ shortened(x.parts[0], rows, n, depth)
+                let item: typed.Expr ≔ shortened(a, rows, n, depth)
                 let zero: typed.Expr ≔ expr(x.at, typed.Literal("0"), names.Word("ℤ"), [])
                 if w = "∈" then joinedBy("∧", joinedBy("≥", item, zero), joinedBy("<", item, index))
                 else joinedBy("∨", joinedBy("<", item, zero), joinedBy("≥", item, index))
         typed.ChooseValue(_, _) ↦ x
         typed.MatchOf(_) ↦ x
-        typed.Lambda(_) ↦ x
+        typed.Lambda(_, _) ↦ x
         typed.Repeats(_) ↦ x
         typed.BodyOf ↦ if seqs.len(x.parts) ≥ 2 then x else shortenedParts(x, rows, n, depth, 0)
         _ ↦ shortenedParts(x, rows, n, depth, 0)
@@ -916,12 +915,10 @@ fn boundsFrom(at: source.Pos, from: ℕ, count: ℕ, index: typed.Expr): Seq[typ
 ≔ if count = 0 then [] else [joinedBy("<", expr(at, typed.LocalValue(from), names.Word("ℤ"), []), index)] ++ boundsFrom(at, from + 1, count − 1, index)
 
 fn joinedBy(word: Text, x: typed.Expr, y: typed.Expr): typed.Expr
-≔ expr(x.at, typed.Operator(word), names.Word("Bool"), [x, y])
+≔ expr(x.at, typed.Binary(word, x, y), names.Word("Bool"), [])
 
 fn coversRow(x: typed.Expr, rows: Set[ℕ]): Bool
-{
-    x.kind = typed.BuiltIn("indices") ∧ (match part(x, 0).kind {
-        typed.LocalValue(i) ↦ i ∈ rows
-        _ ↦ false
-    })
-}
+≔ if let row: typed.Expr ≔ typed.indexed(x) then (match row.kind {
+    typed.LocalValue(i) ↦ i ∈ rows
+    _ ↦ false
+}) else false

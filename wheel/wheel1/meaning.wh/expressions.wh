@@ -47,31 +47,31 @@ fn evaluated(c: Context, x: typed.Expr, p: Path): Step
         typed.StateOf(late) ↦ stateRead(c, x, late, p)
         typed.ResultValue ↦ if seqs.isEmpty(c.ended) then unsupported(c, "result", x.at) else One(c.ended[0].given, p)
         typed.Performs(_, _) ↦ wrong(c, names.Effects, "!", x.at)
-        typed.Transacts(_, _) ↦ wrong(c, names.Effects, "tx", x.at)
+        typed.Transacts(_, _, _) ↦ wrong(c, names.Effects, "tx", x.at)
         typed.Bears ↦ wrong(c, names.Effects, "fresh", x.at)
-        typed.IsNew ↦ newness(c, x, p)
+        typed.IsNew(y) ↦ newness(c, x, y, p)
         typed.CallOf(target) ↦ calledValue(c, x, target, p)
-        typed.Lambda(_) ↦ lambda(c, x, p)
+        typed.Lambda(_, _) ↦ lambda(c, x, p)
         typed.FunctionOf(target) ↦ functionNamed(c, x, target, shape.partsOf(x.ty), p)
-        typed.Limited(_) ↦ eval(c, part(x, 0), p)
-        typed.Written(t) ↦ writtenValue(c, part(x, 0), t, p)
-        typed.Taken(t, _) ↦ takenValue(c, x, t, p)
-        typed.Invokes(entities, limit) ↦ invokedValue(c, x, entities, limit, p)
-        typed.BuiltIn(name) ↦ builtInValue(c, x, name, p)
+        typed.Limited(_, y) ↦ eval(c, y, p)
+        typed.Written(t, y) ↦ writtenValue(c, y, t, p)
+        typed.Taken(t, _, y) ↦ takenValue(c, y, t, p)
+        typed.Invokes(k) ↦ invokedValue(c, x, k, p)
+        typed.BuiltIn(name, y) ↦ builtInValue(c, x, name, y, p)
         typed.Construct(module, ty, name) ↦ constructed(c, x, module, ty, name, p)
         typed.RecordOf(written) ↦ recordOf(c, x, written, p)
-        typed.FieldOf(name) ↦ fieldRead(c, x, name, p)
+        typed.FieldOf(name, y) ↦ fieldRead(c, x, name, y, p)
         typed.IndexOf(xs, i) ↦ index(c, x, xs, i, p)
-        typed.Operator(w) ↦
-            if w ∈ {"∧", "∨", "⇒"} then shortOf(c, x, w, p)
-            else if w ∈ {"∈", "∉"} then within(c, x, w = "∈", p)
-            else if seqs.len(x.parts) ≥ 2 then binary(c, x, w, p)
-            else unary(c, x, w, p)
-        typed.Belongs(w, t, _) ↦ belongsTo(c, x, w, t, p)
-        typed.Outside(_) ↦ eval(whereWritten(c, x), part(x, 0), p)
+        typed.Unary(w, y) ↦ unary(c, x, w, y, p)
+        typed.Binary(w, a, b) ↦
+            if w ∈ {"∧", "∨", "⇒"} then shortOf(c, w, a, b, p)
+            else if w ∈ {"∈", "∉"} then within(c, a, b, w = "∈", p)
+            else binary(c, x, w, a, b, p)
+        typed.Belongs(w, t, _, y) ↦ belongsTo(c, w, t, y, p)
+        typed.Outside(_, y) ↦ eval(whereWritten(c, x), y, p)
         typed.SequenceOf ↦ sequenceWritten(c, x, p)
         typed.Choose(k) ↦ pick(c, x, k, false, Pure, p)
-        typed.Returns ↦ if c.static then endsIn(c, part(x, 0), p) else endsPlainly(c, part(x, 0), p)
+        typed.Returns(y) ↦ if c.static then endsIn(c, y, p) else endsPlainly(c, y, p)
         typed.OrElse(a, b) ↦ orElse(c, x, a, b, false, Pure, p)
         typed.ChooseValue(pattern, k) ↦ pickValue(c, x, pattern, k, false, Pure, p)
         typed.Converts(_, _) ↦ leaves(c, "fail", x.at)
@@ -148,32 +148,29 @@ fn readsBeyond(xs: Seq[names.Term], n: ℕ): Bool
 })
 
 fn takenValue(c: Context, x: typed.Expr, t: names.Term, p: Path): Step
-    pre seqs.hasItems(x.parts)
 {
-    if isChoosing(part(x, 0)) then receivedAs(c, part(x, 0), t, c.locals, "let", Pure, p)
+    if isChoosing(x) then receivedAs(c, x, t, c.locals, "let", Pure, p)
     else
         // 書いた集まりの中の関数を、別の型で包まずに、この型で受け取る。
         let Typed(ty, q) ≔ settle(c, t, c.locals, [], p)?
-        let One(y, r) ≔ eval(hoping(c, ty), part(x, 0), q)?
+        let One(y, r) ≔ eval(hoping(c, ty), x, q)?
         receivedOne(c, y, ty, "let", x.at, r)
 }
 
-fn invokedValue(c: Context, x: typed.Expr, entities: Seq[ℕ], limit: Seq[names.Term], p: Path): Step
-    pre seqs.hasItems(x.parts)
+fn invokedValue(c: Context, x: typed.Expr, k: typed.Invocation, p: Path): Step
 {
-    if seqs.hasItems(entities) ∨ seqs.hasItems(limit) then wrong(c, names.Effects, "!", x.at)
-    else if c.static ∨ c.plain then valueApplied(c, x, p)
+    if typed.isActing(k) then wrong(c, names.Effects, "!", x.at)
+    else if c.static ∨ c.plain then valueApplied(c, x, k, p)
     else
-        let Called(y, q) ≔ callValue(c, x, [], p)?
+        let Called(y, q) ≔ callValue(c, x, k, p)?
         if ¬y.never then wrong(c, names.MayFail, "", x.at) else takeValue(c, y, q)
 }
 
-fn builtInValue(c: Context, x: typed.Expr, name: Text, p: Path): Step
-    pre seqs.hasItems(x.parts)
+fn builtInValue(c: Context, x: typed.Expr, name: Text, of: typed.Expr, p: Path): Step
 {
-    if name = "Code" then charOf(c, x, p)
+    if name = "Code" then charOf(c, x, of, p)
     else
-        let One(y, q) ≔ eval(c, part(x, 0), p)?
+        let One(y, q) ≔ eval(c, of, p)?
         One(if name = "dom" then domainOf(y, q) else indicesOf(y, q), collected(y, name, q))
 }
 
@@ -186,17 +183,15 @@ fn constructed(c: Context, x: typed.Expr, module: Text, ty: Text, name: Text, p:
     made(r, facts.build(r.known, facts.CaseOf(module, ty, name), valuesOf(xs)), x.ty, code.CaseValue(x.ty, name, codesOf(xs)))
 }
 
-fn fieldRead(c: Context, x: typed.Expr, name: Text, p: Path): Step
-    pre seqs.hasItems(x.parts)
+fn fieldRead(c: Context, x: typed.Expr, name: Text, of: typed.Expr, p: Path): Step
 {
-    let One(y, q) ≔ eval(c, part(x, 0), p)?
+    let One(y, q) ≔ eval(c, of, p)?
     field(c, x.ty, y, name, x.at, q)
 }
 
-fn belongsTo(c: Context, x: typed.Expr, w: Text, t: names.Term, p: Path): Step
-    pre seqs.hasItems(x.parts)
+fn belongsTo(c: Context, w: Text, t: names.Term, x: typed.Expr, p: Path): Step
 {
-    let One(y, q0) ≔ eval(c, part(x, 0), p)?
+    let One(y, q0) ≔ eval(c, x, p)?
     if isTestable(c, t) then
         let Holds(z, q) ≔ membership(c, y, t, q0)?
         let Holds(a, r) ≔ asked(y.value, t, z, q)?
@@ -403,10 +398,9 @@ fn bornIn(f: facts.Facts, v: ℕ, x: Period): facts.Facts
 }
 
 // 呼び出し先が生んだ個体は、この関数も生んだことになる。
-fn newness(c: Context, x: typed.Expr, p: Path): Step
-    pre seqs.hasItems(x.parts)
+fn newness(c: Context, x: typed.Expr, of: typed.Expr, p: Path): Step
 {
-    let One(y, q) ≔ eval(c, part(x, 0), p)?
+    let One(y, q) ≔ eval(c, of, p)?
     if seqs.isEmpty(c.ended) then unsupported(c, "created", x.at)
     else
         let t: Period ≔ c.ended[0].period
@@ -563,8 +557,8 @@ fn exitHere(c: Context, x: typed.Expr, p: Path): Step
                 let Called(z, u) ≔ computedExit(c, x, r, xs, y, t)?
                 if c.mode = Assuming then Called(settled(z, facts.Is(z.exit.fails, false)), u) else Called(z, u)
             else unsupported(c, "this call", x.at)
-        typed.Invokes(entities, _) ↦
-            let Called(y, r) ≔ callValue(running, x, entities, q)?
+        typed.Invokes(k) ↦
+            let Called(y, r) ≔ callValue(running, x, k, q)?
             if c.mode = Assuming then Called(settled(y, facts.Is(y.exit.fails, false)), r) else Called(y, r)
         _ ↦ unsupported(c, "this call", x.at)
     }
@@ -614,11 +608,10 @@ fn bodyExit(c: Context, ty: names.Term, xs: Seq[typed.Expr], i: ℕ, onward: Seq
 {
     if i ∉ indices(xs) then unsupported(c, "this body in a proof", c.routine.about.at.at)
     else match xs[i].kind {
-        typed.LetOf(pattern, passes) ↦
-            let from: typed.Expr ≔ part(xs[i], 0)
+        typed.LetOf(pattern, passes, from) ↦
             if passes ∨ leavesFrom(c, [from]) then exitThrough(c, ty, from, [Binds(c, xs, i)] ++ onward, p)
             else
-                let Opened(more, q) ≔ binding(c, xs[i], pattern, false, Pure, p)?
+                let Opened(more, q) ≔ binding(c, xs[i], from, pattern, false, Pure, p)?
                 bodyExit(withLocals(c, more), ty, xs, i + 1, onward, q)
         typed.Declares(_) ↦ bodyExit(c, ty, xs, i + 1, onward, p)
         typed.Repeats(w) ↦
@@ -640,7 +633,7 @@ fn bodyExit(c: Context, ty: names.Term, xs: Seq[typed.Expr], i: ℕ, onward: Seq
 fn leavesFrom(c: Context, xs: Seq[typed.Expr]): Bool
 ≔ seqs.any(xs, x ↦ x.absent ∨ mayFail(c, x) ∨ (match x.kind {
     typed.Converts(_, _) ↦ true
-    typed.LetOf(_, passes) ↦ passes ∨ leavesFrom(c, x.parts)
+    typed.LetOf(_, passes, y) ↦ passes ∨ leavesFrom(c, [y])
     typed.ExitOf(way) ↦ way ≠ tree.Tail ∨ leavesFrom(c, x.parts)
     // 一段の途中で関数を終えるか
     typed.Repeats(_) ↦ repetition.endsOf(part(x, 1)).leaves ∨ leavesFrom(c, x.parts)
@@ -747,7 +740,7 @@ fn bindArrived(c: Context, ty: names.Term, v: Got, from: Seq[Asked], xs: Seq[typ
 {
     if i ∉ indices(xs) then unsupported(c, "this body in a proof", at)
     else match xs[i].kind {
-        typed.LetOf(pattern, _) ↦
+        typed.LetOf(pattern, _, _) ↦
             if ¬isPartial(c, pattern) ∨ isKnownCase(p.known, v.value, pattern) then
                 let Opened(more, q) ≔ (if isPartial(c, pattern) then opened(c, v, pattern, at, p) else openedAs(c, xs[i], v, [], pattern, p))?
                 bodyExit(withLocals(c, more), ty, xs, i + 1, onward, q)
@@ -879,7 +872,7 @@ fn isEnding(c: Context, target: names.Place, open: Set[names.Place]): Bool
 fn computing(c: Context, x: typed.Expr): Seq[typing.Derived]
 {
     match x.kind {
-        typed.FieldOf(name) ↦ if let d: typing.Derived ≔ derivedAt(c.whole.derived, part(x, 0).ty, name) then [d] else []
+        typed.FieldOf(name, y) ↦ if let d: typing.Derived ≔ derivedAt(c.whole.derived, y.ty, name) then [d] else []
         _ ↦ []
     }
 }
@@ -889,8 +882,8 @@ fn isEndingHere(c: Context, x: typed.Kind, open: Set[names.Place]): Bool
     match x {
         typed.CallOf(target) ↦ isEnding(c, target, open)
         typed.Performs(_, _) ↦ false
-        typed.Transacts(_, _) ↦ false
-        typed.Invokes(_, _) ↦ false
+        typed.Transacts(_, _, _) ↦ false
+        typed.Invokes(_) ↦ false
         _ ↦ true
     }
 }
@@ -902,7 +895,7 @@ fn isCalling(x: typed.Kind): Bool
 {
     match x {
         typed.CallOf(_) ↦ true
-        typed.Invokes(_, _) ↦ true
+        typed.Invokes(_) ↦ true
         _ ↦ false
     }
 }

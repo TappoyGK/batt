@@ -24,10 +24,9 @@ fn blockFrom(c: Context, xs: Seq[typed.Expr], p: Path): Step
     {
         if i ∉ indices(xs) then unsupported(c, "this body", c.routine.about.at.at)
         else match xs[i].kind {
-            typed.LetOf(pattern, passes) ↦
-                let from: typed.Expr ≔ part(xs[i], 0)
+            typed.LetOf(pattern, passes, from) ↦
                 let loops: Seq[typing.Routine] ≔ if passes then [] else if let r: typing.Routine ≔ loopCalled(c, from, false, p) then (if seqs.any(r.body, y ↦ exitsEarly(y)) then [] else [r]) else []
-                let Opened(more, q) ≔ (if seqs.isEmpty(loops) then binding(c, xs[i], pattern, passes, Receiving, p)
+                let Opened(more, q) ≔ (if seqs.isEmpty(loops) then binding(c, xs[i], from, pattern, passes, Receiving, p)
                     else
                         let One(y, r) ≔ valueWithin(c, from, loops[0], Goal { within ≔ c, lines ≔ xs, from ≔ i }, p)?
                         openedAs(c, xs[i], y, [], pattern, r))?
@@ -71,8 +70,8 @@ fn isCall(x: typed.Kind): Bool
     match x {
         typed.CallOf(_) ↦ true
         typed.Performs(_, _) ↦ true
-        typed.Transacts(_, _) ↦ true
-        typed.Invokes(_, _) ↦ true
+        typed.Transacts(_, _, _) ↦ true
+        typed.Invokes(_) ↦ true
         _ ↦ false
     }
 }
@@ -83,8 +82,8 @@ fn mayFail(c: Context, x: typed.Expr): Bool
     match x.kind {
         typed.CallOf(target) ↦ ¬isNeverFailing(c, target)
         typed.Performs(target, _) ↦ ¬isNeverFailing(c, target)
-        typed.Transacts(_, _) ↦ true
-        typed.Invokes(_, _) ↦ true
+        typed.Transacts(_, _, _) ↦ true
+        typed.Invokes(_) ↦ true
         typed.Choose(k) ↦ mayFail(c, k.yes) ∨ mayFail(c, k.no)
         typed.ChooseValue(_, k) ↦ mayFail(c, k.yes) ∨ mayFail(c, k.no)
         typed.MatchOf(_) ↦ anyMayFail(c, x.parts, 1)
@@ -108,10 +107,9 @@ fn isNeverFailing(c: Context, target: names.Place): Bool
     if let r: typing.Routine ≔ routineAt(c.whole, target) then neverFails(r.clauses) else false
 }
 
-fn binding(c: Context, x: typed.Expr, pattern: typed.Pattern, passes: Bool, reach: Reach, p: Path): Step
-    pre seqs.hasItems(x.parts)
+// let の行 x が、右辺 from の値を受け取る。
+fn binding(c: Context, x: typed.Expr, from: typed.Expr, pattern: typed.Pattern, passes: Bool, reach: Reach, p: Path): Step
 {
-    let from: typed.Expr ≔ part(x, 0)
     if ¬passes ∧ isChoosing(from) ∧ hasArrow(from.ty) ∧ (if let _: names.Term ≔ declaredType(pattern) then true else false) then
         if let t: names.Term ≔ declaredType(pattern) then
             let One(y, q) ≔ receivedAs(c, from, t, c.locals, "let", reach, p)?
@@ -120,7 +118,7 @@ fn binding(c: Context, x: typed.Expr, pattern: typed.Pattern, passes: Bool, reac
                 _ ↦ opened(c, y, typed.Named, x.at, q)
             }
         else unsupported(c, "this pattern", x.at)
-    else bindingValue(c, x, pattern, passes, reach, p)
+    else bindingValue(c, x, from, pattern, passes, reach, p)
 }
 
 // 型を一つ書いた let の型
@@ -132,10 +130,9 @@ fn declaredType(pattern: typed.Pattern): names.Term or none
     }
 }
 
-fn bindingValue(c: Context, x: typed.Expr, pattern: typed.Pattern, passes: Bool, reach: Reach, p: Path): Step
-    pre seqs.hasItems(x.parts)
+fn bindingValue(c: Context, x: typed.Expr, from: typed.Expr, pattern: typed.Pattern, passes: Bool, reach: Reach, p: Path): Step
 {
-    let Took(y, asked, q) ≔ valueIn(hoping(c, declaredType(pattern) or names.Untyped), part(x, 0), passes, reach, p)?
+    let Took(y, asked, q) ≔ valueIn(hoping(c, declaredType(pattern) or names.Untyped), from, passes, reach, p)?
     openedAs(c, x, y, asked, pattern, q)
 }
 
@@ -490,11 +487,11 @@ fn tail(given: Context, x: typed.Expr, at: source.Pos, p: Path): Step
         typed.Proceeds(_) ↦ turning(c, x, p)
         typed.CallOf(target) ↦ endCall(c, given, x, target, at, p)
         typed.Performs(target, _) ↦ endCall(c, given, x, target, at, p)
-        typed.Transacts(i, j) ↦
-            let Called(y, q) ≔ transacted(c, x, i, j, c.routine.returns, p)?
+        typed.Transacts(i, j, whole) ↦
+            let Called(y, q) ≔ transacted(c, x, i, j, whole, c.routine.returns, p)?
             passExit(c, y, at, q)
-        typed.Invokes(entities, _) ↦
-            let Called(y, q) ≔ callValue(c, x, entities, p)?
+        typed.Invokes(k) ↦
+            let Called(y, q) ≔ callValue(c, x, k, p)?
             passExit(c, y, at, q)
         typed.Choose(k) ↦
             let Took(asked, _, q) ≔ valueOf(unhoped(c), k.test, p)?

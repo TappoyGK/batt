@@ -7,17 +7,6 @@ use tree
 // 種類 kind の式の部分として、並び xs の数が足りるか。部分を番号で読む所は、これを根拠にする。
 fn isFormed(kind: Kind, xs: Seq[Expr]): Bool
     post result = (match kind {
-        Returns ↦ seqs.hasItems(xs)
-        IsNew ↦ seqs.hasItems(xs)
-        Limited(_) ↦ seqs.hasItems(xs)
-        Taken(_, _) ↦ seqs.hasItems(xs)
-        Written(_) ↦ seqs.hasItems(xs)
-        FieldOf(_) ↦ seqs.hasItems(xs)
-        Belongs(_, _, _) ↦ seqs.hasItems(xs)
-        Lambda(_) ↦ seqs.hasItems(xs)
-        Invokes(_, _) ↦ seqs.hasItems(xs)
-        Operator(w) ↦ seqs.hasItems(xs) ∧ (w ∉ {"¬", "−"} ⇒ seqs.len(xs) ≥ 2)
-        BuiltIn(_) ↦ seqs.hasItems(xs)
         Updated ↦ seqs.hasItems(xs)
         Change(_, way) ↦ seqs.hasItems(xs) ∧ (way ≠ Whole ⇒ seqs.len(xs) ≥ 2)
         RecordOf(written) ↦ indices(written) = indices(xs)
@@ -25,13 +14,7 @@ fn isFormed(kind: Kind, xs: Seq[Expr]): Bool
         Backs(_) ↦ seqs.hasItems(xs)
         MatchOf(ps) ↦ seqs.hasItems(xs) ∧ (∀i ∈ indices(ps). i + 1 ∈ indices(xs))
         Converts(ps, gone) ↦ seqs.hasItems(xs) ∧ (∀i ∈ indices(ps). i + 1 ∈ indices(xs)) ∧ (seqs.hasItems(gone) ⇒ seqs.len(ps) + 1 ∈ indices(xs))
-        LetOf(_, _) ↦ seqs.hasItems(xs)
-        AssertOf ↦ seqs.hasItems(xs)
-        TakesOf ↦ seqs.hasItems(xs)
-        ShowsOf(_) ↦ seqs.hasItems(xs)
-        Outside(_) ↦ seqs.hasItems(xs)
         Repeats(_) ↦ seqs.len(xs) ≥ 2
-        Transacts(_, _) ↦ seqs.hasItems(xs)
         _ ↦ true
     })
 
@@ -64,6 +47,30 @@ proof listed(x: Expr)
 fn mapped(x: Expr, f: fn(i: ℕ, y: Expr): Expr): Expr
     post indices(result.parts) = indices(x.parts)
 
+// indices(列) と書いた式なら、その列
+fn indexed(x: Expr): Expr or none
+
+fn isIndices(x: Expr): Bool
+
+// 記号 word で二つの式をつないだ式なら、その両辺
+fn sidesOf(x: Expr, word: Text): Sides or none
+
+record Sides {
+    left: Expr
+    right: Expr
+}
+
+// 関数の値の呼び出し。entities は渡す実体、limit は作用の上限
+record Invocation {
+    function: Expr
+    args: Seq[Expr]
+    entities: Seq[ℕ]
+    limit: Seq[names.Term]
+}
+
+// 実体を渡すか、作用を起こし得る呼び出しか
+fn isActing(k: Invocation): Bool
+
 // 二つから選ぶ式の部分。test は条件か、if let の右辺
 record Choice {
     test: Expr
@@ -93,31 +100,32 @@ type Kind ≔
     | StateOf(Bool)                       // 実体の状態を指す before、after。真なら after
     | CallOf(names.Place)                 // 選んだ公開宣言か、モジュール内の関数
     | Performs(names.Place, Seq[ℕ])       // 作用を伴う呼び出し。関数か操作の宣言と、渡す実体の束縛。操作なら受け手が先頭
-    | Transacts(ℕ, ℕ)                     // 取引。開始前の実体と、開始中の取引の束縛。parts は本体
+    | Transacts(ℕ, ℕ, Expr)               // 取引。開始前の実体と、開始中の取引の束縛、本体
     | FunctionOf(names.Place)             // 選んだ関数の値
-    | Lambda(Seq[names.Term])             // 匿名関数。本体が必要とする作用。parts は本体で、仮引数は外側に続く番号の束縛
-    | Invokes(Seq[ℕ], Seq[names.Term])    // 関数の値の呼び出し。渡す実体と、作用の上限。parts は関数の値と実引数
-    | Limited(Seq[names.Term])            // 作用変数を決める実引数と、その作用の上限
-    | Taken(names.Term, Seq[Promise])     // 関数の入った値を、この型で受け取った値。型の中の関数型の契約
-    | Written(names.Term)                 // 型引数を決める実引数と、その値に書いてある型
+    | Lambda(Seq[names.Term], Expr)       // 匿名関数。本体が必要とする作用と、本体。仮引数は外側に続く番号の束縛
+    | Invokes(Invocation)                 // 関数の値の呼び出し
+    | Limited(Seq[names.Term], Expr)      // 作用変数を決める実引数の、作用の上限と値
+    | Taken(names.Term, Seq[Promise], Expr)    // 関数の入った値を、この型で受け取った値。型の中の関数型の契約、元の値
+    | Written(names.Term, Expr)           // 型引数を決める実引数の、書いてある型と値
     | Deferred                            // 型が決まってから調べ直す、関数の実引数
-    | BuiltIn(Text)                       // indices、dom、Code
+    | BuiltIn(Text, Expr)                 // indices、dom、Code と、その引数
     | Construct(Text, Text, Text)         // ファイル、型、ケース
     | RecordOf(Seq[Text])                 // parts の順の項目名
     | Updated                             // 元の値、Change の並び
     | Change(Text, Way)                   // 項目名。全体なら値、一つのキーならキーと値、範囲なら範囲と値
-    | FieldOf(Text)
+    | FieldOf(Text, Expr)                 // 項目名、元の値
     | IndexOf(Expr, Expr)                 // 列か写像、添字
-    | Operator(Text)
-    | Belongs(Text, names.Term, Seq[Promise])    // ∈ か ∉ と、右の型。型の中の条件
-    | Returns                             // f(x)↓
+    | Unary(Text, Expr)                   // ¬ か −
+    | Binary(Text, Expr, Expr)            // 演算の記号、左辺、右辺
+    | Belongs(Text, names.Term, Seq[Promise], Expr)    // ∈ か ∉ と、右の型。型の中の条件、左の値
+    | Returns(Expr)                       // f(x)↓
     | Bears                               // fresh T。ty は個体の種類
-    | IsNew                               // created(x)
+    | IsNew(Expr)                         // created(x)
     | TupleOf | SequenceOf | SetOf
     | MapOf                               // キーと値が交互に並ぶ
     | OrElse(Expr, Expr)                  // 左辺、値がないときの右辺
     | Quantify(Quantifier)
-    | Outside(ℕ)                          // 先頭からこの数の束縛だけが見える所で書いた式。名前を重ねた量化の、内側の範囲に使う
+    | Outside(ℕ, Expr)                    // 先頭からこの数の束縛だけが見える所で書いた式。名前を重ねた量化の、内側の範囲に使う
     | Combine(Text, Source, Expr)         // ∑ など。項
     | Filter(Expr, Expr)                  // 範囲、条件
     | Build(Text, Source, Expr)           // 列か集合の内包表記。要素
@@ -130,15 +138,15 @@ type Kind ≔
     | Repeats(Walk)                       // 本体の行。状態の束縛を、その番号のまま、反復した後の値に置き換える。parts は、位置をたどる列と一段の本体
     | Proceeds(Walk)                      // 一段の末尾で、次の段へ進む。parts は状態の次の値
     | BodyOf                              // LetOf の並びと ExitOf
-    | LetOf(Pattern, Bool)                // Bool は ? の有無
+    | LetOf(Pattern, Bool, Expr)          // Bool は ? の有無。右辺
     | ExitOf(tree.Way)                    // none なら parts は空
     | Declares(Seq[Nested])               // 本体の中で続けて宣言した関数。どれも同じ位置の値を使う
 
     // 証明の手順。Choose と MatchOf の枝は手順一つになる。
     | StepsOf                             // LetOf か手順の並び
-    | AssertOf
-    | TakesOf                             // take。parts は ∃ の式。範囲と条件に合う値の束縛を一つ加える
-    | ShowsOf(source.Pos)                 // show。証拠を与える結論の位置。parts は証拠の式
+    | AssertOf(Expr)
+    | TakesOf(Expr)                       // take。∃ の式。範囲と条件に合う値の束縛を一つ加える
+    | ShowsOf(source.Pos, Expr)           // show。証拠を与える結論の位置、証拠の式
     | Applies(names.Place)                // 選んだ証明の宣言
     | Backs(Seq[names.Term])              // by の右。全称で受ける変数の型。parts は Applies
 

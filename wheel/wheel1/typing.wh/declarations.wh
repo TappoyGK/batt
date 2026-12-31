@@ -29,10 +29,10 @@ fn promisedBy(xs: Seq[typed.Expr], out: Seq[typed.Promise]): Seq[typed.Promise]
     seqs.reduce(xs, out, (out, x) ↦
         let inner: Seq[typed.Promise] ≔ promisedBy(typed.partsOf(x), out)
         match x.kind {
-            typed.LetOf(typed.Declared(_, _, more), _) ↦ promisedAmong(more, inner)
+            typed.LetOf(typed.Declared(_, _, more), _, _) ↦ promisedAmong(more, inner)
             typed.ChooseValue(typed.Declared(_, _, more), _) ↦ promisedAmong(more, inner)
-            typed.Taken(_, more) ↦ promisedAmong(more, inner)
-            typed.Belongs(_, _, more) ↦ promisedAmong(more, inner)
+            typed.Taken(_, more, _) ↦ promisedAmong(more, inner)
+            typed.Belongs(_, _, more, _) ↦ promisedAmong(more, inner)
             typed.TypeRange(_, more) ↦ promisedAmong(more, inner)
             _ ↦ inner
         }
@@ -391,8 +391,8 @@ fn usedIn(xs: Seq[typed.Expr], wide: Bool, out: Seq[Used]): Seq[Used]
 ≔ seqs.reduce(xs, out, (out, x) ↦
     let more: Seq[Used] ≔ usedIn(typed.partsOf(x), wide, out)
     match x.kind {
-        typed.FieldOf(name) ↦
-            if seqs.hasItems(x.parts) ∧ (wide ∨ x.parts[0].kind = typed.LocalValue(0)) then more ++ [Used { owner ≔ x.parts[0].ty, field ≔ name }] else more
+        typed.FieldOf(name, y) ↦
+            if wide ∨ y.kind = typed.LocalValue(0) then more ++ [Used { owner ≔ y.ty, field ≔ name }] else more
         _ ↦ more
     }
 )
@@ -557,18 +557,18 @@ fn needsIn(c: Context, xs: Seq[typed.Expr], out: Seq[Access]): Step
         if i ∉ indices(xs) then Needed(out)
         else
             let isLambda: Bool ≔ match xs[i].kind {
-                typed.Lambda(_) ↦ true
-                typed.Transacts(_, _) ↦ true
+                typed.Lambda(_, _) ↦ true
+                typed.Transacts(_, _, _) ↦ true
                 _ ↦ false
             }
             // 関数の値を作るだけでは、本体の作用は起きない。取引の本体の作用は、後で一つの組にまとめる。
             let Needed(inner) ≔ needsIn(c, if isLambda then [] else typed.partsOf(xs[i]), out)?
             match xs[i].kind {
                 typed.CallOf(target) ↦ go(i + 1, needsOf(c, target, [], xs[i].parts, xs[i].at, inner))
-                typed.Invokes(given, limit) ↦ go(i + 1, needsFrom(limit, given, 0, xs[i].at, inner))
+                typed.Invokes(k) ↦ go(i + 1, needsFrom(k.limit, k.entities, 0, xs[i].at, inner))
                 typed.Performs(target, given) ↦ go(i + 1, needsOf(c, target, given, xs[i].parts, xs[i].at, inner))
-                typed.Transacts(owner, session) ↦
-                    let Needed(own) ≔ needsIn(c, xs[i].parts, [])?
+                typed.Transacts(owner, session, whole) ↦
+                    let Needed(own) ≔ needsIn(c, [whole], [])?
                     let Needed(all) ≔ grouped(c, own, owner, session, xs[i].at, [], inner)?
                     go(i + 1, all)
                 typed.Bears ↦ go(i + 1, withNeed(inner, Access { want ≔ Bears(xs[i].ty), at ≔ xs[i].at }))
@@ -602,7 +602,7 @@ fn limitsGiven(types: Seq[names.Term], args: Seq[typed.Expr], variable: names.Te
     {
         if i ∉ indices(types) ∨ i ∉ indices(args) then out
         else match args[i].kind {
-            typed.Limited(limit) ↦
+            typed.Limited(limit, _) ↦
                 let own: Seq[names.Term] ≔ limitIn(types[i])
                 if seqs.hasItems(own) ∧ own[0] = variable then go(i + 1, out ++ limit) else go(i + 1, out)
             _ ↦ go(i + 1, out)

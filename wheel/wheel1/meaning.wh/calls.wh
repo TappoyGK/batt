@@ -110,7 +110,7 @@ fn conditioned(c: Context, d: pairing.Declared, xs: Seq[typed.Expr], args: Seq[n
         if i ∉ indices(xs) ∨ i ∉ indices(d.signature.values) then Kinds([agreed(p.known, seqs.keep(found, x ↦ x.generic = k), args[k]) | k ∈ indices(args)], p)
         else
             let Typed(t, q) ≔ (match xs[i].kind {
-                typed.Written(t) ↦ settle(c, t, c.locals, [], p)
+                typed.Written(t, _) ↦ settle(c, t, c.locals, [], p)
                 typed.LocalValue(j) ↦ Typed(if j ∈ indices(c.locals) ∧ seqs.hasItems(c.locals[j].limits) then c.locals[j].limits[0] else xs[i].ty, p)
                 _ ↦ Typed(xs[i].ty, p)
             })?
@@ -198,7 +198,7 @@ fn meetsFailure(c: Context, target: names.Place): Bool ≔ target ∈ c.whole.fa
 fn anyFailure(c: Context, xs: Seq[typed.Expr]): Bool
 ≔ seqs.any(xs, x ↦ anyFailure(c, typed.partsOf(x)) ∨ (match x.kind {
     typed.CallOf(target) ↦ mayFail(c, x) ∨ meetsFailure(c, target)
-    typed.Invokes(_, _) ↦ c.whole.risky
+    typed.Invokes(_) ↦ c.whole.risky
     _ ↦ false
 }))
 
@@ -228,7 +228,7 @@ fn borrowsIn(r: typing.Routine): Bool
 
 fn transacts(x: typed.Expr): Bool
 ≔ (match x.kind {
-    typed.Transacts(_, _) ↦ true
+    typed.Transacts(_, _, _) ↦ true
     _ ↦ false
 }) ∨ seqs.any(typed.partsOf(x), y ↦ transacts(y))
 
@@ -240,8 +240,8 @@ else ⋃(i ∈ indices(r.body)) joinedIn(r.body[i])
 fn joinedIn(x: typed.Expr): Set[names.Place]
 {
     match x.kind {
-        typed.Transacts(_, _) ↦ setOfPlaces(callees(x.parts, [])) ∪ valuesIn(x)
-        typed.Lambda(_) ↦ setOfPlaces(callees(x.parts, [])) ∪ valuesIn(x)
+        typed.Transacts(_, _, y) ↦ setOfPlaces(callees([y], [])) ∪ valuesIn(x)
+        typed.Lambda(_, y) ↦ setOfPlaces(callees([y], [])) ∪ valuesIn(x)
         typed.FunctionOf(target) ↦ {target}
         _ ↦ valuesIn(x)
     }

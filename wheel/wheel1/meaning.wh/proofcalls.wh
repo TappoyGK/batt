@@ -137,7 +137,7 @@ fn isOverType(x: typed.Expr): Bool
 {
     match x.kind {
         typed.TypeRange(_, _) ↦ true
-        typed.Outside(_) ↦ isOverType(part(x, 0))
+        typed.Outside(_, y) ↦ isOverType(y)
         _ ↦ false
     }
 }
@@ -185,10 +185,12 @@ fn chosenFor(asked: Seq[Seq[typed.Expr]], v: ℕ, args: Seq[ℕ]): ℕ or none
 // 条件の中で停止を問う、関数の値の呼び出しの部分
 fn askedIn(xs: Seq[typed.Expr]): Seq[Seq[typed.Expr]]
 ≔ seqs.reduce(xs, [], (out, x) ↦
-    if x.kind ≠ typed.Returns then out ++ askedIn(typed.partsOf(x))
-    else match part(x, 0).kind {
-        typed.Invokes(_, _) ↦ out ++ [part(x, 0).parts]
-        _ ↦ out
+    match x.kind {
+        typed.Returns(y) ↦ match y.kind {
+            typed.Invokes(k) ↦ out ++ [[k.function] ++ k.args]
+            _ ↦ out
+        }
+        _ ↦ out ++ askedIn(typed.partsOf(x))
     }
 )
 
@@ -199,7 +201,7 @@ fn recalled(c: Context, x: typed.Expr, args: Seq[ℕ], p: Path): Step
         typed.Quantify(k) ↦
             if k.word ≠ "∀" then Proven(false, p)
             else if k.among = "⊆" then
-                let call: typed.Expr ≔ if let call: typed.Expr ≔ subsetCall(x) then call else ret Proven(false, p)
+                let call: typed.Invocation ≔ if let call: typed.Invocation ≔ subsetCall(x) then call else ret Proven(false, p)
                 if let v: ℕ ≔ chosenFor(askedIn([k.body]), seqs.len(c.locals), args) then
                     let d: Context ≔ inMode(c, Proving(∅))
                     let One(s, q) ≔ eval(d, k.range, p)?
@@ -257,8 +259,8 @@ fn endsPlainly(c: Context, x: typed.Expr, p: Path): Step
                         let v: facts.Valued ≔ facts.build(q.known, facts.Ends(target), valuesOf(xs))
                         condition(knowing(q, v.facts), facts.Is(v.value, true), code.Truth(false))
                     else Wrong(problem)
-                typed.Invokes(_, _) ↦
-                    let Many(xs, q) ≔ appliedTo(c, x, p)?
+                typed.Invokes(k) ↦
+                    let Many(xs, q) ≔ appliedTo(c, k, p)?
                     let v: facts.Valued ≔ facts.build(q.known, facts.Ends(walk.applied()), valuesOf(xs))
                     condition(knowing(q, v.facts), facts.Is(v.value, true), code.Truth(false))
                 _ ↦ Wrong(problem)
@@ -269,7 +271,10 @@ fn endsPlainly(c: Context, x: typed.Expr, p: Path): Step
 
 // 停止の命題は、実行時に調べられない。
 fn asksEnding(xs: Seq[typed.Expr]): Bool
-≔ seqs.any(xs, x ↦ x.kind = typed.Returns ∨ asksEnding(typed.partsOf(x)))
+≔ seqs.any(xs, x ↦ match x.kind {
+    typed.Returns(_) ↦ true
+    _ ↦ asksEnding(typed.partsOf(x))
+})
 
 // 外部の状態も、契約を調べるために読み直すことはない。
 fn asksState(xs: Seq[typed.Expr]): Bool
@@ -286,7 +291,8 @@ fn endsIn(c: Context, x: typed.Expr, p: Path): Step
                 One(_, q) ↦ q
                 _ ↦ p
             }
-            typed.Operator(w) ↦ if w ∈ {"∧", "∨", "⇒"} then p else seqs.reduce(x.parts, p, (p, y) ↦ endedWithin(y, p))
+            typed.Unary(_, y) ↦ endedWithin(y, p)
+            typed.Binary(w, a, b) ↦ if w ∈ {"∧", "∨", "⇒"} then p else endedWithin(b, endedWithin(a, p))
             _ ↦ p
         }
     }
@@ -309,8 +315,8 @@ fn endsIn(c: Context, x: typed.Expr, p: Path): Step
                     if hasEnded(s, target, valuesOf(xs)) then truth(s, true, code.Truth(true))
                     else unsupported(c, "a call in a proof that no public proof of its module shows to end", x.at)
             else unsupported(c, "this call", x.at)
-        typed.Invokes(_, _) ↦
-            let Many(xs, q0) ≔ appliedTo(c, x, p)?
+        typed.Invokes(k) ↦
+            let Many(xs, q0) ≔ appliedTo(c, k, p)?
             let args: Seq[ℕ] ≔ valuesOf(xs)
             let Next(q) ≔ recall(c, args, q0)?
             if hasEnded(q, walk.applied(), args) then truth(q, true, code.Truth(true))
@@ -321,7 +327,7 @@ fn endsIn(c: Context, x: typed.Expr, p: Path): Step
                 code.Closure(_, target, _, held) ↦
                     if seqs.hasItems(held) then unsupported(c, "a proof that a call of this function value ends", x.at)
                     else
-                        let named: typed.Expr ≔ x with { kind ≔ typed.CallOf(target), parts ≔ [x.parts[i] | i ∈ indices(x.parts) ∧ i > 0] }
+                        let named: typed.Expr ≔ x with { kind ≔ typed.CallOf(target), parts ≔ k.args }
                         let One(_, s) ≔ endsIn(c, named, q)?
                         truth(ending(s, walk.applied(), args), true, code.Truth(true))
                 _ ↦
@@ -340,16 +346,14 @@ fn endsIn(c: Context, x: typed.Expr, p: Path): Step
 }
 
 // 関数の値と、それに渡す実引数
-fn appliedTo(c: Context, x: typed.Expr, p: Path): Step
-    pre seqs.hasItems(x.parts)
+fn appliedTo(c: Context, k: typed.Invocation, p: Path): Step
 {
-    let One(f, q) ≔ eval(c, part(x, 0), p)?
-    let k: facts.Class ≔ facts.classOf(q.known, f.value)
-    if let s: Promised ≔ promisedFrom(c, k.types, q) then
+    let One(f, q) ≔ eval(c, k.function, p)?
+    if let s: Promised ≔ promisedFrom(c, facts.classOf(q.known, f.value).types, q) then
         let skipped: ℕ ≔ seqs.len(s.ahead) + seqs.len(s.effects)
-        let Many(xs, r) ≔ received(c, [x.parts[i] | i ∈ indices(x.parts) ∧ i > 0], s.values, "argument", q, s.ahead ++ receivers(s.effects))?
+        let Many(xs, r) ≔ received(c, k.args, s.values, "argument", q, s.ahead ++ receivers(s.effects))?
         Many([f] ++ [xs[i] | i ∈ indices(xs) ∧ i ≥ skipped], r)
-    else unsupported(c, "calling this function", x.at)
+    else unsupported(c, "calling this function", k.function.at)
 }
 
 // 停止を示す候補が尽きたこと。最後まで残れば、未対応ではなく拒否になる。
@@ -460,8 +464,8 @@ fn bodyValue(c: Context, xs: Seq[typed.Expr], i: ℕ, at: source.Pos, p: Path): 
     else if i ∉ indices(xs) then unsupported(c, "this body in a proof", at)
     else match xs[i].kind {
         // `?` で終わり得る本体は、上の bodyExit で計算している。
-        typed.LetOf(pattern, _) ↦
-            let Opened(more, q) ≔ binding(c, xs[i], pattern, false, Pure, p)?
+        typed.LetOf(pattern, _, y) ↦
+            let Opened(more, q) ≔ binding(c, xs[i], y, pattern, false, Pure, p)?
             bodyValue(withLocals(c, more), xs, i + 1, at, q)
         typed.Declares(_) ↦ bodyValue(c, xs, i + 1, at, p)
         typed.Repeats(w) ↦
@@ -524,8 +528,10 @@ fn direct(c: Context, x: typed.Expr, r: typing.Routine, xs: Seq[Got], p: Path): 
 }
 
 fn endsWith(r: typing.Routine, target: names.Place): Bool
-≔ seqs.any(r.clauses, x ↦ x.kind = "post" ∧ x.condition.kind = typed.Returns
-    ∧ isWholeCall(part(x.condition, 0), target, r.about.signature.values))
+≔ seqs.any(r.clauses, x ↦ x.kind = "post" ∧ (match x.condition.kind {
+    typed.Returns(y) ↦ isWholeCall(y, target, r.about.signature.values)
+    _ ↦ false
+}))
 
 fn isWholeCall(x: typed.Expr, target: names.Place, types: Seq[names.Term]): Bool
 {
@@ -538,7 +544,7 @@ fn inOrder(xs: Seq[typed.Expr], types: Seq[names.Term]): Bool
 fn unwritten(x: typed.Expr): typed.Kind
 {
     match x.kind {
-        typed.Written(_) ↦ if seqs.isEmpty(x.parts) then x.kind else x.parts[0].kind
+        typed.Written(_, y) ↦ y.kind
         _ ↦ x.kind
     }
 }
@@ -579,13 +585,14 @@ fn premisesHold(c: Context, r: typing.Routine, xs: Seq[Got], p: Path): Step
 // 同じ呼び出しを左辺とする等式
 fn equations(c: Context, r: typing.Routine, target: names.Place, xs: Seq[Got], p: Path): Step
 {
+    fn isEquation(k: typed.Clause): Bool
+    ≔ k.kind = "post" ∧ (if let y: typed.Sides ≔ typed.sidesOf(k.condition, "=") then isWholeCall(y.left, target, r.about.signature.values) else false)
     fn go(i: ℕ, p: Path): Step
     {
         if i ∉ indices(r.clauses) then Next(p)
         else
             let y: typed.Expr ≔ r.clauses[i].condition
-            if r.clauses[i].kind ≠ "post" ∨ y.kind ≠ typed.Operator("=") ∨ ¬isWholeCall(part(y, 0), target, r.about.signature.values) then
-                go(i + 1, p)
+            if ¬isEquation(r.clauses[i]) then go(i + 1, p)
             else
                 let One(z, q) ≔ eval(inMode(inside(c, r.about.at.file, xs, []), Assuming), y, p)?
                 let Next(s) ≔ noting(c, z.formula, q)?

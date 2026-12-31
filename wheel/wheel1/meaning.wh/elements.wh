@@ -238,15 +238,15 @@ fn shorter(c: Context, x: typed.Expr, range: ℕ, value: ℕ, p: Path): Path
         let xs: typed.Expr ≔ if let xs: typed.Expr ≔ indexedBy(x, n) then xs else ret p
         match xs.kind {
             typed.LocalValue(j) ↦
-                if j ∉ indices(c.locals) ∨ d.loose ∨ seqs.hasItems(d.shifts) ∨ seqs.isEmpty(d.exprs) ∨ ¬isPositions(p, d.range, c.locals[j].value) then p
+                if j ∉ indices(c.locals) ∨ d.loose ∨ seqs.hasItems(d.shifts) ∨ ¬isPositions(p, d.range, c.locals[j].value) then p
                 else
-                    let cond: typed.Expr ≔ d.exprs[0]
-                    let pos: ℕ ≔ seqs.len(d.inner.locals)
-                    if cond.kind ≠ typed.Operator("<") ∨ part(cond, 0).kind ≠ typed.LocalValue(pos) then p
+                    let cond: typed.Sides ≔ if let sides: typed.Sides ≔ sidesIn(d, "<") then sides else ret p
+                    if cond.left.kind ≠ typed.LocalValue(seqs.len(d.inner.locals)) then p
                     else
-                        let u: typed.Expr ≔ part(cond, 1)
-                        let minus: Bool ≔ u.kind = typed.Operator("−") ∧ seqs.len(u.parts) ≥ 2 ∧ part(u, 1).kind = typed.Literal("1")
-                        let bound: typed.Expr ≔ if minus then part(u, 0) else u
+                        // 上限が 値 − 1 なら、その値
+                        let reduced: Seq[typed.Expr] ≔ if let u: typed.Sides ≔ typed.sidesOf(cond.right, "−") then (if u.right.kind = typed.Literal("1") then [u.left] else []) else []
+                        let minus: Bool ≔ seqs.hasItems(reduced)
+                        let bound: typed.Expr ≔ seqs.head(reduced) or cond.right
                         match bound.kind {
                             typed.LocalValue(k) ↦
                                 if k ∉ indices(d.inner.locals) then p
@@ -270,11 +270,11 @@ fn shorter(c: Context, x: typed.Expr, range: ℕ, value: ℕ, p: Path): Path
 fn counted(range: ℕ, p: Path): Path
 {
     if let d: Described ≔ describedAt(p, range, "filter") then
-        if d.loose ∨ seqs.hasItems(d.shifts) ∨ seqs.isEmpty(d.exprs) ∨ d.exprs[0].kind ≠ typed.Operator("=") then p
+        if d.loose ∨ seqs.hasItems(d.shifts) then p
         else
-            let x: typed.Expr ≔ part(d.exprs[0], 0)
-            let ch: typed.Expr ≔ part(d.exprs[0], 1)
-            let xs: typed.Expr ≔ if let xs: typed.Expr ≔ indexedBy(x, seqs.len(d.inner.locals)) then xs else ret p
+            let same: typed.Sides ≔ if let sides: typed.Sides ≔ sidesIn(d, "=") then sides else ret p
+            let ch: typed.Expr ≔ same.right
+            let xs: typed.Expr ≔ if let xs: typed.Expr ≔ indexedBy(same.left, seqs.len(d.inner.locals)) then xs else ret p
             if ¬fixedChar(ch) then p
             else match xs.kind {
                 typed.LocalValue(j) ↦
@@ -299,13 +299,13 @@ fn excluded(c: Context, x: typed.Expr, range: ℕ, value: ℕ, p: Path): Path
         _ ↦ []
     }
     let nested: Bool ≔ seqs.hasItems(within)
-    let y: typed.Expr ≔ if nested then within[0].body else x
-    if y.kind ≠ typed.Operator("≠") ∨ ¬fixedChar(part(y, 1)) then p
+    let y: typed.Sides ≔ if let sides: typed.Sides ≔ typed.sidesOf(if nested then within[0].body else x, "≠") then sides else ret p
+    if ¬fixedChar(y.right) then p
     else
-        let item: typed.Expr ≔ if let z: typed.Expr ≔ indexedBy(part(y, 0), if nested then n + 1 else n) then z else ret p
+        let item: typed.Expr ≔ if let z: typed.Expr ≔ indexedBy(y.left, if nested then n + 1 else n) then z else ret p
         let xs: typed.Expr ≔ if ¬nested then item else if let z: typed.Expr ≔ indexedBy(item, n) then z else ret p
         if ¬rangesOver(c, xs, range, n, p) ∨ (nested ∧ ¬isWithinItem(c, within[0].range, range, n, p)) then p
-        else match eval(c, part(y, 1), p) {
+        else match eval(c, y.right, p) {
             One(ch, q) ↦
                 if let row: Seq[ℕ] ≔ facts.partsOf(p.known, range, facts.IndicesOf) then
                     knowing(p, excludes(q.known, row[0], ch.value, value, nested))
@@ -324,9 +324,12 @@ fn indexedBy(x: typed.Expr, i: ℕ): typed.Expr or none
 // 範囲 x が、range の列を n 番の束縛で読んだ列の添字か
 fn isWithinItem(c: Context, x: typed.Expr, range: ℕ, n: ℕ, p: Path): Bool
 {
-    if x.kind ≠ typed.BuiltIn("indices") then false
-    else if let xs: typed.Expr ≔ indexedBy(part(x, 0), n) then rangesOver(c, xs, range, n, p)
-    else false
+    fn read(): typed.Expr or none
+    {
+        let row: typed.Expr ≔ typed.indexed(x)?
+        indexedBy(row, n)
+    }
+    if let xs: typed.Expr ≔ read() then rangesOver(c, xs, range, n, p) else false
 }
 
 fn rangesOver(c: Context, x: typed.Expr, range: ℕ, n: ℕ, p: Path): Bool
@@ -831,7 +834,7 @@ fn rowAfter(c: Context, x: typed.Expr, one: Bool, old: Got, k: Got, y: Got, p: P
     let here: typed.Expr ≔ expr(x.at, typed.LocalValue(n + 3), names.Word("ℤ"), [])
     let chosen: typed.Expr ≔ expr(x.at, typed.LocalValue(n + 1), k.ty, [])
     let given: typed.Expr ≔ expr(x.at, typed.LocalValue(n + 2), y.ty, [])
-    let same: typed.Expr ≔ expr(x.at, typed.Operator(if one then "=" else "∈"), names.Word("Bool"), [here, chosen])
+    let same: typed.Expr ≔ expr(x.at, typed.Binary(if one then "=" else "∈", here, chosen), names.Word("Bool"), [])
     let new: typed.Expr ≔ if one then given else expr(x.at, typed.IndexOf(given, here), item, [])
     let kept: typed.Expr ≔ expr(x.at, typed.IndexOf(expr(x.at, typed.LocalValue(n), old.ty, []), here), item, [])
     gather(withLocals(c, [old, k, y]), "Seq", indicesOf(old, p), [expr(x.at, typed.Choose(typed.Choice { test ≔ same, yes ≔ alone(new), no ≔ alone(kept) }), item, [])], old.ty, p)

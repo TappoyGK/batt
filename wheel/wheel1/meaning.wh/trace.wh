@@ -109,12 +109,12 @@ fn pieces(c: Context, file: Text, x: typed.Expr, inputs: Seq[Got], entities: Seq
 fn pieceOf(file: Text, x: typed.Expr, every: Seq[ℕ], inputs: Seq[Got], entities: Seq[Lent]): Piece
 {
     let given: Seq[ℕ] ≔ match x.kind {
-        typed.Invokes(some, _) ↦ some
+        typed.Invokes(k) ↦ k.entities
         _ ↦ []
     }
     let row: ℕ ≔ seqs.head(every) or 0
     Piece {
-        each ≔ seqs.hasItems(every), base ≔ row, over ≔ row, from ≔ 0, file ≔ file, inputs ≔ inputs, call ≔ x.parts
+        each ≔ seqs.hasItems(every), base ≔ row, over ≔ row, from ≔ 0, file ≔ file, inputs ≔ inputs, call ≔ typed.partsOf(x)
         entities ≔ if seqs.isEmpty(entities) then seqs.map(given, x ↦ Passed(x)) else [lentAt(entities, given[i]) | i ∈ indices(given)]
     }
 }

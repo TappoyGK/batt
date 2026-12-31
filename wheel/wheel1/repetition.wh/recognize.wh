@@ -157,12 +157,13 @@ fn onlyPart(x: typed.Expr): typed.Expr or none
 
 fn guardOf(condition: typed.Expr, yes: typed.Expr, no: typed.Expr): Guard or none
 {
-    let op: Text ≔ operatorOf(condition)?
-    let a: typed.Expr ≔ partAt(condition, 0)?
-    let b: typed.Expr ≔ partAt(condition, 1)?
+    let (op: Text, a: typed.Expr, b: typed.Expr) ≔ match condition.kind {
+        typed.Binary(w, left, right) ↦ (w, left, right)
+        _ ↦ ret none
+    }
     if op ∈ {"∈", "∉"} then
         let i: ℕ ≔ localOf(a)?
-        let row: typed.Expr ≔ (if b.kind = typed.BuiltIn("indices") then partAt(b, 0) else none)?
+        let row: typed.Expr ≔ typed.indexed(b)?
         if op = "∈" then Guard { index ≔ i, row ≔ row, rest ≔ [], yes ≔ yes, no ≔ no, inside ≔ true }
         else Guard { index ≔ i, row ≔ row, rest ≔ [], yes ≔ no, no ≔ yes, inside ≔ false }
     else if op ∉ {"∧", "∨"} then none
@@ -170,16 +171,8 @@ fn guardOf(condition: typed.Expr, yes: typed.Expr, no: typed.Expr): Guard or non
         let g: Guard ≔ guardOf(a, yes, no)?
         // i ∈ indices(xs) ∧ 条件 なら then が、i ∉ indices(xs) ∨ 条件 なら else が、範囲の中になる。
         if op = "∧" ∧ g.inside then g with { rest ≔ [b] ++ g.rest }
-        else if op = "∨" ∧ ¬g.inside then g with { rest ≔ [b with { kind ≔ typed.Operator("¬"), parts ≔ [b], evidence ≔ [] }] ++ g.rest }
+        else if op = "∨" ∧ ¬g.inside then g with { rest ≔ [b with { kind ≔ typed.Unary("¬", b), parts ≔ [], evidence ≔ [] }] ++ g.rest }
         else none
-}
-
-fn operatorOf(x: typed.Expr): Text or none
-{
-    match x.kind {
-        typed.Operator(w) ↦ w
-        _ ↦ none
-    }
 }
 
 fn localOf(x: typed.Expr): ℕ or none
@@ -194,8 +187,8 @@ fn localOf(x: typed.Expr): ℕ or none
 fn bare(x: typed.Expr): typed.Expr
 {
     match x.kind {
-        typed.Written(_) ↦ if seqs.isEmpty(x.parts) then x else bare(x.parts[0])
-        typed.Limited(_) ↦ if seqs.isEmpty(x.parts) then x else bare(x.parts[0])
+        typed.Written(_, y) ↦ bare(y)
+        typed.Limited(_, y) ↦ bare(y)
         _ ↦ x
     }
 }
@@ -203,11 +196,9 @@ fn bare(x: typed.Expr): typed.Expr
 // 添字に足す幅
 fn strideOf(x: typed.Expr, index: ℕ): ℕ or none
 {
-    let y: typed.Expr ≔ bare(x)
-    let from: typed.Expr ≔ partAt(y, 0)?
-    let step: typed.Expr ≔ partAt(y, 1)?
-    if y.kind ≠ typed.Operator("+") ∨ bare(from).kind ≠ typed.LocalValue(index) then none
-    else match step.kind {
+    let sum: typed.Sides ≔ typed.sidesOf(bare(x), "+")?
+    if bare(sum.left).kind ≠ typed.LocalValue(index) then none
+    else match sum.right.kind {
         typed.Literal(w) ↦ smallIn(w)
         _ ↦ none
     }
