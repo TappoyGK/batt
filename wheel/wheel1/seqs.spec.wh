@@ -1,7 +1,36 @@
+// 要素の数
+fn len[A](xs: Seq[A]): ℕ
+    post result = ∑(i ∈ indices(xs)) 1
+
+fn isEmpty[A](xs: Seq[A]): Bool
+    post result ⇔ 0 ∉ indices(xs)
+
+fn hasItems[A](xs: Seq[A]): Bool
+    post result ⇔ 0 ∈ indices(xs)
+
+fn contains[A: Eq](xs: Seq[A], x: A): Bool
+    post result ⇔ (∃i ∈ indices(xs). xs[i] = x)
+
+fn lacks[A: Eq](xs: Seq[A], x: A): Bool
+    post result ⇔ (∀i ∈ indices(xs). xs[i] ≠ x)
+
+// ほかのモジュールの契約で使う根拠
+proof lenValue[A](xs: Seq[A])
+    post len(xs)↓
+    post len(xs) = ∑(i ∈ indices(xs)) 1
+
+proof emptyValue[A](xs: Seq[A])
+    post isEmpty(xs)↓
+    post isEmpty(xs) = (0 ∉ indices(xs))
+
+proof itemsValue[A](xs: Seq[A])
+    post hasItems(xs)↓
+    post hasItems(xs) = (0 ∈ indices(xs))
+
 // 列を先頭からたどる計算。渡した関数は、結果が決まるまで、先頭の要素から順に一つずつ呼ぶ。
 
 // 要素が一つはある列
-type Full[A] ≔ { xs ∈ Seq[A] | 0 ∈ indices(xs) }
+type Full[A] ≔ { xs ∈ Seq[A] | hasItems(xs) }
 
 fn any[A](xs: Seq[A], test: fn(x: A): Bool): Bool
 
@@ -9,6 +38,10 @@ fn all[A](xs: Seq[A], test: fn(x: A): Bool): Bool
 
 // 最後の要素
 fn last[A](xs: Seq[A]): A or none
+
+// 最初の要素
+fn head[A](xs: Seq[A]): A or none
+    defined ⇔ hasItems(xs)
 
 // 最初の要素を除いた残り
 fn tail[A](xs: Seq[A]): Seq[A]

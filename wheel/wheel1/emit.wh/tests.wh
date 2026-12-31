@@ -220,7 +220,7 @@ fn parseCases(c: Context, key: Text, xs: Seq[layout.Variant], out: Text): Text
         let n: Text ≔ spelling.decimal(i)
         let start: Text ≔ line(out, 1, "if (wh_word(s, " ++ spelling.quoted(x.label) ++ ")) {")
         let body: Text ≔
-            if 0 ∉ indices(x.parts) then line(start, 2, "*out = (wh_t" ++ key ++ "){ .which = " ++ n ++ " };")
+            if seqs.isEmpty(x.parts) then line(start, 2, "*out = (wh_t" ++ key ++ "){ .which = " ++ n ++ " };")
             else
                 let held: Text ≔ line(start, 2, "wh_t" ++ key ++ "_" ++ n ++ " x;")
                 let read: Text ≔ line(parseParts(c, x.parts, held), 2, "if (!wh_token(s, \")\")) return false;")
@@ -261,7 +261,7 @@ fn parseFields(c: Context, xs: Seq[layout.Member], tuple: Bool, out: Text): Text
 fn isCallable(c: Context, f: code.Function): Bool
 {
     // 実体はコマンドの引数から渡せない。
-    0 ∈ indices(f.public) ∧ 0 ∉ indices(f.args) ∧ 0 ∉ indices(f.entities) ∧ 0 ∈ indices(f.accepts) ∧ isReadable(c, f.params)
+    seqs.hasItems(f.public) ∧ seqs.isEmpty(f.args) ∧ seqs.isEmpty(f.entities) ∧ seqs.hasItems(f.accepts) ∧ isReadable(c, f.params)
 }
 
 // ホストの C から公開関数を呼ぶ名前。重ねた関数には付けない。
@@ -275,9 +275,9 @@ fn aliasesFrom(xs: Seq[code.Function], out: Text): Text
 
 fn isShared(xs: Seq[code.Function], f: code.Function): Bool
 {
-    if 0 ∉ indices(f.public) ∨ 0 ∈ indices(f.args) ∨ ¬spelling.isPlain(f.name) ∨ ¬spelling.isPlain(spelling.moduleOf(f.module)) then false
+    if seqs.isEmpty(f.public) ∨ seqs.hasItems(f.args) ∨ ¬spelling.isPlain(f.name) ∨ ¬spelling.isPlain(spelling.moduleOf(f.module)) then false
     else
-        let count: ℕ ≔ ∑(i ∈ indices(xs)) (if xs[i].name = f.name ∧ xs[i].module = f.module ∧ 0 ∈ indices(xs[i].public) then 1 else 0)
+        let count: ℕ ≔ ∑(i ∈ indices(xs)) (if xs[i].name = f.name ∧ xs[i].module = f.module ∧ seqs.hasItems(xs[i].public) then 1 else 0)
         count = 1
 }
 
@@ -311,7 +311,7 @@ fn isFile(c: Context, key: Text): Bool
 fn callOf(c: Context, f: code.Function, i: ℕ, out: Text): Text
 {
     let start: Text ≔ line(out, 1, "if (strcmp(argv[1], " ++ spelling.quoted(labelOf(f)) ++ ") == 0 && argc == "
-        ++ spelling.decimal(slotCount(f.params) + 2) ++ ") {")
+        ++ spelling.decimal(seqs.len(f.params) + 2) ++ ") {")
     let test: Text ≔ line(line(readsFrom(c, f.params, start), 2, exitOf(c, f.returns) ++ " e;"), 2, "if (" ++ testsFrom(c, f.params, "true") ++ " && (WH_PHASE(\"read\"), h"
         ++ spelling.decimal(i) ++ "(" ++ handedFrom(f.params) ++ "))) {")
     let way: Text ≔ line(line(test, 3, "WH_PHASE(\"update\");"), 3, "printf(e.failed ? \"fail \" : \"ret \");")
@@ -323,12 +323,7 @@ fn callOf(c: Context, f: code.Function, i: ℕ, out: Text): Text
 
 fn handedFrom(xs: Seq[code.Slot]): Text
 {
-    "false" ++ (if 0 ∈ indices(xs) then ", " else "") ++ argumentsFrom(xs, "") ++ ", &e"
-}
-
-fn slotCount(xs: Seq[code.Slot]): ℕ
-{
-    ∑(i ∈ indices(xs)) 1
+    "false" ++ (if seqs.isEmpty(xs) then "" else ", ") ++ argumentsFrom(xs, "") ++ ", &e"
 }
 
 fn readsFrom(c: Context, xs: Seq[code.Slot], out: Text): Text

@@ -47,16 +47,16 @@ fn inclusionsNear(p: Path, start: Seq[ℕ]): inclusion.Known
 {
     let made: Seq[facts.Made] ≔ seqs.keep(p.known.made, x ↦ match x.how {
         facts.SetJoin(_) ↦ true
-        facts.SetOf ↦ 0 ∉ indices(x.args)
+        facts.SetOf ↦ seqs.isEmpty(x.args)
         _ ↦ false
     })
     let joins: Seq[inclusion.Join] ≔ seqs.flat(made, x ↦ match x.how {
-        facts.SetJoin(op) ↦ if op = "⊆" ∨ 1 ∉ indices(x.args) then [] else [inclusion.Join {
+        facts.SetJoin(op) ↦ if op = "⊆" ∨ seqs.len(x.args) < 2 then [] else [inclusion.Join {
             op ≔ op, whole ≔ facts.groupOf(p.known, x.value), left ≔ facts.groupOf(p.known, x.args[0]), right ≔ facts.groupOf(p.known, x.args[1])
         }]
         _ ↦ []
     })
-    let told: Seq[inclusion.Within] ≔ seqs.flat(made, x ↦ if x.how = facts.SetJoin("⊆") ∧ 1 ∈ indices(x.args) ∧ isTrue(p, x.value) then [withinOf(p, x.args[0], x.args[1])] else [])
+    let told: Seq[inclusion.Within] ≔ seqs.flat(made, x ↦ if x.how = facts.SetJoin("⊆") ∧ seqs.len(x.args) ≥ 2 ∧ isTrue(p, x.value) then [withinOf(p, x.args[0], x.args[1])] else [])
     let sifted: Seq[inclusion.Within] ≔ seqs.flat(p.sets, d ↦ if d.kind = "filter" then [withinOf(p, d.value, d.range)] else [])
     let sets: Seq[ℕ] ≔ start ++ seqs.flat(joins, j ↦ [j.whole, j.left, j.right]) ++ seqs.flat(told ++ sifted, y ↦ [y.inner, y.outer])
     let within: Seq[inclusion.Within] ≔ told ++ sifted ++ seqs.flat(sets, s ↦ boundsOf(p, s))
@@ -107,7 +107,7 @@ fn includesItems(f: facts.Facts, a: ℕ, b: ℕ): Bool or none
     let xs: Seq[ℕ] ≔ facts.partsOf(f, a, facts.SetOf)?
     let ys: Seq[ℕ] ≔ facts.partsOf(f, b, facts.SetOf)?
     let rest: Seq[ℕ] ≔ itemsJoined(f, "∖", xs, ys)?
-    0 ∉ indices(rest)
+    seqs.isEmpty(rest)
 }
 
 // 範囲を広げて同じ式の和集合を取ると、元の要素はすべて残る。
@@ -116,7 +116,7 @@ fn expands(c: Context, p: Path, x: ℕ, y: ℕ, depth: ℕ): Bool
 {
     if isSame(p, x, y) ∨ seqs.any(facts.relatedTo(p.known, facts.SetJoin("⊆"), 0, x), v ↦ isSame(p, v, y)) then true
     else if seqs.any(facts.classOf(p.known, x).types, t ↦ boundedBy(p, t, y)) then true
-    else if let items: Seq[ℕ] ≔ facts.partsOf(p.known, x, facts.SetOf) then 0 ∉ indices(items)
+    else if let items: Seq[ℕ] ≔ facts.partsOf(p.known, x, facts.SetOf) then seqs.isEmpty(items)
     else if depth ≥ 4 then false
     else if let xs: Seq[ℕ] ≔ facts.partsOf(p.known, x, facts.SetJoin("∪")) then
         if let ys: Seq[ℕ] ≔ facts.partsOf(p.known, y, facts.SetJoin("∪")) then
@@ -157,7 +157,7 @@ fn carries(c: Context, p: Path, x: Meant, y: Meant, n: ℕ, depth: ℕ): Bool
     let v: Seq[ℕ] ≔ valueKnown(headOf(x))
     let w: Seq[ℕ] ≔ valueKnown(headOf(y))
     if agrees(c, p, x, y, n) then true
-    else if 0 ∈ indices(v) ∧ 0 ∈ indices(w) then expands(c, p, v[0], w[0], depth)
+    else if seqs.hasItems(v) ∧ seqs.hasItems(w) then expands(c, p, v[0], w[0], depth)
     else match (headOf(x), headOf(y)) {
         (Formed(d, a, _), Formed(e, b, _)) ↦
             // i 番の部分が、k 個の束縛を加えて、同じ向きか逆の向きか
@@ -203,7 +203,7 @@ fn boundedBy(p: Path, t: names.Term, y: ℕ): Bool
 // ∀x ∈ v. f(x) ⊆ u と s ⊆ v から ⋃(x ∈ s) f(x) ⊆ u を得る。
 fn boundsEach(c: Context, p: Path, a: Described, b: Described, y: ℕ): Bool
 {
-    if 0 ∉ indices(b.exprs) ∨ b.exprs[0].kind ≠ typed.Operator("⊆") then false
+    if seqs.isEmpty(b.exprs) ∨ b.exprs[0].kind ≠ typed.Operator("⊆") then false
     else
         let e: typed.Expr ≔ b.exprs[0]
         let right: typed.Expr ≔ part(e, 1)
@@ -225,14 +225,14 @@ fn boundItems(a: Described): Seq[Meant]
 
 // ∀s, t ⊆ u. s ⊆ t ⇒ f(s) ⊆ f(t) の形か。
 fn monotone(c: Context, x: typed.Expr): Bool
-    post result ⇒ x.kind = typed.Quantify("∀", "⊆", 2) ∧ part(x, 1).kind = typed.Operator("⇒") ∧ part(part(x, 1), 1).kind = typed.Operator("⊆") ∧ 0 ∈ indices(part(part(part(x, 1), 1), 0).parts)
+    post result ⇒ x.kind = typed.Quantify("∀", "⊆", 2) ∧ part(x, 1).kind = typed.Operator("⇒") ∧ part(part(x, 1), 1).kind = typed.Operator("⊆") ∧ seqs.hasItems(part(part(part(x, 1), 1), 0).parts)
 {
     if x.kind ≠ typed.Quantify("∀", "⊆", 2) ∨ ¬plainLocal(part(x, 0)) then false
     else if part(x, 1).kind ≠ typed.Operator("⇒") then false
     else
         let a: typed.Expr ≔ part(part(x, 1), 0)
         let b: typed.Expr ≔ part(part(x, 1), 1)
-        let n: ℕ ≔ countGots(c.locals)
+        let n: ℕ ≔ seqs.len(c.locals)
         a.kind = typed.Operator("⊆") ∧ b.kind = typed.Operator("⊆")
             ∧ part(a, 0).kind = typed.LocalValue(n) ∧ part(a, 1).kind = typed.LocalValue(n + 1)
             ∧ callsOn(part(b, 0), n) ∧ callsOn(part(b, 1), n + 1)
@@ -240,10 +240,10 @@ fn monotone(c: Context, x: typed.Expr): Bool
 }
 
 fn callsOn(x: typed.Expr, n: ℕ): Bool
-    post result ⇒ 1 ∈ indices(x.parts)
+    post result ⇒ seqs.len(x.parts) ≥ 2
 {
     match x.kind {
-        typed.Invokes(xs, limits) ↦ 0 ∉ indices(xs) ∧ 0 ∉ indices(limits) ∧ 1 ∈ indices(x.parts) ∧ 2 ∉ indices(x.parts)
+        typed.Invokes(xs, limits) ↦ seqs.isEmpty(xs) ∧ seqs.isEmpty(limits) ∧ seqs.len(x.parts) = 2
             ∧ plainLocal(part(x, 0)) ∧ part(x, 1).kind = typed.LocalValue(n)
         _ ↦ false
     }
@@ -252,7 +252,7 @@ fn callsOn(x: typed.Expr, n: ℕ): Bool
 // 同じ関数への二つの適用なら、実引数の包含を結果へ移せる。
 fn byMonotonicity(c: Context, p: Path, x: ℕ, y: ℕ): Bool
 {
-    if 0 ∉ indices(p.pledges) then false
+    if seqs.isEmpty(p.pledges) then false
     else if let a: Seq[ℕ] ≔ facts.partsOf(p.known, x, facts.Applied) then
         if let b: Seq[ℕ] ≔ facts.partsOf(p.known, y, facts.Applied) then
             (∃k ∈ indices(p.pledges). givesAt(c, p, p.pledges[k], a) ∧ givesAt(c, p, p.pledges[k], b)) ∧ expands(c, p, a[1], b[1], 0)
@@ -310,9 +310,9 @@ fn byMinimality(c: Context, p: Path, goal: facts.Valued, y: ℕ): Bool
 
 // s と t に同じ集合を入れる。s ⊆ s は真なので、右辺の両側で f(s) は値を渡す。
 fn givesAt(c: Context, p: Path, k: Pledge, args: Seq[ℕ]): Bool
-    post result ⇒ 1 ∈ indices(args)
+    post result ⇒ seqs.len(args) ≥ 2
 {
-    if 1 ∉ indices(args) ∨ 2 ∈ indices(args) ∨ ¬monotone(k.within, k.of) then false
+    if seqs.len(args) < 2 ∨ seqs.len(args) ≥ 3 ∨ ¬monotone(k.within, k.of) then false
     else
         let call: typed.Expr ≔ part(part(part(k.of, 1), 1), 0)
         let xs: Seq[Got] ≔ k.within.locals
@@ -332,31 +332,31 @@ fn plainLocal(x: typed.Expr): Bool
 }
 
 fn localEquality(x: typed.Expr): Bool
-    post result ⇒ x.kind = typed.Operator("=") ∧ 0 ∈ indices(part(x, 0).parts)
+    post result ⇒ x.kind = typed.Operator("=") ∧ seqs.hasItems(part(x, 0).parts)
 {
     x.kind = typed.Operator("=") ∧ plainLocal(part(x, 1)) ∧ (match part(x, 0).kind {
-        typed.Invokes(xs, limits) ↦ 0 ∉ indices(xs) ∧ 0 ∉ indices(limits) ∧ seqs.all(part(x, 0).parts, y ↦ plainLocal(y))
+        typed.Invokes(xs, limits) ↦ seqs.isEmpty(xs) ∧ seqs.isEmpty(limits) ∧ seqs.all(part(x, 0).parts, y ↦ plainLocal(y))
         _ ↦ false
     })
 }
 
 fn appliedEnding(x: typed.Expr): Bool
-    post result ⇒ x.kind = typed.Returns ∧ 0 ∈ indices(part(x, 0).parts)
+    post result ⇒ x.kind = typed.Returns ∧ seqs.hasItems(part(x, 0).parts)
 {
     x.kind = typed.Returns ∧ (match part(x, 0).kind {
-        typed.Invokes(xs, limits) ↦ 0 ∉ indices(xs) ∧ 0 ∉ indices(limits)
+        typed.Invokes(xs, limits) ↦ seqs.isEmpty(xs) ∧ seqs.isEmpty(limits)
         _ ↦ false
     })
 }
 
 fn subsetPromise(x: typed.Expr): Bool
-    post result ⇒ x.kind = typed.Quantify("∀", "⊆", 1) ∧ part(x, 1).kind = typed.Returns ∧ 0 ∈ indices(part(part(x, 1), 0).parts)
+    post result ⇒ x.kind = typed.Quantify("∀", "⊆", 1) ∧ part(x, 1).kind = typed.Returns ∧ seqs.hasItems(part(part(x, 1), 0).parts)
 {
     x.kind = typed.Quantify("∀", "⊆", 1) ∧ plainLocal(part(x, 0)) ∧ appliedEnding(part(x, 1))
 }
 
 fn assumeEnds(c: Context, x: typed.Expr, p: Path): Step
-    pre 0 ∈ indices(x.parts)
+    pre seqs.hasItems(x.parts)
 {
     let Many(xs, q) ≔ appliedTo(c, x, p)?
     Next(ending(q, walk.applied(), valuesOf(xs)))
@@ -368,7 +368,7 @@ fn takeMonotone(c: Context, k: typed.Expr, p: Path): Step
     let within: Context ≔ inside(c, c.routine.contract.file, c.routine.inputs, [])
     let Pledged(_, x, inner, q) ≔ allOpened(within, k, [], enter(p, facts.Always(true)))?
     // 全称を外した残りは s ⊆ t ⇒ f(s) ⊆ f(t)
-    if x.kind ≠ typed.Operator("⇒") ∨ part(x, 1).kind ≠ typed.Operator("⊆") ∨ 0 ∉ indices(part(part(x, 1), 0).parts) ∨ 0 ∉ indices(part(part(x, 1), 1).parts) then unsupported(c, "this body in a proof", k.at)
+    if x.kind ≠ typed.Operator("⇒") ∨ part(x, 1).kind ≠ typed.Operator("⊆") ∨ seqs.isEmpty(part(part(x, 1), 0).parts) ∨ seqs.isEmpty(part(part(x, 1), 1).parts) then unsupported(c, "this body in a proof", k.at)
     else
         let Many(_, r) ≔ appliedTo(inner, part(part(x, 1), 0), q)?
         let Many(_, s) ≔ appliedTo(inner, part(part(x, 1), 1), r)?
@@ -377,13 +377,13 @@ fn takeMonotone(c: Context, k: typed.Expr, p: Path): Step
 
 // 範囲の変数と、外から受け取った関数だけを使う条件に限る。
 fn boundedGuard(d: Described): Bool
-    pre 0 ∈ indices(d.exprs)
+    pre seqs.hasItems(d.exprs)
     post result ⇒ d.exprs[0].kind = typed.Operator("⇒")
 {
     if d.exprs[0].kind ≠ typed.Operator("⇒") then false
     else
         let guard: typed.Expr ≔ part(d.exprs[0], 0)
-        let n: ℕ ≔ countGots(d.inner.locals)
+        let n: ℕ ≔ seqs.len(d.inner.locals)
         guard.kind = typed.Operator("⊆") ∧ callsOn(part(guard, 0), n) ∧ part(guard, 1).kind = typed.LocalValue(n)
 }
 
@@ -403,7 +403,7 @@ fn withConsequences(c: Context, guard: typed.Expr, p: Path): Step
             if i ∉ indices(all) then Next(p)
             else
                 let d: Described ≔ all[i]
-                if d.kind ≠ "∀" ∨ ¬isTrue(p, d.value) ∨ 0 ∉ indices(d.exprs) then go(i + 1, p)
+                if d.kind ≠ "∀" ∨ ¬isTrue(p, d.value) ∨ seqs.isEmpty(d.exprs) then go(i + 1, p)
                 else if let xs: Seq[ℕ] ≔ facts.partsOf(p.known, d.range, facts.SubsetsOf) then
                     let there: Seq[Meant] ≔ [Settled(d.inner.locals[j].value) | j ∈ indices(d.inner.locals)] ++ [Settled(t)]
                     if ¬expands(c, p, t, xs[0], 0) then go(i + 1, p)
@@ -411,7 +411,7 @@ fn withConsequences(c: Context, guard: typed.Expr, p: Path): Step
                         let Next(q) ≔ instanced(c, d, t, allowing(c, p, 40))?
                         go(i + 1, q with { budget ≔ p.budget, room ≔ p.room })
                     else if ¬agrees(c, p, Formed(guard, here, []), Formed(part(d.exprs[0], 0), there, []), 0) then go(i + 1, p)
-                    else if ¬boundsLast(part(d.exprs[0], 1), countGots(d.inner.locals)) then go(i + 1, p)
+                    else if ¬boundsLast(part(d.exprs[0], 1), seqs.len(d.inner.locals)) then go(i + 1, p)
                     else
                         let One(a, q) ≔ eval(withLocals(d.inner, [last]), part(part(d.exprs[0], 1), 0), p)?
                         let v: facts.Valued ≔ facts.build(q.known, facts.SetJoin("⊆"), [a.value, t])

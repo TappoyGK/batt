@@ -8,29 +8,24 @@ use typed
 use typing
 
 impl fn argumentsOf(d: pairing.Declared, given: Seq[names.Term], returned: names.Term): Seq[names.Term] or none {
-    let n: ℕ ≔ count(d.signature.generics)
+    let n: ℕ ≔ seqs.len(d.signature.generics)
     let start: solve.Solved ≔ solve.Solved { all ≔ [], next ≔ 0 }
     let vars: Seq[names.Term] ≔ solve.variables(start, n)
     let groups: Seq[names.Term] ≔ shape.partsOf(d.inputs)
-    let inputs: names.Term ≔ if 1 ∈ indices(groups) then groups[1] else names.Node("", [])
+    let inputs: names.Term ≔ if seqs.len(groups) ≥ 2 then groups[1] else names.Node("", [])
     let some: solve.Solved ≔ solve.unify(solve.advance(start, n), names.Node("", given), solve.instantiate(inputs, vars))?
     if let all: Seq[names.Term] ≔ solved(some, d.signature, vars, []) then all
-    else if 0 ∉ indices(d.signature.returned) ∨ returned = names.Untyped then none
+    else if seqs.isEmpty(d.signature.returned) ∨ returned = names.Untyped then none
     else
         // 実引数から決まらない型引数は、受け取る型から決める。
         let t: names.Term ≔ d.signature.returned[0]
         let xs: Seq[names.Term] ≔ shape.partsOf(t)
         let held: names.Term ≔ match t {
-            names.Node(tag, _) ↦ if tag = "or" ∧ 0 ∈ indices(xs) then xs[0] else t
+            names.Node(tag, _) ↦ if tag = "or" ∧ seqs.hasItems(xs) then xs[0] else t
             _ ↦ t
         }
         let more: solve.Solved ≔ solve.unify(some, returned, solve.instantiate(held, vars))?
         solved(more, d.signature, vars, [])
-}
-
-fn count(xs: Seq[Bool]): ℕ
-{
-    ∑(i ∈ indices(xs)) 1
 }
 
 fn solved(s: solve.Solved, x: scope.Signature, vars: Seq[names.Term], out: Seq[names.Term]): Seq[names.Term] or none

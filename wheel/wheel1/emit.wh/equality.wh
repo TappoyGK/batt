@@ -106,7 +106,7 @@ fn recastBody(c: Context, x: layout.Recast, out: Text): Text
             line(out, 1, "return (" ++ to ++ "){ " ++ recastAll(c, typesOf(xs), typesOf(ys), "a.") ++ " };")
         (layout.Variants(xs), layout.Variants(ys)) ↦
             let cases: Text ≔ seqs.reduceAt(xs, out, (out, i, y) ↦
-                if i ∉ indices(ys) ∨ 0 ∉ indices(y.parts) then out
+                if i ∉ indices(ys) ∨ seqs.isEmpty(y.parts) then out
                 else
                     let n: Text ≔ spelling.decimal(i)
                     let open: Text ≔ line(line(out, 1, "if (a.which == " ++ n ++ ") {"), 2, "const wh_t" ++ a.key ++ "_" ++ n ++ " *x = a.parts;")
@@ -169,11 +169,11 @@ fn given(c: Context, x: code.Side, out: Text): Text
 fn entriesFrom(c: Context, xs: Seq[code.Function], entries: Seq[names.Place], out: Text): Text
 {
     seqs.reduceAt(xs, out, (out, i, x) ↦
-        if (¬isCallable(c, x) ∧ ¬isSought(c, x) ∧ ¬isEntered(x.public, entries)) ∨ 0 ∉ indices(x.accepts) then out
+        if (¬isCallable(c, x) ∧ ¬isSought(c, x) ∧ ¬isEntered(x.public, entries)) ∨ seqs.isEmpty(x.accepts) then out
         else
-            let b: code.Block ≔ if 0 ∈ indices(x.outset) then x.outset[0] else outset.plain(x)
+            let b: code.Block ≔ if seqs.isEmpty(x.outset) then outset.plain(x) else x.outset[0]
             let start: Text ≔ line(out ++ "\n", 0, "[[maybe_unused]] static inline bool h" ++ spelling.decimal(i) ++ "([[maybe_unused]] bool raw"
-                ++ holdersAfter(x.entities) ++ (if 0 ∈ indices(x.params) then ", " else "") ++ paramsFrom(c, x.params, "") ++ ", " ++ exitOf(c, x.returns) ++ " *out) {")
+                ++ holdersAfter(x.entities) ++ (if seqs.isEmpty(x.params) then "" else ", ") ++ paramsFrom(c, x.params, "") ++ ", " ++ exitOf(c, x.returns) ++ " *out) {")
             let body: Text ≔ stepsFrom(fromOutside(labelled(c, "h" ++ spelling.decimal(i))), b.steps, 1, start)
             // 正常に終わる出口。なければ 0。
             let last: ℕ ≔ match b.end {
@@ -186,14 +186,11 @@ fn entriesFrom(c: Context, xs: Seq[code.Function], entries: Seq[names.Place], ou
 
 fn holdersAfter(xs: Seq[names.Term]): Text
 {
-    if 0 ∈ indices(xs) then ", " ++ holdersFrom(xs, "") else ""
+    if seqs.isEmpty(xs) then "" else ", " ++ holdersFrom(xs, "")
 }
 
 fn isEntered(public: Seq[names.Place], entries: Seq[names.Place]): Bool
-≔ seqs.any(entries, x ↦ 0 ∈ indices(public) ∧ isPlaced(public, x))
-
-fn isPlaced(xs: Seq[names.Place], at: names.Place): Bool
-≔ seqs.any(xs, x ↦ x = at)
+≔ seqs.any(entries, x ↦ seqs.hasItems(public) ∧ seqs.contains(public, x))
 
 fn prototypesFrom(c: Context, xs: Seq[layout.Kind], out: Text): Text
 {
@@ -284,7 +281,7 @@ fn hashParts(c: Context, xs: Seq[names.Term], a: Text, d: ℕ, out: Text): Text
 fn hashCases(c: Context, key: Text, xs: Seq[layout.Variant], out: Text): Text
 {
     seqs.reduceAt(xs, out, (out, i, y) ↦
-        if 0 ∉ indices(y.parts) then out
+        if seqs.isEmpty(y.parts) then out
         else
             let n: Text ≔ spelling.decimal(i)
             let open: Text ≔ line(line(out, 1, "if (a.which == " ++ n ++ ") {"), 2, "const wh_t" ++ key ++ "_" ++ n ++ " *x = a.parts;")
@@ -308,7 +305,7 @@ fn definition(c: Context, k: layout.Kind, out: Text): Text
             let tuple: Bool ≔ shortName(k.ty) = "?"
             let print: Text ≔ line(printHead(k.key, closed(equal)), 1,
                 "printf(" ++ spelling.quoted(if tuple then "(" else shortName(k.ty) ++ " { ") ++ ");")
-            let fields: Text ≔ printDerived(c, k.ty, 0 ∈ indices(xs), printFields(c, xs, tuple, print))
+            let fields: Text ≔ printDerived(c, k.ty, seqs.hasItems(xs), printFields(c, xs, tuple, print))
             line(line(fields, 1, if tuple then "printf(\")\");" else "printf(\" }\");"), 0, "}")
         layout.Variants(xs) ↦
             let start: Text ≔ casesFrom(c, k.key, xs, out)
@@ -317,7 +314,7 @@ fn definition(c: Context, k: layout.Kind, out: Text): Text
         // 関数の値は比べられない。等しさは、関数を含む型の補助の関数から参照されるだけで、呼ばれない。
         layout.Function ↦
             let equal: Text ≔ line(line(equalHead(k.key, out), 1, "return false;"), 0, "}")
-            line(line(printHead(k.key, equal), 1, if 0 ∈ indices(c.sought) then "wh_say_function(a.env);" else "printf(\"fn\");"), 0, "}")
+            line(line(printHead(k.key, equal), 1, if seqs.isEmpty(c.sought) then "printf(\"fn\");" else "wh_say_function(a.env);"), 0, "}")
         _ ↦ out
     }
 }
@@ -382,7 +379,7 @@ fn printFields(c: Context, xs: Seq[layout.Member], tuple: Bool, out: Text): Text
 fn casesFrom(c: Context, key: Text, xs: Seq[layout.Variant], out: Text): Text
 {
     seqs.reduceAt(xs, out, (out, i, x) ↦
-        if 0 ∉ indices(x.parts) then out
+        if seqs.isEmpty(x.parts) then out
         else
             let ty: Text ≔ "wh_t" ++ key ++ "_" ++ spelling.decimal(i)
             let start: Text ≔ line(out, 0, "[[maybe_unused]] static wh_t" ++ key ++ " wh_case_" ++ key ++ "_" ++ spelling.decimal(i) ++ "("
@@ -402,7 +399,7 @@ fn inputsFrom(c: Context, xs: Seq[names.Term], typed: Bool, out: Text): Text
 fn equalCases(c: Context, key: Text, xs: Seq[layout.Variant], out: Text): Text
 {
     seqs.reduceAt(xs, out, (out, i, z) ↦
-        if 0 ∉ indices(z.parts) then out
+        if seqs.isEmpty(z.parts) then out
         else
             let n: Text ≔ spelling.decimal(i)
             let start: Text ≔ line(line(out, 1, "if (a.which == " ++ n ++ ") {"), 2, "const wh_t" ++ key ++ "_" ++ n ++ " *x = a.parts, *y = b.parts;")
@@ -415,7 +412,7 @@ fn printCases(c: Context, key: Text, xs: Seq[layout.Variant], out: Text): Text
     seqs.reduceAt(xs, out, (out, i, y) ↦
         let n: Text ≔ spelling.decimal(i)
         let start: Text ≔ line(out, 1, "if (a.which == " ++ n ++ ") printf(" ++ spelling.quoted(y.label) ++ ");")
-        if 0 ∉ indices(y.parts) then start
+        if seqs.isEmpty(y.parts) then start
         else
             let open: Text ≔ line(line(start, 1, "if (a.which == " ++ n ++ ") {"), 2, "const wh_t" ++ key ++ "_" ++ n ++ " *x = a.parts;")
             let last: Text ≔ line(printParts(c, y.parts, open), 2, "printf(\")\");")

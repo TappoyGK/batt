@@ -92,7 +92,7 @@ fn anyMade(f: Facts, root: ℕ, test: fn(x: Made): Bool): Bool
 
 // 同じ部分から作ったものは、必ずこの中にある。
 fn alikeTo(f: Facts, args: Seq[ℕ]): Seq[ℕ]
-≔ if 0 ∈ indices(args) then linksOf(f, find(f, args[0])).used else f.bare
+≔ if seqs.isEmpty(args) then f.bare else linksOf(f, find(f, args[0])).used
 
 // 小さい順の二つの列を、小さい順に合わせる。
 fn merged(xs: Seq[ℕ], ys: Seq[ℕ]): Seq[ℕ]
@@ -105,7 +105,7 @@ fn merged(xs: Seq[ℕ], ys: Seq[ℕ]): Seq[ℕ]
         else if xs[i] = ys[j] then mergedFrom(i + 1, j + 1, out ++ [xs[i]])
         else mergedFrom(i, j + 1, out ++ [ys[j]])
     }
-    if 0 ∉ indices(ys) then xs else if 0 ∉ indices(xs) then ys else mergedFrom(0, 0, [])
+    if seqs.isEmpty(ys) then xs else if seqs.isEmpty(xs) then ys else mergedFrom(0, 0, [])
 }
 
 // n 番の部分 args を、それぞれの組に書く。
@@ -134,7 +134,7 @@ impl fn asNatural(f: Facts, v: ℕ): Facts {
 
 impl fn asMember(f: Facts, v: ℕ, ty: names.Term): Facts {
     let x: Class ≔ classOf(f, v)
-    if holds(x.types, ty) then f
+    if seqs.contains(x.types, ty) then f
     else withClass(f, v, x with { types ≔ x.types ++ [ty] }, false)
 }
 
@@ -147,12 +147,9 @@ impl fn inDomain(f: Facts, v: ℕ, x: Domain): Facts {
         more with { origins ≔ table.set(f.origins, v, (table.at(f.origins, v) or blank()) with { domain ≔ x }) }
 }
 
-fn holds(xs: Seq[names.Term], x: names.Term): Bool
-≔ seqs.any(xs, y ↦ y = x)
-
 impl fn isMember(f: Facts, v: ℕ, ty: names.Term): Bool {
     let x: Class ≔ classOf(f, v)
-    holds(x.types, ty)
+    seqs.contains(x.types, ty)
 }
 
 fn redirected(xs: Seq[ℕ], from: ℕ, to: ℕ): Seq[ℕ]
@@ -309,11 +306,11 @@ fn sameArgs(f: Facts, a: Seq[ℕ], b: Seq[ℕ]): Bool
 ≔ seqs.agree(a, b, (x, y) ↦ find(f, x) = find(f, y))
 
 impl fn askingOf(f: Facts, v: ℕ): Asking or none {
-    let i: ℕ ≔ madeOf(f, find(f, v), x ↦ x.value = v ∧ 0 ∈ indices(x.args) ∧ (match x.how {
+    let i: ℕ ≔ madeOf(f, find(f, v), x ↦ x.value = v ∧ seqs.hasItems(x.args) ∧ (match x.how {
         Belonging(_) ↦ true
         _ ↦ false
     }))?
-    if i ∉ indices(f.made) ∨ 0 ∉ indices(f.made[i].args) then none
+    if i ∉ indices(f.made) ∨ seqs.isEmpty(f.made[i].args) then none
     else match f.made[i].how {
         Belonging(t) ↦ Asking { value ≔ f.made[i].args[0], ty ≔ t }
         _ ↦ none
@@ -331,7 +328,7 @@ impl fn remember(f: Facts, how: How, args: Seq[ℕ], v: ℕ): Facts {
     let own: Links ≔ linksOf(f, root)
     let g: Facts ≔ f with {
         made ≔ f.made ++ [Made { how ≔ how, args ≔ args, value ≔ v }], written ≔ n + 1
-        bare ≔ if 0 ∈ indices(args) then f.bare else f.bare ++ [n]
+        bare ≔ if seqs.isEmpty(args) then f.bare ++ [n] else f.bare
         structures ≔ if isStructure(how) then f.structures ++ [n] else f.structures
         links ≔ usedBy(f, table.set(f.links, root, own with { made ≔ own.made ++ [n] }), args, n)
     }
@@ -364,34 +361,34 @@ impl fn partsOf(f: Facts, v: ℕ, how: How): Seq[ℕ] or none {
 
 impl fn isFilled(how: How, xs: Seq[ℕ]): Bool
 ≔ match how {
-    LengthOf ↦ 0 ∈ indices(xs)
-    BeforeLast ↦ 0 ∈ indices(xs)
-    NumberOf ↦ 0 ∈ indices(xs)
-    CharOf ↦ 0 ∈ indices(xs)
-    FieldOf(_) ↦ 0 ∈ indices(xs)
-    OutsideCase(_) ↦ 0 ∈ indices(xs)
-    IsCase(_) ↦ 0 ∈ indices(xs)
-    BornIn(_, _) ↦ 0 ∈ indices(xs)
-    MultipleOf(_) ↦ 0 ∈ indices(xs)
-    SizeOf ↦ 0 ∈ indices(xs)
-    Belonging(_) ↦ 0 ∈ indices(xs)
-    DomainOf ↦ 0 ∈ indices(xs)
-    IndicesOf ↦ 0 ∈ indices(xs)
-    SubsetsOf ↦ 0 ∈ indices(xs)
-    TotalOf ↦ 0 ∈ indices(xs)
-    Occurrences ↦ 0 ∈ indices(xs) ∧ 1 ∈ indices(xs)
-    Excludes ↦ 0 ∈ indices(xs) ∧ 1 ∈ indices(xs)
-    EachExcludes ↦ 0 ∈ indices(xs) ∧ 1 ∈ indices(xs)
-    JoinOf ↦ 0 ∈ indices(xs) ∧ 1 ∈ indices(xs)
-    ItemAt ↦ 0 ∈ indices(xs) ∧ 1 ∈ indices(xs)
-    ProductOf ↦ 0 ∈ indices(xs) ∧ 1 ∈ indices(xs)
-    QuotientOf ↦ 0 ∈ indices(xs) ∧ 1 ∈ indices(xs)
-    MemberOf ↦ 0 ∈ indices(xs) ∧ 1 ∈ indices(xs)
-    ValueAt ↦ 0 ∈ indices(xs) ∧ 1 ∈ indices(xs)
-    SetJoin(_) ↦ 0 ∈ indices(xs) ∧ 1 ∈ indices(xs)
-    OneOf(_) ↦ 0 ∈ indices(xs) ∧ 1 ∈ indices(xs)
-    Replaced ↦ 0 ∈ indices(xs) ∧ 1 ∈ indices(xs)
-    Selected ↦ 0 ∈ indices(xs) ∧ 1 ∈ indices(xs)
+    LengthOf ↦ seqs.hasItems(xs)
+    BeforeLast ↦ seqs.hasItems(xs)
+    NumberOf ↦ seqs.hasItems(xs)
+    CharOf ↦ seqs.hasItems(xs)
+    FieldOf(_) ↦ seqs.hasItems(xs)
+    OutsideCase(_) ↦ seqs.hasItems(xs)
+    IsCase(_) ↦ seqs.hasItems(xs)
+    BornIn(_, _) ↦ seqs.hasItems(xs)
+    MultipleOf(_) ↦ seqs.hasItems(xs)
+    SizeOf ↦ seqs.hasItems(xs)
+    Belonging(_) ↦ seqs.hasItems(xs)
+    DomainOf ↦ seqs.hasItems(xs)
+    IndicesOf ↦ seqs.hasItems(xs)
+    SubsetsOf ↦ seqs.hasItems(xs)
+    TotalOf ↦ seqs.hasItems(xs)
+    Occurrences ↦ seqs.len(xs) ≥ 2
+    Excludes ↦ seqs.len(xs) ≥ 2
+    EachExcludes ↦ seqs.len(xs) ≥ 2
+    JoinOf ↦ seqs.len(xs) ≥ 2
+    ItemAt ↦ seqs.len(xs) ≥ 2
+    ProductOf ↦ seqs.len(xs) ≥ 2
+    QuotientOf ↦ seqs.len(xs) ≥ 2
+    MemberOf ↦ seqs.len(xs) ≥ 2
+    ValueAt ↦ seqs.len(xs) ≥ 2
+    SetJoin(_) ↦ seqs.len(xs) ≥ 2
+    OneOf(_) ↦ seqs.len(xs) ≥ 2
+    Replaced ↦ seqs.len(xs) ≥ 2
+    Selected ↦ seqs.len(xs) ≥ 2
     _ ↦ true
 }
 
@@ -421,7 +418,7 @@ impl fn relatedTo(f: Facts, how: How, i: ℕ, v: ℕ): Seq[ℕ] {
     seqs.reduce(linksOf(f, root).used, start, (out, at) ↦
         if at ∉ indices(f.made) then out else
         let x: Made ≔ f.made[at]
-        if x.how ≠ how ∨ 0 ∉ indices(x.args) ∨ 1 ∉ indices(x.args) then out
+        if x.how ≠ how ∨ seqs.len(x.args) < 2 then out
         else
             let own: ℕ ≔ if i = 0 then x.args[0] else x.args[1]
             let other: ℕ ≔ if i = 0 then x.args[1] else x.args[0]
@@ -475,7 +472,7 @@ impl fn compare(f: Facts, a: ℕ, b: ℕ): Relation {
     else if (x.natural ∧ y.negative) ∨ (x.negative ∧ y.natural) then Different
     else if hasForm(f, a) ∨ hasForm(f, b) then
         let d: Linear ≔ less(formOf(f, a), formOf(f, b))
-        if 0 ∈ indices(d.parts) then Open else if d.plus = 0.0 then Equal else Different
+        if seqs.hasItems(d.parts) then Open else if d.plus = 0.0 then Equal else Different
     else if areOtherCases(f, find(f, a), find(f, b)) ∨ areBornApart(f, find(f, a), find(f, b)) ∨ haveOtherParts(f, find(f, a), find(f, b), 4) then Different
     else Open
 }

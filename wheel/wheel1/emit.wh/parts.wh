@@ -11,8 +11,8 @@ use spelling
 impl fn part(p: meaning.Program, file: Text): Emitted {
     // 見出しだけの関数は、作る関数の後に並べる。
     let all: Seq[code.Function] ≔ p.functions ++ p.heads
-    if 0 ∈ indices(p.outside) then unwritten("an operation with effects in a generated program", p.outside[0].at)
-    else if 0 ∈ indices(p.endless) then unwritten(growing(), p.endless[0])
+    if seqs.hasItems(p.outside) then unwritten("an operation with effects in a generated program", p.outside[0].at)
+    else if seqs.hasItems(p.endless) then unwritten(growing(), p.endless[0])
     else match layout.arrange(p.definitions, p.subsets, p.derived, all) {
         layout.Ready(l) ↦
             let c: Context ≔ contextOf(l, all, []) with { share ≔ Among }

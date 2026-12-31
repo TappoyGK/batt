@@ -102,7 +102,7 @@ impl fn made(old: Version, files: Seq[package.File]): Made {
     else match meaning.program(files, []) {
         meaning.Unsound(problem) ↦ Unmade(problem)
         meaning.Sound(p) ↦
-            let units: Seq[Text] ≔ distinct(seqs.map(seqs.keep(p.functions, f ↦ 0 ∉ indices(f.args)), f ↦ f.at.file))
+            let units: Seq[Text] ≔ distinct(seqs.map(seqs.keep(p.functions, f ↦ seqs.isEmpty(f.args)), f ↦ f.at.file))
             Units(p, units, units)
     }
 }
@@ -183,7 +183,7 @@ fn cut(f: package.File): Cut or none
             let r: Reading ≔ seqs.reduceAt(ts, start, (r, i, t) ↦
                 let depth: ℕ ≔ deeper(r.depth, t)
                 if r.depth = 0 ∧ startsPart(ts, i) then r with { done ≔ finished(r), open ≔ [t], depth ≔ depth }
-                else if 0 ∈ indices(r.open) then r with { open ≔ r.open ++ [t], depth ≔ depth }
+                else if seqs.hasItems(r.open) then r with { open ≔ r.open ++ [t], depth ≔ depth }
                 else r with { head ≔ r.head ++ [t], depth ≔ depth }
             )
             let all: Seq[Seq[lexer.Token]] ≔ finished(r)
@@ -192,7 +192,7 @@ fn cut(f: package.File): Cut or none
 }
 
 fn finished(r: Reading): Seq[Seq[lexer.Token]]
-≔ if 0 ∈ indices(r.open) then r.done ++ [r.open] else r.done
+≔ if seqs.isEmpty(r.open) then r.done else r.done ++ [r.open]
 
 fn isOpening(t: lexer.Token): Bool
 ≔ t.kind = lexer.Symbol ∧ t.spelling ∈ {"(", "[", "{"}
@@ -234,7 +234,7 @@ fn partOf(file: Text, ts: Seq[lexer.Token]): Part
     let k: ℕ ≔ kindAt(ts)
     let public: Bool ≔ spelling.ends(file, ".spec.wh")
     let makes: Bool ≔ ts[k].spelling ∈ {"fn", "proof"}
-    let size: ℕ ≔ ∑(i ∈ indices(ts)) 1
+    let size: ℕ ≔ seqs.len(ts)
     let beyondName: ℕ ≔ nameAt(ts) + (if isOperator(ts, k + 1) then 2 else 1)
     Part {
         file ≔ file, module ≔ spelling.moduleOf(file), public ≔ public, kind ≔ ts[k].spelling, name ≔ ts[nameAt(ts)], generic ≔ makes ∧ isAt(ts, beyondName, "["), tokens ≔ ts
@@ -392,13 +392,10 @@ fn mentions(p: Part, end: ℕ, x: Names): Bool
 // found を見出しで使う宣言の名前を、増えなくなるまで加える。through なら、型引数のある関数の本体もたどる。
 fn spread(all: Seq[Part], found: Names, new: Names, through: Bool): Names
 {
-    let more: Names ≔ namesOf(seqs.keep(all, p ↦ mentions(p, if through ∧ p.generic then sizeOf(p) else p.face, new)))
+    let more: Names ≔ namesOf(seqs.keep(all, p ↦ mentions(p, if through ∧ p.generic then seqs.len(p.tokens) else p.face, new)))
     if more.loose ⊆ found.loose ∧ more.own ⊆ found.own ∧ more.outer ⊆ found.outer then found
     else spread(all, both(found, more), more, through)
 }
-
-fn sizeOf(p: Part): ℕ
-≔ ∑(i ∈ indices(p.tokens)) 1
 
 // 調べ直す範囲
 
@@ -421,7 +418,7 @@ fn scopeOf(parts: Seq[Part], touched: Seq[names.Place], changed: Names, every: B
     let words: Set[Text] ≔ ⋃(i ∈ indices(askers)) wordsIn(faceOf(askers[i]))
     let claimed: Seq[Part] ≔ seqs.keep(parts, p ↦ p.public ∧ judges(p))
     let owners: Set[Owned] ≔ { ownedBy(claimed[i]) | i ∈ indices(claimed) }
-    let judging: Seq[Part] ≔ seqs.keep(bodied, p ↦ judges(p) ∨ ownedBy(p) ∈ owners ∨ mentions(p, sizeOf(p), asking))
+    let judging: Seq[Part] ≔ seqs.keep(bodied, p ↦ judges(p) ∨ ownedBy(p) ∈ owners ∨ mentions(p, seqs.len(p.tokens), asking))
     let common: Set[names.Place] ≔ if seqs.any(askers, p ↦ p.kind ∉ {"fn", "proof"}) then sharedBy(parts, words).places else ∅
     let modules: Set[Text] ≔ { judging[i].module | i ∈ indices(judging) }
     let shared: modules → Shared ≔ { m ↦ sharedBy(seqs.keep(parts, x ↦ x.module = m), words) | m ∈ modules }
@@ -429,11 +426,11 @@ fn scopeOf(parts: Seq[Part], touched: Seq[names.Place], changed: Names, every: B
     let news: Set[names.Place] ≔ { touched[i] | i ∈ indices(touched) }
     let wide: Names ≔ spread(parts, changed, changed, true)
     // 変わったものの影響を受ける関数
-    let struck: Seq[Part] ≔ seqs.keep(bodied, p ↦ every ∨ placeOf(p) ∈ news ∨ mentions(p, sizeOf(p), wide) ∨ seenFrom(sights, placeOf(p)) ∩ news ≠ ∅)
+    let struck: Seq[Part] ≔ seqs.keep(bodied, p ↦ every ∨ placeOf(p) ∈ news ∨ mentions(p, seqs.len(p.tokens), wide) ∨ seenFrom(sights, placeOf(p)) ∩ news ≠ ∅)
     // 証明どうしの循環と、型引数の伸び方は、全体で調べる。
     let renewing: Seq[Part] ≔ struck ++ seqs.keep(bodied, p ↦ p.kind = "proof" ∨ p.generic)
     let copied: Names ≔ copiedFrom(parts, struck)
-    let users: Seq[Part] ≔ seqs.keep(bodied, p ↦ mentions(p, sizeOf(p), copied))
+    let users: Seq[Part] ≔ seqs.keep(bodied, p ↦ mentions(p, seqs.len(p.tokens), copied))
     Scope {
         renewal ≔ renewalOf(bodied, renewing, sights, common), renewing ≔ renewing
         units ≔ { struck[i].file | i ∈ indices(struck) } ∪ { users[i].file | i ∈ indices(users) }
@@ -498,7 +495,7 @@ fn isOpened(p: Part, i: ℕ): Bool
 // 見出しの契約、条件、型、計算で決まる項目が、関数を呼ぶか。operators は、関数として宣言した演算子
 fn asks(p: Part, operators: Set[Text]): Bool
 {
-    let from: ℕ ≔ seqs.position(p.tokens, t ↦ p.kind = "record" ∧ t.spelling = "≔") or seqs.position(judgedAt(p), b ↦ b) or sizeOf(p)
+    let from: ℕ ≔ seqs.position(p.tokens, t ↦ p.kind = "record" ∧ t.spelling = "≔") or seqs.position(judgedAt(p), b ↦ b) or seqs.len(p.tokens)
     ∃i ∈ indices(p.tokens). (from < i ∨ isRegion(p, i)) ∧ i < p.face ∧ (p.tokens[i].spelling ∈ operators ∨ (p.tokens[i].kind = lexer.Name ∧ isAt(p.tokens, i + 1, "(") ∧ p.tokens[i].spelling ∉ {"indices", "dom"}))
 }
 
@@ -601,15 +598,15 @@ fn linesFrom(out: Text, from: Seq[Part], at: Placing, settled: Bool): Seq[Line] 
             let p: Part ≔ holding(from, x)?
             let q: Seq[Part] ≔ if settled then sameAs(at.parts, p) else [p]
             // 前の出力なら、消えた関数の行と、調べ直した関数の行を除く。
-            if ¬settled ∧ 0 ∉ indices(some) then none
+            if ¬settled ∧ seqs.isEmpty(some) then none
             else if ¬(∃j ∈ indices(some). (placeOf(some[j]) ∈ at.settled) = settled) then go(i + 1, out)
             else
-                let owner: names.Place ≔ (if 1 ∉ indices(some) then placeOf(some[0]) else if 0 ∈ indices(q) then ownerAmong(some, q[0], at) else none)?
+                let owner: names.Place ≔ (if seqs.len(some) < 2 then placeOf(some[0]) else if seqs.isEmpty(q) then none else ownerAmong(some, q[0], at))?
                 let k: ℕ ≔ seqs.position(p.tokens, t ↦ t.start.byte = x.byte)?
                 if (owner ∈ at.settled) ≠ settled then go(i + 1, out)
                 // 同じ形の契約を持つ関数型が複数あると、行の位置は最初に書いたものを指す。宣言が増えると変わるので写さない。
                 else if settled ∧ isWithinType(p, k) ∧ isRepeated(at.parts, clauseAt(p, k)) then none
-                else if 0 ∉ indices(q) ∨ k ∉ indices(q[0].tokens) ∨ (q[0].face ≤ k ∧ bare(q[0].tokens) ≠ bare(p.tokens)) then none
+                else if seqs.isEmpty(q) ∨ k ∉ indices(q[0].tokens) ∨ (q[0].face ≤ k ∧ bare(q[0].tokens) ≠ bare(p.tokens)) then none
                 else go(i + 1, out ++ [Line { owner ≔ owner, word ≔ wordOf(all[i], 0), text ≔ x.start ++ spelling.decimal(q[0].tokens[k].start.byte) ++ "\n" }])
     }
     go(0, [])
@@ -651,7 +648,7 @@ fn sameAs(all: Seq[Part], p: Part): Seq[Part]
 {
     let near: Seq[Part] ≔ seqs.keep(all, q ↦ q.file = p.file ∧ q.name.spelling = p.name.spelling ∧ bare(faceOf(q)) = bare(faceOf(p)))
     let same: Seq[Part] ≔ seqs.keep(near, q ↦ bare(q.tokens) = bare(p.tokens))
-    if 0 ∈ indices(same) then same else near
+    if seqs.isEmpty(same) then near else same
 }
 
 // 宣言 p の持ち主が some の中にあれば、それ
@@ -666,7 +663,7 @@ fn ownerOf(p: Part, at: Placing): names.Place or none
 
 // その位置を含む宣言
 fn holding(all: Seq[Part], x: Placed): Part or none
-≔ seqs.last(seqs.keep(all, p ↦ p.file = x.file ∧ 0 ∈ indices(p.tokens) ∧ p.tokens[0].start.byte ≤ x.byte))
+≔ seqs.last(seqs.keep(all, p ↦ p.file = x.file ∧ seqs.hasItems(p.tokens) ∧ p.tokens[0].start.byte ≤ x.byte))
 
 // 行の終わりの、ファイルとバイト。files は、行を書いた版のファイル。名前には空白があってもよい。
 fn placedIn(files: Set[Text], line: Text): Placed or none

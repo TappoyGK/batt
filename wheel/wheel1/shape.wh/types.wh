@@ -41,7 +41,7 @@ impl fn labelAt(all: scope.Definitions, ty: names.Term, label: Text): ℕ or non
 
 impl fn headOf(t: names.Term): names.Term {
     let xs: Seq[names.Term] ≔ partsOf(t)
-    if isApplied(t) ∧ 0 ∈ indices(xs) then xs[0] else t
+    if isApplied(t) ∧ seqs.hasItems(xs) then xs[0] else t
 }
 
 impl fn argumentsOf(t: names.Term): Seq[names.Term] {
@@ -63,7 +63,7 @@ fn hasLimit(xs: Seq[names.Term], x: names.Term): Bool
 fn isApplied(t: names.Term): Bool
 {
     match t {
-        names.Node(tag, xs) ↦ tag = "apply" ∧ 0 ∈ indices(xs) ∧ isNamed(xs[0])
+        names.Node(tag, xs) ↦ tag = "apply" ∧ seqs.hasItems(xs) ∧ isNamed(xs[0])
         _ ↦ false
     }
 }
@@ -96,9 +96,6 @@ fn argumentsFrom(k: Known, items: Seq[names.Term], out: Seq[names.Term]): Shaped
     go(0, k, out)
 }
 
-fn seenIn(xs: Seq[names.Term], x: names.Term): Bool
-≔ seqs.any(xs, y ↦ y = x)
-
 impl fn definitionOf(all: scope.Definitions, module: Text, name: Text, field: Text, meaning: scope.Meaning): names.Term or none {
     let d: scope.Definition ≔ seqs.first(scope.ownOf(all, module, name), x ↦ x.meaning = meaning ∧ x.field = field)?
     d.body
@@ -130,23 +127,23 @@ fn element(k: Known, t: names.Term, seen: Seq[names.Term]): Shaped
     let One(x) ≔ valueType(k, t, seen)?
     match x {
         names.Node(tag, xs) ↦
-            if tag = "apply" ∧ 1 ∈ indices(xs) ∧ xs[0] = names.Word("Set") then (if isOpen(xs[1]) then Loose("set") else One(xs[1])) else Unclear("set")
+            if tag = "apply" ∧ seqs.len(xs) ≥ 2 ∧ xs[0] = names.Word("Set") then (if isOpen(xs[1]) then Loose("set") else One(xs[1])) else Unclear("set")
         _ ↦ Unclear("set")
     }
 }
 
 fn nodeShape(k: Known, t: names.Term, tag: Text, xs: Seq[names.Term], seen: Seq[names.Term]): Shaped
 {
-    if tag = "apply" ∧ 0 ∈ indices(xs) ∧ isAlias(k, xs[0]) then
+    if tag = "apply" ∧ seqs.hasItems(xs) ∧ isAlias(k, xs[0]) then
         // 型引数を持つ部分型
-        if seenIn(seen, t) then Unclear("type") else shape(k, solve.instantiate(aliasOf(k, xs[0]), restOf(xs, 1)), seen ++ [t])
-    else if tag = "in" ∧ 1 ∈ indices(xs) then One(xs[1])
-    else if tag ∈ {"subset", "where"} ∧ 0 ∈ indices(xs) then shape(k, xs[0], seen)
-    else if tag = "fn" ∧ 3 ∈ indices(xs) then functionShape(k, partsOf(xs[0]), partsOf(xs[1]), partsOf(xs[2]))
+        if seqs.contains(seen, t) then Unclear("type") else shape(k, solve.instantiate(aliasOf(k, xs[0]), restOf(xs, 1)), seen ++ [t])
+    else if tag = "in" ∧ seqs.len(xs) ≥ 2 then One(xs[1])
+    else if tag ∈ {"subset", "where"} ∧ seqs.hasItems(xs) then shape(k, xs[0], seen)
+    else if tag = "fn" ∧ seqs.len(xs) ≥ 4 then functionShape(k, partsOf(xs[0]), partsOf(xs[1]), partsOf(xs[2]))
     // 契約を除いた後の形
     else if tag = "fn" then One(t)
-    else if tag = "closed" ∧ 0 ∈ indices(xs) then shape(k, xs[0], seen)
-    else if tag = "call" ∧ 1 ∈ indices(xs) ∧ xs[0] = names.Word("indices") then One(names.Word("ℤ"))
+    else if tag = "closed" ∧ seqs.hasItems(xs) then shape(k, xs[0], seen)
+    else if tag = "call" ∧ seqs.len(xs) ≥ 2 ∧ xs[0] = names.Word("indices") then One(names.Word("ℤ"))
     else if tag ∈ {"", "apply", "⇀", "→", "tuple", "or", "case", "active", "inputs", "returns", "effects", "variable"} then
         let Many(ys) ≔ shapes(k, xs, seen, [])?
         One(names.Node(if tag = "→" then "⇀" else tag, ys))
@@ -183,7 +180,7 @@ fn functionShape(k: Known, effects: Seq[names.Term], values: Seq[names.Term], re
 {
     let Many(groups) ≔ arguments(k, effects, values)?
     let given: Seq[names.Term] ≔ k.assigned ++ joinedParts(groups)
-    if 0 ∉ indices(returned) then One(names.Node("fn", groups))
+    if seqs.isEmpty(returned) then One(names.Node("fn", groups))
     else
         let One(r) ≔ shape(k with { assigned ≔ given }, present(returned[0]), [])?
         One(names.Node("fn", groups ++ [r]))
@@ -191,14 +188,14 @@ fn functionShape(k: Known, effects: Seq[names.Term], values: Seq[names.Term], re
 
 fn joinedParts(groups: Seq[names.Term]): Seq[names.Term]
 {
-    if 1 ∈ indices(groups) then partsOf(groups[0]) ++ partsOf(groups[1]) else []
+    if seqs.len(groups) ≥ 2 then partsOf(groups[0]) ++ partsOf(groups[1]) else []
 }
 
 // or none を外した型
 fn present(x: names.Term): names.Term
 {
     match x {
-        names.Node(tag, xs) ↦ if tag = "or" ∧ 0 ∈ indices(xs) then xs[0] else x
+        names.Node(tag, xs) ↦ if tag = "or" ∧ seqs.hasItems(xs) then xs[0] else x
         _ ↦ x
     }
 }
@@ -207,7 +204,7 @@ fn keys(k: Known, x: names.Term, seen: Seq[names.Term]): Shaped
 {
     let One(t) ≔ valueType(k, x, seen)?
     match t {
-        names.Node(tag, xs) ↦ if tag = "⇀" ∧ 0 ∈ indices(xs) then One(xs[0]) else Unclear("map")
+        names.Node(tag, xs) ↦ if tag = "⇀" ∧ seqs.hasItems(xs) then One(xs[0]) else Unclear("map")
         _ ↦ Unclear("map")
     }
 }

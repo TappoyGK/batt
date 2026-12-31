@@ -20,7 +20,7 @@ fn isTextInC(ty: names.Term): Bool
 
 impl fn bare(ty: names.Term): names.Term {
     match ty {
-        names.Node(tag, xs) ↦ if tag = "subset" ∧ 0 ∈ indices(xs) then bare(xs[0]) else ty
+        names.Node(tag, xs) ↦ if tag = "subset" ∧ seqs.hasItems(xs) then bare(xs[0]) else ty
         _ ↦ ty
     }
 }
@@ -41,8 +41,8 @@ fn expanded(p: meaning.Program, ty: names.Term, given: Seq[names.Term]): names.T
                 let x: names.Term ≔ shape.definitionOf(p.definitions, module, name, "", scope.Alias)?
                 wholeOf(solve.instantiate(x, allExpanded(p, shape.argumentsOf(ty), given)), [])
             names.Node(tag, xs) ↦
-                if tag = "ranged" ∧ 4 ∈ indices(xs) then Whole { range ≔ span.conditionAt(xs[3], 0), exact ≔ true }
-                else if tag ≠ "subset" ∨ 1 ∉ indices(xs) then none
+                if tag = "ranged" ∧ seqs.len(xs) ≥ 5 then Whole { range ≔ span.conditionAt(xs[3], 0), exact ≔ true }
+                else if tag ≠ "subset" ∨ seqs.len(xs) < 2 then none
                 else
                     let base: Whole ≔ wholeOf(xs[0], given)?
                     let level: ℕ ≔ levelIn(xs)
@@ -60,9 +60,9 @@ fn expanded(p: meaning.Program, ty: names.Term, given: Seq[names.Term]): names.T
                 _ ↦ ty
             }
         names.Node(tag, xs) ↦
-            if tag ∈ {"subset", "where"} ∧ 0 ∈ indices(xs) then conditional(expanded(p, xs[0], given))
-            else if tag = "in" ∧ 0 ∈ indices(xs) then
-                conditional(itemIn(p, xs[0], given) or (if 1 ∈ indices(xs) then expanded(p, xs[1], given) else names.Word("ℤ")))
+            if tag ∈ {"subset", "where"} ∧ seqs.hasItems(xs) then conditional(expanded(p, xs[0], given))
+            else if tag = "in" ∧ seqs.hasItems(xs) then
+                conditional(itemIn(p, xs[0], given) or (if seqs.len(xs) ≥ 2 then expanded(p, xs[1], given) else names.Word("ℤ")))
             else if shape.isRegion(ty) then conditional(itemIn(p, ty, given) or outlined(p, ty, given))
             else names.Node(tag, allExpanded(p, xs, given))
         names.Local(_) ↦ conditional(itemIn(p, ty, given) or outlined(p, ty, given))
@@ -88,8 +88,8 @@ fn itemIn(p: meaning.Program, x: names.Term, given: Seq[names.Term]): names.Term
 {
     match x {
         names.Node(tag, xs) ↦
-            if tag = "call" ∧ 1 ∈ indices(xs) ∧ xs[0] = names.Word("indices") then names.Word("ℕ")
-            else if tag = "call" ∧ 1 ∈ indices(xs) ∧ xs[0] = names.Word("dom") then
+            if tag = "call" ∧ seqs.len(xs) ≥ 2 ∧ xs[0] = names.Word("indices") then names.Word("ℕ")
+            else if tag = "call" ∧ seqs.len(xs) ≥ 2 ∧ xs[0] = names.Word("dom") then
                 let m: names.Term ≔ valueType(p, xs[1], given)?
                 partAt(m, {"⇀", "→"}, 0)
             else
@@ -130,7 +130,7 @@ fn valueType(p: meaning.Program, x: names.Term, given: Seq[names.Term]): names.T
         names.Local(i) ↦ if i ∈ indices(given) then given[i] else none
         names.Member(module, name, field) ↦ storedType(p, names.Named(names.TypeName, module, name), field)
         names.Node(tag, xs) ↦
-            if tag = "." ∧ 1 ∈ indices(xs) then
+            if tag = "." ∧ seqs.len(xs) ≥ 2 then
                 let owner: names.Term ≔ valueType(p, xs[0], given)?
                 storedType(p, bare(owner), wordAt(xs, 1))
             else none
@@ -157,7 +157,7 @@ record Whole {
 // 部分型の値に付けた束縛の番号
 fn levelIn(xs: Seq[names.Term]): ℕ
 {
-    if 2 ∉ indices(xs) then 0
+    if seqs.len(xs) < 3 then 0
     else match xs[2] {
         names.Count(n) ↦ n
         _ ↦ 0
@@ -262,7 +262,7 @@ impl fn givenBy(p: meaning.Program, b: meaning.Boundary): names.Term {
     match b.gives {
         // 入口の結果が、引数の列の位置からの写像なら、位置の順に並べて渡す。
         names.Node(tag, xs) ↦
-            if ¬b.operates ∧ tag = "→" ∧ 1 ∈ indices(xs) ∧ isPositions(xs[0]) then names.Node("placed", [expanded(p, xs[1], given)])
+            if ¬b.operates ∧ tag = "→" ∧ seqs.len(xs) ≥ 2 ∧ isPositions(xs[0]) then names.Node("placed", [expanded(p, xs[1], given)])
             else expanded(p, b.gives, given)
         _ ↦ expanded(p, b.gives, given)
     }
@@ -276,7 +276,7 @@ impl fn carried(p: meaning.Program, ty: names.Term): Carried {
 fn isCarried(p: meaning.Program, ty: names.Term, within: Seq[names.Term]): Bool
 {
     let x: names.Term ≔ bare(ty)
-    if seqs.any(within, y ↦ y = x) then true
+    if seqs.contains(within, x) then true
     else if isGrowing(x, within) then false
     else match formOf(p, x) {
         Foreign ↦ false
@@ -287,8 +287,8 @@ fn isCarried(p: meaning.Program, ty: names.Term, within: Seq[names.Term]): Bool
 // 同じ宣言に、大きくなり続ける型引数を付けている。C の型の数が決まらない。
 fn isGrowing(ty: names.Term, within: Seq[names.Term]): Bool
 {
-    if 0 ∉ indices(shape.argumentsOf(ty)) then false
-    else 3 ∈ indices(seqs.keep(within, y ↦ shape.headOf(y) = shape.headOf(ty) ∧ weight(y) < weight(ty)))
+    if seqs.isEmpty(shape.argumentsOf(ty)) then false
+    else seqs.len(seqs.keep(within, y ↦ shape.headOf(y) = shape.headOf(ty) ∧ weight(y) < weight(ty))) ≥ 4
 }
 
 fn weight(ty: names.Term): ℕ
@@ -327,11 +327,11 @@ impl fn pairOf(key: names.Term, item: names.Term): names.Term {
 // xs のどれかから、型を中へたどって target に着くか。every なら配列の要素もたどる。
 fn reaches(p: meaning.Program, xs: Seq[names.Term], target: names.Term, every: Bool, seen: Seq[names.Term]): Bool
 {
-    if 0 ∉ indices(xs) then false
+    if seqs.isEmpty(xs) then false
     else if xs[0] = target then true
     else
-        let rest: Seq[names.Term] ≔ [xs[i] | i ∈ indices(xs) ∧ i > 0]
-        if seqs.any(seen, x ↦ x = xs[0]) then reaches(p, rest, target, every, seen)
+        let rest: Seq[names.Term] ≔ seqs.tail(xs)
+        if seqs.contains(seen, xs[0]) then reaches(p, rest, target, every, seen)
         else reaches(p, (if every then partsIn(p, xs[0]) else valuesIn(p, xs[0])) ++ rest, target, every, seen ++ [xs[0]])
 }
 
@@ -353,16 +353,16 @@ fn formOf(p: meaning.Program, ty: names.Term): Carried
         names.Named(_, module, name) ↦
             if isHidden(p.hidden, module, name) then Hidden
             else if ¬isInterface(module) then Foreign
-            else if seqs.any(p.entities, x ↦ x = ty) then Individual
+            else if seqs.contains(p.entities, ty) then Individual
             else declaredFrom(p, shape.argumentsOf(ty), module, name, [], [], false)
         names.Node(tag, xs) ↦
-            if tag = "placed" ∧ 0 ∈ indices(xs) then Placed(xs[0])
+            if tag = "placed" ∧ seqs.hasItems(xs) then Placed(xs[0])
             // 条件は、入口が引数を受け入れるときに調べる。
-            else if tag = "subset" ∧ 0 ∈ indices(xs) then formOf(p, xs[0])
+            else if tag = "subset" ∧ seqs.hasItems(xs) then formOf(p, xs[0])
             else if tag = "ranged" then Ranged(wordAt(xs, 0), wordAt(xs, 1), wordAt(xs, 2))
             else if tag = "tuple" then Fields([Field { label ≔ "p" ++ spelling.decimal(i), ty ≔ xs[i] } | i ∈ indices(xs)])
-            else if tag = "pair" ∧ 1 ∈ indices(xs) then Fields([Field { label ≔ "key", ty ≔ xs[0] }, Field { label ≔ "value", ty ≔ xs[1] }])
-            else if tag ∈ {"→", "⇀"} ∧ 1 ∈ indices(xs) then Mapped(xs[0], xs[1])
+            else if tag = "pair" ∧ seqs.len(xs) ≥ 2 then Fields([Field { label ≔ "key", ty ≔ xs[0] }, Field { label ≔ "value", ty ≔ xs[1] }])
+            else if tag ∈ {"→", "⇀"} ∧ seqs.len(xs) ≥ 2 then Mapped(xs[0], xs[1])
             else if let item: names.Term ≔ setItem(ty) then Together(item)
             else Foreign
         names.Grid(base, _) ↦ Stepped(base)
@@ -377,7 +377,7 @@ fn isHidden(xs: Seq[meaning.Hidden], module: Text, name: Text): Bool
 fn isPositions(t: names.Term): Bool
 {
     match t {
-        names.Node(tag, xs) ↦ if tag = "in" ∧ 0 ∈ indices(xs) then isPositions(xs[0]) else tag = "call" ∧ 1 ∈ indices(xs) ∧ xs[0] = names.Word("indices") ∧ isArgument(xs[1])
+        names.Node(tag, xs) ↦ if tag = "in" ∧ seqs.hasItems(xs) then isPositions(xs[0]) else tag = "call" ∧ seqs.len(xs) ≥ 2 ∧ xs[0] = names.Word("indices") ∧ isArgument(xs[1])
         _ ↦ false
     }
 }
@@ -408,7 +408,7 @@ fn declaredFrom(p: meaning.Program, args: Seq[names.Term], module: Text, name: T
             else go(i + 1, fields, cases, known ∨ d.meaning = scope.Computed)
     }
     let (fields: Seq[Field], cases: Seq[Case], known: Bool) ≔ go(0, fields, cases, known)
-    if 0 ∈ indices(cases) then Cases(cases) else if known then Fields(fields) else Foreign
+    if seqs.hasItems(cases) then Cases(cases) else if known then Fields(fields) else Foreign
 }
 
 fn hasParameters(all: scope.Definitions, module: Text, name: Text): Bool
@@ -429,8 +429,8 @@ impl fn typeName(ty: names.Term): Text {
         names.Word(w) ↦ if w = "Bool" then "bool" else if w = "ℚ" then "Wheel_Rational" else if w = "Char" then "uint32_t" else "Wheel_Int"
         names.Named(_, module, name) ↦ stem(module) ++ "_" ++ name ++ argumentNames(shape.argumentsOf(ty))
         names.Node(tag, xs) ↦
-            if tag = "active" ∧ 0 ∈ indices(xs) then typeName(xs[0]) ++ "__Tx"
-            else if tag = "subset" ∧ 0 ∈ indices(xs) then typeName(xs[0])
+            if tag = "active" ∧ seqs.hasItems(xs) then typeName(xs[0]) ++ "__Tx"
+            else if tag = "subset" ∧ seqs.hasItems(xs) then typeName(xs[0])
             else if tag = "ranged" then wordAt(xs, 0) ++ "_t"
             else if tag = "pair" then "Wheel" ++ withinAll(xs, "__Map") ++ "__Pair"
             else "Wheel" ++ within(ty)
@@ -445,7 +445,7 @@ fn sequenceItem(ty: names.Term): names.Term or none
 
 fn argumentNames(xs: Seq[names.Term]): Text
 {
-    if 0 ∈ indices(xs) then "__Of" ++ withinAll(xs, "") else ""
+    if seqs.isEmpty(xs) then "" else "__Of" ++ withinAll(xs, "")
 }
 
 fn withinAll(xs: Seq[names.Term], out: Text): Text
@@ -458,7 +458,7 @@ fn within(ty: names.Term): Text
     else match shape.headOf(ty) {
         names.Word(w) ↦ if w = "Bool" then "__Bool" else if w = "ℚ" then "__Rational" else if w = "Char" then "__Char" else "__Int"
         names.Node(tag, xs) ↦
-            if tag = "subset" ∧ 0 ∈ indices(xs) then within(xs[0])
+            if tag = "subset" ∧ seqs.hasItems(xs) then within(xs[0])
             else if tag = "ranged" then "__" ++ capital(wordAt(xs, 0))
             else if tag = "tuple" then withinAll(xs, "__Tuple" ++ spelling.decimal(size(xs, 0)))
             else if tag ∈ {"→", "⇀"} then withinAll(xs, "__Map")
@@ -473,7 +473,7 @@ fn within(ty: names.Term): Text
 impl fn exitName(ty: names.Term): Text {
     match ty {
         names.Node(tag, xs) ↦
-            if tag = "subset" ∧ 0 ∈ indices(xs) then exitName(xs[0])
+            if tag = "subset" ∧ seqs.hasItems(xs) then exitName(xs[0])
             else if tag = "ranged" then "Wheel_" ++ capital(wordAt(xs, 0)) ++ "__Exit"
             else typeName(ty) ++ "__Exit"
         _ ↦ if ty = names.Word("Bool") then "Wheel_Bool__Exit" else if ty = names.Word("Char") then "Wheel_Char__Exit" else typeName(ty) ++ "__Exit"
@@ -545,7 +545,7 @@ impl fn obstacle(p: meaning.Program, file: Text): names.Problem or none {
             _ ↦ seqs.map(partsIn(p, x), y ↦ Field { label ≔ "", ty ≔ y })
         }
         let bad: Seq[Field] ≔ if isGrowing(x, within) then [] else seqs.keep(parts, y ↦ ¬isCarried(p, y.ty, within ++ [x]))
-        if 0 ∈ indices(bad) ∧ 40 ∉ indices(within) then blocked(bad[0].ty, within ++ [x], if bad[0].label = "" then path else path ++ "." ++ bad[0].label)
+        if seqs.hasItems(bad) ∧ seqs.len(within) < 41 then blocked(bad[0].ty, within ++ [x], if bad[0].label = "" then path else path ++ "." ++ bad[0].label)
         else report.shown(x) ++ (if path = "" then "" else " at " ++ path)
     }
     seqs.firstOf(p.boundary, b ↦
@@ -564,12 +564,12 @@ fn unsupported(what: Text, at: names.Place): names.Problem
 impl fn isConditional(p: meaning.Program, ty: names.Term): Bool {
     fn anyConditional(xs: Seq[names.Term], seen: Seq[names.Term]): Bool
     {
-        if 0 ∉ indices(xs) then false
+        if seqs.isEmpty(xs) then false
         else
-            let rest: Seq[names.Term] ≔ [xs[i] | i ∈ indices(xs) ∧ i > 0]
+            let rest: Seq[names.Term] ≔ seqs.tail(xs)
             // 全域の写像は、キーがそろっているかを調べる。
             if isSubset(xs[0]) ∨ isTagged(xs[0], {"→"}) then true
-            else if seqs.any(seen, x ↦ x = xs[0]) then anyConditional(rest, seen)
+            else if seqs.contains(seen, xs[0]) then anyConditional(rest, seen)
             else
                 let parts: Seq[names.Term] ≔ match formOf(p, xs[0]) {
                     Listed(item) ↦ [item]
@@ -629,11 +629,8 @@ fn modulesFrom(xs: Seq[names.Term], out: Seq[Text]): Seq[Text]
 
 fn withModule(xs: Seq[Text], x: Text): Seq[Text]
 {
-    if isAmong(xs, x) then xs else xs ++ [x]
+    if seqs.contains(xs, x) then xs else xs ++ [x]
 }
-
-fn isAmong(xs: Seq[Text], x: Text): Bool
-≔ seqs.any(xs, y ↦ y = x)
 
 fn othersFrom(xs: Seq[Text], file: Text, out: Text): Text
 {
@@ -663,7 +660,7 @@ impl fn header(p: meaning.Program, file: Text): Header {
     fn finished(w: Writing): Writing
     {
         let rest: Seq[names.Term] ≔ seqs.keep(w.later, x ↦ typeName(x) ∉ w.done)
-        if 0 ∉ indices(rest) then w else finished(provided(p, rest[0], w with { later ≔ rest }))
+        if seqs.isEmpty(rest) then w else finished(provided(p, rest[0], w with { later ≔ rest }))
     }
     if let x: names.Problem ≔ obstacle(p, file) then Unmade(x)
     else
@@ -671,7 +668,7 @@ impl fn header(p: meaning.Program, file: Text): Header {
         let own: Writing ≔ ownFrom(p, Writing { file ≔ file, done ≔ ∅, others ≔ holdersOf(p, file, []), numbers ≔ false, out ≔ "", open ≔ [], later ≔ [] })
         let all: Writing ≔ finished(usedFrom(p, own))
         let lasting: Seq[names.Term] ≔ activeIn(p.resources, file)
-        let shared: Text ≔ start ++ (if all.numbers then "#include \"numbers.h\"\n" else "") ++ (if 0 ∈ indices(lasting) then "#include \"transaction.h\"\n" else "")
+        let shared: Text ≔ start ++ (if all.numbers then "#include \"numbers.h\"\n" else "") ++ (if seqs.isEmpty(lasting) then "" else "#include \"transaction.h\"\n")
         let entities: Text ≔ resourceTypes(p.resources, file, othersFrom(all.others, file, shared) ++ "\n")
         Made(prototypesFrom(p, file, endingsFrom(lasting, entities ++ all.out)))
 }
@@ -687,7 +684,7 @@ fn activeIn(xs: Seq[names.Term], file: Text): Seq[names.Term]
 fn endingsFrom(xs: Seq[names.Term], out: Text): Text
 ≔ seqs.reduce(xs, out, (out, x) ↦
     let owner: names.Term ≔ match x {
-        names.Node(_, ys) ↦ if 0 ∈ indices(ys) then ys[0] else x
+        names.Node(_, ys) ↦ seqs.head(ys) or x
         _ ↦ x
     }
     out ++ "\n" ++ typeName(x) ++ " *" ++ endingName(owner, "begin") ++ "(" ++ typeName(owner) ++ " *self);\n"
@@ -708,7 +705,7 @@ fn ownFrom(p: meaning.Program, w: Writing): Writing
         let d: scope.Definition ≔ x
         let ty: names.Term ≔ names.Named(names.TypeName, d.module, d.name)
         // エフェクトと取引の状態は、契約のためのもので、C の値にはならない。
-        if seqs.any(p.resources, y ↦ y = ty) ∨ d.module ≠ w.file ∨ d.meaning ∉ {scope.CaseOf, scope.Stored} ∨ hasParameters(p.definitions, d.module, d.name) then w
+        if seqs.contains(p.resources, ty) ∨ d.module ≠ w.file ∨ d.meaning ∉ {scope.CaseOf, scope.Stored} ∨ hasParameters(p.definitions, d.module, d.name) then w
         else provided(p, ty, w)
     )
 }
@@ -729,7 +726,7 @@ fn provided(p: meaning.Program, given: names.Term, w: Writing): Writing
 {
     let ty: names.Term ≔ bare(given)
     let name: Text ≔ typeName(ty)
-    if name ∈ w.done ∨ name = "Wheel_Texts" ∨ seqs.any(w.open, x ↦ x = ty) then w
+    if name ∈ w.done ∨ name = "Wheel_Texts" ∨ seqs.contains(w.open, ty) then w
     else match carried(p, ty) {
         Hidden ↦ written(w, name, "\n" ++ ended(name, "typedef const struct " ++ name ++ "__Value *"))
         Listed(item) ↦ listed(name, bare(item), itemFirst(p, bare(item), w))
@@ -827,7 +824,7 @@ fn declaring(p: meaning.Program, ty: names.Term, name: Text, first: Text, fields
 
 // 宣言した一つのファイルのヘッダーには置けない型。使うヘッダーのどれにも書く。
 fn isShared(p: meaning.Program, ty: names.Term): Bool
-≔ 0 ∈ indices(shape.argumentsOf(ty)) ∨ isTagged(ty, {"tuple", "pair"}) ∨ isLooped(p, ty)
+≔ seqs.hasItems(shape.argumentsOf(ty)) ∨ isTagged(ty, {"tuple", "pair"}) ∨ isLooped(p, ty)
 
 fn isElsewhere(p: meaning.Program, ty: names.Term, file: Text): Bool
 ≔ ¬isOf(ty, file) ∧ ¬isShared(p, ty)
@@ -842,7 +839,7 @@ fn partType(p: meaning.Program, owner: names.Term, ty: names.Term): Text
 ≔ if isPointed(p, owner, ty) then " const " ++ typeName(ty) ++ " *" else " " ++ typeName(ty) ++ " "
 
 fn fieldsFrom(p: meaning.Program, owner: names.Term, xs: Seq[Field], out: Text): Text
-≔ if 0 ∉ indices(xs) then " unsigned char unused_;" else out ++ seqs.flat(xs, x ↦ partType(p, owner, x.ty) ++ fieldName(x.label) ++ ";")
+≔ if seqs.isEmpty(xs) then " unsigned char unused_;" else out ++ seqs.flat(xs, x ↦ partType(p, owner, x.ty) ++ fieldName(x.label) ++ ";")
 
 fn resourceTypes(xs: Seq[names.Term], file: Text, out: Text): Text
 {
@@ -853,7 +850,7 @@ fn isOf(ty: names.Term, file: Text): Bool
 {
     match ty {
         names.Named(_, module, _) ↦ module = file
-        names.Node(tag, xs) ↦ tag = "active" ∧ 0 ∈ indices(xs) ∧ isOf(xs[0], file)
+        names.Node(tag, xs) ↦ tag = "active" ∧ seqs.hasItems(xs) ∧ isOf(xs[0], file)
         _ ↦ false
     }
 }
@@ -866,8 +863,8 @@ fn tagsFrom(name: Text, xs: Seq[Case], out: Text): Text
 fn caseFields(p: meaning.Program, owner: names.Term, xs: Seq[Case], out: Text): Text
 {
     seqs.reduce(xs, out, (out, x) ↦
-        if 0 ∉ indices(x.parts) then out
-        else if 1 ∉ indices(x.parts) then out ++ partType(p, owner, x.parts[0]) ++ "as_" ++ x.label ++ ";"
+        if seqs.isEmpty(x.parts) then out
+        else if seqs.len(x.parts) < 2 then out ++ partType(p, owner, x.parts[0]) ++ "as_" ++ x.label ++ ";"
         else out ++ " struct {" ++ seqs.reduceAt(x.parts, "", (out, i, y) ↦ out ++ partType(p, owner, y) ++ "p" ++ spelling.decimal(i) ++ ";") ++ " } as_" ++ x.label ++ ";"
     )
 }

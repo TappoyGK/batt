@@ -62,7 +62,7 @@ fn returnsWithin(x: code.Step): Set[ℕ]
 // 取引が終わった後。その出口 y は、本体の出口 exits のどれかと同じ。from は本体に入ったときの経路
 fn finished(c: Context, y: Asked, exits: Seq[Ended], from: Path, p: Path): Step
 {
-    if 0 ∉ indices(exits) then Called(y, p)
+    if seqs.isEmpty(exits) then Called(y, p)
     else
         let Next(gone) ≔ endedAs(c, y.exit, exits, from, y.absent)?
         let Next(there) ≔ endedAs(c, y.exit, seqs.keep(exits, x ↦ x.valued), from, p)?

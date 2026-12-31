@@ -37,7 +37,7 @@ fn headsFrom(c: Context, xs: Seq[code.Function], out: Text): Text
 {
     seqs.reduceAt(xs, out, (out, i, x) ↦
         let first: Text ≔ line(out, 0, head(c, x, i, "") ++ "; // " ++ labelOf(x) ++ (if x.opens then ", a transaction" else ""))
-        if 0 ∈ indices(x.owned) then line(first, 0, head(c, x, i, "own") ++ "; // the same, with arguments to write into") else first
+        if seqs.hasItems(x.owned) then line(first, 0, head(c, x, i, "own") ++ "; // the same, with arguments to write into") else first
     )
 }
 
@@ -132,14 +132,14 @@ fn holdsFunction(l: layout.Layout, types: Seq[names.Term], i: ℕ): Bool
 }
 
 fn joined(xs: Seq[names.Term], more: Seq[names.Term]): Seq[names.Term]
-≔ seqs.reduce(more, xs, (out, x) ↦ if seqs.any(out, y ↦ y = x) then out else out ++ [x])
+≔ seqs.reduce(more, xs, (out, x) ↦ if seqs.contains(out, x) then out else out ++ [x])
 
 fn functionsFrom(c: Context, xs: Seq[code.Function]): Text
 {
     seqs.reduceAt(xs, "", (out, i, x) ↦
         let inner: Context ≔ c with { params ≔ x.params, label ≔ "", outside ≔ false, quick ≔ false, flat ≔ false, tested ≔ [], places ≔ [] }
         let first: Text ≔ bodyOf(inner with { near ≔ nearIn(c.plan, x.body) }, x, x.body, i, "", "")
-        out ++ (if 0 ∈ indices(x.owned) then bodyOf(inner with { near ≔ nearIn(c.plan, x.owned[0].body) }, x, x.owned[0].body, i, "own", first) else first)
+        out ++ (if seqs.isEmpty(x.owned) then first else bodyOf(inner with { near ≔ nearIn(c.plan, x.owned[0].body) }, x, x.owned[0].body, i, "own", first))
     )
 }
 
@@ -225,7 +225,7 @@ fn startedAll(f: code.Function): Seq[names.Term]
 // 本体の途中で打ち切るときは、wh_undo が取り消しを要求する。
 fn transactionOf(c: Context, f: code.Function, i: ℕ, own: Text, out: Text): Text
 {
-    if 0 ∉ indices(f.entities) then out
+    if seqs.isEmpty(f.entities) then out
     else
         let ty: names.Term ≔ f.entities[0]
         let active: Text ≔ border.typeName(names.Node("active", [ty]))
@@ -350,7 +350,7 @@ fn pairOf(c: Context, k: layout.Kind, out: Text): Text
 fn payloadsFrom(c: Context, xs: Seq[layout.Variant], key: Text, out: Text): Text
 {
     seqs.reduceAt(xs, out, (out, i, x) ↦
-        if 0 ∉ indices(x.parts) then out
+        if seqs.isEmpty(x.parts) then out
         else line(out, 0, "typedef struct { " ++ slotsFrom(c, x.parts, "") ++ "} wh_t" ++ key ++ "_" ++ spelling.decimal(i) ++ ";")
     )
 }

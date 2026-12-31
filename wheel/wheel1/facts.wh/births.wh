@@ -56,10 +56,10 @@ fn isTakenBy(f: Facts, x: Made, root: ℕ, since: ℕ, depth: ℕ): Bool
     match x.how {
         CaseOf(_, _, _) ↦ if touches(f, x.args, root) then isOlder(f, x.value, since, depth) else false
         MemberOf ↦
-            if 0 ∉ indices(x.args) ∨ 1 ∉ indices(x.args) then false
+            if seqs.len(x.args) < 2 then false
             else if find(f, x.args[0]) = root ∧ isKnownTrue(f, x.value) then isOlder(f, x.args[1], since, depth)
             else false
-        _ ↦ if takes(x.how) ∧ find(f, x.value) = root ∧ 0 ∈ indices(x.args) then areOlder(f, x.args, since, depth) else false
+        _ ↦ if takes(x.how) ∧ find(f, x.value) = root ∧ seqs.hasItems(x.args) then areOlder(f, x.args, since, depth) else false
     }
 }
 

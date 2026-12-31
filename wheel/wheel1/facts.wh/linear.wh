@@ -54,7 +54,7 @@ impl fn isFormed(f: Facts, v: ℕ): Bool {
 
 fn hasForm(f: Facts, v: ℕ): Bool
 {
-    0 ∈ indices((table.at(f.forms, v) or noForm()).parts)
+    seqs.hasItems((table.at(f.forms, v) or noForm()).parts)
 }
 
 // 等しい値をまとめ、定数を代入した形
@@ -86,13 +86,13 @@ fn single(f: Facts, v: ℕ): Linear
 fn formOf(f: Facts, v: ℕ): Linear
 {
     let x: Linear ≔ table.at(f.forms, v) or noForm()
-    if 0 ∈ indices(x.parts) ∧ classOf(f, v).constant = Unknown then settled(f, x) else single(f, v)
+    if seqs.hasItems(x.parts) ∧ classOf(f, v).constant = Unknown then settled(f, x) else single(f, v)
 }
 
 fn ofForm(f: Facts, x: Linear): Valued
 {
-    if 0 ∉ indices(x.parts) then constant(f, Number(x.plus))
-    else if 1 ∉ indices(x.parts) ∧ x.plus = 0.0 ∧ x.parts[0].times = 1.0 then Valued { value ≔ x.parts[0].value, facts ≔ f }
+    if seqs.isEmpty(x.parts) then constant(f, Number(x.plus))
+    else if seqs.len(x.parts) < 2 ∧ x.plus = 0.0 ∧ x.parts[0].times = 1.0 then Valued { value ≔ x.parts[0].value, facts ≔ f }
     // 同じ形の値を共有すれば、それを部分に持つ値も同じになる。
     else if let v: ℕ ≔ table.find(f.forms, y ↦ y = x) then Valued { value ≔ v, facts ≔ f }
     else derived(f, x)
@@ -183,7 +183,7 @@ impl fn sum(f: Facts, a: ℕ, b: ℕ, times: ℤ): Valued {
 }
 
 fn product(f: Facts, args: Seq[ℕ]): Valued
-    pre 1 ∈ indices(args)
+    pre seqs.len(args) ≥ 2
 {
     if let v: ℕ ≔ knownAs(f, ProductOf, args) then Valued { value ≔ v, facts ≔ f }
     else
@@ -192,7 +192,7 @@ fn product(f: Facts, args: Seq[ℕ]): Valued
 }
 
 fn inOrder(a: ℕ, b: ℕ): Seq[ℕ]
-    post 1 ∈ indices(result)
+    post seqs.len(result) ≥ 2
 {
     if a ≤ b then [a, b] else [b, a]
 }
@@ -210,11 +210,11 @@ impl fn expanded(f: Facts, a: ℕ, b: ℕ): Valued {
 
 // 展開しても変わらない式か。定数か、係数も定数も付かない一つの値
 fn isOneValue(x: Linear): Bool
-≔ 0 ∉ indices(x.parts) ∨ (1 ∉ indices(x.parts) ∧ x.parts[0].times = 1.0 ∧ x.plus = 0.0)
+≔ seqs.isEmpty(x.parts) ∨ (seqs.len(x.parts) < 2 ∧ x.parts[0].times = 1.0 ∧ x.plus = 0.0)
 
 // 展開すると項が増えすぎる式か
 fn isMany(x: Linear): Bool
-≔ 3 ∈ indices(x.parts)
+≔ seqs.len(x.parts) ≥ 4
 
 // 展開の途中の、和と、そこまでに分かっていること
 record Expansion {
@@ -306,15 +306,15 @@ impl fn balanced(f: Facts, a: ℕ, b: ℕ): Facts {
 fn squared(f: Facts, a: ℕ, b: ℕ): Valued
 {
     let v: Valued ≔ multiplied(f, a, b)
-    if find(f, a) = find(f, b) ∧ 0 ∈ indices(formOf(f, a).parts) then v with { facts ≔ asNatural(v.facts, v.value) } else v
+    if find(f, a) = find(f, b) ∧ seqs.hasItems(formOf(f, a).parts) then v with { facts ≔ asNatural(v.facts, v.value) } else v
 }
 
 // 二つの値の積を、一つの値として扱う。
 impl fn multiplied(f: Facts, a: ℕ, b: ℕ): Valued {
     let x: Linear ≔ formOf(f, a)
     let y: Linear ≔ formOf(f, b)
-    if 0 ∉ indices(x.parts) then ofForm(f, scaled(y, x.plus))
-    else if 0 ∉ indices(y.parts) then ofForm(f, scaled(x, y.plus))
+    if seqs.isEmpty(x.parts) then ofForm(f, scaled(y, x.plus))
+    else if seqs.isEmpty(y.parts) then ofForm(f, scaled(x, y.plus))
     else
         let args: Seq[ℕ] ≔ inOrder(find(f, a), find(f, b))
         let v: Valued ≔ product(f, args)
@@ -346,7 +346,7 @@ fn cornered(f: Facts, v: ℕ, x: Linear, xs: span.Span, y: Linear, ys: span.Span
 impl fn quotient(f: Facts, a: ℕ, b: ℕ): Valued {
     let x: Linear ≔ formOf(f, a)
     let y: Linear ≔ formOf(f, b)
-    if 0 ∉ indices(y.parts) ∧ y.plus ≠ 0.0 then ofForm(f, scaled(x, 1 ÷ y.plus))
+    if seqs.isEmpty(y.parts) ∧ y.plus ≠ 0.0 then ofForm(f, scaled(x, 1 ÷ y.plus))
     else if let v: ℕ ≔ knownAs(f, QuotientOf, [a, b]) then Valued { value ≔ v, facts ≔ f }
     else
         let v: Valued ≔ opaque(f)
@@ -364,7 +364,7 @@ impl fn multipleOf(f: Facts, v: ℕ, step: names.Size): Valued {
 impl fn multiple(f: Facts, v: ℕ, step: names.Size): Constant {
     let x: Linear ≔ scaled(formOf(f, v), 1 ÷ step)
     if x.plus ∈ ratio.Exact ∧ seqs.all(x.parts, y ↦ y.whole ∧ y.times ∈ ratio.Exact) then Truth(true)
-    else if 0 ∉ indices(x.parts) then Truth(false)
+    else if seqs.isEmpty(x.parts) then Truth(false)
     else
         // 刻みの k 個目と k + 1 個目の間に値があるか、ちょうど k 個目に値があるか。
         let k: Valued ≔ any(f)
@@ -403,7 +403,7 @@ impl fn asMultiple(f: Facts, v: ℕ, step: names.Size): Facts {
 fn isUntold(f: Facts, v: ℕ): Bool
 {
     let k: Class ≔ classOf(f, v)
-    k.constant = Unknown ∧ ¬hasForm(f, v) ∧ f.choices = NoChoice ∧ 0 ∉ indices(f.apart) ∧ ¬isShared(f, v)
+    k.constant = Unknown ∧ ¬hasForm(f, v) ∧ f.choices = NoChoice ∧ seqs.isEmpty(f.apart) ∧ ¬isShared(f, v)
         ∧ ¬seqs.any(f.rows, x ↦ hasPart(x.parts, v)) ∧ ¬table.any(f.forms, x ↦ hasPart(x.parts, v))
 }
 
@@ -438,7 +438,7 @@ fn isChosen(f: Facts, v: ℕ): Bool
 fn spanOf(f: Facts, x: Linear): span.Span
 {
     let parts: span.Span ≔ spanFrom(f, x.parts, span.between(ratio.floor(x.plus), −ratio.floor(−x.plus)))
-    if 1 ∈ indices(x.parts) then alikeSpan(f, x, parts) else parts
+    if seqs.len(x.parts) ≥ 2 then alikeSpan(f, x, parts) else parts
 }
 
 // いくつかの値の和についての条件。行との差か和が定数なら、x の下限か上限が分かる。
@@ -448,8 +448,8 @@ fn alikeSpan(f: Facts, x: Linear, out: span.Span): span.Span
         let row: Linear ≔ settled(f, y)
         let rest: Linear ≔ less(row, x)
         let more: Linear ≔ combined(row, 1.0, x, 1.0)
-        if 0 ∉ indices(rest.parts) then span.both(out, bounded(1.0, rest.plus))
-        else if 0 ∉ indices(more.parts) then span.both(out, bounded(−1.0, more.plus))
+        if seqs.isEmpty(rest.parts) then span.both(out, bounded(1.0, rest.plus))
+        else if seqs.isEmpty(more.parts) then span.both(out, bounded(−1.0, more.plus))
         else out
     )
 }
@@ -468,7 +468,7 @@ fn rowSpan(f: Facts, v: ℕ, out: span.Span): span.Span
 {
     seqs.reduce(f.rows, out, (out, y) ↦
         let x: Linear ≔ settled(f, y)
-        if 0 ∉ indices(x.parts) ∨ 1 ∈ indices(x.parts) then out
+        if seqs.len(x.parts) ≠ 1 then out
         else if x.parts[0].value ≠ v then out
         // v × times + plus ≥ 0
         else span.both(out, bounded(x.parts[0].times, x.plus))
@@ -516,7 +516,7 @@ fn atMost(f: Facts, v: ℕ, x: span.End): Facts
 
 fn withRow(f: Facts, x: Linear): Facts
 {
-    let some: Bool ≔ 0 ∈ indices(x.parts)
+    let some: Bool ≔ seqs.hasItems(x.parts)
     if ¬some ∧ ¬isNever(x) then f
     else f with { rows ≔ if some then f.rows ++ [x] else f.rows, impossible ≔ f.impossible ∨ ¬some }
 }
@@ -548,24 +548,16 @@ fn tightened(x: Linear): Linear
 fn addValues(xs: Seq[Part], out: Seq[ℕ]): Seq[ℕ]
 {
     seqs.reduce(xs, out, (out, x) ↦
-        if hasValue(out, x.value) then out
+        if seqs.contains(out, x.value) then out
         else out ++ [x.value]
     )
 }
-
-fn hasValue(xs: Seq[ℕ], v: ℕ): Bool
-≔ seqs.any(xs, x ↦ x = v)
 
 fn valuesIn(rows: Seq[Linear], out: Seq[ℕ]): Seq[ℕ]
 ≔ seqs.reduce(rows, out, (out, x) ↦ addValues(x.parts, out))
 
 fn hasContradiction(rows: Seq[Linear]): Bool
-≔ seqs.any(rows, x ↦ 0 ∉ indices(x.parts) ∧ isNever(x))
-
-fn countRows(rows: Seq[Linear]): ℕ
-{
-    ∑(i ∈ indices(rows)) 1
-}
+≔ seqs.any(rows, x ↦ seqs.isEmpty(x.parts) ∧ isNever(x))
 
 // v を除いたときにできる式の数
 fn growth(rows: Seq[Linear], v: ℕ, low: ℕ, high: ℕ): ℤ
@@ -615,7 +607,7 @@ fn isInfeasible(rows: Seq[Linear]): Bool
 
 fn areInfeasible(rows: Seq[Linear]): Bool
 {
-    if 0 ∉ indices(rows) then false
+    if seqs.isEmpty(rows) then false
     else
         let own: Set[ℕ] ≔ reachedFrom(rows, valueSet(rows[0].parts))
         isShadowEmpty(seqs.keep(rows, x ↦ touches(x, own)), true) ∨ areInfeasible(seqs.keep(rows, x ↦ ¬touches(x, own)))
@@ -637,7 +629,7 @@ fn touches(x: Linear, values: Set[ℕ]): Bool
 // 変数の部分が同じ式は、一番狭い一つだけを残す。変数がなく成り立つ式は残さない。
 fn withTighter(rows: Seq[Linear], x: Linear): Seq[Linear]
 {
-    if (0 ∉ indices(x.parts) ∧ ¬isNever(x)) ∨ seqs.any(rows, y ↦ isAsTight(y, x)) then rows
+    if (seqs.isEmpty(x.parts) ∧ ¬isNever(x)) ∨ seqs.any(rows, y ↦ isAsTight(y, x)) then rows
     else seqs.keep(rows, y ↦ ¬isAsTight(x, y)) ++ [x]
 }
 
@@ -652,18 +644,18 @@ fn isShadowEmpty(all: Seq[Linear], exact: Bool): Bool
     let rows: Seq[Linear] ≔ bounding(all)
     // 有理数の変数を先に除けば、残る条件は元の条件と同じになる。
     let loose: Seq[ℕ] ≔ looseIn(rows)
-    let values: Seq[ℕ] ≔ if 0 ∈ indices(loose) then loose else valuesIn(rows, [])
+    let values: Seq[ℕ] ≔ if seqs.isEmpty(loose) then valuesIn(rows, []) else loose
     if hasContradiction(rows) then true
-    else if 0 ∉ indices(values) then false
+    else if seqs.isEmpty(values) then false
     else
-        let kept: Seq[ℕ] ≔ if 0 ∈ indices(loose) then [] else seqs.keep(values, v ↦ keepsWhole(rows, v))
-        let some: Seq[ℕ] ≔ if 0 ∈ indices(kept) then kept else values
+        let kept: Seq[ℕ] ≔ if seqs.isEmpty(loose) then seqs.keep(values, v ↦ keepsWhole(rows, v)) else []
+        let some: Seq[ℕ] ≔ if seqs.isEmpty(kept) then values else kept
         // どの変数も両側から押さえているので、増える数は 1 より小さくならない。
         let best: Best ≔ if let v: ℕ ≔ seqs.first(some, v ↦ growth(rows, v, 0, 0) = 1) then Best { value ≔ v, growth ≔ 1 }
             else bestOf(rows, some, Best { value ≔ 0, growth ≔ −1 })
-        if countRows(rows) + best.growth > 300 then false
+        if seqs.len(rows) + best.growth > 300 then false
         else if isShadowEmpty(crossed(rows, best.value, without(rows, best.value)), exact) then true
-        else exact ∧ 0 ∉ indices(loose) ∧ 0 ∉ indices(kept) ∧ lacksWhole(rows, values)
+        else exact ∧ seqs.isEmpty(loose) ∧ seqs.isEmpty(kept) ∧ lacksWhole(rows, values)
 }
 
 // 下からしか、または上からしか押さえていない変数は、いくらでも大きくか小さくできる。その変数のある式は必ず満たせるので除く。
@@ -673,7 +665,7 @@ fn bounding(rows: Seq[Linear]): Seq[Linear]
     let low: Set[ℕ] ≔ { parts[i].value | i ∈ indices(parts) ∧ parts[i].times > 0.0 }
     let high: Set[ℕ] ≔ { parts[i].value | i ∈ indices(parts) ∧ parts[i].times < 0.0 }
     let some: Seq[Linear] ≔ seqs.keep(rows, x ↦ seqs.all(x.parts, y ↦ y.value ∈ low ∧ y.value ∈ high))
-    if countRows(some) = countRows(rows) then rows else bounding(some)
+    if seqs.len(some) = seqs.len(rows) then rows else bounding(some)
 }
 
 // 整数 v を除いても、残りを満たす整数から v を必ず選べるか。下からか上からの係数がすべて 1 なら、間に整数がある。
@@ -735,4 +727,4 @@ fn crossedWith(rows: Seq[Linear], low: Linear, m: ℚ, v: ℕ, out: Seq[Linear])
 
 // 変数と係数の組が、並びを除いて同じか
 fn sameParts(xs: Seq[Part], ys: Seq[Part]): Bool
-≔ (0 ∈ indices(xs)) = (0 ∈ indices(ys)) ∧ seqs.all(xs, x ↦ timesOf(ys, x.value) = x.times) ∧ seqs.all(ys, y ↦ timesOf(xs, y.value) = y.times)
+≔ (seqs.hasItems(xs)) = (seqs.hasItems(ys)) ∧ seqs.all(xs, x ↦ timesOf(ys, x.value) = x.times) ∧ seqs.all(ys, y ↦ timesOf(xs, y.value) = y.times)

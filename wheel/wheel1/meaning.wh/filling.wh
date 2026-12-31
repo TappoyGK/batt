@@ -25,7 +25,7 @@ fn isLate(c: Context, t: names.Term): Bool
 fn receivedType(t: names.Term, key: names.Term): names.Term
 {
     let parts: Seq[names.Term] ≔ shape.partsOf(t)
-    if isMap(t) ∧ 1 ∈ indices(parts) then names.Node("⇀", [key, parts[1]]) else t
+    if isMap(t) ∧ seqs.len(parts) ≥ 2 then names.Node("⇀", [key, parts[1]]) else t
 }
 
 // レコードの値 v の項目 x が決まったことを加える。
@@ -126,7 +126,7 @@ fn filledIn(c: Context, x: typed.Expr, written: Seq[Text], v: ℕ, early: Bool, 
     // skipped は、続けて後に回した項目の数
     fn go(rest: Seq[ℕ], skipped: ℕ, held: Seq[Early], done: Seq[Filled], p: Path): Step
     {
-        if 0 ∉ indices(rest) then Many(seqs.flat(written, w ↦ seqs.map(seqs.keep(done, y ↦ y.name = w), y ↦ y.value)), p)
+        if seqs.isEmpty(rest) then Many(seqs.flat(written, w ↦ seqs.map(seqs.keep(done, y ↦ y.name = w), y ↦ y.value)), p)
         else if rest[0] ∉ indices(written) then Many([], p)
         else
             let i: ℕ ≔ rest[0]

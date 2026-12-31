@@ -16,7 +16,7 @@ fn parameters(s: Scope, xs: Seq[tree.Tree], e: Env, seen: Seq[Text], out: Seq[na
                 tree.Typed(x, ty) ↦ (spelling(x), ty)
                 _ ↦ ("_", xs[i])
             }
-            if isTyped(xs[i]) ∧ has(seen, name) then vague(s, names.Duplicate, name)
+            if isTyped(xs[i]) ∧ seqs.contains(seen, name) then vague(s, names.Duplicate, name)
             else
                 let One(ty) ≔ annotation(s, written, e)?
                 // 名前のない仮引数にも位置がある。
@@ -41,9 +41,9 @@ fn header(s: Scope, x: tree.Tree, e: Env): Found
             // 作用と値は一つの並びとして名前を導入する。
             let Given(all, local) ≔ parameters(s, effects ++ given, e, [], [])?
             let Many(rest) ≔ many(s, returns, local, names.TypeName, [])?
-            let n: ℕ ≔ count(effects)
+            let n: ℕ ≔ seqs.len(effects)
             Signed(Signature {
-                generics ≔ requirements(generics), effects ≔ part(all, 0, n), values ≔ part(all, n, n + count(given))
+                generics ≔ requirements(generics), effects ≔ part(all, 0, n), values ≔ part(all, n, n + seqs.len(given))
                 returned ≔ returned(rest)
             }, local)
         _ ↦ vague(s, names.WrongKind, "")
@@ -57,7 +57,7 @@ fn part(xs: Seq[names.Term], from: ℕ, end: ℕ): Seq[names.Term]
 
 fn returned(xs: Seq[names.Term]): Seq[names.Term]
 {
-    if 0 ∈ indices(xs) then partsOf(xs[0]) else []
+    if seqs.isEmpty(xs) then [] else partsOf(xs[0])
 }
 
 fn partsOf(x: names.Term): Seq[names.Term]
@@ -75,9 +75,9 @@ impl fn effective(clauses: Seq[tree.Tree], at: source.Pos): Seq[tree.Tree] {
     let quiet: tree.Tree ≔ tree.Clause(failure, tree.Leaf(failure with { spelling ≔ "false" }))
     let own: Seq[tree.Tree] ≔ seqs.keep(clauses, x ↦ isClause(x, {"may", "failed"}))
     let rest: Seq[tree.Tree] ≔ seqs.keep(clauses, x ↦ ¬isClause(x, {"may", "failed"}))
-    if 0 ∉ indices(own) then [quiet] ++ rest
+    if seqs.isEmpty(own) then [quiet] ++ rest
     else if isClause(own[0], {"may"}) then rest
-    else if 1 ∉ indices(own) ∧ isQuiet(own[0]) then own ++ rest
+    else if seqs.len(own) < 2 ∧ isQuiet(own[0]) then own ++ rest
     else clauses
 }
 
@@ -125,7 +125,7 @@ fn withGenerics(s: Scope, xs: Seq[Text], seen: Seq[Text], out: Seq[Binding]): Fo
     fn go(i: ℕ, seen: Seq[Text], out: Seq[Binding]): Found
     {
         if i ∉ indices(xs) then Opened(Env { bindings ≔ out, next ≔ 0 })
-        else if has(seen, xs[i]) then vague(s, names.Duplicate, xs[i])
+        else if seqs.contains(seen, xs[i]) then vague(s, names.Duplicate, xs[i])
         else go(i + 1, seen ++ [xs[i]], out ++ [Binding { name ≔ xs[i], value ≔ names.Generic(i), ty ≔ [] }])
     }
     go(0, seen, out)
@@ -201,7 +201,7 @@ impl fn functionsOf(x: Definitions, module: Text, name: Text): Seq[Signature] {
 
 fn parametersOf(s: Scope, name: Text, generics: Seq[tree.Tree]): Seq[Definition]
 {
-    [Definition { module ≔ s.file.module, name ≔ name, field ≔ "", meaning ≔ Parameters, body ≔ names.Count(count(generics)) }]
+    [Definition { module ≔ s.file.module, name ≔ name, field ≔ "", meaning ≔ Parameters, body ≔ names.Count(seqs.len(generics)) }]
 }
 
 fn definition(s: Scope, name: Text, x: tree.Tree, e: Env, out: Seq[Definition]): Found

@@ -314,7 +314,7 @@ fn atom(p: Input, i: ℕ): Parse
 // 一つなら囲んだものそのもの、二つ以上なら組
 fn grouped(xs: Seq[tree.Tree]): tree.Tree
 {
-    if 0 ∈ indices(xs) ∧ 1 ∉ indices(xs) then xs[0] else tree.Tuple(xs)
+    if seqs.len(xs) = 1 then xs[0] else tree.Tuple(xs)
 }
 
 fn block(p: Input, i: ℕ, start: source.Pos): Parse
@@ -332,7 +332,7 @@ fn block(p: Input, i: ℕ, start: source.Pos): Parse
 fn isIndices(x: tree.Tree): Bool
 {
     match x {
-        tree.Call(tree.Leaf(f), args) ↦ f.spelling = "indices" ∧ 0 ∈ indices(args) ∧ 1 ∉ indices(args)
+        tree.Call(tree.Leaf(f), args) ↦ f.spelling = "indices" ∧ seqs.len(args) = 1
         _ ↦ false
     }
 }
@@ -384,10 +384,10 @@ fn collection(p: Input, i: ℕ, item: Item, close: Text): Parse
     if item = Expression ∧ is(p, i + 1, close) then One(tree.List(at(p, i).start, []), i + 2)
     else
         let Many(xs, j) ≔ series(p, item, i + 1)?
-        let pairs: Bool ≔ 0 ∈ indices(xs) ∧ isPair(xs[0])
+        let pairs: Bool ≔ seqs.hasItems(xs) ∧ isPair(xs[0])
         let whole: tree.Tree ≔ if item = Expression then tree.List(at(p, i).start, xs) else if pairs then tree.Map(xs) else tree.Set(xs)
         if ¬uniform(xs, pairs) then missing(p, i + 1, "elements of one kind")
-        else if is(p, j, "|") ∧ 1 ∉ indices(xs) then
+        else if is(p, j, "|") ∧ seqs.len(xs) < 2 then
             let One(condition, k) ≔ expr(p, j + 1)?
             if is(p, k, close) then One(tree.Chosen(whole, condition), k + 1) else missing(p, k, close)
         else if is(p, j, close) then One(whole, j + 1)
@@ -515,7 +515,7 @@ impl fn body(p: Input, i: ℕ): Parse {
             // 型引数は書けない。外側の型引数を使う。
             let One(s, j) ≔ signature(p, i + 2, Declared, [])?
             let Many(cs, k) ≔ clauses(p, j, Declared)?
-            if 0 ∈ indices(cs) ∧ ¬is(p, k, "\n") then missing(p, k, "the end of the line")
+            if seqs.hasItems(cs) ∧ ¬is(p, k, "\n") then missing(p, k, "the end of the line")
             else
                 let One(b, m) ≔ innerBody(p, if is(p, k, "\n") then k + 1 else k)?
                 let one: tree.Tree ≔ tree.Routine(tree.Fn, leaf(p, i + 1), s, cs, [b])
@@ -780,7 +780,7 @@ impl fn clauses(p: Input, i: ℕ, form: Form): Parse {
     {
         let j: ℕ ≔ skip(p, i, "\n")
         let word: Text ≔ at(p, j).spelling
-        let first: Bool ≔ form = InType ∧ 0 ∉ indices(out)
+        let first: Bool ≔ form = InType ∧ seqs.isEmpty(out)
         if word ∉ {"pre", "post"} ∧ (form = Conclusion ∨ word ∉ {"defined", "failed", "may", "trace"}) then Many(out, i)
         else if j = i ∧ ¬first then missing(p, i, "the end of the line")
         else if word = "trace" then
@@ -816,7 +816,7 @@ fn isTrace(x: tree.Tree): Bool
 {
     match x {
         tree.Binary(op, a, b) ↦ op.spelling = "++" ∧ isTrace(a) ∧ isTrace(b)
-        tree.List(_, xs) ↦ 0 ∉ indices(xs) ∨ (1 ∉ indices(xs) ∧ isPlainCall(xs[0]))
+        tree.List(_, xs) ↦ seqs.isEmpty(xs) ∨ (seqs.len(xs) < 2 ∧ isPlainCall(xs[0]))
         tree.Chosen(whole, condition) ↦ isTrace(whole) ∧ isIndexing(condition)
         _ ↦ false
     }

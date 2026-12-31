@@ -60,7 +60,7 @@ fn roundFrom(p: meaning.Program, xs: Seq[code.Function], out: Seq[code.Function]
 {
     seqs.reduceAt(xs, out, (out, i, f) ↦
         let y: Placing ≔ place(p, xs, i, ownable(f))
-        let owned: Seq[code.Owned] ≔ if 0 ∈ indices(y.used) then [code.Owned { params ≔ positions(f.params, y.used, []), body ≔ f.body }] else []
+        let owned: Seq[code.Owned] ≔ if seqs.isEmpty(y.used) then [] else [code.Owned { params ≔ positions(f.params, y.used, []), body ≔ f.body }]
         out ++ [withBody(f, f.accepts, f.body, owned)]
     )
 }
@@ -84,7 +84,7 @@ fn finalFrom(p: meaning.Program, xs: Seq[code.Function], out: Rewriting): Rewrit
 {
     seqs.reduceAt(xs, out, (out, i, f) ↦
         let shared: Placing ≔ place(p, xs, i, [])
-        if 0 ∉ indices(f.owned) then
+        if seqs.isEmpty(f.owned) then
             Rewriting { functions ≔ out.functions ++ [withBody(f, f.accepts, shared.block, [])], notes ≔ out.notes ++ shared.notes }
         else
             let ids: Seq[ℕ] ≔ idsAt(f.params, f.owned[0].params, [])
@@ -123,13 +123,10 @@ fn idsAt(xs: Seq[code.Slot], at: Seq[ℕ], out: Seq[ℕ]): Seq[ℕ]
 fn positions(xs: Seq[code.Slot], ids: Seq[ℕ], out: Seq[ℕ]): Seq[ℕ]
 {
     seqs.reduceAt(xs, out, (out, i, x) ↦
-        if isIn(ids, x.id) then out ++ [i]
+        if seqs.contains(ids, x.id) then out ++ [i]
         else out
     )
 }
-
-fn isIn(xs: Seq[ℕ], n: ℕ): Bool
-≔ seqs.any(xs, x ↦ x = n)
 
 // past は、囲むブロックで先に動いた命令
 fn placedBlock(x: Placing, past: Seq[code.Step], i: ℕ): Placing
@@ -152,7 +149,7 @@ fn withBlock(x: Placing, b: code.Block): Placing
 
 fn withNote(x: Placing, layer: Layer, at: names.Place, what: Text): Placing
 {
-    x with { notes ≔ x.notes ++ [Note { layer ≔ layer, function ≔ x.function, own ≔ 0 ∈ indices(x.owned), at ≔ at, what ≔ what }] }
+    x with { notes ≔ x.notes ++ [Note { layer ≔ layer, function ≔ x.function, own ≔ seqs.hasItems(x.owned), at ≔ at, what ≔ what }] }
 }
 
 fn withUsed(x: Placing, id: ℕ): Placing
@@ -172,14 +169,14 @@ fn placedStep(x: Placing, past: Seq[code.Step], i: ℕ): Placing
             spreadNoted(z, placeOf(b.steps, slot.id) or x.at, slot.id, a, op, way)
         code.Fold(slot, states, starts, ty, a, item, way, y) ↦
             // 外の値は次の段でも読めるので、段の中で作った値だけを引き継ぐ。0 は、どの変数の番号でもない。
-            let inner: Placing ≔ placedBlock(withBlock(x, y) with { owned ≔ if 0 ∈ indices(x.owned) then [0] else [] }, [], 0)
+            let inner: Placing ≔ placedBlock(withBlock(x, y) with { owned ≔ if seqs.isEmpty(x.owned) then []  else [0]}, [], 0)
             withBlock(inner with { owned ≔ x.owned }, replacedAt(b, i, [code.Fold(slot, states, starts, ty, a, item, way, inner.block)]))
         code.Tally(slot, _) ↦
             withNote(x, Code, placeOf(b.steps, slot.id) or x.at, "\"plan " ++ mark(x, slot.id)
                 ++ "\" in the C: one loop over the rows makes the table of sums; a key finds its entry by its hash")
         code.Call(slot, target, types, entities, xs) ↦
             if let f: code.Function ≔ algebra.functionAt(x.functions, target, types) then
-                if 0 ∉ indices(f.owned) then x
+                if seqs.isEmpty(f.owned) then x
                 else
                     let wanted: Seq[ℕ] ≔ f.owned[0].params
                     let name: Text ≔ f.name
@@ -209,7 +206,7 @@ fn spreadNoted(x: Placing, at: names.Place, id: ℕ, a: code.Value, op: Text, wa
 }
 
 fn handed(xs: Seq[code.Value], wanted: Seq[ℕ]): Seq[code.Value]
-≔ [if isIn(wanted, i) then code.Given(xs[i]) else xs[i] | i ∈ indices(xs)]
+≔ [if seqs.contains(wanted, i) then code.Given(xs[i]) else xs[i] | i ∈ indices(xs)]
 
 fn usedFrom(x: Placing, xs: Seq[code.Value], wanted: Seq[ℕ]): Placing
 {
@@ -249,10 +246,10 @@ fn obstacle(x: Placing, a: code.Value, same: Seq[code.Step], past: Seq[code.Step
     else
         let hidden: Seq[code.Value] ≔ separate(a, 0, [])
         let ids: Seq[ℕ] ≔ aliases(past, hidden, [root])
-        let tail: code.Block ≔ code.Block { steps ≔ part(x.block.steps, i + 1, stepCount(x.block.steps)), end ≔ x.block.end }
+        let tail: code.Block ≔ code.Block { steps ≔ part(x.block.steps, i + 1, seqs.len(x.block.steps)), end ≔ x.block.end }
         if usesAny(code.Block { steps ≔ same, end ≔ code.Again([], []) }, hidden, ids) then "the same step also reads " ++ name
         else if usesAny(tail, hidden, ids) then name ++ " is used later"
-        else if ¬isIn(x.owned, root) ∧ ¬isFresh(past, root) then name ++ " may be held by the caller or by another value"
+        else if seqs.lacks(x.owned, root) ∧ ¬isFresh(past, root) then name ++ " may be held by the caller or by another value"
         else none
 }
 
@@ -309,7 +306,7 @@ fn aliases(xs: Seq[code.Step], hidden: Seq[code.Value], out: Seq[ℕ]): Seq[ℕ]
     seqs.reduce(xs, out, (out, x) ↦
         if let id: ℕ ≔ walk.definedBy(x) then
             let one: code.Block ≔ code.Block { steps ≔ [x], end ≔ code.Again([], []) }
-            if ¬isIn(out, id) ∧ ¬isNumber(x) ∧ usesAny(one, hidden, out) then out ++ [id] else out
+            if seqs.lacks(out, id) ∧ ¬isNumber(x) ∧ usesAny(one, hidden, out) then out ++ [id] else out
         else out
     )
 }
@@ -346,7 +343,7 @@ fn labelOf(function: ℕ, own: Bool): Text
 // C の注釈と同じ、命令が決める変数の印
 fn mark(x: Placing, id: ℕ): Text
 {
-    labelOf(x.function, 0 ∈ indices(x.owned)) ++ ".v" ++ spelling.decimal(id)
+    labelOf(x.function, seqs.hasItems(x.owned)) ++ ".v" ++ spelling.decimal(id)
 }
 
 impl fn report(x: Improved): Text {

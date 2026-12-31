@@ -82,7 +82,7 @@ fn equatedItems(c: Context, v: ℕ, p: Path): Step
         _ ↦ out
     })?
     if let items: Seq[ℕ] ≔ facts.partsOf(q.known, v, facts.ListOf) then
-        if 8 ∈ indices(items) then Next(q) else equatedMade(c, v, items, equatedReads(v, items, q))
+        if seqs.len(items) ≥ 9 then Next(q) else equatedMade(c, v, items, equatedReads(v, items, q))
     else Next(q)
 }
 
@@ -96,7 +96,7 @@ fn resized(s: ℕ, p: Path): Path
     if ¬areDistinct(p, items) then p
     else
         let n: facts.Valued ≔ sizeOf(p.known, s)
-        let m: facts.Valued ≔ facts.constant(n.facts, facts.integer(∑(i ∈ indices(items)) 1))
+        let m: facts.Valued ≔ facts.constant(n.facts, facts.integer(seqs.len(items)))
         knowing(p, facts.unite(m.facts, n.value, m.value))
 }
 
@@ -113,7 +113,7 @@ fn rejoined(c: Context, xs: Seq[ℕ], s: ℕ, p: Path): Step
 // 書いた要素 items を持つ列 v から、先に読んでいた値
 fn equatedReads(v: ℕ, items: Seq[ℕ], p: Path): Path
 ≔ seqs.reduce(facts.madeWith(p.known, facts.ItemAt, v), p, (p, x) ↦
-    if 0 ∉ indices(x.args) ∨ 1 ∉ indices(x.args) ∨ ¬isSame(p, x.args[0], v) then p
+    if seqs.len(x.args) < 2 ∨ ¬isSame(p, x.args[0], v) then p
     else match inRange(p, x.args[1], v) {
         // 添字が範囲にあれば、どれかの要素になる。
         Holds(y, q) ↦ knowing(q, facts.assume(q.known, facts.either(facts.negation(y), readFrom(items, x.args[1], x.value, q))))
@@ -156,11 +156,6 @@ fn samplesOf(c: Context, t: names.Term): Seq[Sample]
     else [Any]
 }
 
-fn sampleCount(xs: Seq[Sample]): ℕ
-{
-    ∑(i ∈ indices(xs)) 1
-}
-
 // n 番の組。最初の引数が一番早く変わる。なければ none。
 fn sampled(all: Seq[Seq[Sample]], n: ℕ): Seq[Sample] or none
 {
@@ -169,7 +164,7 @@ fn sampled(all: Seq[Seq[Sample]], n: ℕ): Seq[Sample] or none
         if i ∉ indices(all) then
             if n = 0 then out else none
         else
-            let split: Split ≔ divided(n, sampleCount(all[i]), 0)
+            let split: Split ≔ divided(n, seqs.len(all[i]), 0)
             if split.rest ∈ indices(all[i]) then go(i + 1, split.times, out ++ [all[i][split.rest]]) else none
     }
     go(0, n, [])
@@ -204,7 +199,7 @@ fn sampleMade(c: Context, ty: names.Term, v: ℕ, x: Sample, p: Path): Step
         Being(n) ↦ sameAs(v, facts.build(p.known, facts.Spelled("#" ++ spelling.decimal(n)), []), p)
         Listed(xs) ↦
             let Many(ys, q) ≔ samplesMade(c, [itemOr(ty)], xs, p, [])?
-            let n: facts.Valued ≔ facts.constant(q.known, facts.integer(sampleCount(xs)))
+            let n: facts.Valued ≔ facts.constant(q.known, facts.integer(seqs.len(xs)))
             sameAs(v, facts.build(withLength(n.facts, v, n.value), facts.ListOf, valuesOf(ys)), q)
         Grouped(xs) ↦
             let Many(ys, q) ≔ samplesMade(c, [itemType(ty)], xs, p, [])?
@@ -252,18 +247,13 @@ fn samplesMade(c: Context, types: Seq[names.Term], xs: Seq[Sample], p: Path, out
     {
         if i ∉ indices(xs) then Many(out, p)
         else
-            let k: Split ≔ divided(i, typeCount(types), 0)
+            let k: Split ≔ divided(i, seqs.len(types), 0)
             let ty: names.Term ≔ if k.rest ∈ indices(types) then shapeOf(c, types[k.rest]) else names.Untyped
             let v: facts.Valued ≔ facts.any(p.known)
             let Next(q) ≔ sampleMade(c, ty, v.value, xs[i], knowing(p, v.facts))?
             go(i + 1, q, out ++ [plainGot(ty, v.value, code.Variable(0))])
     }
     go(0, p, out)
-}
-
-fn typeCount(xs: Seq[names.Term]): ℕ
-{
-    ∑(i ∈ indices(xs)) 1
 }
 
 fn fieldTypes(c: Context, ty: names.Term): Seq[names.Term]
@@ -305,11 +295,11 @@ fn proofsFrom(whole: typing.Program, out: Seq[Proof], uses: Seq[Use]): Step
             let Next(_) ≔ acyclic(whole, uses)?
                 let Next(_) ≔ apartFrom(whole)?
                 Checked(out)
-        else if ¬whole.routines[i].proves ∨ 0 ∉ indices(whole.routines[i].body) ∨ ¬isTried(whole, whole.routines[i]) then go(i + 1, out, uses)
+        else if ¬whole.routines[i].proves ∨ seqs.isEmpty(whole.routines[i].body) ∨ ¬isTried(whole, whole.routines[i]) then go(i + 1, out, uses)
         else
             let r: typing.Routine ≔ whole.routines[i]
             let public: Seq[names.Place] ≔ publicOf(whole, r.about.at)
-            let own: names.Place ≔ if 0 ∈ indices(public) then public[0] else r.about.at
+            let own: names.Place ≔ seqs.head(public) or r.about.at
             let Next(p) ≔ proved(r, own, proving(watching(whole, r.about.at), r, own, []), 0)?
             go(i + 1, out ++ [Proof { module ≔ r.about.module, name ≔ r.about.name, at ≔ own }], usesFrom(own, r.about, p.wanted, uses))
     }
@@ -365,7 +355,7 @@ fn writtenSample(x: Sample): Text
         Grouped(xs) ↦ "{" ++ writtenSamples(xs, ", ", "") ++ "}"
         Paired(xs) ↦ "{" ++ writtenSamples(xs, " ↦ ", "") ++ "}"
         Filled(xs) ↦ "(" ++ writtenSamples(xs, ", ", "") ++ ")"
-        Cased(name, xs) ↦ if 0 ∈ indices(xs) then name ++ "(" ++ writtenSamples(xs, ", ", "") ++ ")" else name
+        Cased(name, xs) ↦ if seqs.isEmpty(xs) then name else name ++ "(" ++ writtenSamples(xs, ", ", "") ++ ")"
     }
 }
 
@@ -390,14 +380,14 @@ fn proving(whole: typing.Program, r: typing.Routine, own: names.Place, samples: 
     let c: Context ≔ inMode(nowhere(whole, r.about), Proving(∅))
     let Opened(inputs, p) ≔ inputsFrom(c, r.about.signature.values, samples, 0, begin(), [])?
     let inner: Context ≔ Context {
-        whole ≔ whole, file ≔ c.file, plain ≔ true, locals ≔ inputs, ended ≔ [], session ≔ [], owners ≔ [], within ≔ false, mended ≔ false, folding ≔ [], turning ≔ false, goal ≔ [], sampled ≔ false, waits ≔ false, depth ≔ 0, open ≔ [], awaited ≔ [], recasting ≔ [], opened ≔ ∅, hoped ≔ names.Untyped, counted ≔ false, folded ≔ false, leaning ≔ ∅, nests ≔ [], mode ≔ Proving(∅)
+        whole ≔ whole, file ≔ c.file, plain ≔ true, locals ≔ inputs, ended ≔ [], session ≔ [], owners ≔ [], within ≔ false, mended ≔ false, folding ≔ [], turning ≔ false, goal ≔ [], sampled ≔ false, waits ≔ false, depth ≔ 0, open ≔ [], awaited ≔ [], recasting ≔ [], opened ≔ ∅, hoped ≔ names.Untyped, counted ≔ false, again ≔ false, folded ≔ false, leaning ≔ ∅, nests ≔ [], mode ≔ Proving(∅)
         routine ≔ Routine {
             about ≔ r.about, own ≔ own, contract ≔ Contract { file ≔ own.file, clauses ≔ clauses, backing ≔ [], states ≔ [] }, inputs ≔ inputs
             returns ≔ names.Untyped, optional ≔ false, args ≔ [], since ≔ 0, traces ≔ [], stopping ≔ ∅
         }
     }
-    let Next(q) ≔ premises(inner, p with { slots ≔ slotsOf(inputs), numbers ≔ p.numbers + countGots(inputs), budget ≔ if isEased(whole) then 8 × p.budget else p.budget, room ≔ if isEased(whole) then 8 × p.room else p.room })?
-    if 0 ∉ indices(r.body) then unsupported(c, "a proof without steps", r.about.at.at)
+    let Next(q) ≔ premises(inner, p with { slots ≔ slotsOf(inputs), numbers ≔ p.numbers + seqs.len(inputs), budget ≔ if isEased(whole) then 8 × p.budget else p.budget, room ≔ if isEased(whole) then 8 × p.room else p.room })?
+    if seqs.isEmpty(r.body) then unsupported(c, "a proof without steps", r.about.at.at)
     else
         let Paths(ps) ≔ proofFrom(inner, r.body[0].parts, 0, q)?
         Next(reliedOn(ps, q))
@@ -427,7 +417,7 @@ fn premises(c: Context, p: Path): Step
                 go(i + 1, q)
             else if subsetPromise(k) then
                 let Pledged(_, x, d, q) ≔ allOpened(within, k, [], enter(p, facts.Always(true)))?
-                let Next(r) ≔ (if x.kind = typed.Returns ∧ 0 ∈ indices(part(x, 0).parts) then assumeEnds(d, part(x, 0), q) else unsupported(c, "this body in a proof", k.at))?
+                let Next(r) ≔ (if x.kind = typed.Returns ∧ seqs.hasItems(part(x, 0).parts) then assumeEnds(d, part(x, 0), q) else unsupported(c, "this body in a proof", k.at))?
                 go(i + 1, apart(p, r) with { pledges ≔ p.pledges ++ [Pledge { of ≔ k, within ≔ within }] })
             else if isPledged(k) ∧ asksEnding([k]) then
                 let Next(q) ≔ takePledge(inside(c, contract.file, c.routine.inputs, [notYet()]), k, p)?
@@ -503,7 +493,7 @@ fn concluded(c: Context, p: Path): Step
 fn established(c: Context, x: typed.Expr, reason: names.Reason, what: Text, at: source.Pos, p: Path): Step
 {
     // A ∧ B は、A を示し、それを使って B を示すのと同じ。途中で示した等式も後で使える。
-    if x.kind = typed.Operator("∧") ∧ 1 ∈ indices(x.parts) then
+    if x.kind = typed.Operator("∧") ∧ seqs.len(x.parts) ≥ 2 then
         let Next(q) ≔ established(c, x.parts[0], reason, what, at, p)?
         established(c, x.parts[1], reason, what, at, q)
     else
@@ -571,7 +561,7 @@ fn eachCase(c: Context, x: typed.Expr, z: Got, all: Seq[scope.Definition], reaso
     fn go(i: ℕ, p: Path): Step
     {
         if i ∉ indices(all) then
-            if 0 ∈ indices(all) then Next(p) else whole
+            if seqs.isEmpty(all) then whole else Next(p)
         else
             let types: Seq[names.Term] ≔ payload(c, z.ty, all[i].module, all[i].name, all[i].field)
             let Opened(_, q) ≔ opened(c, z, typed.OfCase(all[i].module, all[i].name, all[i].field, seqs.map(types, y ↦ typed.Named)), at, p)?
@@ -613,7 +603,7 @@ fn exhibitedFor(c: Context, goal: typed.Expr, y: Got, at: source.Pos, p: Path): 
 ≔ match goal.kind {
     typed.Quantify(_, among, _) ↦
         let range: typed.Expr ≔ part(goal, 0)
-        let name: typed.Expr ≔ expr(at, typed.LocalValue(countGots(c.locals)), y.ty, [])
+        let name: typed.Expr ≔ expr(at, typed.LocalValue(seqs.len(c.locals)), y.ty, [])
         let belongs: typed.Expr ≔ match range.kind {
             typed.TypeRange(t, promises) ↦ expr(at, typed.Belongs("∈", if among = "⊆" then setOf(t) else t, promises), names.Word("Bool"), [name])
             _ ↦ expr(at, typed.Operator(if among = "⊆" then "⊆" else "∈"), names.Word("Bool"), [name, range])

@@ -30,7 +30,7 @@ impl fn check(files: Seq[package.File], roots: Seq[Text]): Checked {
 }
 
 impl fn resolve(files: Seq[package.File], roots: Seq[Text]): Resolution {
-    let all: Bool ≔ 0 ∉ indices(roots)
+    let all: Bool ≔ seqs.isEmpty(roots)
     match package.open(files, if all then paths(files) else roots) {
         package.Ready(p) ↦ resolved(linked(p, all))
         package.Wrong(x) ↦ Unresolved(x)
@@ -137,7 +137,7 @@ fn sharedNames(p: package.Package, choices: Seq[Choice], out: Seq[Shared]): Seq[
     seqs.reduce(p.files, out, (out, x) ↦
         if x.role ≠ parser.Platform then out
         else
-            let given: Seq[names.Term] ≔ if 0 ∈ indices(choices) ∧ hasEntry(p.files, x.module) then choices[0].terms else []
+            let given: Seq[names.Term] ≔ if seqs.hasItems(choices) ∧ hasEntry(p.files, x.module) then choices[0].terms else []
             namesFrom(x, given, out)
     )
 }
@@ -182,8 +182,8 @@ fn choicesFrom(p: package.Package, out: Seq[Choice]): Stage
             let f: package.Loaded ≔ p.files[i]
             if f.role ≠ parser.Entry then go(i + 1, out)
             else if ¬onlyPlatform(p.files, f.module) then failure(names.PlatformMismatch, hostName(f.platform), first(f.path), [])
-            else if 0 ∉ indices(f.unit.shared) then go(i + 1, out)
-            else if 0 ∈ indices(out) then failure(names.Duplicate, "impl[…]", first(f.path), [out[0].at])
+            else if seqs.isEmpty(f.unit.shared) then go(i + 1, out)
+            else if seqs.hasItems(out) then failure(names.Duplicate, "impl[…]", first(f.path), [out[0].at])
             else match scope.types(scope.Scope { whole ≔ p, file ≔ f, shared ≔ [], about ≔ source.start() }, f.unit.shared) {
                 scope.Many(terms) ↦ go(i + 1, out ++ [Choice { module ≔ f.module, at ≔ first(f.path), terms ≔ terms }])
                 scope.Wrong(x) ↦ Failed(x)
@@ -217,7 +217,7 @@ fn scopesFrom(p: package.Package, choices: Seq[Choice], out: Seq[scope.Scope]): 
 fn sharedIn(p: package.Package, choices: Seq[Choice], f: package.Loaded): Stage
 {
     let used: Bool ≔ hasEntry(p.files, f.module)
-    let given: Seq[names.Term] ≔ if 0 ∈ indices(choices) then choices[0].terms else []
+    let given: Seq[names.Term] ≔ if seqs.isEmpty(choices) then [] else choices[0].terms
     if f.role ≠ parser.Platform then Bindings([]) else sharedFrom(f, f.unit.shared, used, given, [])
 }
 
@@ -388,7 +388,7 @@ fn wayOf(head: tree.Head, body: Seq[tree.Tree]): Way
 {
     if head = tree.OperationFn then OperationWay
     else if head ∈ {tree.ImplFn, tree.ImplProof} then Supply
-    else if 0 ∈ indices(body) then Helper
+    else if seqs.hasItems(body) then Helper
     else Declaration
 }
 
@@ -447,7 +447,7 @@ fn isOperator(r: Routine): Bool
 {
     let xs: Seq[names.Term] ≔ r.about.signature.values
     let ys: Seq[names.Term] ≔ r.about.signature.returned
-    if 0 ∈ indices(r.about.signature.effects) ∨ 1 ∉ indices(xs) ∨ 2 ∈ indices(xs) ∨ 1 ∉ indices(ys) then false
+    if seqs.hasItems(r.about.signature.effects) ∨ seqs.len(xs) < 2 ∨ seqs.len(xs) ≥ 3 ∨ seqs.len(ys) < 2 then false
     else if ¬isOwn(r.about) ∨ isOptional(ys[0]) ∨ ys[1] ≠ names.Unordered("limit", []) then false
     else r.way = Supply ∨ neverFails(r.clauses)
 }
@@ -469,8 +469,8 @@ fn ownerOf(x: names.Term): Text or none
     match x {
         names.Named(_, module, _) ↦ module
         names.Node(tag, xs) ↦
-            if tag = "inputs" ∧ 1 ∈ indices(xs) then ownerOf(xs[1])
-            else if tag ∈ {"", "apply"} ∧ 0 ∈ indices(xs) then ownerOf(xs[0])
+            if tag = "inputs" ∧ seqs.len(xs) ≥ 2 then ownerOf(xs[1])
+            else if tag ∈ {"", "apply"} ∧ seqs.hasItems(xs) then ownerOf(xs[0])
             else none
         _ ↦ none
     }
@@ -543,7 +543,7 @@ fn suppliesFrom(routines: Seq[Routine]): Stage
 
 fn bodiesFrom(routines: Seq[Routine]): Stage
 ≔ seqs.firstOf(routines, x ↦
-    if 0 ∉ indices(x.body) then none
+    if seqs.isEmpty(x.body) then none
     else match scope.inside(x.within, x.body[0], x.env) {
         scope.Wrong(y) ↦ Failed(y)
         _ ↦ none

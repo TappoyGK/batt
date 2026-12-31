@@ -1,44 +1,45 @@
 use names
 use pairing
+use seqs
 use source
 use tree
 
 // 種類 kind の式の部分として、並び xs の数が足りるか。部分を番号で読む所は、これを根拠にする。
 fn isFormed(kind: Kind, xs: Seq[Expr]): Bool
     post result = (match kind {
-        Returns ↦ 0 ∈ indices(xs)
-        IsNew ↦ 0 ∈ indices(xs)
-        Limited(_) ↦ 0 ∈ indices(xs)
-        Taken(_, _) ↦ 0 ∈ indices(xs)
-        Written(_) ↦ 0 ∈ indices(xs)
-        FieldOf(_) ↦ 0 ∈ indices(xs)
-        Belongs(_, _, _) ↦ 0 ∈ indices(xs)
-        Lambda(_) ↦ 0 ∈ indices(xs)
-        Invokes(_, _) ↦ 0 ∈ indices(xs)
-        Operator(w) ↦ 0 ∈ indices(xs) ∧ (w ∉ {"¬", "−"} ⇒ 1 ∈ indices(xs))
-        BuiltIn(_) ↦ 0 ∈ indices(xs)
-        Updated ↦ 0 ∈ indices(xs)
-        Change(_, way) ↦ 0 ∈ indices(xs) ∧ (way ≠ Whole ⇒ 1 ∈ indices(xs))
+        Returns ↦ seqs.hasItems(xs)
+        IsNew ↦ seqs.hasItems(xs)
+        Limited(_) ↦ seqs.hasItems(xs)
+        Taken(_, _) ↦ seqs.hasItems(xs)
+        Written(_) ↦ seqs.hasItems(xs)
+        FieldOf(_) ↦ seqs.hasItems(xs)
+        Belongs(_, _, _) ↦ seqs.hasItems(xs)
+        Lambda(_) ↦ seqs.hasItems(xs)
+        Invokes(_, _) ↦ seqs.hasItems(xs)
+        Operator(w) ↦ seqs.hasItems(xs) ∧ (w ∉ {"¬", "−"} ⇒ seqs.len(xs) ≥ 2)
+        BuiltIn(_) ↦ seqs.hasItems(xs)
+        Updated ↦ seqs.hasItems(xs)
+        Change(_, way) ↦ seqs.hasItems(xs) ∧ (way ≠ Whole ⇒ seqs.len(xs) ≥ 2)
         RecordOf(written) ↦ indices(written) = indices(xs)
-        BodyOf ↦ 0 ∈ indices(xs)
-        Backs(_) ↦ 0 ∈ indices(xs)
-        MatchOf(ps) ↦ 0 ∈ indices(xs) ∧ (∀i ∈ indices(ps). i + 1 ∈ indices(xs))
-        Converts(ps, gone) ↦ 0 ∈ indices(xs) ∧ (∀i ∈ indices(ps). i + 1 ∈ indices(xs)) ∧ (0 ∈ indices(gone) ⇒ (∑(i ∈ indices(ps)) 1) + 1 ∈ indices(xs))
-        LetOf(_, _) ↦ 0 ∈ indices(xs)
-        AssertOf ↦ 0 ∈ indices(xs)
-        TakesOf ↦ 0 ∈ indices(xs)
-        ShowsOf(_) ↦ 0 ∈ indices(xs)
-        IndexOf ↦ 0 ∈ indices(xs) ∧ 1 ∈ indices(xs)
-        OrElse ↦ 0 ∈ indices(xs) ∧ 1 ∈ indices(xs)
-        Quantify(_, _, _) ↦ 0 ∈ indices(xs) ∧ 1 ∈ indices(xs)
-        Outside(_) ↦ 0 ∈ indices(xs)
-        Combine(_, more) ↦ 0 ∈ indices(xs) ∧ 1 ∈ indices(xs) ∧ (more ⇒ 2 ∈ indices(xs))
-        Filter(_) ↦ 0 ∈ indices(xs) ∧ 1 ∈ indices(xs)
-        Build(kind, more) ↦ 0 ∈ indices(xs) ∧ 1 ∈ indices(xs) ∧ (more ∨ kind = "→" ⇒ 2 ∈ indices(xs)) ∧ (more ∧ kind = "→" ⇒ 3 ∈ indices(xs))
-        Repeats(_) ↦ 0 ∈ indices(xs) ∧ 1 ∈ indices(xs)
-        Transacts(_, _) ↦ 0 ∈ indices(xs)
-        Choose ↦ 0 ∈ indices(xs) ∧ 1 ∈ indices(xs) ∧ 2 ∈ indices(xs)
-        ChooseValue(_) ↦ 0 ∈ indices(xs) ∧ 1 ∈ indices(xs) ∧ 2 ∈ indices(xs)
+        BodyOf ↦ seqs.hasItems(xs)
+        Backs(_) ↦ seqs.hasItems(xs)
+        MatchOf(ps) ↦ seqs.hasItems(xs) ∧ (∀i ∈ indices(ps). i + 1 ∈ indices(xs))
+        Converts(ps, gone) ↦ seqs.hasItems(xs) ∧ (∀i ∈ indices(ps). i + 1 ∈ indices(xs)) ∧ (seqs.hasItems(gone) ⇒ seqs.len(ps) + 1 ∈ indices(xs))
+        LetOf(_, _) ↦ seqs.hasItems(xs)
+        AssertOf ↦ seqs.hasItems(xs)
+        TakesOf ↦ seqs.hasItems(xs)
+        ShowsOf(_) ↦ seqs.hasItems(xs)
+        IndexOf ↦ seqs.len(xs) ≥ 2
+        OrElse ↦ seqs.len(xs) ≥ 2
+        Quantify(_, _, _) ↦ seqs.len(xs) ≥ 2
+        Outside(_) ↦ seqs.hasItems(xs)
+        Combine(_, more) ↦ seqs.len(xs) ≥ 2 ∧ (more ⇒ seqs.len(xs) ≥ 3)
+        Filter(_) ↦ seqs.len(xs) ≥ 2
+        Build(kind, more) ↦ seqs.len(xs) ≥ 2 ∧ (more ∨ kind = "→" ⇒ seqs.len(xs) ≥ 3) ∧ (more ∧ kind = "→" ⇒ seqs.len(xs) ≥ 4)
+        Repeats(_) ↦ seqs.len(xs) ≥ 2
+        Transacts(_, _) ↦ seqs.hasItems(xs)
+        Choose ↦ seqs.len(xs) ≥ 2 ∧ seqs.len(xs) ≥ 3
+        ChooseValue(_) ↦ seqs.len(xs) ≥ 2 ∧ seqs.len(xs) ≥ 3
         _ ↦ true
     })
 
@@ -58,7 +59,7 @@ record Expr {
 }
 
 // by で付けた証明の式。先頭の部分が、証明の呼び出し
-type Proof ≔ {e ∈ Expr | 0 ∈ indices(e.parts)}
+type Proof ≔ {e ∈ Expr | seqs.hasItems(e.parts)}
 
 type Kind ≔
     Literal(Text)
@@ -147,7 +148,7 @@ record Promise {
     module: Text
     file: Text
     shapes: Seq[names.Term]
-    base ≔ ∑(i ∈ indices(shapes)) 1
+    base ≔ seqs.len(shapes)
     clauses: Seq[Clause]
     traces: Seq[Clause]                   // trace の節。clauses には入れない
 }

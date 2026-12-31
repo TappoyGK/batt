@@ -17,9 +17,9 @@ fn nested(c: Context, xs: Seq[tree.Tree], l: Locals): Step
         let more: Set[ℕ] ≔ xs ∪ ⋃(k ∈ xs) usedIn([bindingType(l.env.bindings, k) or names.Untyped], k, ∅)
         if more = xs then xs else heldBy(more)
     }
-    let from: ℕ ≔ ∑(i ∈ indices(c.linked.routines)) 1
-    let at: source.Pos ≔ if 0 ∈ indices(xs) then place(c, xs[0]) else c.within.about
-    if c.clause ≠ "body" ∨ 0 ∉ indices(c.returned) then wrong(c, names.WrongKind, "fn", at)
+    let from: ℕ ≔ seqs.len(c.linked.routines)
+    let at: source.Pos ≔ if seqs.isEmpty(xs) then c.within.about else place(c, xs[0])
+    if c.clause ≠ "body" ∨ seqs.isEmpty(c.returned) then wrong(c, names.WrongKind, "fn", at)
     else
         let (terms: Seq[names.Term], env: scope.Env) ≔ (match scope.together(c.within, xs, l.env, from) {
             scope.Scoped(t, e) ↦ (shape.partsOf(t), e)
@@ -41,7 +41,7 @@ fn nested(c: Context, xs: Seq[tree.Tree], l: Locals): Step
             else if i ∉ indices(held) then wrong(c, names.WrongKind, "fn", at)
             else
                 let Routines(ys) ≔ routine(d.linked, some[i], [])?
-                if 0 ∉ indices(ys) ∨ 0 ∉ indices(ys[0].body) then wrong(c, names.WrongKind, "fn", at)
+                if seqs.isEmpty(ys) ∨ seqs.isEmpty(ys[0].body) then wrong(c, names.WrongKind, "fn", at)
                 else declaredFrom(i + 1, out ++ [typed.Nested {
                     routine ≔ some[i], captured ≔ held[i], clauses ≔ ys[0].clauses, body ≔ ys[0].body[0], promises ≔ ys[0].promises, traces ≔ ys[0].traces
                 }])
@@ -84,7 +84,7 @@ fn usedIn(xs: Seq[names.Term], end: ℕ, out: Set[ℕ]): Set[ℕ]
 fn unorderedIn(x: names.Term): Seq[names.Term]
 {
     match x {
-        names.Unordered(_, xs) ↦ if 0 ∈ indices(shape.partsOf(x)) then [] else xs
+        names.Unordered(_, xs) ↦ if seqs.isEmpty(shape.partsOf(x)) then xs else []
         _ ↦ []
     }
 }
@@ -118,7 +118,7 @@ fn lifted(c: Context, x: tree.Tree, l: Locals, all: Seq[Seq[ℕ]], given: Seq[�
                     if let declared: names.Term ≔ bindingType(l.env.bindings, k) then movedType(declared, k, given, base)
                     else if k ∈ indices(l.shapes) then l.shapes[k] else names.Untyped
                 )
-                match scope.signWithin(s, source, cs, outer, ∑(i ∈ indices(given)) 1) {
+                match scope.signWithin(s, source, cs, outer, seqs.len(given)) {
                     scope.Signed(y, env) ↦
                         let signature: scope.Signature ≔ y with { generics ≔ c.generics, values ≔ own ++ y.values }
                         match shape.inputs(c.linked.definitions, signature) {
@@ -153,7 +153,7 @@ fn innerName(x: tree.Tree): Text
 fn effectsIn(x: tree.Tree): ℕ
 {
     match x {
-        tree.Signature(_, effects, _, _) ↦ ∑(i ∈ indices(effects)) 1
+        tree.Signature(_, effects, _, _) ↦ seqs.len(effects)
         _ ↦ 0
     }
 }
@@ -173,7 +173,7 @@ fn outerFor(xs: Seq[scope.Binding], given: Seq[ℕ], base: ℕ): Seq[scope.Bindi
 // 項の指す束縛が、どれも given の中にあるか
 fn isWithin(x: names.Term, given: Seq[ℕ]): Bool
 ≔ match x {
-    names.Local(k) ↦ seqs.any(given, y ↦ y = k)
+    names.Local(k) ↦ seqs.contains(given, k)
     _ ↦ seqs.all(shape.partsOf(x) ++ unorderedIn(x), y ↦ isWithin(y, given))
 }
 

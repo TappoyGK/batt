@@ -19,26 +19,23 @@ fn typeKey(module: Text, name: Text): Text
 // 辺をたどって着く型引数
 fn reached(edges: Seq[Edge], from: Seq[Spot], rounds: ℕ): Seq[Spot]
 {
-    let more: Seq[Spot] ≔ seqs.reduce(edges, from, (out, x) ↦ if isAmong(out, x.from) then added(out, x.to) else out)
+    let more: Seq[Spot] ≔ seqs.reduce(edges, from, (out, x) ↦ if seqs.contains(out, x.from) then added(out, x.to) else out)
     if rounds = 0 ∨ more = from then from else reached(edges, more, rounds − 1)
 }
 
-fn isAmong(xs: Seq[Spot], x: Spot): Bool
-≔ seqs.any(xs, y ↦ y = x)
-
 fn added(xs: Seq[Spot], x: Spot): Seq[Spot]
-≔ if isAmong(xs, x) then xs else xs ++ [x]
+≔ if seqs.contains(xs, x) then xs else xs ++ [x]
 
 impl fn growing(edges: Seq[Edge]): Seq[Spot] {
     let start: Seq[Spot] ≔ []
     // 一回ごとに一つは増えるので、辺の数だけ回れば足りる。
-    let rounds: ℕ ≔ 1 + ∑(i ∈ indices(edges)) 1
+    let rounds: ℕ ≔ 1 + seqs.len(edges)
     seqs.reduce(edges, start, (out, x) ↦
         if ¬x.grows then out
         else
             let some: Seq[Spot] ≔ reached(edges, [x.to], rounds)
-            if ¬isAmong(some, x.from) then out
-            else seqs.reduce(some, out, (out, y) ↦ if isAmong(reached(edges, [y], rounds), x.from) then added(out, y) else out)
+            if seqs.lacks(some, x.from) then out
+            else seqs.reduce(some, out, (out, y) ↦ if seqs.contains(reached(edges, [y], rounds), x.from) then added(out, y) else out)
     )
 }
 
@@ -55,7 +52,7 @@ impl fn edgesFrom(from: Text, to: Text, args: Seq[names.Term]): Seq[Edge] {
 fn genericsIn(t: names.Term, out: Seq[ℕ]): Seq[ℕ]
 {
     match t {
-        names.Generic(k) ↦ if seqs.any(out, x ↦ x = k) then out else out ++ [k]
+        names.Generic(k) ↦ if seqs.contains(out, k) then out else out ++ [k]
         _ ↦ seqs.reduce(partsOf(t), out, (out, x) ↦ genericsIn(x, out))
     }
 }
@@ -71,7 +68,7 @@ fn partsOf(t: names.Term): Seq[names.Term]
 
 impl fn grownTypes(all: scope.Definitions): Seq[Spot] {
     let start: Seq[Edge] ≔ []
-    growing(seqs.reduce(all.all, start, (out, d) ↦ if d.meaning ∈ {scope.Stored, scope.CaseOf} ∧ 0 ∈ indices(genericsIn(d.body, [])) then typeEdges(typeKey(d.module, d.name), d.body, out) else out))
+    growing(seqs.reduce(all.all, start, (out, d) ↦ if d.meaning ∈ {scope.Stored, scope.CaseOf} ∧ seqs.hasItems(genericsIn(d.body, [])) then typeEdges(typeKey(d.module, d.name), d.body, out) else out))
 }
 
 fn typeEdges(from: Text, t: names.Term, out: Seq[Edge]): Seq[Edge]
@@ -83,7 +80,7 @@ fn typeEdges(from: Text, t: names.Term, out: Seq[Edge]): Seq[Edge]
 // 型引数を付けた、宣言した型の key
 fn declaredIn(t: names.Term): Text or none
 {
-    if 0 ∉ indices(shape.argumentsOf(t)) then none
+    if seqs.isEmpty(shape.argumentsOf(t)) then none
     else match shape.headOf(t) {
         names.Named(_, module, name) ↦ typeKey(module, name)
         _ ↦ none
@@ -93,14 +90,14 @@ fn declaredIn(t: names.Term): Text or none
 // そろえた型
 
 impl fn unified(grown: Seq[Spot], key: Text, args: Seq[names.Term]): Seq[names.Term] ≔
-    [if isAmong(grown, Spot { key ≔ key, index ≔ i }) then anything() else args[i] | i ∈ indices(args)]
+    [if seqs.contains(grown, Spot { key ≔ key, index ≔ i }) then anything() else args[i] | i ∈ indices(args)]
 
 impl fn canonical(grown: Seq[Spot], t: names.Term): names.Term {
-    if 0 ∉ indices(grown) then t
+    if seqs.isEmpty(grown) then t
     else match t {
         names.Node(tag, xs) ↦
             let parts: Seq[names.Term] ≔ if let key: Text ≔ declaredIn(t) then
-                (if 0 ∈ indices(xs) then [xs[0]] else []) ++ unified(grown, key, shape.argumentsOf(t))
+                (if seqs.isEmpty(xs) then [] else [xs[0]]) ++ unified(grown, key, shape.argumentsOf(t))
             else xs
             names.Node(tag, seqs.map(parts, x ↦ canonical(grown, x)))
         names.Unordered(tag, xs) ↦ names.Unordered(tag, seqs.map(xs, x ↦ canonical(grown, x)))
@@ -136,7 +133,7 @@ fn recast(b: Bridge, from: names.Term, to: names.Term, x: code.Value): code.Valu
 }
 
 impl fn bridged(b: Bridge, xs: Seq[code.Function]): Seq[code.Function] {
-    if 0 ∉ indices(b.types) ∧ 0 ∉ indices(b.functions) then xs
+    if seqs.isEmpty(b.types) ∧ seqs.isEmpty(b.functions) then xs
     else seqs.map(xs, f ↦
         // 新しい出口の番号は、使っている番号のどれとも重ならない。
         let top: ℕ ≔ seqs.reduce(f.params, walk.topOfBlock(f.body), (n, x) ↦ if x.id > n then x.id else n)
@@ -145,7 +142,7 @@ impl fn bridged(b: Bridge, xs: Seq[code.Function]): Seq[code.Function] {
 }
 
 impl fn bridgedSide(b: Bridge, x: code.Side): code.Side {
-    if 0 ∉ indices(b.types) ∧ 0 ∉ indices(b.functions) then x
+    if seqs.isEmpty(b.types) ∧ seqs.isEmpty(b.functions) then x
     else
         let n: ℕ ≔ walk.topOf(x.steps ++ [code.Refuse(x.value)])
         side(b, n + 1, x)
@@ -220,7 +217,7 @@ fn call(b: Bridge, top: ℕ, slot: code.Slot, target: names.Place, types: Seq[na
 }
 
 fn betweenTypes(b: Bridge, t: names.Term, from: Seq[names.Term], to: Seq[names.Term], x: code.Value): code.Value
-≔ if 0 ∈ indices(genericsIn(t, [])) then recast(b, solve.instantiate(t, from), solve.instantiate(t, to), x) else x
+≔ if seqs.isEmpty(genericsIn(t, [])) then x else recast(b, solve.instantiate(t, from), solve.instantiate(t, to), x)
 
 fn values(b: Bridge, xs: Seq[code.Value]): Seq[code.Value]
 ≔ seqs.map(xs, x ↦ value(b, x))
@@ -242,7 +239,7 @@ fn value(b: Bridge, x: code.Value): code.Value
             else if let d: Callee ≔ seqs.first(b.callees, z ↦ z.at = target) then
                 let parts: Seq[names.Term] ≔ shape.partsOf(ty)
                 let own: names.Term ≔ names.Node("fn", [
-                    if 0 ∈ indices(parts) then parts[0] else names.Node("", []),
+                    if seqs.isEmpty(parts) then names.Node("", []) else parts[0],
                     names.Node("", seqs.map(d.values, t ↦ shapeOf(b, solve.instantiate(t, whole)))),
                     shapeOf(b, solve.instantiate(d.returned, whole))
                 ])

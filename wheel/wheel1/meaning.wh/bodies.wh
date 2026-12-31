@@ -27,7 +27,7 @@ fn blockFrom(c: Context, xs: Seq[typed.Expr], p: Path): Step
             typed.LetOf(pattern, passes) ↦
                 let from: typed.Expr ≔ part(xs[i], 0)
                 let loops: Seq[typing.Routine] ≔ if passes then [] else if let r: typing.Routine ≔ loopCalled(c, from, false, p) then (if seqs.any(r.body, y ↦ exitsEarly(y)) then [] else [r]) else []
-                let Opened(more, q) ≔ (if 0 ∉ indices(loops) then binding(c, xs[i], pattern, passes, Receiving, p)
+                let Opened(more, q) ≔ (if seqs.isEmpty(loops) then binding(c, xs[i], pattern, passes, Receiving, p)
                     else
                         let One(y, r) ≔ valueWithin(c, from, loops[0], Goal { within ≔ c, lines ≔ xs, from ≔ i }, p)?
                         openedAs(c, xs[i], y, [], pattern, r))?
@@ -109,14 +109,14 @@ fn isNeverFailing(c: Context, target: names.Place): Bool
 }
 
 fn binding(c: Context, x: typed.Expr, pattern: typed.Pattern, passes: Bool, reach: Reach, p: Path): Step
-    pre 0 ∈ indices(x.parts)
+    pre seqs.hasItems(x.parts)
 {
     let from: typed.Expr ≔ part(x, 0)
     if ¬passes ∧ isChoosing(from) ∧ hasArrow(from.ty) ∧ (if let _: names.Term ≔ declaredType(pattern) then true else false) then
         if let t: names.Term ≔ declaredType(pattern) then
             let One(y, q) ≔ receivedAs(c, from, t, c.locals, "let", reach, p)?
             match pattern {
-                typed.Declared(types, _, _) ↦ if 1 ∈ indices(types) then opened(c, y, pattern, x.at, q) else opened(c, y, typed.Named, x.at, q)
+                typed.Declared(types, _, _) ↦ if seqs.len(types) ≥ 2 then opened(c, y, pattern, x.at, q) else opened(c, y, typed.Named, x.at, q)
                 _ ↦ opened(c, y, typed.Named, x.at, q)
             }
         else unsupported(c, "this pattern", x.at)
@@ -127,13 +127,13 @@ fn binding(c: Context, x: typed.Expr, pattern: typed.Pattern, passes: Bool, reac
 fn declaredType(pattern: typed.Pattern): names.Term or none
 {
     match pattern {
-        typed.Declared(types, _, _) ↦ if 1 ∈ indices(types) then names.Node("tuple", types) else if 0 ∈ indices(types) then types[0] else none
+        typed.Declared(types, _, _) ↦ if seqs.len(types) ≥ 2 then names.Node("tuple", types) else seqs.head(types)
         _ ↦ none
     }
 }
 
 fn bindingValue(c: Context, x: typed.Expr, pattern: typed.Pattern, passes: Bool, reach: Reach, p: Path): Step
-    pre 0 ∈ indices(x.parts)
+    pre seqs.hasItems(x.parts)
 {
     let Took(y, asked, q) ≔ valueIn(hoping(c, declaredType(pattern) or names.Untyped), part(x, 0), passes, reach, p)?
     openedAs(c, x, y, asked, pattern, q)
@@ -144,7 +144,7 @@ fn openedAs(c: Context, x: typed.Expr, y: Got, asked: Seq[Asked], pattern: typed
 {
     match pattern {
         typed.Declared(types, flags, _) ↦
-            if 1 ∈ indices(types) then
+            if seqs.len(types) ≥ 2 then
                 let One(y1, q1) ≔ (if ¬hasArrow(y.ty) then One(y, q)
                     else
                         let Typed(whole, s) ≔ settle(c, names.Node("tuple", types), c.locals, [], q)?
@@ -155,14 +155,14 @@ fn openedAs(c: Context, x: typed.Expr, y: Got, asked: Seq[Asked], pattern: typed
                         })?
                 let One(z, r) ≔ stored(c, y1, q1)?
                 opened(c, z, pattern, x.at, r)
-            else if 0 ∉ indices(types) ∨ 0 ∉ indices(flags) then unsupported(c, "this pattern", x.at)
+            else if seqs.isEmpty(types) ∨ seqs.isEmpty(flags) then unsupported(c, "this pattern", x.at)
             else
                 let Typed(t, q0) ≔ settle(c, types[0], c.locals, [], q)?
                 let One(z, r) ≔ receivedOne(c, y, t, "let", x.at, q0)?
                 if flags[0] ∧ ¬c.plain ∧ isFinite(c, t) then declaredAs(z, t, r) else bound(c, z, flags[0], r)
         typed.OfCode(ps) ↦
             let One(n, r) ≔ numberOf(y, q)?
-            bound(c, n, 0 ∈ indices(ps) ∧ ps[0] = typed.Named, r)
+            bound(c, n, seqs.hasItems(ps) ∧ ps[0] = typed.Named, r)
         _ ↦
             let One(z, r) ≔ stored(c, y, q)?
             if ¬isPartial(c, pattern) then opened(c, z, pattern, x.at, r)
@@ -255,7 +255,7 @@ fn otherThan(x: Got, pattern: typed.Pattern, p: Path): Path
 {
     match pattern {
         typed.OfCase(module, ty, name, ps) ↦
-            if ¬p.known.thorough ∨ 0 ∈ indices(ps) then p
+            if ¬p.known.thorough ∨ seqs.hasItems(ps) then p
             else
                 let v: facts.Valued ≔ facts.build(p.known, facts.CaseOf(module, ty, name), [])
                 knowing(p, facts.assume(v.facts, facts.Same(x.value, v.value, false, false)))
@@ -308,9 +308,9 @@ fn passOn(c: Context, x: Got, stays: code.Value, pattern: typed.Pattern, asked: 
     let start: Path ≔ otherThan(x, pattern, withSteps(knowing(q, no.facts), []))
     let Next(r) ≔ receive(c, x, c.routine.returns, "let", at, [], start)?
     let s: Path ≔ numbered(r)
-    let fails: code.Value ≔ if 0 ∈ indices(asked) then code.ExitFailed(asked[0].exit.id) else code.Truth(false)
+    let fails: code.Value ≔ if seqs.isEmpty(asked) then code.Truth(false) else code.ExitFailed(asked[0].exit.id)
     let e: Exit ≔ Exit {
-        id ≔ s.numbers, period ≔ ownPeriod(c), has ≔ yes.value, fails ≔ if 0 ∈ indices(asked) then asked[0].exit.fails else no.value, given ≔ x, states ≔ [], terms ≔ []
+        id ≔ s.numbers, period ≔ ownPeriod(c), has ≔ yes.value, fails ≔ if seqs.isEmpty(asked) then no.value else asked[0].exit.fails, given ≔ x, states ≔ [], terms ≔ []
     }
     let t: Path ≔ does(s, makeExit(c, s.numbers, fails, [x.term]))
     let Next(u) ≔ keepContract(c, e, false, t)?
@@ -325,19 +325,19 @@ fn opened(c: Context, x: Got, pattern: typed.Pattern, at: source.Pos, p: Path): 
     match pattern {
         typed.Named ↦ Opened([x], p)
         typed.Declared(types, flags, _) ↦
-            if 1 ∈ indices(types) then
+            if seqs.len(types) ≥ 2 then
                 let Many(xs, q1) ≔ partsOf(c, x, facts.RecordOf("", "tuple"), types, p)?
                 let Next(q) ≔ functionsLearnt(c, x, xs, facts.RecordOf("", "tuple"), q1)?
                 let Next(r) ≔ allReceived(c, xs, types, at, q)?
                 Opened(named(xs, flags, []), r)
-            else if 0 ∉ indices(types) ∨ 0 ∉ indices(flags) then unsupported(c, "this pattern", at)
+            else if seqs.isEmpty(types) ∨ seqs.isEmpty(flags) then unsupported(c, "this pattern", at)
             else
                 let Typed(t, q) ≔ settle(c, types[0], c.locals, [], p)?
                 let One(y, r) ≔ receivedOne(c, x, t, "let", at, q)?
                 Opened(if flags[0] then [y] else [], r)
         typed.OfCode(ps) ↦
             let One(n, q) ≔ numberOf(x, p)?
-            Opened(if 0 ∈ indices(ps) ∧ ps[0] = typed.Named then [n] else [], q)
+            Opened(if seqs.hasItems(ps) ∧ ps[0] = typed.Named then [n] else [], q)
         typed.OfCase(module, ty, name, ps) ↦
             let types: Seq[names.Term] ≔ payload(c, x.ty, module, ty, name)
             let Many(xs, q1) ≔ caseOpened(c, x, facts.CaseOf(module, ty, name), types, p)?
@@ -465,7 +465,7 @@ fn done(p: Path, end: code.End): Step
 
 fn leaving(c: Context, x: typed.Expr, way: tree.Way, p: Path): Step
 {
-    if 0 ∉ indices(x.parts) then
+    if seqs.isEmpty(x.parts) then
         let q: Path ≔ numbered(p)
         let no: facts.Valued ≔ facts.constant(q.known, facts.Truth(false))
         let fails: facts.Valued ≔ facts.constant(no.facts, facts.Truth(way = tree.Fail))
@@ -558,11 +558,6 @@ fn gave(c: Context, given: Got, way: tree.Way, at: source.Pos, p: Path): Step
     done(ending(c, ended, true, w), code.Return(e.id))
 }
 
-fn steps(xs: Seq[code.Step]): ℕ
-{
-    ∑(i ∈ indices(xs)) 1
-}
-
 fn dropped(xs: Seq[code.Step], out: Seq[code.Step]): Seq[code.Step]
 {
     out ++ [xs[i] | i ∈ indices(xs) ∧ i + 1 ∈ indices(xs)]
@@ -576,7 +571,7 @@ fn handOn(c: Context, x: typed.Expr, target: names.Place, at: source.Pos, p: Pat
     if c.turning ∨ y.target ≠ c.routine.own ∨ y.types ≠ c.routine.args then passExit(c, y, at, q)
     else
         let Next(t) ≔ handed(c, y, at, q)?
-        if steps(t.steps) = steps(q.steps) then done(withSteps(t, dropped(t.steps, [])), code.Again(y.entities, y.args))
+        if seqs.len(t.steps) = seqs.len(q.steps) then done(withSteps(t, dropped(t.steps, [])), code.Again(y.entities, y.args))
         else done(t, code.Return(y.exit.id))
 }
 
@@ -609,7 +604,7 @@ fn handed(c: Context, y: Asked, at: source.Pos, q: Path): Step
 
 // if let。else は値がないときのためにある。
 fn chooseValue(c: Context, x: typed.Expr, pattern: typed.Pattern, p: Path): Step
-    pre 2 ∈ indices(x.parts)
+    pre seqs.len(x.parts) ≥ 3
 {
     let subject: typed.Expr ≔ part(x, 0)
     if ¬subject.absent then
@@ -641,7 +636,7 @@ fn arms(c: Context, x: Got, patterns: Seq[typed.Pattern], whole: typed.Expr, p: 
 
 fn last(xs: Seq[code.Block]): ℕ
 {
-    less(∑(i ∈ indices(xs)) 1, 1)
+    less(seqs.len(xs), 1)
 }
 
 fn caseIn(pattern: typed.Pattern): Text

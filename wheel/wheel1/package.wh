@@ -122,7 +122,7 @@ fn arranged(files: Seq[File], path: Text, unit: parser.Unit): Opened
 {
     let role: parser.Role ≔ roleOf(path)
     let start: names.Place ≔ place(path, source.start())
-    let platform: Host ≔ if 0 ∈ indices(unit.platform) then On(unit.platform[0].spelling) else Anywhere
+    let platform: Host ≔ if seqs.isEmpty(unit.platform) then Anywhere else On(unit.platform[0].spelling)
     let module: Text ≔ moduleOf(path, role, platform)
     let above: Seq[Need] ≔ if platform = Anywhere then [] else [Need { path ≔ hostName(platform) ++ ".platform.wh", source ≔ start }]
     let header: Seq[Need] ≔ if role = parser.Implementation then [Need { path ≔ module, source ≔ start }] else []
@@ -356,7 +356,7 @@ fn searchFrom(all: Seq[Symbol], f: Loaded, space: names.Space, hidden: Bool): Hi
 {
     let same: Seq[Symbol] ≔ seqs.keep(all, x ↦ x.space = space ∧ (x.public ∨ hidden))
     if seqs.any(same, x ↦ x.platform ∈ {Anywhere, f.platform} ∨ f.role = parser.Platform) then Visible
-    else if 0 ∈ indices(same) then Elsewhere
+    else if seqs.hasItems(same) then Elsewhere
     else Absent
 }
 

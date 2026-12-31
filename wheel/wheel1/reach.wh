@@ -115,7 +115,7 @@ fn testing(out: Reach, ty: names.Term): Reach
 // 切り出す
 
 impl fn isCommon(f: code.Function): Bool
-≔ 0 ∉ indices(f.args) ∧ ¬f.inner
+≔ seqs.isEmpty(f.args) ∧ ¬f.inner
 
 impl fn indexed(p: meaning.Program): Index {
     let all: Seq[Placed] ≔ seqs.flat(p.functions ++ p.heads, f ↦ seqs.map([f.at] ++ f.public, x ↦ Placed { at ≔ x, function ≔ f }))
@@ -135,7 +135,7 @@ fn sought(all: Index, x: Goal): code.Function or none
 impl fn absent(p: meaning.Program): Seq[names.Place] {
     let all: Index ≔ indexed(p)
     let used: Reach ≔ sides(reached(p.functions), seqs.map(p.subsets, x ↦ x.condition) ++ seqs.map(p.derived, x ↦ x.value))
-    seqs.map(seqs.keep(used.calls.order, x ↦ 0 ∉ indices(x.args) ∧ isLost(all, x)), x ↦ x.at)
+    seqs.map(seqs.keep(used.calls.order, x ↦ seqs.isEmpty(x.args) ∧ isLost(all, x)), x ↦ x.at)
 }
 
 impl fn files(functions: Seq[code.Function]): Seq[Text] {
@@ -159,7 +159,7 @@ impl fn cut(p: meaning.Program, all: Index, file: Text): Cut {
     fn go(x: Growing, new: Reach): Cut
     {
         let lost: Seq[Goal] ≔ seqs.keep(new.calls.order, y ↦ isLost(all, y))
-        if 0 ∈ indices(lost) then Lost(lost[0].at)
+        if seqs.hasItems(lost) then Lost(lost[0].at)
         else
             let y: Growing ≔ seqs.reduce(new.calls.order, x, (out, g) ↦ if let f: code.Function ≔ sought(all, g) then grown(out, f, file) else out)
             let subsets: Seq[code.Subset] ≔ seqs.reduce(new.tested.order, x.subsets, (out, ty) ↦ out ++ seqs.keep(p.subsets, s ↦ names.same(s.ty, ty) ∧ ¬seqs.any(out, z ↦ names.same(z.ty, ty))))
@@ -168,7 +168,7 @@ impl fn cut(p: meaning.Program, all: Index, file: Text): Cut {
             if z = x then Part(p with { functions ≔ x.functions, heads ≔ x.heads, subsets ≔ x.subsets, derived ≔ x.derived })
             else go(z, sides(functions(nothing(), beyond(z.functions, x.functions)), seqs.map(beyond(z.subsets, x.subsets), s ↦ s.condition) ++ seqs.map(beyond(z.derived, x.derived), d ↦ d.value)))
     }
-    let roots: Seq[code.Function] ≔ seqs.keep(p.functions, f ↦ 0 ∉ indices(f.args) ∧ f.at.file = file)
+    let roots: Seq[code.Function] ≔ seqs.keep(p.functions, f ↦ seqs.isEmpty(f.args) ∧ f.at.file = file)
     let start: Growing ≔ seqs.reduce(roots, Growing { made ≔ ∅, functions ≔ [], heads ≔ [], subsets ≔ [], derived ≔ [] }, (out, f) ↦ grown(out, f, file))
     go(start, reached(start.functions))
 }
@@ -179,7 +179,7 @@ fn isLost(all: Index, x: Goal): Bool
 // この C に現れる型の、計算で決まる項目。値を表示するときにも計算する。前に加えたものを先に置く。
 fn derivedIn(p: meaning.Program, x: Growing): Seq[code.Derived]
 {
-    if 0 ∉ indices(p.derived) then []
+    if seqs.isEmpty(p.derived) then []
     else match layout.arrange(p.definitions, x.subsets, x.derived, x.functions ++ x.heads) {
         layout.Impossible(_, _) ↦ x.derived
         layout.Ready(l) ↦

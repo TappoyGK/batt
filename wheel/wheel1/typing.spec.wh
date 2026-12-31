@@ -128,8 +128,11 @@ fn program(files: Seq[package.File], roots: Seq[Text]): Typed
 // part の untyped の関数は、宣言だけを調べる。
 fn renewed(files: Seq[package.File], part: Renewal): Typed
 
-// 型引数に Eq を要求する関数に渡せる型か
-fn isComparable(p: Program, ty: names.Term): Bool
+// 宣言 d の型引数ごとに、等しさを計算できる型を要求するか。集合の要素と写像のキーに使う型引数は、Eq と書かなくても要求する。
+fn requirementsOf(p: Program, d: pairing.Declared): Seq[Bool]
+
+// 二つの値の等しさを計算できる型か。generics は、型引数ごとに Eq を要求しているか。
+fn isComparable(p: Program, generics: Seq[Bool], ty: names.Term): Bool
 
 // 未対応の関数があっても続け、理由を gaps に残す。誤りのある関数があれば Unfit。
 fn partial(files: Seq[package.File]): Typed

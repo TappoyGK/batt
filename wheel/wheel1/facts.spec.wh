@@ -1,4 +1,5 @@
 use names
+use seqs
 use span
 use table
 
@@ -75,34 +76,34 @@ type How ≔
 // 作り方 how に要る部分が、並び xs にあるか。部分を番号で読む所は、これを根拠にする。
 fn isFilled(how: How, xs: Seq[ℕ]): Bool
     post result = (match how {
-        LengthOf ↦ 0 ∈ indices(xs)
-        BeforeLast ↦ 0 ∈ indices(xs)
-        NumberOf ↦ 0 ∈ indices(xs)
-        CharOf ↦ 0 ∈ indices(xs)
-        FieldOf(_) ↦ 0 ∈ indices(xs)
-        OutsideCase(_) ↦ 0 ∈ indices(xs)
-        IsCase(_) ↦ 0 ∈ indices(xs)
-        BornIn(_, _) ↦ 0 ∈ indices(xs)
-        MultipleOf(_) ↦ 0 ∈ indices(xs)
-        SizeOf ↦ 0 ∈ indices(xs)
-        Belonging(_) ↦ 0 ∈ indices(xs)
-        DomainOf ↦ 0 ∈ indices(xs)
-        IndicesOf ↦ 0 ∈ indices(xs)
-        SubsetsOf ↦ 0 ∈ indices(xs)
-        TotalOf ↦ 0 ∈ indices(xs)
-        Occurrences ↦ 0 ∈ indices(xs) ∧ 1 ∈ indices(xs)
-        Excludes ↦ 0 ∈ indices(xs) ∧ 1 ∈ indices(xs)
-        EachExcludes ↦ 0 ∈ indices(xs) ∧ 1 ∈ indices(xs)
-        JoinOf ↦ 0 ∈ indices(xs) ∧ 1 ∈ indices(xs)
-        ItemAt ↦ 0 ∈ indices(xs) ∧ 1 ∈ indices(xs)
-        ProductOf ↦ 0 ∈ indices(xs) ∧ 1 ∈ indices(xs)
-        QuotientOf ↦ 0 ∈ indices(xs) ∧ 1 ∈ indices(xs)
-        MemberOf ↦ 0 ∈ indices(xs) ∧ 1 ∈ indices(xs)
-        ValueAt ↦ 0 ∈ indices(xs) ∧ 1 ∈ indices(xs)
-        SetJoin(_) ↦ 0 ∈ indices(xs) ∧ 1 ∈ indices(xs)
-        OneOf(_) ↦ 0 ∈ indices(xs) ∧ 1 ∈ indices(xs)
-        Replaced ↦ 0 ∈ indices(xs) ∧ 1 ∈ indices(xs)
-        Selected ↦ 0 ∈ indices(xs) ∧ 1 ∈ indices(xs)
+        LengthOf ↦ seqs.hasItems(xs)
+        BeforeLast ↦ seqs.hasItems(xs)
+        NumberOf ↦ seqs.hasItems(xs)
+        CharOf ↦ seqs.hasItems(xs)
+        FieldOf(_) ↦ seqs.hasItems(xs)
+        OutsideCase(_) ↦ seqs.hasItems(xs)
+        IsCase(_) ↦ seqs.hasItems(xs)
+        BornIn(_, _) ↦ seqs.hasItems(xs)
+        MultipleOf(_) ↦ seqs.hasItems(xs)
+        SizeOf ↦ seqs.hasItems(xs)
+        Belonging(_) ↦ seqs.hasItems(xs)
+        DomainOf ↦ seqs.hasItems(xs)
+        IndicesOf ↦ seqs.hasItems(xs)
+        SubsetsOf ↦ seqs.hasItems(xs)
+        TotalOf ↦ seqs.hasItems(xs)
+        Occurrences ↦ seqs.len(xs) ≥ 2
+        Excludes ↦ seqs.len(xs) ≥ 2
+        EachExcludes ↦ seqs.len(xs) ≥ 2
+        JoinOf ↦ seqs.len(xs) ≥ 2
+        ItemAt ↦ seqs.len(xs) ≥ 2
+        ProductOf ↦ seqs.len(xs) ≥ 2
+        QuotientOf ↦ seqs.len(xs) ≥ 2
+        MemberOf ↦ seqs.len(xs) ≥ 2
+        ValueAt ↦ seqs.len(xs) ≥ 2
+        SetJoin(_) ↦ seqs.len(xs) ≥ 2
+        OneOf(_) ↦ seqs.len(xs) ≥ 2
+        Replaced ↦ seqs.len(xs) ≥ 2
+        Selected ↦ seqs.len(xs) ≥ 2
         _ ↦ true
     })
 
@@ -167,7 +168,7 @@ record Facts {
     // 仮定を加えるたびに、残った選択から決まるものを決める。取引の状態を調べるときだけ使う。
     thorough: Bool
     // 値の等しさのほかに条件がない。
-    free ≔ 0 ∉ indices(rows) ∧ choices = NoChoice ∧ 0 ∉ indices(apart)
+    free ≔ seqs.isEmpty(rows) ∧ choices = NoChoice ∧ seqs.isEmpty(apart)
 }
 
 record Valued {

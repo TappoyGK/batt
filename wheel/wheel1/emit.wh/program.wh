@@ -84,7 +84,7 @@ impl fn search(p: meaning.Program, at: names.Place, args: Seq[names.Term]): Emit
 // 外部の操作を、本体のない関数として後ろに加える。番号と型は、ほかの関数と同じように決まる。
 impl fn app(p: meaning.Program): Emitted {
     if let x: names.Problem ≔ border.obstacle(p, "") then Unwritten(x)
-    else if 0 ∈ indices(p.endless) then unwritten(growing(), p.endless[0])
+    else if seqs.hasItems(p.endless) then unwritten(growing(), p.endless[0])
     else
         let all: Seq[code.Function] ≔ operationsFrom(p, p.functions)
         match layout.arrange(p.definitions, p.subsets, p.derived, all) {
@@ -96,7 +96,7 @@ impl fn app(p: meaning.Program): Emitted {
                 let clones: Seq[names.Term] ≔ [l.kinds[i].ty | i ∈ indices(l.kinds) ∧ l.kinds[i].ty ∈ copied]
                 let copying: Text ≔ clonesFrom(c, clones, cloneHeads(c, clones, textCarrier(c, start)))
                 let untested: Seq[meaning.Boundary] ≔ seqs.keep(p.boundary, x ↦ x.operates ∧ border.isConditional(p, border.givenBy(p, x)) ∧ ¬isAsked(p, x))
-                if 0 ∈ indices(untested) then unwritten("deciding whether what this operation gives belongs to its type", untested[0].at)
+                if seqs.hasItems(untested) then unwritten("deciding whether what this operation gives belongs to its type", untested[0].at)
                 else if let at: names.Place ≔ unentered(p) then unwritten("deciding which arguments of this entry are allowed", at)
                 else Written(boundaryFrom(c, p, xs, carriersFrom(c, p, xs, carrierHeads(c, p, xs, copying))))
             layout.Impossible(f, ty) ↦ impossible(f, ty)
@@ -127,14 +127,14 @@ fn unwritten(what: Text, at: names.Place): Emitted
 fn arranged(p: meaning.Program, sought: Seq[Goal]): Emitted
 {
     // 探索で行う操作は、応答を作る関数にする。
-    let all: Seq[code.Function] ≔ if 0 ∈ indices(sought) then answered(p) else p.functions
-    if 0 ∈ indices(p.outside) ∧ 0 ∉ indices(sought) then unwritten("an operation with effects in a generated program", p.outside[0].at)
-    else if 0 ∈ indices(p.endless) then unwritten(growing(), p.endless[0])
+    let all: Seq[code.Function] ≔ if seqs.isEmpty(sought) then p.functions else answered(p)
+    if seqs.hasItems(p.outside) ∧ seqs.isEmpty(sought) then unwritten("an operation with effects in a generated program", p.outside[0].at)
+    else if seqs.hasItems(p.endless) then unwritten(growing(), p.endless[0])
     else match layout.arrange(p.definitions, p.subsets, p.derived, all) {
         layout.Ready(l) ↦
             let c: Context ≔ contextOf(l, all, sought)
             let start: Text ≔ whole(c, all, p.functions, [], resourceTypes(p.resources, "\n"))
-            if 0 ∉ indices(sought) then Written(dispatch(c, p.functions, start)) else searched(c, p, all, sought[0].at, start)
+            if seqs.isEmpty(sought) then Written(dispatch(c, p.functions, start)) else searched(c, p, all, sought[0].at, start)
         layout.Impossible(f, ty) ↦ impossible(f, ty)
     }
 }

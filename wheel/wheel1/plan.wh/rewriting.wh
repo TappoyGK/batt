@@ -23,7 +23,7 @@ fn entered(p: meaning.Program, x: Rewriting): Rewriting
 {
     let all: Seq[code.Function] ≔ x.functions
     seqs.reduceAt(all, x, (x, i, f) ↦
-        if 0 ∉ indices(f.accepts) ∨ 0 ∉ indices(f.public) then x
+        if seqs.isEmpty(f.accepts) ∨ seqs.isEmpty(f.public) then x
         else if let b: code.Block ≔ outset.joined(p.definitions, x.functions, f) then
             let g: code.Function ≔ f with { outset ≔ [b] }
             Rewriting {
@@ -54,13 +54,13 @@ fn functionsFrom(p: meaning.Program, out: Rewriting): Rewriting
 {
     seqs.reduceAt(p.functions, out, (out, i, given) ↦
         let f: code.Function ≔ throughFlow(p, given)
-        let accepts: Seq[code.Side] ≔ if 0 ∈ indices(f.accepts) then [hoistedSide(p, f.params, f.accepts[0])] else []
+        let accepts: Seq[code.Side] ≔ if seqs.isEmpty(f.accepts) then [] else [hoistedSide(p, f.params, f.accepts[0])]
         if ¬gathers(f.body) then
             Rewriting { functions ≔ out.functions ++ [withBody(f, accepts, f.body, [])], notes ≔ out.notes ++ recursionNotes(p, f, i) ++ acceptNotes(p, f, i) }
         else
             let w: Work ≔ Work {
                 base ≔ algebra.baseOf(p.definitions, p.functions, f.known), function ≔ i, at ≔ f.at
-                next ≔ walk.topOfBlock(f.body) + slotCount(f.params) + 1, notes ≔ []
+                next ≔ walk.topOfBlock(f.body) + seqs.len(f.params) + 1, notes ≔ []
             }
             let start: algebra.Env ≔ algebra.Env { all ≔ [], next ≔ 0 }
             let x: Worked ≔ block(w, start, f.body)
@@ -76,7 +76,7 @@ fn throughFlow(p: meaning.Program, f: code.Function): code.Function
 {
     if ¬flow.runs(f.body) then f
     else if let x: flow.Flow ≔ flow.flowOf(algebra.baseOf(p.definitions, p.functions, f.known), f.body) then
-        f with { body ≔ blockOf(x, walk.topOfBlock(f.body) + slotCount(f.params) + 1).block }
+        f with { body ≔ blockOf(x, walk.topOfBlock(f.body) + seqs.len(f.params) + 1).block }
     else f
 }
 
@@ -105,7 +105,7 @@ fn foldsIn(p: meaning.Program, f: code.Function): Text
 // 外から受け取った引数の所属を、呼び出しの前に一度だけ調べる条件
 fn acceptNotes(p: meaning.Program, f: code.Function, i: ℕ): Seq[Note]
 {
-    if 0 ∉ indices(f.accepts) then []
+    if seqs.isEmpty(f.accepts) then []
     else if ¬anyLoop(f.accepts[0].steps) then []
     else
         let b: algebra.Base ≔ algebra.baseOf(p.definitions, p.functions, [])
@@ -119,11 +119,6 @@ fn acceptNotes(p: meaning.Program, f: code.Function, i: ℕ): Seq[Note]
 fn withBody(f: code.Function, accepts: Seq[code.Side], b: code.Block, owned: Seq[code.Owned]): code.Function
 {
     f with { accepts ≔ accepts, body ≔ b, owned ≔ owned, outset ≔ [] }
-}
-
-fn slotCount(xs: Seq[code.Slot]): ℕ
-{
-    ∑(i ∈ indices(xs)) 1
 }
 
 fn gathers(b: code.Block): Bool
@@ -180,7 +175,7 @@ fn block(w: Work, start: algebra.Env, b: code.Block): Worked
     let env: algebra.Env ≔ envFrom(w.base, start, b.steps)
     let x: Worked ≔ stepsFrom(w, start, env, b, 0)
     let y: Worked ≔ ended(x, env)
-    Worked { work ≔ y.work, block ≔ pruned(w.base, y.block, stepCount(y.block.steps)) }
+    Worked { work ≔ y.work, block ≔ pruned(w.base, y.block, seqs.len(y.block.steps)) }
 }
 
 fn ended(x: Worked, env: algebra.Env): Worked
@@ -196,11 +191,6 @@ fn ended(x: Worked, env: algebra.Env): Worked
 
 fn envFrom(b: algebra.Base, env: algebra.Env, xs: Seq[code.Step]): algebra.Env
 ≔ seqs.reduce(xs, env, (env, x) ↦ algebra.following(b, env, x))
-
-fn stepCount(xs: Seq[code.Step]): ℕ
-{
-    ∑(i ∈ indices(xs)) 1
-}
 
 // start は i 番の命令の前、env はブロックの全部の命令の後の式
 fn stepsFrom(w: Work, start: algebra.Env, env: algebra.Env, b: code.Block, i: ℕ): Worked
@@ -254,7 +244,7 @@ fn isImage(t: algebra.Term): Bool
 // i 番の命令を xs に置き換えたブロック
 fn replacedAt(b: code.Block, i: ℕ, xs: Seq[code.Step]): code.Block
 {
-    code.Block { steps ≔ part(b.steps, 0, i) ++ xs ++ part(b.steps, i + 1, stepCount(b.steps)), end ≔ b.end }
+    code.Block { steps ≔ part(b.steps, 0, i) ++ xs ++ part(b.steps, i + 1, seqs.len(b.steps)), end ≔ b.end }
 }
 
 fn part(xs: Seq[code.Step], from: ℕ, to: ℕ): Seq[code.Step]
@@ -388,7 +378,7 @@ fn workedOr(x: Attempt, other: Chosen): Chosen
 // 元の写像を行ごとに直す。j は、集計の結果で写像を置き換える命令の番号。
 fn spreading(w: Work, env: algebra.Env, b: code.Block, i: ℕ, j: ℕ, e: Entries, x: algebra.Grouping, at: names.Place): Attempt
 {
-    let tail: code.Block ≔ code.Block { steps ≔ part(b.steps, j, stepCount(b.steps)), end ≔ b.end }
+    let tail: code.Block ≔ code.Block { steps ≔ part(b.steps, j, seqs.len(b.steps)), end ≔ b.end }
     let r: code.Value ≔ walk.replacing(tail, 0, e.slot.id) or code.Truth(false)
     match r {
         code.Replaced(ty, map, _) ↦
@@ -425,7 +415,7 @@ fn tallying(w: Work, start: algebra.Env, b: code.Block, i: ℕ, e: Entries, x: a
         let inner: Seq[code.Step] ≔ readFrom(w.base, inside, e.inner, x.sum, code.ValueAt(map, code.Variable(id), code.Variable(e.item.id)), [])
         let loop: code.Step ≔ code.Loop(e.slot, "→", keys, code.KeysOf(map, code.Variable(id)), e.item, inner, e.values)
         let new: Seq[code.Step] ≔ y.steps ++ [code.Here(id, at), code.Tally(code.Slot { id ≔ id, ty ≔ map }, y.rows), loop]
-        Works(Chosen { work ≔ numbered(w, y.next), block ≔ replacedAt(b, i, new), at ≔ i + stepCount(new) })
+        Works(Chosen { work ≔ numbered(w, y.next), block ≔ replacedAt(b, i, new), at ≔ i + seqs.len(new) })
 }
 
 fn hasSum(b: algebra.Base, env: algebra.Env, xs: Seq[code.Step], sum: algebra.Term): Bool

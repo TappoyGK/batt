@@ -3,6 +3,7 @@ use descent
 use facts
 use names
 use pairing
+use seqs
 use source
 use typed
 use typing
@@ -42,7 +43,7 @@ record Exit {
 // by で証明を付けた呼び出しの式と、その証明
 record Backing {
     call: typed.Expr
-    proves: {e ∈ typed.Expr | 0 ∈ indices(e.parts)}
+    proves: {e ∈ typed.Expr | seqs.hasItems(e.parts)}
 }
 
 // 契約の節と、それを宣言したファイル。backing は、by で証明を付けた呼び出しでなければ空。
@@ -111,6 +112,8 @@ record Context {
     hoped: names.Term
     // 停止を調べている本体から読んだ計算項目の中か。その中の呼び出しも、本体の呼び出しに数える。
     counted: Bool
+    // 調べ終えた式を、推論のために計算し直しているか。中の匿名関数の本体は、もう一度は調べない。
+    again: Bool
     // 輪になる計算項目の定義の中か。その中で読む同じ種類の項目は、定義を開かない。
     folded: Bool
     // by の根拠を使っている途中の呼び出し。同じ呼び出しへ戻る根拠は使えない。

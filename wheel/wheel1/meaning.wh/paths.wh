@@ -12,6 +12,10 @@ fn knowing(p: Path, f: facts.Facts): Path
 fn renewed(c: Context, p: Path): Path
 ≔ allowing(c, p, 1)
 
+// 推論の途中で使う契約では、数え直さない。数え直すと、契約の中の推論がまた契約を使い、限りなく広がる。
+fn renewedOutside(c: Context, p: Path): Path
+≔ if c.depth > 1 then p else renewed(c, p)
+
 // 限りを、ふだんの n 倍にして数え直す。
 fn allowing(c: Context, p: Path, n: ℕ): Path
 {

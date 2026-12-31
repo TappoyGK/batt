@@ -56,7 +56,7 @@ fn judgementsOf(xs: Seq[Looped]): Seq[Judgement]
 fn looped(pairs: Seq[pairing.Pair], about: pairing.Declared, nested: Bool, clauses: Seq[typed.Clause], body: typed.Expr): Looped
 {
     let public: Set[names.Place] ≔ { pairs[i].public | i ∈ indices(pairs) ∧ pairs[i].supplied = about.at }
-    let me: Own ≔ Own { about ≔ about, own ≔ public ∪ {about.at}, entities ≔ ∑(i ∈ indices(about.signature.effects)) 1, nested ≔ nested }
+    let me: Own ≔ Own { about ≔ about, own ≔ public ∪ {about.at}, entities ≔ seqs.len(about.signature.effects), nested ≔ nested }
     let inner: Looped ≔ within(pairs, body)
     if ¬callsItself(me, [inner.body]) then inner
     else match repeated(me, clauses, inner.body) {
@@ -111,9 +111,9 @@ fn repeated(me: Own, clauses: Seq[typed.Clause], body: typed.Expr): Attempt
     else if callsItself(me, [g.row, g.no] ++ g.rest) then Unmet("it also calls itself where the index is past the sequence, or in the test")
     else if ¬seqs.all(calls, x ↦ continues(me, x, index, g.index, pace)) then Unmet("the calls differ in the stride, the entities or the type arguments")
     else
-        let w: typed.Walk ≔ typed.Walk { index ≔ g.index, pace ≔ pace, states ≔ states, types ≔ [types[k] | k ∈ indices(types) ∧ seqs.any(states, n ↦ n = me.entities + k)] }
+        let w: typed.Walk ≔ typed.Walk { index ≔ g.index, pace ≔ pace, states ≔ states, types ≔ [types[k] | k ∈ indices(types) ∧ seqs.contains(states, me.entities + k)] }
         let shapes: Seq[names.Term] ≔ shapesOf(me)
-        let whole: names.Term ≔ wholeOf([shapes[k] | k ∈ indices(shapes) ∧ seqs.any(states, n ↦ n = me.entities + k)])
+        let whole: names.Term ≔ wholeOf([shapes[k] | k ∈ indices(shapes) ∧ seqs.contains(states, me.entities + k)])
         let step: typed.Expr ≔ if let x: typed.Expr ≔ turned(me, w, whole, g.yes) then x else ret Unmet("something is left to do after it calls itself")
         let checked: typed.Expr ≔ seqs.reduce(g.rest, step, (out, x) ↦ chosen(body, x, out, g.no, whole))
         Repeated(body with { kind ≔ typed.BodyOf, parts ≔ [first with { kind ≔ typed.Repeats(w), ty ≔ whole, absent ≔ false, parts ≔ [g.row, checked], evidence ≔ [] }] ++ g.no.parts })
@@ -126,12 +126,12 @@ fn placeAmong(me: Own, k: ℕ): ℕ or none
 fn shapesOf(me: Own): Seq[names.Term]
 {
     let groups: Seq[names.Term] ≔ shape.partsOf(me.about.inputs)
-    if 1 ∈ indices(groups) then shape.partsOf(groups[1]) else []
+    if seqs.len(groups) ≥ 2 then shape.partsOf(groups[1]) else []
 }
 
 // 状態の全体の型。状態がなければ、使わない真偽値を置く。
 fn wholeOf(types: Seq[names.Term]): names.Term
-≔ if 0 ∉ indices(types) then names.Word("Bool") else if 1 ∉ indices(types) then types[0] else names.Node("tuple", types)
+≔ if seqs.isEmpty(types) then names.Word("Bool") else if seqs.len(types) < 2 then types[0] else names.Node("tuple", types)
 
 fn isPlainIndex(types: Seq[names.Term], k: ℕ): Bool
 ≔ k ∈ indices(types) ∧ types[k] ∈ {names.Word("ℕ"), names.Word("ℤ")}
@@ -141,7 +141,7 @@ fn guarded(body: typed.Expr): Guard or none
 {
     let exit: typed.Expr ≔ onlyPart(body)?
     let x: typed.Expr ≔ onlyPart(exit)?
-    if body.kind ≠ typed.BodyOf ∨ exit.kind ≠ typed.ExitOf(tree.Tail) ∨ x.kind ≠ typed.Choose ∨ 2 ∉ indices(x.parts) then none
+    if body.kind ≠ typed.BodyOf ∨ exit.kind ≠ typed.ExitOf(tree.Tail) ∨ x.kind ≠ typed.Choose ∨ seqs.len(x.parts) < 3 then none
     else guardOf(x.parts[0], x.parts[1], x.parts[2])
 }
 
@@ -149,7 +149,7 @@ fn partAt(x: typed.Expr, i: ℕ): typed.Expr or none
 ≔ if i ∈ indices(x.parts) then x.parts[i] else none
 
 fn onlyPart(x: typed.Expr): typed.Expr or none
-≔ if 0 ∈ indices(x.parts) ∧ 1 ∉ indices(x.parts) then x.parts[0] else none
+≔ if seqs.len(x.parts) = 1 then x.parts[0] else none
 
 fn guardOf(condition: typed.Expr, yes: typed.Expr, no: typed.Expr): Guard or none
 {
@@ -190,8 +190,8 @@ fn localOf(x: typed.Expr): ℕ or none
 fn bare(x: typed.Expr): typed.Expr
 {
     match x.kind {
-        typed.Written(_) ↦ if 0 ∈ indices(x.parts) then bare(x.parts[0]) else x
-        typed.Limited(_) ↦ if 0 ∈ indices(x.parts) then bare(x.parts[0]) else x
+        typed.Written(_) ↦ if seqs.isEmpty(x.parts) then x else bare(x.parts[0])
+        typed.Limited(_) ↦ if seqs.isEmpty(x.parts) then x else bare(x.parts[0])
         _ ↦ x
     }
 }
@@ -216,7 +216,7 @@ fn smallIn(w: Text): ℕ or none
         let digit: ℤ ≔ spelling.codeOf(x) − 48
         if digit < 0 then out else out × 10 + digit
     )
-    if n = 0 ∨ 3 ∈ indices(w) then none else n
+    if n = 0 ∨ seqs.len(w) ≥ 4 then none else n
 }
 
 // 自分の呼び出し
@@ -235,7 +235,7 @@ fn callsIn(me: Own, xs: Seq[typed.Expr]): Seq[typed.Expr]
 ≔ seqs.flat(xs, x ↦ (if isOwnCall(me, x.kind) then [x] else []) ++ callsIn(me, x.parts ++ x.evidence ++ declaredIn(x)))
 
 fn callsItself(me: Own, xs: Seq[typed.Expr]): Bool
-≔ 0 ∈ indices(callsIn(me, xs))
+≔ seqs.hasItems(callsIn(me, xs))
 
 // 本体の中で宣言した関数の本体
 fn declaredIn(x: typed.Expr): Seq[typed.Expr]
@@ -254,14 +254,14 @@ fn continues(me: Own, x: typed.Expr, index: ℕ, local: ℕ, pace: ℕ): Bool
         _ ↦ []
     }
     let strides: Bool ≔ index ∈ indices(x.parts) ∧ (if let n: ℕ ≔ strideOf(x.parts[index], local) then n = pace else false)
-    strides ∧ 0 ∉ indices(x.evidence) ∧ indices(x.parts) = indices(me.about.signature.values)
+    strides ∧ seqs.isEmpty(x.evidence) ∧ indices(x.parts) = indices(me.about.signature.values)
         ∧ indices(owners) = indices(me.about.signature.effects) ∧ (∀i ∈ indices(owners). owners[i] = i) ∧ keepsTypes(me, x)
 }
 
 fn keepsTypes(me: Own, x: typed.Expr): Bool
 {
     let own: Seq[Bool] ≔ me.about.signature.generics
-    if me.nested ∨ 0 ∉ indices(own) then true
+    if me.nested ∨ seqs.isEmpty(own) then true
     else if let args: Seq[names.Term] ≔ generic.argumentsOf(me.about, seqs.map(x.parts, y ↦ y.ty), x.ty) then
         names.allSame(args, [names.Generic(i) | i ∈ indices(own)])
     else false
@@ -287,9 +287,9 @@ fn ended(me: Own, w: typed.Walk, whole: names.Term, x: typed.Expr): typed.Expr o
 {
     if isOwnCall(me, x.kind) then
         if callsItself(me, x.parts) then none
-        else x with { kind ≔ typed.Proceeds(w), ty ≔ whole, absent ≔ false, parts ≔ [x.parts[k] | k ∈ indices(x.parts) ∧ seqs.any(w.states, n ↦ n = me.entities + k)] }
+        else x with { kind ≔ typed.Proceeds(w), ty ≔ whole, absent ≔ false, parts ≔ [x.parts[k] | k ∈ indices(x.parts) ∧ seqs.contains(w.states, me.entities + k)] }
     else if ¬callsItself(me, [x]) then x
-    else if ¬branches(x.kind) ∨ 0 ∉ indices(x.parts) then none
+    else if ¬branches(x.kind) ∨ seqs.isEmpty(x.parts) then none
     else if callsItself(me, [x.parts[0]]) then none
     else
         let parts: Seq[typed.Expr] ≔ armsTurned(me, w, whole, x.parts)?
@@ -298,11 +298,11 @@ fn ended(me: Own, w: typed.Walk, whole: names.Term, x: typed.Expr): typed.Expr o
 
 // 分岐の部分。先頭は条件か調べる値なので、残りの枝だけを置き換える。
 fn armsTurned(me: Own, w: typed.Walk, whole: names.Term, xs: Seq[typed.Expr]): Seq[typed.Expr] or none
-    pre 0 ∈ indices(xs)
+    pre seqs.hasItems(xs)
     post indices(result) = indices(xs)
 {
     fn go(i: ℕ, out: Seq[typed.Expr]): Seq[typed.Expr] or none
-        pre i = (∑(k ∈ indices(out)) 1) ∧ i ≤ (∑(k ∈ indices(xs)) 1)
+        pre i = seqs.len(out) ∧ i ≤ seqs.len(xs)
         post indices(result) = indices(xs)
     {
         if i ∉ indices(xs) then out
@@ -351,7 +351,7 @@ impl fn endsOf(x: typed.Expr): Ends {
     match x.kind {
         typed.Proceeds(_) ↦ Ends { proceeds ≔ true, leaves ≔ false }
         typed.BodyOf ↦ if let y: typed.Expr ≔ seqs.last(x.parts) then endsOf(y) else here
-        typed.ExitOf(way) ↦ if way = tree.Tail ∧ 0 ∈ indices(x.parts) then endsOf(x.parts[0]) else here
+        typed.ExitOf(way) ↦ if way = tree.Tail ∧ seqs.hasItems(x.parts) then endsOf(x.parts[0]) else here
         _ ↦
             if ¬branches(x.kind) then here
             else

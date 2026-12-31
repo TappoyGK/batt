@@ -59,7 +59,7 @@ impl fn termOf(b: Base, env: Env, x: code.Value): Term {
         code.ExitWhole(n) ↦ known(env, n) or Leaf(x)
         _ ↦
             let xs: Seq[code.Value] ≔ walk.childrenOf(x)
-            if 0 ∉ indices(xs) then Leaf(x)
+            if seqs.isEmpty(xs) then Leaf(x)
             else made(b, walk.rebuilt(x, holes(xs)), termsOf(b, env, xs))
     }
 }
@@ -161,7 +161,7 @@ fn stepped(b: Base, env: Env, x: code.Step, depth: ℕ): Env or none
             let t: Term ≔ known(env, n)?
             bound(env, slot.id, t)
         code.Make(slot, a, given) ↦
-            if a = code.Truth(false) ∧ 0 ∈ indices(given) then bound(env, slot.id, termOf(b, env, given[0])) else none
+            if a = code.Truth(false) ∧ seqs.hasItems(given) then bound(env, slot.id, termOf(b, env, given[0])) else none
         code.Fold(slot, _, _, _, _, _, _, _) ↦
             // 途中で関数を終える反復は、関数の本体の側で式にする。
             let whole: Passed ≔ passed(b, env, x, code.Block { steps ≔ [], end ≔ code.Return(slot.id) }, slot.ty, depth)?
@@ -188,7 +188,7 @@ fn passed(b: Base, env: Env, x: code.Step, rest: code.Block, ty: names.Term, dep
 {
     match x {
         code.Fold(slot, states, starts, over, a, item, way, y) ↦
-            let count: ℕ ≔ ∑(i ∈ indices(states)) 1
+            let count: ℕ ≔ seqs.len(states)
             let own: code.Slot ≔ code.Slot { id ≔ env.next, ty ≔ item.ty }
             let held: Seq[code.Slot] ≔ [code.Slot { id ≔ env.next + 1 + i, ty ≔ states[i].ty } | i ∈ indices(states)]
             let start: Env ≔ given(states, seqs.map(held, s ↦ Item(s.id)), bound(atNext(env, env.next + 1 + count), item.id, Item(own.id)))
@@ -210,7 +210,7 @@ fn passed(b: Base, env: Env, x: code.Step, rest: code.Block, ty: names.Term, dep
 fn packed(ty: names.Term, states: Seq[code.Slot]): Term
 {
     let xs: Seq[Term] ≔ seqs.map(states, s ↦ Item(s.id))
-    if 1 ∈ indices(xs) then Made(code.Fields(ty, seqs.map(states, s ↦ code.Truth(false))), xs) else at(xs, 0)
+    if seqs.len(xs) ≥ 2 then Made(code.Fields(ty, seqs.map(states, s ↦ code.Truth(false))), xs) else at(xs, 0)
 }
 
 fn moved(b: Base, env: Env, x: code.Block, ty: names.Term, depth: ℕ): Moved or none
@@ -260,10 +260,10 @@ fn outcomeOf(b: Base, env: Env, x: code.Step): Outcome or none
 {
     match x {
         code.Make(_, a, xs) ↦
-            if a = code.Truth(true) then if 0 ∈ indices(xs) then Breaks(termOf(b, env, xs[0])) else BreaksEmpty
-            else if a = code.Truth(false) then if 0 ∈ indices(xs) then Gives(termOf(b, env, xs[0])) else Lacks
+            if a = code.Truth(true) then if seqs.isEmpty(xs) then BreaksEmpty else Breaks(termOf(b, env, xs[0]))
+            else if a = code.Truth(false) then if seqs.isEmpty(xs) then Lacks else Gives(termOf(b, env, xs[0]))
             else none
-        code.Call(_, target, _, entities, xs) ↦ if 0 ∈ indices(entities) then none else Passes(target, termsOf(b, env, xs))
+        code.Call(_, target, _, entities, xs) ↦ if seqs.isEmpty(entities) then Passes(target, termsOf(b, env, xs)) else none
         _ ↦ none
     }
 }
@@ -368,11 +368,8 @@ fn endedAfter(b: Base, y: Env, x: code.Block, ty: names.Term, depth: ℕ): Ended
 }
 
 impl fn functionAt(xs: Seq[code.Function], target: names.Place, types: Seq[names.Term]): code.Function or none {
-    seqs.first(xs, x ↦ (x.at = target ∨ isPublicAt(x.public, target)) ∧ names.allSame(x.args, types))
+    seqs.first(xs, x ↦ (x.at = target ∨ seqs.contains(x.public, target)) ∧ names.allSame(x.args, types))
 }
-
-fn isPublicAt(xs: Seq[names.Place], target: names.Place): Bool
-≔ seqs.any(xs, x ↦ x = target)
 
 impl fn isPlain(b: Base, target: names.Place, types: Seq[names.Term]): Bool {
     if let f: code.Function ≔ functionAt(b.functions, target, types) then
@@ -444,7 +441,7 @@ fn zero(): Term
 fn givenBy(ty: names.Term): names.Term
 {
     match ty {
-        names.Node(tag, xs) ↦ if tag = "exit" ∧ 0 ∈ indices(xs) then xs[0] else ty
+        names.Node(tag, xs) ↦ if tag = "exit" ∧ seqs.hasItems(xs) then xs[0] else ty
         _ ↦ ty
     }
 }
@@ -485,14 +482,11 @@ fn monus(ty: names.Term, c: Term, yes: Term, no: Term): Term
 
 // 非負
 
-fn isAmong(xs: Seq[Term], t: Term): Bool
-≔ seqs.any(xs, x ↦ x = t)
-
 impl fn isNatural(b: Base, t: Term): Bool {
     // 写像の値がすべて非負
     fn areNatural(m: Term): Bool
     {
-        if isAmong(b.counted, m) then true
+        if seqs.contains(b.counted, m) then true
         else match m {
             Made(code.Replaced(_, _, _), xs) ↦ areNatural(at(xs, 0)) ∧ areNatural(at(xs, 1))
             Each(g) ↦ g.kind = "→" ∧ isNatural(b, at(g.values, 1))
@@ -501,7 +495,7 @@ impl fn isNatural(b: Base, t: Term): Bool {
     }
 
     // 比較、置き換え、出現
-    if isAmong(b.natural, t) then true
+    if seqs.contains(b.natural, t) then true
     else match t {
         Leaf(code.Integer(negative, _)) ↦ ¬negative
         Leaf(_) ↦ false
@@ -826,7 +820,7 @@ fn shownPlace(x: names.Place): Text
 fn shownMade(x: code.Value, xs: Seq[Term]): Text
 {
     let a: Text ≔ shown(at(xs, 0))
-    let b: Text ≔ if 1 ∈ indices(xs) then shown(xs[1]) else ""
+    let b: Text ≔ if seqs.len(xs) ≥ 2 then shown(xs[1]) else ""
     match x {
         code.Operation(w, _, _, _) ↦ "(" ++ a ++ " " ++ w ++ " " ++ b ++ ")"
         code.FieldAt(_, _, label) ↦ a ++ "." ++ label

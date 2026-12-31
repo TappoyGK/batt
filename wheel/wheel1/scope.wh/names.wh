@@ -40,7 +40,7 @@ fn findValue(all: Seq[Binding], name: Text): names.Term or none
 fn findAmong(all: Seq[Binding], test: fn(x: Binding): Bool): names.Term or none
 {
     let last: Seq[names.Term] ≔ seqs.reduce(all, [], (last, x) ↦ if test(x) then [x.value] else last)
-    if 0 ∈ indices(last) then last[0]
+    if seqs.hasItems(last) then last[0]
     else none
 }
 
@@ -51,11 +51,8 @@ fn isBound(e: Env, name: Text): Bool
 
 fn typeOf(all: Seq[Binding], x: names.Term): names.Term or none
 {
-    seqs.firstOf(all, y ↦ if y.value = x ∧ 0 ∈ indices(y.ty) then y.ty[0] else none)
+    seqs.firstOf(all, y ↦ if y.value = x ∧ seqs.hasItems(y.ty) then y.ty[0] else none)
 }
-
-fn has(xs: Seq[Text], x: Text): Bool
-≔ seqs.any(xs, y ↦ y = x)
 
 impl fn bind(e: Env, name: Text, value: names.Term, ty: Seq[names.Term]): Env {
     Env { bindings ≔ e.bindings ++ [Binding { name ≔ name, value ≔ value, ty ≔ ty }], next ≔ e.next + 1 }
@@ -67,7 +64,7 @@ fn declare(s: Scope, xs: Seq[Text], seen: Seq[Text], e: Env): Found
     fn go(i: ℕ, seen: Seq[Text], e: Env): Found
     {
         if i ∉ indices(xs) then Opened(e)
-        else if has(seen, xs[i]) then vague(s, names.Duplicate, xs[i])
+        else if seqs.contains(seen, xs[i]) then vague(s, names.Duplicate, xs[i])
         else go(i + 1, seen ++ [xs[i]], bind(e, xs[i], names.Local(e.next), []))
     }
     go(0, seen, e)
@@ -158,7 +155,7 @@ fn select(s: Scope, x: tree.Tree, t: lexer.Token, e: Env, space: names.Space): F
 fn started(t: names.Term): names.Term
 {
     match t {
-        names.Node(tag, xs) ↦ if tag = "active" ∧ 0 ∈ indices(xs) then xs[0] else t
+        names.Node(tag, xs) ↦ if tag = "active" ∧ seqs.hasItems(xs) then xs[0] else t
         _ ↦ t
     }
 }
@@ -290,7 +287,7 @@ fn effectCall(s: Scope, f: tree.Tree, effects: Seq[tree.Tree], args: Seq[tree.Tr
     let One(g) ≔ head(s, f, e)?
     let Many(xs) ≔ many(s, effects, e, names.ValueName, [])?
     let Many(ys) ≔ many(s, args, e, names.ValueName, [])?
-    One(names.Node("call!", [g] ++ (if 0 ∈ indices(xs) then [names.Node("effects", xs)] else []) ++ ys))
+    One(names.Node("call!", [g] ++ (if seqs.isEmpty(xs) then [] else [names.Node("effects", xs)]) ++ ys))
 }
 
 fn binary(s: Scope, op: lexer.Token, a: tree.Tree, b: tree.Tree, e: Env, space: names.Space): Found
@@ -322,7 +319,7 @@ impl fn asType(s: Scope, x: tree.Tree, e: Env): tree.Tree {
     match x {
         tree.Index(head, inner) ↦ if namesType(s, head, e) then tree.Apply(head, [asType(s, inner, e)]) else x
         tree.Tuple(xs) ↦ tree.Tuple(seqs.map(xs, y ↦ asType(s, y, e)))
-        tree.Chosen(tree.Set(xs), condition) ↦ if 0 ∈ indices(xs) then chosenType(s, xs[0], condition, e) or x else x
+        tree.Chosen(tree.Set(xs), condition) ↦ if seqs.isEmpty(xs) then x else chosenType(s, xs[0], condition, e) or x
         _ ↦ x
     }
 }
@@ -340,7 +337,7 @@ impl fn isRangeType(s: Scope, x: tree.Tree, e: Env): Bool {
     match x {
         tree.Index(head, _) ↦ namesType(s, head, e)
         tree.Leaf(t) ↦ t.spelling ∈ {"ℕ", "ℤ", "ℚ"} ∨ namesType(s, x, e)
-        tree.Chosen(tree.Set(xs), _) ↦ 0 ∈ indices(xs) ∧ choosesFromType(s, xs[0], e)
+        tree.Chosen(tree.Set(xs), _) ↦ seqs.hasItems(xs) ∧ choosesFromType(s, xs[0], e)
         // 組の値は集合ではないので、型の組だけを書ける。
         tree.Tuple(_) ↦ true
         _ ↦ namesType(s, x, e)
@@ -389,7 +386,7 @@ fn typeHead(s: Scope, x: tree.Tree, e: Env, arity: ℕ): Found
 
 fn apply(s: Scope, f: tree.Tree, args: Seq[tree.Tree], e: Env): Found
 {
-    let One(g) ≔ typeHead(s, f, e, if 1 ∈ indices(args) then 2 else 1)?
+    let One(g) ≔ typeHead(s, f, e, if seqs.len(args) ≥ 2 then 2 else 1)?
     let Many(xs) ≔ many(s, args, e, names.TypeName, [])?
     One(names.Node("apply", [g] ++ xs))
 }

@@ -13,7 +13,7 @@ impl fn isRegion(t: names.Term): Bool {
 
 impl fn isPlainRegion(t: names.Term): Bool {
     match t {
-        names.Node(tag, xs) ↦ if tag = "call" then 1 ∈ indices(xs) ∧ xs[0] ∈ {names.Word("indices"), names.Word("dom")} ∧ isPlace(xs[1]) else isPlace(t)
+        names.Node(tag, xs) ↦ if tag = "call" then seqs.len(xs) ≥ 2 ∧ xs[0] ∈ {names.Word("indices"), names.Word("dom")} ∧ isPlace(xs[1]) else isPlace(t)
         _ ↦ isPlace(t)
     }
 }
@@ -38,14 +38,14 @@ fn isPlace(x: names.Term): Bool
 ≔ match x {
     names.Local(_) ↦ true
     names.Member(_, _, _) ↦ true
-    names.Node(tag, xs) ↦ tag = "." ∧ 0 ∈ indices(xs) ∧ isPlace(xs[0])
+    names.Node(tag, xs) ↦ tag = "." ∧ seqs.hasItems(xs) ∧ isPlace(xs[0])
     _ ↦ false
 }
 
 // 型の位置に書いた値の型。まだ分からない部分は Untyped のまま残す。
 fn valueType(k: Known, x: names.Term, seen: Seq[names.Term]): Shaped
 {
-    if seenIn(seen, x) then Circular("")
+    if seqs.contains(seen, x) then Circular("")
     else match x {
         names.Local(i) ↦ if i ∈ indices(k.assigned) then One(k.assigned[i]) else Undecided("")
         names.Member(module, name, field) ↦ fieldType(k, x, names.Named(names.TypeName, module, name), field, seen)
@@ -86,7 +86,7 @@ fn literalType(w: Text): names.Term
 {
     if w ∈ {"true", "false"} then names.Word("Bool")
     else if w = "∅" then listOf("Set", names.Untyped)
-    else if 0 ∉ indices(w) then names.Untyped
+    else if seqs.isEmpty(w) then names.Untyped
     else if [w[0]] = "\"" then listOf("Seq", names.Word("Char"))
     else if seqs.any(w, x ↦ [x] ∈ {".", "⁻"}) then names.Word("ℚ")
     else names.Word("ℤ")
@@ -95,14 +95,14 @@ fn literalType(w: Text): names.Term
 fn operated(k: Known, x: names.Term, tag: Text, xs: Seq[names.Term], seen: Seq[names.Term]): Shaped
 {
     if isQuestion(x) then One(names.Word("Bool"))
-    else if 0 ∉ indices(xs) then One(if tag = "seq" then listOf("Seq", names.Untyped) else names.Untyped)
-    else if tag = "." ∧ 1 ∈ indices(xs) then
+    else if seqs.isEmpty(xs) then One(if tag = "seq" then listOf("Seq", names.Untyped) else names.Untyped)
+    else if tag = "." ∧ seqs.len(xs) ≥ 2 then
         // 関数に項目はない。
         let owner: Shaped ≔ if isFunction(k, xs[0]) then Unclear(wordOf(xs[1])) else valueType(k, xs[0], seen)
         let One(t) ≔ owner?
         fieldType(k, x, t, wordOf(xs[1]), seen)
     else if tag = "call" then called(k, xs[0], restOf(xs, 1), seen)
-    else if tag = "index" ∧ 1 ∈ indices(xs) then
+    else if tag = "index" ∧ seqs.len(xs) ≥ 2 then
         let One(whole) ≔ valueType(k, xs[0], seen)?
         itemOf(whole)
     else if tag = "by" then valueType(k, xs[0], seen)
@@ -121,12 +121,12 @@ fn operated(k: Known, x: names.Term, tag: Text, xs: Seq[names.Term], seen: Seq[n
     else if tag = "÷" then One(names.Word("ℚ"))
     else if tag ∈ {"+", "−", "×"} then
         let Many(ys) ≔ valueTypes(k, xs, seen)?
-        if 1 ∉ indices(xs) ∧ isBuilt(joinedAll(ys)) then Unclear(tag)
+        if seqs.len(xs) < 2 ∧ isBuilt(joinedAll(ys)) then Unclear(tag)
         else One(if names.Word("ℚ") ∈ {ys[i] | i ∈ indices(ys)} then names.Word("ℚ") else joinedAll(ys))
     else if tag ∈ {"∪", "∩", "∖", "△", "++", "or"} then
         let Many(ys) ≔ valueTypes(k, xs, seen)?
         One(joinedAll(ys))
-    else if tag = "if" ∧ 2 ∈ indices(xs) then
+    else if tag = "if" ∧ seqs.len(xs) ≥ 3 then
         let One(a) ≔ valueType(k with { assigned ≔ k.assigned ++ conditionTypes(k, xs[0], seen) }, xs[1], seen)?
         let One(b) ≔ valueType(k, xs[2], seen)?
         One(joined(a, b))
@@ -179,16 +179,16 @@ fn valueTypes(k: Known, xs: Seq[names.Term], seen: Seq[names.Term]): Shaped
 // 列の要素か、写像の値
 fn itemOf(t: names.Term): Shaped
 ≔ match t {
-    names.Node(tag, xs) ↦ if tag ∈ {"apply", "⇀"} ∧ 1 ∈ indices(xs) then One(xs[1]) else Unclear("")
+    names.Node(tag, xs) ↦ if tag ∈ {"apply", "⇀"} ∧ seqs.len(xs) ≥ 2 then One(xs[1]) else Unclear("")
     _ ↦ Unclear("")
 }
 
 // 列、集合、写像を、要素を並べるか、内包表記で作る。
 fn gathered(k: Known, tag: Text, xs: Seq[names.Term], seen: Seq[names.Term]): Shaped
-    pre 0 ∈ indices(xs)
+    pre seqs.hasItems(xs)
 {
-    if xs[0] = names.Word("filter") ∧ 1 ∈ indices(xs) then valueType(k, rangeIn(xs[1]), seen)
-    else if xs[0] = names.Word("build") ∧ 2 ∈ indices(xs) then
+    if xs[0] = names.Word("filter") ∧ seqs.len(xs) ≥ 2 then valueType(k, rangeIn(xs[1]), seen)
+    else if xs[0] = names.Word("build") ∧ seqs.len(xs) ≥ 3 then
         let One(item) ≔ element(k, rangeIn(xs[2]), seen)?
         together(k with { assigned ≔ k.assigned ++ [item] }, tag, [xs[1]], seen)
     else together(k, tag, xs, seen)
@@ -219,7 +219,7 @@ fn entryTypes(k: Known, xs: Seq[names.Term], seen: Seq[names.Term]): Shaped
 fn rangeIn(x: names.Term): names.Term
 {
     let xs: Seq[names.Term] ≔ partsOf(x)
-    if 0 ∉ indices(xs) then x
+    if seqs.isEmpty(xs) then x
     else match x {
         names.Node(tag, _) ↦ if tag = "∧" then rangeIn(xs[0]) else xs[0]
         _ ↦ x
@@ -229,7 +229,7 @@ fn rangeIn(x: names.Term): names.Term
 // if の条件の let が導入する束縛の型
 fn conditionTypes(k: Known, x: names.Term, seen: Seq[names.Term]): Seq[names.Term]
 ≔ match x {
-    names.Node(tag, xs) ↦ if tag = "≔" ∧ 1 ∈ indices(xs) then boundTypes(k, xs[0], typeOr(valueType(k, xs[1], seen))) else []
+    names.Node(tag, xs) ↦ if tag = "≔" ∧ seqs.len(xs) ≥ 2 then boundTypes(k, xs[0], typeOr(valueType(k, xs[1], seen))) else []
     _ ↦ []
 }
 
@@ -246,7 +246,7 @@ fn armTypes(k: Known, whole: names.Term, arms: Seq[names.Term], seen: Seq[names.
         if i ∉ indices(arms) then Many(out)
         else
             let xs: Seq[names.Term] ≔ partsOf(arms[i])
-            if 1 ∉ indices(xs) then Undecided("")
+            if seqs.len(xs) < 2 then Undecided("")
             else
                 let One(x) ≔ valueType(k with { assigned ≔ k.assigned ++ boundTypes(k, xs[0], whole) }, xs[1], seen)?
                 go(i + 1, out ++ [x])
@@ -259,9 +259,9 @@ fn boundTypes(k: Known, x: names.Term, t: names.Term): Seq[names.Term]
 ≔ match x {
     names.Bound(_) ↦ [t]
     names.Node(tag, xs) ↦
-        if tag = ":" ∧ 1 ∈ indices(xs) then boundTypes(k, xs[0], typeOr(shape(k, xs[1], [])))
+        if tag = ":" ∧ seqs.len(xs) ≥ 2 then boundTypes(k, xs[0], typeOr(shape(k, xs[1], [])))
         else if tag = "tuple" then boundAll(k, xs, partsOf(t))
-        else if tag = "case" ∧ 0 ∈ indices(xs) then boundAll(k, restOf(xs, 1), payloadOf(k, xs[0], argumentsOf(t)))
+        else if tag = "case" ∧ seqs.hasItems(xs) then boundAll(k, restOf(xs, 1), payloadOf(k, xs[0], argumentsOf(t)))
         else []
     _ ↦ []
 }
@@ -294,7 +294,7 @@ fn parametersOf(k: Known, t: names.Term): ℕ
 // 宣言した関数の名前か
 fn isFunction(k: Known, x: names.Term): Bool
 ≔ match x {
-    names.Named(_, module, name) ↦ 0 ∈ indices(scope.functionsOf(k.all, module, name))
+    names.Named(_, module, name) ↦ seqs.hasItems(scope.functionsOf(k.all, module, name))
     _ ↦ false
 }
 
@@ -302,7 +302,7 @@ fn isFunction(k: Known, x: names.Term): Bool
 fn constructed(k: Known, module: Text, name: Text, args: Seq[names.Term]): Shaped
 {
     let self: names.Term ≔ names.Named(names.ValueName, module, name)
-    if seenIn(k.opened, self) then Circular(name)
+    if seqs.contains(k.opened, self) then Circular(name)
     else if let d: scope.Definition ≔ scope.caseOf(k.all, module, name) then
         let ty: names.Term ≔ names.Named(names.TypeName, module, d.name)
         let n: ℕ ≔ parametersOf(k, ty)
@@ -345,7 +345,7 @@ fn called(k: Known, f: names.Term, args: Seq[names.Term], seen: Seq[names.Term])
     let given: Seq[names.Term] ≔ seqs.map(args, x ↦ typeOr(valueType(k, x, seen)))
     match f {
         names.Word(w) ↦
-            if 0 ∉ indices(args) then Undecided("")
+            if seqs.isEmpty(args) then Undecided("")
             // 関数に定義域や添字はない。
             else if isLambda(args[0]) then Unclear(w)
             else if w = "indices" then One(listOf("Set", names.Word("ℤ")))
@@ -355,7 +355,7 @@ fn called(k: Known, f: names.Term, args: Seq[names.Term], seen: Seq[names.Term])
             else Undecided("")
         names.Named(_, module, name) ↦
             if let _: scope.Definition ≔ scope.caseOf(k.all, module, name) then constructed(k, module, name, given)
-            else if seenIn(k.opened, f) then Circular(name)
+            else if seqs.contains(k.opened, f) then Circular(name)
             else returned(k with { opened ≔ k.opened ++ [f] }, scope.functionsOf(k.all, module, name), given)
         names.Local(_) ↦
             let One(t) ≔ valueType(k, f, seen)?
@@ -365,7 +365,7 @@ fn called(k: Known, f: names.Term, args: Seq[names.Term], seen: Seq[names.Term])
             if let i: ℕ ≔ scope.innerIn(f) then
                 let held: Seq[names.Term] ≔ seqs.map(restOf(partsOf(f), 1), x ↦ typeOr(valueType(k, x, seen)))
                 let self: names.Term ≔ names.Node("inner", [names.Count(i)])
-                if seenIn(k.opened, self) then Circular("")
+                if seqs.contains(k.opened, self) then Circular("")
                 else returned(k with { opened ≔ k.opened ++ [self] }, [k.all.inner[j].signature | j ∈ indices(k.all.inner) ∧ k.all.inner[j].index = i], held ++ given)
             else Undecided("")
     }
@@ -375,7 +375,7 @@ fn called(k: Known, f: names.Term, args: Seq[names.Term], seen: Seq[names.Term])
 fn returned(k: Known, all: Seq[scope.Signature], args: Seq[names.Term]): Shaped
 {
     let some: Seq[Shaped] ≔ seqs.flat(all, s ↦ (if let x: Shaped ≔ returnedBy(k, s, args) then [x] else []))
-    if 0 ∉ indices(some) then Unclear("")
+    if seqs.isEmpty(some) then Unclear("")
     else if seqs.all(some, x ↦ x = some[0]) then some[0]
     else seqs.first(some, x ↦ isCircular(x)) or Undecided("")
 }
@@ -388,9 +388,9 @@ fn isCircular(x: Shaped): Bool
 
 fn returnedBy(k: Known, s: scope.Signature, args: Seq[names.Term]): Shaped or none
 {
-    if 0 ∈ indices(s.effects) ∨ 0 ∉ indices(s.returned) then none
+    if seqs.hasItems(s.effects) ∨ seqs.isEmpty(s.returned) then none
     else
-        let n: ℕ ≔ ∑(i ∈ indices(s.generics)) 1
+        let n: ℕ ≔ seqs.len(s.generics)
         fitted(k, n, s.values, args, present(s.returned[0]))
 }
 

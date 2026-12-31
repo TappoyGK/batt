@@ -17,9 +17,9 @@ fn loopCalled(c: Context, x: typed.Expr, optional: Bool, p: Path): typing.Routin
     let whole: typing.Routine ≔ implementationOf(c.whole, target)?
     let own: names.Place ≔ whole.about.at
     // 停止は、呼び出しの記録から調べる。
-    let idle: Bool ≔ c.mode ≠ Running ∨ c.routine.stopping ≠ ∅ ∨ c.static ∨ c.plain ∨ 0 ∈ indices(c.session) ∨ 0 ∈ indices(c.folding) ∨ 0 ∈ indices(x.evidence)
+    let idle: Bool ≔ c.mode ≠ Running ∨ c.routine.stopping ≠ ∅ ∨ c.static ∨ c.plain ∨ seqs.hasItems(c.session) ∨ seqs.hasItems(c.folding) ∨ seqs.hasItems(x.evidence)
     // 本体の中で宣言した関数の型と条件は、囲む関数の値を使うことがあるので、いつもその場で調べる。
-    if idle ∨ (0 ∉ indices(checks) ∧ 0 ∉ indices(c.routine.traces) ∧ ¬isInner(c, target)) then none
+    if idle ∨ (seqs.isEmpty(checks) ∧ seqs.isEmpty(c.routine.traces) ∧ ¬isInner(c, target)) then none
     else if own = c.routine.about.at ∨ own.file ≠ c.file ∨ whole.about.module ≠ c.routine.about.module ∨ ¬seqs.any(whole.body, y ↦ isPlaceable(y)) then none
     else
         let r: typing.Routine ≔ generic.routineWith(whole, argumentsFor(c, whole.about, x, p))
@@ -39,7 +39,7 @@ fn calledAt(x: typed.Kind): names.Place or none
 
 // 反復で始まり、関数の宣言も取引もない本体。宣言した関数や取引の本体は、写すたびに別の関数になってしまう。
 fn isPlaceable(x: typed.Expr): Bool
-≔ 0 ∈ indices(x.parts) ∧ isLoop(x.parts[0]) ∧ ¬makesFunctions(x)
+≔ seqs.hasItems(x.parts) ∧ isLoop(x.parts[0]) ∧ ¬makesFunctions(x)
 
 fn makesFunctions(x: typed.Expr): Bool
 ≔ (match x.kind {
@@ -94,13 +94,13 @@ fn ownersOf(c: Context, given: Seq[ℕ]): Seq[ℕ]
 fn endWithin(c: Context, x: typed.Expr, r: typing.Routine, p: Path): Step
 {
     let Entered(d, q) ≔ entering(c, x, r, p)?
-    if 0 ∈ indices(r.body) then block(d, r.body[0], q) else unsupported(c, "this body", x.at)
+    if seqs.isEmpty(r.body) then unsupported(c, "this body", x.at) else block(d, r.body[0], q)
 }
 
 // let の右辺で呼ぶなら、途中の出口を持たない本体の値を受け取る。goal は、その値を受け取った後の計算
 fn valueWithin(c: Context, x: typed.Expr, r: typing.Routine, goal: Goal, p: Path): Step
 {
     let Entered(d, q) ≔ entering(c, x, r, p)?
-    if 0 ∉ indices(r.body) then unsupported(c, "this body", x.at)
+    if seqs.isEmpty(r.body) then unsupported(c, "this body", x.at)
     else branchOf(d with { goal ≔ [goal] }, r.body[0].parts, false, Receiving, q)
 }

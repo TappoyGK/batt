@@ -9,11 +9,6 @@ use typed
 
 // 集まり
 
-fn countGots(xs: Seq[Got]): ℕ
-{
-    ∑(i ∈ indices(xs)) 1
-}
-
 fn setOf(item: names.Term): names.Term
 {
     names.Node("apply", [names.Word("Set"), item])
@@ -23,7 +18,7 @@ fn setOf(item: names.Term): names.Term
 fn elementOf(t: names.Term): names.Term or none
 {
     match t {
-        names.Node(tag, xs) ↦ if tag = "apply" ∧ 1 ∈ indices(xs) ∧ xs[0] = names.Word("Set") then xs[1] else none
+        names.Node(tag, xs) ↦ if tag = "apply" ∧ seqs.len(xs) ≥ 2 ∧ xs[0] = names.Word("Set") then xs[1] else none
         _ ↦ none
     }
 }
@@ -35,13 +30,13 @@ fn itemType(t: names.Term): names.Term
 
 fn isMap(t: names.Term): Bool
 {
-    (isNode(t, "→") ∨ isNode(t, "⇀")) ∧ 1 ∈ indices(shape.partsOf(t))
+    (isNode(t, "→") ∨ isNode(t, "⇀")) ∧ seqs.len(shape.partsOf(t)) ≥ 2
 }
 
 fn keyType(t: names.Term): names.Term
 {
     let xs: Seq[names.Term] ≔ shape.partsOf(t)
-    if 0 ∈ indices(xs) then xs[0] else names.Untyped
+    seqs.head(xs) or names.Untyped
 }
 
 fn isSame(p: Path, a: ℕ, b: ℕ): Bool
@@ -96,7 +91,7 @@ fn depends(t: names.Term): Bool
     match t {
         names.Local(_) ↦ true
         names.Member(_, _, _) ↦ true
-        names.Node(tag, xs) ↦ if shape.isRegion(t) then true else if tag = "subset" then usesOuter(t) ∨ (0 ∈ indices(xs) ∧ depends(xs[0])) else if tag = "fn" then hasMember(t) else if tag ∈ {"in", "where", "closed"} then false else anyDependent(xs)
+        names.Node(tag, xs) ↦ if shape.isRegion(t) then true else if tag = "subset" then usesOuter(t) ∨ (seqs.hasItems(xs) ∧ depends(xs[0])) else if tag = "fn" then hasMember(t) else if tag ∈ {"in", "where", "closed"} then false else anyDependent(xs)
         _ ↦ false
     }
 }
@@ -110,7 +105,7 @@ fn anyDepends(c: Context, ty: names.Term, fields: Seq[Text]): Bool
 // inputs は束縛の番号の順の値、self は項目の持ち主
 fn settle(c: Context, t: names.Term, inputs: Seq[Got], self: Seq[Got], p: Path): Step
 {
-    if isNode(t, "fn") then closing(c, t, if 0 ∈ indices(self) then self else inputs, p)
+    if isNode(t, "fn") then closing(c, t, if seqs.isEmpty(self) then inputs else self, p)
     else if ¬depends(t) ∧ ¬holdsBound(t) then Typed(t, p)
     else if isNode(t, "subset") then refining(c, t, inputs, self, p)
     else match t {
@@ -130,10 +125,10 @@ fn holdsBound(t: names.Term): Bool
 fn refining(c: Context, t: names.Term, inputs: Seq[Got], self: Seq[Got], p: Path): Step
 {
     let xs: Seq[names.Term] ≔ shape.partsOf(t)
-    let Typed(base, q) ≔ (if 0 ∈ indices(xs) then settle(c, xs[0], inputs, self, p) else Typed(t, p))?
-    let all: Seq[Got] ≔ if 0 ∈ indices(self) then self else inputs
+    let Typed(base, q) ≔ (if seqs.isEmpty(xs) then Typed(t, p) else settle(c, xs[0], inputs, self, p))?
+    let all: Seq[Got] ≔ if seqs.isEmpty(self) then inputs else self
     let some: Seq[Got] ≔ if usesOuter(t) then [all[i] | i ∈ indices(all) ∧ i < levelOf(t)] else []
-    if usesOuter(t) ∧ countGots(some) < levelOf(t) then unsupported(c, "this type", c.routine.about.at.at)
+    if usesOuter(t) ∧ seqs.len(some) < levelOf(t) then unsupported(c, "this type", c.routine.about.at.at)
     else Typed(names.Node("where", [base, t, valuesIn(some)]), q with { regions ≔ q.regions ++ some })
 }
 
@@ -161,13 +156,13 @@ fn region(c: Context, t: names.Term, inputs: Seq[Got], self: Seq[Got], p: Path):
 
 fn regionValue(c: Context, t: names.Term, inputs: Seq[Got], self: Seq[Got], p: Path): Step
 {
-    if shape.isRegion(t) ∧ ¬shape.isPlainRegion(t) then computedRegion(c, t, if 0 ∈ indices(self) then self else inputs, p)
+    if shape.isRegion(t) ∧ ¬shape.isPlainRegion(t) then computedRegion(c, t, if seqs.isEmpty(self) then inputs else self, p)
     else match t {
         names.Local(i) ↦ if i ∈ indices(inputs) then One(inputs[i], p) else unsupported(c, "this type", c.routine.about.at.at)
         names.Member(_, _, name) ↦
-            if 0 ∈ indices(self) then memberValue(c, self[0], name, p) else unsupported(c, "this type", c.routine.about.at.at)
+            if seqs.isEmpty(self) then unsupported(c, "this type", c.routine.about.at.at) else memberValue(c, self[0], name, p)
         names.Node(tag, xs) ↦
-            if 0 ∉ indices(xs) ∨ 1 ∉ indices(xs) then unsupported(c, "this type", c.routine.about.at.at)
+            if seqs.len(xs) < 2 then unsupported(c, "this type", c.routine.about.at.at)
             else if tag = "." then
                 let One(owner, q) ≔ regionValue(c, xs[0], inputs, self, p)?
                 memberValue(c, owner, wordIn(xs[1]), q)
@@ -187,7 +182,7 @@ fn computedRegion(c: Context, t: names.Term, all: Seq[Got], p: Path): Step
     if let x: typed.Promise ≔ seqs.firstOf(c.whole.promises, x ↦ if outer then conditionOf([x], t, [shapes[i] | i ∈ indices(shapes) ∧ i < x.base]) else promiseAs(x, x.ty, t, t)) then
         let about: pairing.Declared ≔ c.routine.about with { module ≔ x.module }
         let inner: Context ≔ inside(c, x.file, all, []) with { routine ≔ c.routine with { about ≔ about } }
-        if 0 ∈ indices(x.clauses) then eval(inner, x.clauses[0].condition, p) else unsupported(c, "this type", c.routine.about.at.at)
+        if seqs.isEmpty(x.clauses) then unsupported(c, "this type", c.routine.about.at.at) else eval(inner, x.clauses[0].condition, p)
     else unsupported(c, "this type", c.routine.about.at.at)
 }
 
@@ -210,7 +205,7 @@ fn memberValue(c: Context, y: Got, name: Text, p: Path): Step
 fn regionOf(t: names.Term): ℕ
 {
     let xs: Seq[names.Term] ≔ shape.partsOf(t)
-    if 0 ∈ indices(xs) then countIn(xs[0]) else 0
+    if seqs.isEmpty(xs) then 0 else countIn(xs[0])
 }
 
 fn countIn(t: names.Term): ℕ
@@ -236,7 +231,7 @@ fn isSameType(f: facts.Facts, a: names.Term, b: names.Term): Bool
 // 条件が同じで、条件の使う値がどれも等しいか
 fn isSameRefined(f: facts.Facts, xs: Seq[names.Term], ys: Seq[names.Term]): Bool
 {
-    if 2 ∉ indices(xs) ∨ 2 ∉ indices(ys) then false
+    if seqs.len(xs) < 3 ∨ seqs.len(ys) < 3 then false
     else if ¬names.same(xs[1], ys[1]) ∨ ¬isSameType(f, xs[0], ys[0]) then false
     else
         let a: Seq[names.Term] ≔ shape.partsOf(xs[2])
@@ -248,7 +243,7 @@ fn isSameRefined(f: facts.Facts, xs: Seq[names.Term], ys: Seq[names.Term]): Bool
 // 契約が同じで、契約の使う値がどれも等しいか。レコードの項目を使うなら、レコードが等しいか
 fn isSameClosed(f: facts.Facts, xs: Seq[names.Term], ys: Seq[names.Term]): Bool
 {
-    if 1 ∉ indices(xs) ∨ 1 ∉ indices(ys) then false
+    if seqs.len(xs) < 2 ∨ seqs.len(ys) < 2 then false
     else
         let a: Seq[names.Term] ≔ shape.partsOf(xs[1])
         let b: Seq[names.Term] ≔ shape.partsOf(ys[1])
@@ -276,7 +271,7 @@ fn isKnownAs(f: facts.Facts, types: Seq[names.Term], t: names.Term): Bool
 fn isIndependent(c: Context, ty: names.Term): Bool
 {
     match ty {
-        names.Node(tag, xs) ↦ tag = "apply" ∧ 0 ∈ indices(xs) ∧ xs[0] = names.Word("Seq") ∧ isIndependent(c, itemIn(ty))
+        names.Node(tag, xs) ↦ tag = "apply" ∧ seqs.hasItems(xs) ∧ xs[0] = names.Word("Seq") ∧ isIndependent(c, itemIn(ty))
         names.Named(_, _, _) ↦ ¬anyDepends(c, ty, fieldNames(c.definitions, ty, []))
         _ ↦ true
     }
@@ -314,7 +309,7 @@ fn applied(c: Context, d: Described, i: ℕ, x: ℕ, p: Path): Step
     else
         let at: facts.Valued ≔ seqs.reduce(d.shifts, facts.Valued { value ≔ x, facts ≔ p.known }, (v, n) ↦ facts.sum(v.facts, v.value, n, 1))
         let item: Got ≔ plainGot(d.item, at.value, code.Variable(0)) with { limits ≔ drawnFrom(d.range, d.item) }
-        let One(y, q) ≔ eval(atDepth(withLocals(d.inner, [item]), c.depth + 1), d.exprs[i], marked(withSteps(knowing(p, at.facts), []), false, p.asked))?
+        let One(y, q) ≔ eval(atDepth(withLocals(d.inner, [item]), c.depth + 1) with { again ≔ true }, d.exprs[i], marked(withSteps(knowing(p, at.facts), []), false, p.asked))?
         One(y, quiet(p, q))
 }
 
@@ -457,7 +452,7 @@ fn entersMade(c: Context, x: ℕ, s: ℕ, p: Path): Step
         let Holds(y, q) ≔ inRange(sameLengths(s, p), x, xs[0])?
         Next(knowing(q, facts.assume(q.known, y)))
     else if let xs: Seq[ℕ] ≔ facts.partsOf(p.known, s, facts.SetOf) then
-        if 0 ∈ indices(xs) ∧ 1 ∉ indices(xs) then Next(knowing(p, facts.unite(p.known, x, xs[0])))
+        if seqs.len(xs) = 1 then Next(knowing(p, facts.unite(p.known, x, xs[0])))
         else Next(knowing(p, facts.assume(p.known, oneOf(xs, x, facts.Always(false)))))
     else if let xs: Seq[ℕ] ≔ facts.partsOf(p.known, s, facts.SetJoin("∩")) then
         let Next(q) ≔ enters(atDepth(c, c.depth + 1), x, xs[0], p)?
@@ -486,7 +481,7 @@ fn setTypes(p: Path, s: ℕ, depth: ℕ): Seq[names.Term]
     let own: Seq[names.Term] ≔ facts.classOf(p.known, s).types
     if depth ≥ 4 then own
     else if let xs: Seq[ℕ] ≔ bothOf(p, s) then
-        if 0 ∉ indices(xs) ∨ 1 ∉ indices(xs) then own
+        if seqs.len(xs) < 2 then own
         else
             let others: Seq[names.Term] ≔ setTypes(p, xs[1], depth + 1)
             own ++ seqs.keep(setTypes(p, xs[0], depth + 1), t ↦ isKnownAs(p.known, others, t))
@@ -541,7 +536,7 @@ fn follow(c: Context, x: facts.Formula, p: Path): Step
 }
 
 fn isEmptySet(p: Path, v: ℕ): Bool
-≔ if let xs: Seq[ℕ] ≔ facts.partsOf(p.known, v, facts.SetOf) then 0 ∉ indices(xs) else false
+≔ if let xs: Seq[ℕ] ≔ facts.partsOf(p.known, v, facts.SetOf) then seqs.isEmpty(xs) else false
 
 // 空でない集合 s には要素がある。どの値かは分からない。
 fn inhabited(c: Context, s: ℕ, p: Path): Step
@@ -573,7 +568,7 @@ fn followAll(c: Context, x: facts.Formula, old: Path, p: Path): Step
 fn sameLengths(s: ℕ, p: Path): Path
 {
     let rows: Seq[ℕ] ≔ seqs.flat(facts.makingsOf(p.known, s), x ↦ if x.how = facts.IndicesOf then x.args else [])
-    if 1 ∉ indices(rows) then p
+    if seqs.len(rows) < 2 then p
     else
         let n: facts.Valued ≔ length(p.known, rows[0])
         knowing(p, seqs.reduce(rows, n.facts, (f, row) ↦ withLength(f, row, n.value)))
@@ -582,7 +577,7 @@ fn sameLengths(s: ℕ, p: Path): Path
 // 含まれると後から分かった集合の要素 xs を、広いほうの集合 s にも入れる。
 fn widened(c: Context, xs: Seq[ℕ], s: ℕ, p: Path): Step
 {
-    if 0 ∉ indices(xs) then Next(p)
+    if seqs.isEmpty(xs) then Next(p)
     else
         let Next(q) ≔ enters(c, xs[0], s, p)?
         widened(c, seqs.tail(xs), s, q)
@@ -591,7 +586,7 @@ fn widened(c: Context, xs: Seq[ℕ], s: ℕ, p: Path): Step
 // 真と分かった全称を、先に範囲へ入ると分かっていた値 ks に当てはめる。
 fn spread(c: Context, d: Described, ks: Seq[ℕ], p: Path): Step
 {
-    if 0 ∉ indices(ks) ∨ isTired(c, p, sure()) then Next(p)
+    if seqs.isEmpty(ks) ∨ isTired(c, p, sure()) then Next(p)
     else
         let Next(q) ≔ instanced(c, d, ks[0], p)?
         spread(c, d, seqs.tail(ks), q)
@@ -706,7 +701,7 @@ fn provedIn(c: Context, x: ℕ, s: ℕ, p: Path): Step
 // all のどれかの集合に x が属すると示せるか
 fn proveInAny(c: Context, x: ℕ, all: Seq[ℕ], p: Path): Step
 {
-    if 0 ∉ indices(all) then Proven(false, p)
+    if seqs.isEmpty(all) then Proven(false, p)
     else
         let Proven(yes, q) ≔ proveIn(c, x, all[0], p)?
         if yes then Proven(true, q) else proveInAny(c, x, seqs.tail(all), q)
@@ -760,7 +755,7 @@ fn proveMatched(c: Context, x: ℕ, d: Described, p: Path): Step
 {
     fn proveFrom(ks: Seq[ℕ], p: Path): Step
     {
-        if 0 ∉ indices(ks) then Proven(false, p)
+        if seqs.isEmpty(ks) then Proven(false, p)
         else
             let Proven(yes, q) ≔ proveIn(atDepth(c, c.depth + 1), ks[0], d.range, p)?
             let Proven(also, r) ≔ (if yes then proveWith(c, x, d, [ks[0]], q) else Proven(false, q))?
@@ -772,7 +767,7 @@ fn proveMatched(c: Context, x: ℕ, d: Described, p: Path): Step
     // y が k + 1 や xs[k] × 2 のような式なら、x から部分を求めてから見比べる。
     fn proveBySolving(parts: Seq[ℕ], p: Path): Step
     {
-        if 0 ∉ indices(parts) then Proven(false, p)
+        if seqs.isEmpty(parts) then Proven(false, p)
         else if let z: facts.Valued ≔ facts.solved(q.known, y.value, parts[0], p.known, x) then
             let Proven(yes, r) ≔ proveFrom(placesOf(q.known, parts[0], k.value, z.facts, z.value, 0), knowing(p, z.facts))?
             if yes then Proven(true, r) else proveBySolving(seqs.tail(parts), r)

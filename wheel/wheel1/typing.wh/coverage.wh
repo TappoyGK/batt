@@ -77,7 +77,7 @@ fn rowsAs(rows: Seq[Row], m: Making, out: Seq[Row]): Seq[Row]
 {
     seqs.reduce(rows, out, (out, x) ↦
         let xs: Seq[typed.Pattern] ≔ x.patterns
-        if 0 ∉ indices(xs) then out
+        if seqs.isEmpty(xs) then out
         else if isBlank(xs[0]) then out ++ [Row { patterns ≔ blanks(m.types) ++ dropping(xs, 1) }]
         else if withParts(xs[0], []) = m.make then out ++ [Row { patterns ≔ partsIn(xs[0]) ++ dropping(xs, 1) }]
         else out
@@ -88,12 +88,12 @@ fn blankRows(rows: Seq[Row], out: Seq[Row]): Seq[Row]
 {
     seqs.reduce(rows, out, (out, x) ↦
         let xs: Seq[typed.Pattern] ≔ x.patterns
-        if 0 ∈ indices(xs) ∧ isBlank(xs[0]) then out ++ [Row { patterns ≔ dropping(xs, 1) }] else out
+        if seqs.hasItems(xs) ∧ isBlank(xs[0]) then out ++ [Row { patterns ≔ dropping(xs, 1) }] else out
     )
 }
 
 fn isMadeIn(rows: Seq[Row], make: typed.Pattern): Bool
-≔ seqs.any(rows, x ↦ 0 ∈ indices(x.patterns) ∧ withParts(x.patterns[0], []) = make)
+≔ seqs.any(rows, x ↦ seqs.hasItems(x.patterns) ∧ withParts(x.patterns[0], []) = make)
 
 // 行に現れない最初の作り方
 fn unmade(rows: Seq[Row], ms: Seq[Making]): Making or none
@@ -104,14 +104,14 @@ fn unmade(rows: Seq[Row], ms: Seq[Making]): Making or none
 // q に合い、どの行にも合わない値の形。なければ none。
 fn left(c: Context, rows: Seq[Row], q: Seq[typed.Pattern], types: Seq[names.Term]): Seq[typed.Pattern] or none
 {
-    if 0 ∉ indices(q) ∨ 0 ∉ indices(types) then if 0 ∈ indices(rows) then none else []
+    if seqs.isEmpty(q) ∨ seqs.isEmpty(types) then if seqs.isEmpty(rows) then [] else none
     else
         let ms: Seq[Making] ≔ makings(c, types[0])
         if ¬isBlank(q[0]) then leftMade(c, rows, q, types, ms, withParts(q[0], []))
         else if let m: Making ≔ unmade(rows, ms) then
             let xs: Seq[typed.Pattern] ≔ left(c, blankRows(rows, []), dropping(q, 1), rest(types, 1))?
             [withParts(m.make, blanks(m.types))] ++ xs
-        else if 0 ∈ indices(ms) then leftMade(c, rows, q, types, ms, typed.Anything)
+        else if seqs.hasItems(ms) then leftMade(c, rows, q, types, ms, typed.Anything)
         else
             let xs: Seq[typed.Pattern] ≔ left(c, blankRows(rows, []), dropping(q, 1), rest(types, 1))?
             [typed.Anything] ++ xs
@@ -120,11 +120,11 @@ fn left(c: Context, rows: Seq[Row], q: Seq[typed.Pattern], types: Seq[names.Term
 // 作り方ごとに調べる。make が Anything でなければ、その作り方だけを調べる。
 fn leftMade(c: Context, rows: Seq[Row], q: Seq[typed.Pattern], types: Seq[names.Term], ms: Seq[Making], make: typed.Pattern): Seq[typed.Pattern] or none
 {
-    if 0 ∉ indices(q) then none
+    if seqs.isEmpty(q) then none
     else seqs.firstOf(ms, m ↦
         if make ≠ typed.Anything ∧ make ≠ m.make then none
         else
-            let n: ℕ ≔ ∑(k ∈ indices(m.types)) 1
+            let n: ℕ ≔ seqs.len(m.types)
             let inner: Seq[typed.Pattern] ≔ if isBlank(q[0]) then blanks(m.types) else partsIn(q[0])
             let xs: Seq[typed.Pattern] ≔ left(c, rowsAs(rows, m, []), inner ++ dropping(q, 1), m.types ++ rest(types, 1))?
             [withParts(m.make, taking(xs, n))] ++ dropping(xs, n)
@@ -138,7 +138,7 @@ fn rowsOf(ps: Seq[typed.Pattern]): Seq[Row]
 fn uncovered(c: Context, ps: Seq[typed.Pattern], ty: names.Term): typed.Pattern or none
 {
     let xs: Seq[typed.Pattern] ≔ left(c, [Row { patterns ≔ [released(ps[i])] } | i ∈ indices(ps)], [typed.Anything], [ty])?
-    if 0 ∈ indices(xs) then xs[0] else none
+    seqs.head(xs)
 }
 
 // q に合う値を、前の枝がすべて受け取ること

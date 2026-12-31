@@ -144,11 +144,11 @@ fn shownAct(x: Act): Text or none
         Names(slot, t) ↦ variable(slot.id) ++ " ≔ " ++ algebra.shown(t)
         Calls(slot, target, _, entities, xs) ↦
             variable(slot.id) ++ " ≔ " ++ (if target.file = "" then "apply" else "call " ++ target.file ++ ":" ++ spelling.decimal(target.at.line))
-                ++ (if 0 ∈ indices(entities) then "!" else "") ++ "(" ++ listed(xs) ++ ")"
+                ++ (if seqs.isEmpty(entities) then "" else "!") ++ "(" ++ listed(xs) ++ ")"
         Bears(slot) ↦ variable(slot.id) ++ " ≔ fresh"
         Makes(slot, abnormal, xs) ↦
             let way: Text ≔ if abnormal = algebra.Leaf(code.Truth(true)) then "fail" else if abnormal = algebra.Leaf(code.Truth(false)) then "ret" else "(if " ++ algebra.shown(abnormal) ++ " then fail else ret)"
-            variable(slot.id) ++ " ≔ " ++ way ++ " " ++ (if 0 ∈ indices(xs) then listed(xs) else "none")
+            variable(slot.id) ++ " ≔ " ++ way ++ " " ++ (if seqs.isEmpty(xs) then "none" else listed(xs))
         Takes(n, slot, absent) ↦
             variable(slot.id) ++ " ≔ value of " ++ variable(n) ++ seqs.flat(absent, y ↦ " or (" ++ shown(y) ++ ")")
         Unless(c, y) ↦ "unless " ++ algebra.shown(c) ++ " (" ++ shown(y) ++ ")"

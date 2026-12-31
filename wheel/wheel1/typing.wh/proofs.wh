@@ -54,7 +54,7 @@ fn goalsOf(c: Context, r: pairing.Routine): Step
         if i ∉ indices(declared.clauses) then Goals(out)
         else match declared.clauses[i] {
             tree.Clause(word, tree.Quantified(op, xs, among, d, _)) ↦
-                if word.spelling ≠ "post" ∨ op.spelling ≠ "∃" ∨ 0 ∉ indices(xs) ∨ 1 ∈ indices(xs) then go(i + 1, out)
+                if word.spelling ≠ "post" ∨ op.spelling ≠ "∃" ∨ seqs.len(xs) ≠ 1 then go(i + 1, out)
                 else
                     let One(range, st) ≔ range(outer, d, l, begin(), true)?
                     let item: names.Term ≔ if among.spelling = "⊆" then known(st, range.ty) else elementOf(st, range)
@@ -98,8 +98,8 @@ fn proofStep(c: Context, x: tree.Tree, l: Locals, goals: Seq[Goal]): Step
     match x {
         tree.Show(name, y) ↦
             let fits: Seq[Goal] ≔ seqs.keep(goals, z ↦ z.name = name.spelling)
-            if 0 ∉ indices(fits) then wrong(c, names.Unknown, name.spelling, name.start)
-            else if 1 ∈ indices(fits) then wrong(c, names.AmbiguousUse, name.spelling, name.start)
+            if seqs.isEmpty(fits) then wrong(c, names.Unknown, name.spelling, name.start)
+            else if seqs.len(fits) ≥ 2 then wrong(c, names.AmbiguousUse, name.spelling, name.start)
             else
                 let One(z, st) ≔ given(c, y, l, begin(), fits[0].item, false)?
                 let Finished(v) ≔ finish(c, z, st)?
@@ -139,7 +139,7 @@ fn backed(c: Context, at: source.Pos, x: typed.Expr, evidence: tree.Tree, l: Loc
         tree.Lambda(xs, tree.Body(_, tree.Exit(_, _, y))) ↦ (xs, y)
         _ ↦ ([], evidence)
     }
-    let n: ℕ ≔ countNames(xs)
+    let n: ℕ ≔ seqs.len(xs)
     let Headed(types, ready) ≔ (match x.kind {
         typed.CallOf(target) ↦ headed(c, x, target, n, at, st)
         typed.Performs(target, _) ↦ headed(c, x, target, n, at, st)
@@ -161,12 +161,12 @@ fn headed(c: Context, x: typed.Expr, target: names.Place, n: ℕ, at: source.Pos
     if n = 0 then Headed([], st)
     else if let r: pairing.Routine ≔ pairing.routineAt(c.linked, target) then
         let outer: Context ≔ inClause(plain(c.linked, r.within, r.about.at.at), "pre")
-        let m: ℕ ≔ count(r.about.signature.generics)
+        let m: ℕ ≔ seqs.len(r.about.signature.generics)
         let vars: Seq[names.Term] ≔ solve.variables(st.solved, m)
         let given: names.Term ≔ names.Node("", typesOf(x.parts))
         let some: solve.Solved ≔ solve.unify(solve.advance(st.solved, m), given, solve.instantiate(valuesOf(r.about.inputs), vars)) or st.solved
         let Limits(types) ≔ headedIn(outer, r.clauses, Locals { env ≔ r.env, shapes ≔ allOf(r.about.inputs) }, n)?
-        if 0 ∉ indices(types) then wrong(c, names.Contract, "by", at)
+        if seqs.isEmpty(types) then wrong(c, names.Contract, "by", at)
         else Headed([solve.known(some, solve.instantiate(types[i], vars)) | i ∈ indices(types)], st with { solved ≔ some })
     else wrong(c, names.WrongKind, "by", at)
 }
@@ -176,7 +176,7 @@ fn headedIn(c: Context, xs: Seq[tree.Tree], l: Locals, n: ℕ): Step
     // 先頭の全称に、変数がちょうど n 個に届くところまで。足りなければ空。
     fn boundIn(x: tree.Tree, l: Locals, out: Seq[names.Term]): Step
     {
-        let done: ℕ ≔ length(out)
+        let done: ℕ ≔ seqs.len(out)
         if done ≥ n then Limits([out[i] | i ∈ indices(out) ∧ i < n])
         else match x {
             tree.Quantified(op, xs, among, d, y) ↦
@@ -232,7 +232,7 @@ fn inputConditions(c: Context, xs: Seq[tree.Tree], l: Locals, out: Seq[typed.Pro
     {
         if i ∉ indices(xs) then Conditions(out)
         else
-            let all: ℕ ≔ ∑(k ∈ indices(xs)) 1
+            let all: ℕ ≔ seqs.len(xs)
             let later: ℕ ≔ if all ≥ i then all − i else 0
             let Conditions(more) ≔ conditionsIn(c, xs[i], earlier(l, later), out)?
             go(i + 1, more)
@@ -242,8 +242,8 @@ fn inputConditions(c: Context, xs: Seq[tree.Tree], l: Locals, out: Seq[typed.Pro
 
 fn earlier(l: Locals, n: ℕ): Locals
 {
-    let bindings: ℕ ≔ ∑(i ∈ indices(l.env.bindings)) 1
-    let shapes: ℕ ≔ ∑(i ∈ indices(l.shapes)) 1
+    let bindings: ℕ ≔ seqs.len(l.env.bindings)
+    let shapes: ℕ ≔ seqs.len(l.shapes)
     Locals {
         env ≔ scope.Env { bindings ≔ [l.env.bindings[i] | i ∈ indices(l.env.bindings) ∧ i + n < bindings], next ≔ if l.env.next ≥ n then l.env.next − n else 0 }
         shapes ≔ [l.shapes[i] | i ∈ indices(l.shapes) ∧ i + n < shapes]
@@ -296,7 +296,7 @@ fn clause(c: Context, x: tree.Tree, l: Locals, out: Seq[typed.Clause]): Step
     match x {
         tree.Clause(name, y) ↦
             if name.spelling = "trace" then
-                if 0 ∉ indices(c.returned) then wrong(c, names.WrongKind, "trace", name.start)
+                if seqs.isEmpty(c.returned) then wrong(c, names.WrongKind, "trace", name.start)
                 else
                     let One(z, st) ≔ given(inClause(c, "trace"), y, l, begin(), c.returned[0], false)?
                     let Finished(v) ≔ finish(c, z, st)?

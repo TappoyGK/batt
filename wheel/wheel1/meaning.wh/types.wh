@@ -83,7 +83,7 @@ fn sequence(item: names.Term): names.Term
 fn itemOf(t: names.Term): names.Term or none
 {
     match t {
-        names.Node(tag, xs) ↦ if tag = "apply" ∧ 1 ∈ indices(xs) ∧ xs[0] = names.Word("Seq") then xs[1] else none
+        names.Node(tag, xs) ↦ if tag = "apply" ∧ seqs.len(xs) ≥ 2 ∧ xs[0] = names.Word("Seq") then xs[1] else none
         _ ↦ none
     }
 }
@@ -187,7 +187,7 @@ fn baseOf(c: Context, t: names.Term): names.Term or none
 {
     let x: names.Term ≔ (if isNode(t, "where") ∨ isNode(t, "subset") then t else definedAs(c, t))?
     let xs: Seq[names.Term] ≔ shape.partsOf(x)
-    if (isNode(x, "subset") ∨ isNode(x, "where")) ∧ 0 ∈ indices(xs) then xs[0] else none
+    if (isNode(x, "subset") ∨ isNode(x, "where")) ∧ seqs.hasItems(xs) then xs[0] else none
 }
 
 // 別名なら、型引数を入れた中身
@@ -221,7 +221,7 @@ fn refinedOf(c: Context, t: names.Term, p: Path): Refined or none
 {
     let x: names.Term ≔ (if isNode(t, "where") ∨ isNode(t, "subset") then t else definedAs(c, t))?
     let xs: Seq[names.Term] ≔ shape.partsOf(x)
-    if 2 ∉ indices(xs) then none
+    if seqs.len(xs) < 3 then none
     else if isNode(x, "where") then refinedBy(c, xs[0], xs[1], keptValues(p, shape.partsOf(xs[2]), []))
     else if isNode(x, "subset") then refinedBy(c, xs[0], x, [])
     else none
@@ -233,7 +233,7 @@ fn refinedBy(c: Context, base: names.Term, written: names.Term, ahead: Seq[Got])
     let outer: Bool ≔ usesOuter(written)
     let x: typed.Promise ≔ (if outer then conditionOf(c.whole.promises, written, [if ahead[i].lent then names.Untyped else ahead[i].ty | i ∈ indices(ahead)])
         else promiseOf(c.whole.promises, written) or promiseWith(c.whole.promises, written))?
-    if outer ∧ countGots(ahead) ≠ n then none
+    if outer ∧ seqs.len(ahead) ≠ n then none
     else Refined { base ≔ base, written ≔ written, ahead ≔ if outer then ahead else repeated(plainGot(names.Untyped, 0, code.Truth(false)), n, []), of ≔ x }
 }
 
@@ -257,14 +257,14 @@ fn conditionWith(all: Seq[typed.Promise], whole: names.Term, t: names.Term): typ
 fn levelOf(t: names.Term): ℕ
 {
     let xs: Seq[names.Term] ≔ shape.partsOf(t)
-    if 2 ∈ indices(xs) then countIn(xs[2]) else 0
+    if seqs.len(xs) ≥ 3 then countIn(xs[2]) else 0
 }
 
 // 部分型の条件が、型を書いた場所の束縛か、同じレコードの項目を使うか
 fn usesOuter(t: names.Term): Bool
 {
     let xs: Seq[names.Term] ≔ shape.partsOf(t)
-    1 ∈ indices(xs) ∧ (mentions(xs[1], levelOf(t)) ∨ hasMember(xs[1]))
+    seqs.len(xs) ≥ 2 ∧ (mentions(xs[1], levelOf(t)) ∨ hasMember(xs[1]))
 }
 
 fn hasMember(t: names.Term): Bool
@@ -306,14 +306,14 @@ fn conditionValue(c: Context, r: Refined, x: Got, p: Path): Step
     // 条件の中の呼び出しは、型を宣言したモジュールの規則で調べる。
     let about: pairing.Declared ≔ c.routine.about with { module ≔ r.of.module }
     let inner: Context ≔ inside(c, r.of.file, r.ahead ++ [x], []) with { routine ≔ c.routine with { about ≔ about }, open ≔ c.open ++ [r.written] }
-    if 0 ∈ indices(r.of.clauses) then eval(inner, r.of.clauses[0].condition, p)
+    if seqs.hasItems(r.of.clauses) then eval(inner, r.of.clauses[0].condition, p)
     else unsupported(c, "this type", c.routine.about.at.at)
 }
 
 // この部分型の条件を調べている途中か
 fn isOpened(c: Context, t: names.Term, p: Path): Bool
 {
-    if 0 ∉ indices(c.open) then false
+    if seqs.isEmpty(c.open) then false
     else if let r: Refined ≔ refinedOf(c, t, p) then isAmong(c.open, r.written)
     else false
 }
@@ -335,7 +335,7 @@ fn learn(c: Context, v: ℕ, t: names.Term, p: Path): Step
     else if isNode(t, "→") then
         let q: Path ≔ knowing(p, facts.asMember(p.known, v, t))
         let xs: Seq[names.Term] ≔ shape.partsOf(t)
-        if 0 ∈ indices(xs) ∧ isNode(xs[0], "in") then
+        if seqs.hasItems(xs) ∧ isNode(xs[0], "in") then
             let d: facts.Valued ≔ facts.build(q.known, facts.DomainOf, [v])
             Next(knowing(q, facts.unite(d.facts, regionOf(xs[0]), d.value)))
         else Next(q)
@@ -409,9 +409,9 @@ fn membership(c: Context, x: Got, t: names.Term, p: Path): Step
             decided(yes, q)
     else if isMap(t) then mapMembership(c, x, shape.partsOf(t), isNode(t, "→"), p)
     else if isNode(t, "tuple") then tupleMembership(c, x, shape.partsOf(t), facts.Always(true), p)
-    else if 0 ∈ indices(shape.argumentsOf(t)) then
+    else if seqs.hasItems(shape.argumentsOf(t)) then
         let fields: Seq[Text] ≔ fieldNames(c.definitions, t, [])
-        if 0 ∈ indices(fields) then fieldsMembership(c, x, t, fields, facts.Always(true), p)
+        if seqs.hasItems(fields) then fieldsMembership(c, x, t, fields, facts.Always(true), p)
         else casesMembership(c, x, t, p)
     else if let u: names.Term ≔ functionType(c, t) then
         // 契約が合えば、同じ関数の値をそのまま使える。
@@ -561,7 +561,7 @@ fn functionsTaken(c: Context, v: ℕ, t: names.Term, at: source.Pos, p: Path): S
         if let xs: Seq[ℕ] ≔ facts.partsOf(p.known, v, facts.RecordOf("", "tuple")) then eachTaken(c, xs, shape.partsOf(t), at, p) else Next(p)
     else if isMap(t) then
         let parts: Seq[names.Term] ≔ shape.partsOf(t)
-        if 1 ∉ indices(parts) then Next(p)
+        if seqs.len(parts) < 2 then Next(p)
         else if let xs: Seq[ℕ] ≔ facts.partsOf(p.known, v, facts.PairsOf) then
             let values: Seq[ℕ] ≔ everySecond(xs, 1, [])
             eachTaken(c, values, seqs.map(values, x ↦ parts[1]), at, p)
@@ -591,8 +591,8 @@ fn isTaken(c: Context, v: ℕ, t: names.Term, p: Path): Bool
     else if isMap(t) then
         let parts: Seq[names.Term] ≔ shape.partsOf(t)
         // 鍵の条件は違っていてもよい。
-        if seqs.any(facts.classOf(known, v).types, u ↦ isMap(u) ∧ 1 ∈ indices(parts) ∧ 1 ∈ indices(shape.partsOf(u)) ∧ isSameType(known, shape.partsOf(u)[1], parts[1])) then true
-        else if let xs: Seq[ℕ] ≔ facts.partsOf(known, v, facts.PairsOf) then 1 ∈ indices(parts) ∧ seqs.all(everySecond(xs, 1, []), x ↦ 1 ∈ indices(parts) ∧ isTaken(c, x, parts[1], p))
+        if seqs.any(facts.classOf(known, v).types, u ↦ isMap(u) ∧ seqs.len(parts) ≥ 2 ∧ seqs.len(shape.partsOf(u)) ≥ 2 ∧ isSameType(known, shape.partsOf(u)[1], parts[1])) then true
+        else if let xs: Seq[ℕ] ≔ facts.partsOf(known, v, facts.PairsOf) then seqs.len(parts) ≥ 2 ∧ seqs.all(everySecond(xs, 1, []), x ↦ seqs.len(parts) ≥ 2 ∧ isTaken(c, x, parts[1], p))
         else false
     else if isNode(t, "tuple") then
         if let xs: Seq[ℕ] ≔ facts.partsOf(known, v, facts.RecordOf("", "tuple")) then seqs.agree(xs, shape.partsOf(t), (x, y) ↦ isTaken(c, x, y, p)) else false

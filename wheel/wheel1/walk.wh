@@ -114,7 +114,7 @@ impl fn stepUses(x: code.Step, id: ℕ): Bool {
         code.Leave(a, b) ↦ valueUses(a, id) ∨ laterUses(b, 0, id)
         code.Take(n, _, absent) ↦ n = id ∨ anyBlock(absent, id)
         code.Make(_, a, given) ↦ valueUses(a, id) ∨ anyValue(given, id)
-        code.Require(_, a, _, exits) ↦ valueUses(a, id) ∨ anyNumber(exits, id)
+        code.Require(_, a, _, exits) ↦ valueUses(a, id) ∨ seqs.contains(exits, id)
         code.Loop(_, _, _, a, _, inner, xs) ↦ valueUses(a, id) ∨ anyStep(inner, 0, id) ∨ anyValue(xs, id)
         code.Fold(_, _, starts, _, a, _, way, b) ↦ anyValue([way.start] ++ starts, id) ∨ valueUses(a, id) ∨ laterUses(b, 0, id)
         code.Refuse(a) ↦ valueUses(a, id)
@@ -140,9 +140,6 @@ fn anyStep(xs: Seq[code.Step], from: ℕ, id: ℕ): Bool
 
 fn anyBlock(xs: Seq[code.Block], id: ℕ): Bool
 ≔ seqs.any(xs, x ↦ laterUses(x, 0, id))
-
-fn anyNumber(xs: Seq[ℕ], id: ℕ): Bool
-≔ seqs.any(xs, x ↦ x = id)
 
 impl fn laterUses(b: code.Block, from: ℕ, id: ℕ): Bool {
     if anyStep(b.steps, from, id) then true
@@ -187,7 +184,7 @@ fn swap(x: code.Value, old: code.Value, new: code.Value): code.Value
     if x = old then new
     else
         let xs: Seq[code.Value] ≔ childrenOf(x)
-        if 0 ∈ indices(xs) then rebuilt(x, swapValues(xs, old, new)) else x
+        if seqs.isEmpty(xs) then x else rebuilt(x, swapValues(xs, old, new))
 }
 
 fn swapValues(xs: Seq[code.Value], old: code.Value, new: code.Value): Seq[code.Value]
@@ -354,7 +351,7 @@ fn valueOf(r: Renaming, x: code.Value): code.Value
         code.ExitWhole(n) ↦ code.ExitWhole(moved(r, n))
         _ ↦
             let xs: Seq[code.Value] ≔ childrenOf(x)
-            if 0 ∈ indices(xs) then rebuilt(x, valuesFrom(r, xs)) else x
+            if seqs.isEmpty(xs) then x else rebuilt(x, valuesFrom(r, xs))
     }
 }
 

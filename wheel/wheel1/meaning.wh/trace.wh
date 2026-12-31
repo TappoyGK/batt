@@ -13,7 +13,7 @@ use typing
 // 出口までの呼び出しと、渡す列が、trace のとおりであること
 fn followsTrace(c: Context, v: ℕ, fails: Bool, at: source.Pos, p: Path): Step
 {
-    if 0 ∉ indices(c.routine.traces) ∨ p.known.impossible then Next(p)
+    if seqs.isEmpty(c.routine.traces) ∨ p.known.impossible then Next(p)
     else if fails then wrong(c, names.Contract, "trace", at)
     else
         let Pieces(all, q) ≔ pieces(c, c.routine.contract.file, traceOf(c.routine.traces, at), c.routine.inputs, [], p)?
@@ -27,7 +27,7 @@ fn followsTrace(c: Context, v: ℕ, fails: Bool, at: source.Pos, p: Path): Step
 // trace の右辺。なければ空列。
 fn traceOf(xs: Seq[typed.Clause], at: source.Pos): typed.Expr
 {
-    if 0 ∈ indices(xs) then xs[0].condition
+    if seqs.hasItems(xs) then xs[0].condition
     else typed.Expr { at ≔ at, kind ≔ typed.SequenceOf, ty ≔ names.Untyped, absent ≔ false, parts ≔ [], evidence ≔ [] }
 }
 
@@ -39,7 +39,7 @@ fn tracesOf(c: Context, target: names.Place): Seq[typed.Clause]
 
 // 呼び出しが、受け取った関数を使わず、必ず終わる純粋な計算だと分かること
 fn isSilent(c: Context, x: typed.Expr, d: pairing.Declared, p: Path): Bool
-≔ x.kind = typed.CallOf(d.at) ∧ ¬isActing(d) ∧ d.at ≠ c.routine.own ∧ 0 ∉ indices(tracesOf(c, d.at))
+≔ x.kind = typed.CallOf(d.at) ∧ ¬isActing(d) ∧ d.at ≠ c.routine.own ∧ seqs.isEmpty(tracesOf(c, d.at))
     ∧ ¬seqs.any(x.parts, y ↦ mayCall(c, y.ty)) ∧ (match endsIn(inMode(c, Proving(∅)), x, p) {
         One(_, _) ↦ true
         _ ↦ false
@@ -79,7 +79,7 @@ fn hasArrow(t: names.Term): Bool
 fn namedIn(t: names.Term, out: Seq[names.Term]): Seq[names.Term]
 {
     match t {
-        names.Named(_, _, _) ↦ if seqs.any(out, x ↦ x = t) then out else out ++ [t]
+        names.Named(_, _, _) ↦ if seqs.contains(out, t) then out else out ++ [t]
         names.Node(_, xs) ↦ seqs.reduce(xs, out, (out, x) ↦ namedIn(x, out))
         names.Unordered(_, xs) ↦ seqs.reduce(xs, out, (out, x) ↦ namedIn(x, out))
         _ ↦ out
@@ -112,10 +112,10 @@ fn pieceOf(file: Text, x: typed.Expr, every: Seq[ℕ], inputs: Seq[Got], entitie
         typed.Invokes(some, _) ↦ some
         _ ↦ []
     }
-    let row: ℕ ≔ if 0 ∈ indices(every) then every[0] else 0
+    let row: ℕ ≔ seqs.head(every) or 0
     Piece {
-        each ≔ 0 ∈ indices(every), base ≔ row, over ≔ row, from ≔ 0, file ≔ file, inputs ≔ inputs, call ≔ x.parts
-        entities ≔ if 0 ∈ indices(entities) then [lentAt(entities, given[i]) | i ∈ indices(given)] else seqs.map(given, x ↦ Passed(x))
+        each ≔ seqs.hasItems(every), base ≔ row, over ≔ row, from ≔ 0, file ≔ file, inputs ≔ inputs, call ≔ x.parts
+        entities ≔ if seqs.isEmpty(entities) then seqs.map(given, x ↦ Passed(x)) else [lentAt(entities, given[i]) | i ∈ indices(given)]
     }
 }
 
@@ -151,7 +151,7 @@ fn areSameGots(p: Path, xs: Seq[Got], ys: Seq[Got]): Bool
 // 残りの項 todo と呼び出しを先頭から合わせる。k は、先頭の項で済んだ回数。
 fn matchedCalls(c: Context, todo: Seq[Piece], k: ℕ, all: Seq[Piece], i: ℕ, at: source.Pos, p: Path, out: Seq[Token]): Step
 {
-    if 0 ∉ indices(todo) then
+    if seqs.isEmpty(todo) then
         if i ∈ indices(p.calls) then wrong(c, names.Contract, "trace", at) else Matched(out, p)
     else if todo[0].each ∧ isPast(p, todo[0].over, k) then matchedCalls(c, withoutFirst(todo), 0, all, i, at, p, out)
     else if i ∉ indices(p.calls) then wrong(c, names.Contract, "trace", at)
@@ -171,7 +171,7 @@ fn matchedCalls(c: Context, todo: Seq[Piece], k: ℕ, all: Seq[Piece], i: ℕ, a
             OfSelf ↦
                 // 残りの列は、先頭を済ませた分だけ短い。その長さについては、trace のとおりだと仮定できる。
                 let Pieces(some, q) ≔ pieces(c, c.routine.contract.file, traceOf(c.routine.traces, at), e.args, e.entities, p)?
-                if 1 ∈ indices(all) ∨ 0 ∉ indices(some) ∨ ¬todo[0].each ∨ k = 0 then wrong(c, names.Contract, "trace", at)
+                if seqs.len(all) ≥ 2 ∨ seqs.isEmpty(some) ∨ ¬todo[0].each ∨ k = 0 then wrong(c, names.Contract, "trace", at)
                 else if some[0].each then
                     let Proven(rest, q1) ≔ isRest(c, some[0].over, todo[0].over, k, q)?
                     let Proven(yes, r) ≔ (if rest then areSamePieces(c, some[0], todo[0], false, q1) else Proven(false, q1))?
@@ -180,13 +180,13 @@ fn matchedCalls(c: Context, todo: Seq[Piece], k: ℕ, all: Seq[Piece], i: ℕ, a
                     else wrong(c, names.Contract, "trace", at)
                 else wrong(c, names.Contract, "trace", at)
             OfEach(some) ↦
-                if 0 ∉ indices(some) then wrong(c, names.Contract, "trace", at)
+                if seqs.isEmpty(some) then wrong(c, names.Contract, "trace", at)
                 else
                     let Rests(more, next, r) ≔ consumed(c, todo, k, some, 0, at, p)?
                     matchedCalls(c, more, next, all, i + 1, at, r, out ++ [Row(e.answer)])
             OfOther(f, inputs) ↦
                 // 別の関数に任せた部分は、その trace の呼び出しをつなぐ。戻って来る関数は、列が短くなる根拠がない。
-                if 0 ∉ indices(f.traces) ∨ isOpenIn(relied(c.whole, [f.at], 0), c.routine.own) then wrong(c, names.Contract, "trace", at)
+                if seqs.isEmpty(f.traces) ∨ seqs.contains(relied(c.whole, [f.at], 0), c.routine.own) then wrong(c, names.Contract, "trace", at)
                 else
                     let Pieces(some, q) ≔ pieces(c, f.contract.file, traceOf(f.traces, at), inputs, e.entities, p)?
                     let Rests(more, next, r) ≔ consumed(c, todo, k, some, 0, at, q)?
@@ -200,7 +200,7 @@ fn consumed(c: Context, todo: Seq[Piece], k: ℕ, some: Seq[Piece], i: ℕ, at: 
     if i ∉ indices(some) then Rests(todo, k, p)
     // 列が空だと分かる項は、一度も呼ばない。
     else if some[i].each ∧ isPast(p, some[i].over, some[i].from) then consumed(c, todo, k, some, i + 1, at, p)
-    else if 0 ∉ indices(todo) then wrong(c, names.Contract, "trace", at)
+    else if seqs.isEmpty(todo) then wrong(c, names.Contract, "trace", at)
     else if todo[0].each ∧ isPast(p, todo[0].over, k) then consumed(c, withoutFirst(todo), 0, some, i, at, p)
     else if todo[0].entities ≠ some[i].entities then wrong(c, names.Contract, "trace", at)
     else if some[i].each then
@@ -224,7 +224,7 @@ fn consumed(c: Context, todo: Seq[Piece], k: ℕ, some: Seq[Piece], i: ℕ, at: 
 }
 
 fn withoutFirst(xs: Seq[Piece]): Seq[Piece]
-≔ [xs[i] | i ∈ indices(xs) ∧ i > 0]
+≔ seqs.tail(xs)
 
 // 二つの項が、同じ要素については同じ呼び出しになること。aligned なら、位置も同じ。
 fn areSamePieces(c: Context, x: Piece, y: Piece, aligned: Bool, p: Path): Step
@@ -283,7 +283,7 @@ fn describedAt(p: Path, v: ℕ, kind: Text): Described or none
 
 fn isPositions(p: Path, s: ℕ, xs: ℕ): Bool
 {
-    if let parts: Seq[ℕ] ≔ facts.partsOf(p.known, s, facts.IndicesOf) then 0 ∈ indices(parts) ∧ isSame(p, parts[0], xs) else false
+    if let parts: Seq[ℕ] ≔ facts.partsOf(p.known, s, facts.IndicesOf) then seqs.hasItems(parts) ∧ isSame(p, parts[0], xs) else false
 }
 
 // 列の値を、つないだ部分に分ける。
@@ -321,7 +321,7 @@ fn isAmongTokens(f: facts.Facts, x: Token, ys: Seq[Token]): Bool
 // trace を調べた関数が、記録した呼び出しと、必ず終わって違反しない計算だけをすること
 fn plainSteps(c: Context, b: code.Block, p: Path): Step
 {
-    if 0 ∉ indices(c.routine.traces) ∨ isPlainBlock(b) then Next(p)
+    if seqs.isEmpty(c.routine.traces) ∨ isPlainBlock(b) then Next(p)
     else wrong(c, names.Contract, "trace", c.routine.about.at.at)
 }
 
@@ -336,7 +336,7 @@ fn isPlainBlock(b: code.Block): Bool
 fn arePlain(xs: Seq[code.Step], calls: Bool): Bool
 ≔ seqs.all(xs, x ↦ match x {
     code.Call(_, _, _, _, _) ↦ calls
-    code.Take(_, _, absent) ↦ calls ∧ 0 ∉ indices(absent)
+    code.Take(_, _, absent) ↦ calls ∧ seqs.isEmpty(absent)
     code.Make(_, _, _) ↦ calls
     code.Set(_, _) ↦ true
     code.Here(_, _) ↦ true
@@ -389,7 +389,7 @@ fn left(p: Path, inner: Path): Path
 {
     // 枝の中で取引の状態が変わっていれば、合流した後の状態は分からない。
     let known: facts.Facts ≔ facts.leave(p.known, inner.known)
-    let same: Bool ≔ inner.standing = p.standing ∨ 0 ∉ indices(p.standing)
+    let same: Bool ≔ inner.standing = p.standing ∨ seqs.isEmpty(p.standing)
     let some: facts.Valued ≔ facts.any(known)
     inner with { known ≔ if same then known else some.facts, standing ≔ if same then p.standing else [p.standing[0] with { value ≔ some.value }], steps ≔ p.steps, reached ≔ p.reached ∧ ¬inner.asked, barred ≔ p.barred, crossed ≔ p.crossed, sets ≔ p.sets, regions ≔ p.regions, slots ≔ p.slots, waiting ≔ p.waiting, spare ≔ p.spare, watch ≔ watchedOn(p, inner) }
 }

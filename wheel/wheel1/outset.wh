@@ -19,21 +19,18 @@ fn positions(xs: Seq[names.Term]): Seq[ℕ]
 
 fn givenOf(f: code.Function): Seq[ℕ]
 {
-    if 0 ∈ indices(f.owned) then f.owned[0].params else []
+    if seqs.isEmpty(f.owned) then [] else f.owned[0].params
 }
 
 fn acceptOf(f: code.Function): code.Side
 {
-    if 0 ∈ indices(f.accepts) then f.accepts[0] else code.Side { steps ≔ [], value ≔ code.Truth(true) }
+    if seqs.isEmpty(f.accepts) then code.Side { steps ≔ [], value ≔ code.Truth(true) } else f.accepts[0]
 }
 
 fn argumentsFrom(xs: Seq[code.Slot], given: Seq[ℕ], out: Seq[code.Value]): Seq[code.Value]
 {
-    out ++ [if isIn(given, i) then code.Given(code.Variable(xs[i].id)) else code.Variable(xs[i].id) | i ∈ indices(xs)]
+    out ++ [if seqs.contains(given, i) then code.Given(code.Variable(xs[i].id)) else code.Variable(xs[i].id) | i ∈ indices(xs)]
 }
-
-fn isIn(xs: Seq[ℕ], n: ℕ): Bool
-≔ seqs.any(xs, x ↦ x = n)
 
 fn higher(a: ℕ, b: ℕ): ℕ
 {
@@ -77,11 +74,6 @@ fn stagesFrom(steps: Seq[code.Step], all: Seq[code.Value], done: Seq[ℕ], out: 
     out
 }
 
-fn countOf(xs: Seq[code.Step]): ℕ
-{
-    ∑(i ∈ indices(xs)) 1
-}
-
 // x が直接か間接に使う命令の番号。done にあるものは除く。
 fn neededFor(steps: Seq[code.Step], x: code.Step, done: Seq[ℕ]): Seq[ℕ]
 {
@@ -90,11 +82,11 @@ fn neededFor(steps: Seq[code.Step], x: code.Step, done: Seq[ℕ]): Seq[ℕ]
         if left = 0 then out
         else
             let i: ℕ ≔ left − 1
-            if i ∉ indices(steps) ∨ isIn(done, i) then neededFrom(i, users, out)
+            if i ∉ indices(steps) ∨ seqs.contains(done, i) then neededFrom(i, users, out)
             else if isUsed(users, steps[i]) then neededFrom(i, users ++ [steps[i]], [i] ++ out)
             else neededFrom(i, users, out)
     }
-    neededFrom(countOf(steps), [x], [])
+    neededFrom(seqs.len(steps), [x], [])
 }
 
 fn isUsed(users: Seq[code.Step], x: code.Step): Bool
@@ -135,7 +127,7 @@ fn allStraight(xs: Seq[code.Step]): Bool
 ≔ seqs.all(xs, x ↦ match x {
     code.Leave(_, _) ↦ false
     code.Fold(_, _, _, _, _, _, _, _) ↦ false
-    code.Take(_, _, absent) ↦ 0 ∉ indices(absent)
+    code.Take(_, _, absent) ↦ seqs.isEmpty(absent)
     _ ↦ true
 })
 
@@ -195,9 +187,9 @@ impl fn joined(definitions: scope.Definitions, functions: Seq[code.Function], f:
         else match b.steps[i] {
             code.Call(slot, target, types, entities, xs) ↦
                 if let f: code.Function ≔ algebra.functionAt(functions, target, types) then
-                    if 0 ∈ indices(entities) then opened(b, i + 1, depth)
+                    if seqs.hasItems(entities) then opened(b, i + 1, depth)
                     else
-                        let inner: code.Block ≔ opened(if anyGiven(xs) ∧ 0 ∈ indices(f.owned) then f.owned[0].body else f.body, 0, depth − 1)
+                        let inner: code.Block ≔ opened(if anyGiven(xs) ∧ seqs.hasItems(f.owned) then f.owned[0].body else f.body, 0, depth − 1)
                         let n: ℕ ≔ match inner.end {
                             code.Return(n) ↦ n
                             _ ↦ ret opened(b, i + 1, depth)
@@ -206,15 +198,15 @@ impl fn joined(definitions: scope.Definitions, functions: Seq[code.Function], f:
                         else
                             let r: walk.Renaming ≔ walk.Renaming { kept ≔ 0, shift ≔ higher(walk.topOfBlock(b), topOfValues(xs, 0)), from ≔ n, to ≔ slot.id }
                             let body: code.Block ≔ bound(walk.renamed(inner, r), f.params, xs, r.shift)
-                            let count: ℕ ≔ countOf(body.steps)
-                            let more: code.Block ≔ code.Block { steps ≔ part(b.steps, 0, i) ++ body.steps ++ part(b.steps, i + 1, countOf(b.steps)), end ≔ b.end }
+                            let count: ℕ ≔ seqs.len(body.steps)
+                            let more: code.Block ≔ code.Block { steps ≔ part(b.steps, 0, i) ++ body.steps ++ part(b.steps, i + 1, seqs.len(b.steps)), end ≔ b.end }
                             opened(more, i + count, depth)
                 else opened(b, i + 1, depth)
             _ ↦ opened(b, i + 1, depth)
         }
     }
     let s: code.Side ≔ acceptOf(f)
-    let first: code.Block ≔ opened(if 0 ∈ indices(f.owned) then f.owned[0].body else f.body, 0, 4)
+    let first: code.Block ≔ opened(if seqs.isEmpty(f.owned) then f.body else f.owned[0].body, 0, 4)
     if ¬isStraight(first) ∨ ¬allDefine(s.steps) then none
     else
         let b: code.Block ≔ walk.renamed(first, walk.Renaming { kept ≔ topOfSlots(f.params, 0), shift ≔ walk.topOf(s.steps), from ≔ 0, to ≔ 0 })
@@ -222,14 +214,14 @@ impl fn joined(definitions: scope.Definitions, functions: Seq[code.Function], f:
             match b.steps[k] {
                 code.Spread(slot, a, own, op, r) ↦
                     let all: Seq[code.Value] ≔ conditionsOf(s.value)
-                    let j: ℕ ≔ movedFrom(Checks { definitions ≔ definitions, steps ≔ s.steps, all ≔ all, range ≔ r.range, root ≔ if own then rootOf(a) else 0 }, valueCount(all))
+                    let j: ℕ ≔ movedFrom(Checks { definitions ≔ definitions, steps ≔ s.steps, all ≔ all, range ≔ r.range, root ≔ if own then rootOf(a) else 0 }, seqs.len(all))
                     if j ∉ indices(all) then none
                     else
                         let start: Moved ≔ Moved { ahead ≔ stagesFrom(s.steps, values(all, j, []), [], []), within ≔ [], done ≔ stagedBy(s.steps, all, j, []) }
                         let m: Moved ≔ moving(s.steps, all, r, j, start)
                         let rows: code.Rows ≔ r with { steps ≔ m.within ++ r.steps }
                         code.Block {
-                            steps ≔ m.ahead ++ part(b.steps, 0, k) ++ [code.Spread(slot, a, own, op, rows)] ++ part(b.steps, k + 1, countOf(b.steps))
+                            steps ≔ m.ahead ++ part(b.steps, 0, k) ++ [code.Spread(slot, a, own, op, rows)] ++ part(b.steps, k + 1, seqs.len(b.steps))
                             end ≔ b.end
                         }
                 _ ↦ none
@@ -259,11 +251,6 @@ fn rootOf(x: code.Value): ℕ
         code.FieldAt(_, a, _) ↦ rootOf(a)
         _ ↦ 0
     }
-}
-
-fn valueCount(xs: Seq[code.Value]): ℕ
-{
-    ∑(i ∈ indices(xs)) 1
 }
 
 fn values(xs: Seq[code.Value], to: ℕ, out: Seq[code.Value]): Seq[code.Value]
@@ -345,7 +332,7 @@ fn isEverywhere(x: Checks, k: ℕ): Bool
     else match x.steps[k] {
         code.Loop(_, _, _, a, _, inner, xs) ↦
             let body: code.Step ≔ code.Loop(code.Slot { id ≔ 0, ty ≔ names.Word("Bool") }, "∀", names.Word("Bool"), code.Truth(true), code.Slot { id ≔ 0, ty ≔ names.Word("Bool") }, inner, xs)
-            isWhole(x, a) ∧ 0 ∈ indices(xs) ∧ (x.root = 0 ∨ (¬walk.stepUses(body, x.root) ∧ areApart(x, neededFor(x.steps, body, []))))
+            isWhole(x, a) ∧ seqs.hasItems(xs) ∧ (x.root = 0 ∨ (¬walk.stepUses(body, x.root) ∧ areApart(x, neededFor(x.steps, body, []))))
         _ ↦ false
     }
 }
@@ -384,7 +371,7 @@ fn holdsNoMap(definitions: scope.Definitions, ty: names.Term): Bool
     match ty {
         names.Word(_) ↦ true
         names.Node(tag, xs) ↦
-            if tag = "apply" ∧ 1 ∈ indices(xs) ∧ xs[0] = names.Word("Set") then isPlain(definitions, xs[1]) else false
+            if tag = "apply" ∧ seqs.len(xs) ≥ 2 ∧ xs[0] = names.Word("Set") then isPlain(definitions, xs[1]) else false
         _ ↦ false
     }
 }
@@ -426,7 +413,7 @@ fn moving(steps: Seq[code.Step], all: Seq[code.Value], r: code.Rows, i: ℕ, out
                     let body: code.Step ≔ code.Loop(slot, kind, ty, code.Truth(true), item, inner, xs)
                     let some: Seq[ℕ] ≔ neededFor(steps, body, out.done)
                     let same: code.Value ≔ code.Variable(r.item.id)
-                    let tests: Seq[code.Step] ≔ if 0 ∈ indices(xs) then [code.Refuse(xs[0])] else []
+                    let tests: Seq[code.Step] ≔ if seqs.isEmpty(xs) then [] else [code.Refuse(xs[0])]
                     moving(steps, all, r, i + 1, Moved {
                         ahead ≔ out.ahead ++ taken(steps, some, []), within ≔ out.within ++ walk.swapSteps(inner ++ tests, code.Variable(item.id), same)
                         done ≔ out.done ++ some

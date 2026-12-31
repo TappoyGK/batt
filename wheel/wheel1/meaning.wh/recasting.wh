@@ -16,7 +16,7 @@ fn recast(c: Context, x: Got, t: names.Term, at: source.Pos, p: Path): Step or n
     else
         let One(held, q) ≔ stored(c, x, p)?
         let d: Context ≔ withLocals(calm(c), [held]) with { recasting ≔ c.recasting ++ [t] }
-        let again: typed.Expr ≔ copied(c, expr(at, typed.LocalValue(countGots(c.locals)), x.ty, []))?
+        let again: typed.Expr ≔ copied(c, expr(at, typed.LocalValue(seqs.len(c.locals)), x.ty, []))?
         receivedAs(d, again, t, [], "let", Pure, q)
 }
 
@@ -24,13 +24,13 @@ fn recast(c: Context, x: Got, t: names.Term, at: source.Pos, p: Path): Step or n
 fn copied(c: Context, v: typed.Expr): typed.Expr or none
 {
     let at: source.Pos ≔ v.at
-    let n: ℕ ≔ countGots(c.locals) + 1
+    let n: ℕ ≔ seqs.len(c.locals) + 1
     if let item: names.Term ≔ itemOf(v.ty) then
         let range: typed.Expr ≔ expr(at, typed.BuiltIn("indices"), setOf(names.Word("ℤ")), [v])
         expr(at, typed.Build("Seq", false), v.ty, [range, expr(at, typed.IndexOf, item, [v, expr(at, typed.LocalValue(n), names.Word("ℤ"), [])])])
     else if isMap(v.ty) then
         let parts: Seq[names.Term] ≔ shape.partsOf(v.ty)
-        if 0 ∉ indices(parts) ∨ 1 ∉ indices(parts) then none
+        if seqs.len(parts) < 2 then none
         else
             let key: typed.Expr ≔ expr(at, typed.LocalValue(n), parts[0], [])
             let range: typed.Expr ≔ expr(at, typed.BuiltIn("dom"), setOf(parts[0]), [v])
@@ -44,10 +44,10 @@ fn copied(c: Context, v: typed.Expr): typed.Expr or none
         let own: Seq[scope.Definition] ≔ scope.ownOf(c.definitions, module, name)
         let cases: Seq[Text] ≔ [own[i].field | i ∈ indices(own) ∧ own[i].meaning = scope.CaseOf]
         let fields: Seq[Text] ≔ fieldNames(c.definitions, v.ty, [])
-        if 0 ∈ indices(cases) then
+        if seqs.hasItems(cases) then
             expr(at, typed.MatchOf(seqs.map(cases, w ↦ typed.OfCase(module, name, w, seqs.map(payload(c, v.ty, module, name, w), x ↦ typed.Named)))), v.ty,
                 [v] ++ seqs.map(cases, w ↦ alone(expr(at, typed.Construct(module, name, w), v.ty, boundFrom(c, at, n, payload(c, v.ty, module, name, w))))))
-        else if 0 ∈ indices(fields) then
+        else if seqs.hasItems(fields) then
             expr(at, typed.RecordOf(fields), v.ty, seqs.map(fields, w ↦ expr(at, typed.FieldOf(w), shapeOf(c, fieldType(c, v.ty, w)), [v])))
         else none
 }

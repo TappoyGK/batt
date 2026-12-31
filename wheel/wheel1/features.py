@@ -198,11 +198,20 @@ def proof(text, want="accept"):
     return {"m.spec.wh": "", "m.wh": text + "{ auto }\n"}, (), want
 
 
+FIRST = "fn first[T](xs: Seq[T]): T or none\n    defined ⇔ 0 ∈ indices(xs)\n    failed ⇔ false\n    post result = xs[0]\n"
+
 LENGTHS = {
     "seqs.spec.wh": "// 要素の数\nfn len[A](xs: Seq[A]): ℕ\n    post result = ∑(i ∈ indices(xs)) 1\nfn isEmpty[A](xs: Seq[A]): Bool\n    post result ⇔ 0 ∉ indices(xs)\n"
         "proof lenValue[A](xs: Seq[A])\n    post len(xs)↓\n    post len(xs) = ∑(i ∈ indices(xs)) 1\nproof emptyValue[A](xs: Seq[A])\n    post isEmpty(xs)↓\n    post isEmpty(xs) = (0 ∉ indices(xs))\n",
     "seqs.wh": "impl fn len[A](xs: Seq[A]): ℕ ≔ ∑(i ∈ indices(xs)) 1\nimpl fn isEmpty[A](xs: Seq[A]): Bool ≔ 0 ∉ indices(xs)\nimpl proof lenValue[A](xs: Seq[A]) { auto }\nimpl proof emptyValue[A](xs: Seq[A]) { auto }\n",
 }
+
+
+def loop(body, *runs, state="", want="accept"):
+    """空でない列では go の値を返す関数。go は末尾で自分を呼び、反復になる。"""
+    more = ", a: ℤ" if state else ""
+    return ({"m.spec.wh": "fn f(xs: Seq[ℤ]): ℤ\n    post result = 7\n",
+             "m.wh": f"fn go(xs: Seq[ℤ], i: ℕ{more}): ℤ\n≔ {body}\nimpl fn f(xs: Seq[ℤ]): ℤ ≔ if 0 ∈ indices(xs) then go(xs, 0{state}) else 7\n"}, runs, want)
 
 
 def sized(text, want="proved"):
@@ -1208,6 +1217,27 @@ FEATURES = [
           types="type H ≔ L | R | J\nrecord Q {\n    a: ℕ\n    nums: Seq[ℕ]\n}\n",
           more="fn formed(h: H, xs: Seq[ℕ]): Bool\n    post result = (match h {\n        L ↦ 0 ∈ indices(xs)\n        J ↦ 5 ∈ indices(xs)\n        _ ↦ true\n    })\n≔ match h {\n    L ↦ 0 ∈ indices(xs)\n    J ↦ 5 ∈ indices(xs)\n    _ ↦ true\n}\n"
                "fn found(n: ℕ, h: H): Seq[ℕ] or none\n    post formed(h, result)\n≔ if n = 3 then [1, 2, 3, 4, 5, 6, 7] else none\n")]),
+    ("05§2", "契約の等式は、同じ値だと示せれば比較を求めない。示せなければ、Eq のない型では拒否する", [
+        ({"m.spec.wh": FIRST, "m.wh": "impl fn first[T](xs: Seq[T]): T or none ≔ if 0 ∈ indices(xs) then xs[0] else none\n"}, (), "proved"),
+        ({"m.spec.wh": FIRST, "m.wh": "impl fn first[T](xs: Seq[T]): T or none {\n    if 0 ∉ indices(xs) then none\n    else\n        let a: T ≔ xs[0]\n        a\n}\n"}, (), "proved"),
+        ({"m.spec.wh": FIRST, "m.wh": "impl fn first[T](xs: Seq[T]): T or none ≔ if 1 ∈ indices(xs) then xs[1] else if 0 ∈ indices(xs) then xs[0] else none\n"}, (), "reject"),
+        ({"m.spec.wh": "", "m.wh": "fn same[T](x: T, y: T): T\n    pre x = y\n    post result = x\n≔ y\nfn g[T](x: T): T\n≔ same(x, x)\n"}, (), "proved"),
+        ({"m.spec.wh": "", "m.wh": "fn same[T](x: T, y: T): T\n    pre x = y\n≔ y\nfn g[T](x: T, z: T): T\n≔ same(x, z)\n"}, (), "reject"),
+        ({"m.spec.wh": "", "m.wh": "fn g[T](x: T, y: T): Bool\n≔ x = y\n"}, (), "reject"),
+        ({"m.spec.wh": "", "m.wh": "fn g[T](u: Set[T], x: T, y: T): T\n    post result = y\n≔ x\n"}, (), "reject"),
+        ({"m.spec.wh": "", "m.wh": "fn h[T](u: Set[T]): Set[T]\n≔ u\nfn g[T](u: Set[T]): Set[T]\n    post result = u\n≔ h(u)\n"}, (), "accept"),
+        ({"m.spec.wh": "", "m.wh": "proof p[T](x: T, y: T)\n    pre x = y\n    post y = x\n{\n    assert y = x\n}\n"}, (), "proved"),
+        ({"m.spec.wh": "", "m.wh": "proof p[T](x: T, y: T)\n    post y = x\n{ auto }\n"}, (), "reject"),
+        ({"m.spec.wh": "fn a(f: fn(x: ℤ): ℤ): (fn(x: ℤ): ℤ)\n    post result = f\n", "m.wh": "impl fn a(f: fn(x: ℤ): ℤ): (fn(x: ℤ): ℤ) ≔ f\n"}, (), "proved")]),
+    ("05§5", "途中で終わる反復の先の違反は、そこまで続く入力でだけ反例にする", [
+        loop("if i ∉ indices(xs) then 8 else if i > 5 then go(xs, i + 1) else 7", ("[0]", "ret 7"), ("[]", "ret 7")),
+        loop("if i ∉ indices(xs) then 8 else if xs[i] > 5 then go(xs, i + 2) else 7", ("[0]", "ret 7"), ("[9, 9]", "violation post")),
+        loop("if i ∉ indices(xs) then a else if i > 5 then go(xs, i + 1, a + 1) else 7", ("[0]", "ret 7"), state=", 8"),
+        loop("if i ∉ indices(xs) then 8 else if i < 1 then go(xs, i + 1) else 7", want="reject"),
+        loop("if i ∉ indices(xs) then 7 else if i > 5 then go(xs, i + 1) else 8", want="reject"),
+        ({"m.spec.wh": "fn f(xs: Seq[ℤ]): ℤ or none\n    defined ⇔ 0 ∈ indices(xs)\n",
+          "m.wh": "fn go(xs: Seq[ℤ], i: ℕ): ℤ or none\n≔ if i ∉ indices(xs) then none else if i > 5 then go(xs, i + 1) else 7\nimpl fn f(xs: Seq[ℤ]): ℤ or none ≔ go(xs, 0)\n"},
+         (("[0]", "ret 7"), ("[]", "ret none")), "accept")]),
     ("08§1", "異常終了の既定と may fail", [
         ({"m.spec.wh": "fn f(n: ℤ): ℤ\n    post result = n + 1\n", "m.wh": "impl fn f(n: ℤ): ℤ ≔ n + 1\n"}, (("3", "ret 4"),), "accept"),
         ({"m.spec.wh": "fn f(n: ℤ): ℤ\n", "m.wh": "impl fn f(n: ℤ): ℤ ≔ if n < 0 then fail n else n\n"}, (), "reject"),

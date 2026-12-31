@@ -75,7 +75,7 @@ fn fieldRows(c: Context, x: Got, out: Seq[Row], n: ℕ, f: facts.Facts): (Seq[Ro
 {
     let fields: Seq[Text] ≔ seqs.keep(fieldNames(c.definitions, x.ty, []), y ↦ isRow(shapeOf(c, fieldType(c, x.ty, y))))
     // 項目が多ければ、もう分かっている列だけを使う。
-    let few: Bool ≔ 4 ∉ indices(fields)
+    let few: Bool ≔ seqs.len(fields) < 5
     fn go(i: ℕ, out: Seq[Row], n: ℕ, f: facts.Facts): (Seq[Row], ℕ, facts.Facts)
     {
         if i ∉ indices(fields) then (out, n, f)
@@ -91,9 +91,9 @@ fn fieldRows(c: Context, x: Got, out: Seq[Row], n: ℕ, f: facts.Facts): (Seq[Ro
 
 fn cursorsOf(c: Context, xs: Seq[Got], f: facts.Facts): (Seq[Cursor], facts.Facts)
 {
-    let n: ℕ ≔ countGots(xs)
+    let n: ℕ ≔ seqs.len(xs)
     let whole: Seq[ℕ] ≔ [i | i ∈ indices(xs) ∧ xs[i].ty = names.Word("ℤ")]
-    if 0 ∉ indices(whole) then ([], f)
+    if seqs.isEmpty(whole) then ([], f)
     else
         let (rows: Seq[Row], fields: ℕ, g: facts.Facts) ≔ rowsOf(c, xs, f)
         fn go(m: ℕ, out: Seq[Cursor]): (Seq[Cursor], facts.Facts)
@@ -192,7 +192,7 @@ fn growsAt(c: Context, own: Seq[names.Term], t: names.Term, ys: Seq[Got], at: �
         else if ¬isBounded(own[i]) then go(i + 1, out, p)
         else
             let (change: Change, q: Path) ≔ compared(xs[i], own[i], p)
-            let shrink: descent.Shrink ≔ descent.Shrink { param ≔ countGots(ys) + at, from ≔ countGots(xs) + i, less ≔ change = Falls }
+            let shrink: descent.Shrink ≔ descent.Shrink { param ≔ seqs.len(ys) + at, from ≔ seqs.len(xs) + i, less ≔ change = Falls }
             go(i + 1, if change = Unclear then out else out ++ [shrink], q)
     }
     go(0, out, p)
@@ -217,7 +217,7 @@ fn growth(p: Path, new: ℕ, old: ℕ): (Change, Path)
     else if let xs: Seq[ℕ] ≔ facts.partsOf(p.known, new, facts.SetJoin("∪")) then
         let added: ℕ ≔ if isSame(p, xs[0], old) then xs[1] else xs[0]
         if let ks: Seq[ℕ] ≔ facts.partsOf(p.known, added, facts.SetOf) then
-            if 0 ∉ indices(ks) then (Keeps, p)
+            if seqs.isEmpty(ks) then (Keeps, p)
             else
                 let v: facts.Valued ≔ facts.build(p.known, facts.MemberOf, [ks[0], old])
                 (if facts.proves(v.facts, facts.Is(v.value, false)) then Falls else Keeps, knowing(p, v.facts))
@@ -278,7 +278,7 @@ fn isTall(t: names.Term): Bool
 fn contentsOf(xs: Seq[Got], ys: Seq[Got], p: Path): Seq[descent.Shrink]
 {
     fn idOf(all: Seq[Got], i: ℕ, x: Got): ℕ
-    ≔ if isRow(x.ty) then countGots(all) × 2 + i else i
+    ≔ if isRow(x.ty) then seqs.len(all) × 2 + i else i
     fn compared(y: Got, x: Got): Change
     ≔ if ¬(isRow(x.ty) ∨ isTall(x.ty)) then Unclear
       else if isRow(y.ty) then contentChange(p, y.value, x.value, isRow(x.ty), 0)
@@ -321,7 +321,7 @@ fn setChange(c: Context, new: ℕ, old: ℕ, p: Path): (Change, facts.Facts)
     else if let xs: Seq[ℕ] ≔ facts.partsOf(p.known, new, facts.SetJoin("∖")) then
         if ¬isSame(p, xs[0], old) then (Unclear, p.known)
         else if let ks: Seq[ℕ] ≔ facts.partsOf(p.known, xs[1], facts.SetOf) then
-            if 0 ∉ indices(ks) ∨ 1 ∈ indices(ks) then (Keeps, p.known)
+            if seqs.len(ks) ≠ 1 then (Keeps, p.known)
             else match proveIn(c, ks[0], old, p) {
                 Proven(yes, q) ↦ (if yes then Falls else Keeps, q.known)
                 _ ↦ (Keeps, p.known)
@@ -335,7 +335,7 @@ fn setChange(c: Context, new: ℕ, old: ℕ, p: Path): (Change, facts.Facts)
 fn isWithin(p: Path, x: ℕ, whole: ℕ, depth: ℕ): Bool
 ≔ depth < 8 ∧ seqs.any(p.known.made, m ↦
     if isWhole(m.how) then isSame(p, m.value, whole) ∧ seqs.any(m.args, y ↦ isSame(p, x, y) ∨ isWithin(p, x, y, depth + 1))
-    else isInside(m.how) ∧ 0 ∈ indices(m.args) ∧ isSame(p, m.args[0], whole) ∧ (isSame(p, x, m.value) ∨ isWithin(p, x, m.value, depth + 1)))
+    else isInside(m.how) ∧ seqs.hasItems(m.args) ∧ isSame(p, m.args[0], whole) ∧ (isSame(p, x, m.value) ∨ isWithin(p, x, m.value, depth + 1)))
 
 // 引数をそのまま中身に持つ値を作る計算か
 fn isWhole(x: facts.How): Bool
@@ -392,7 +392,7 @@ fn endingKnown(c: Context, target: names.Place): Ending or none
 
 // 本体を見れば、必ず終わるかを調べられる呼び出しか
 fn mayEnd(c: Context, f: Callee): Bool
-≔ ¬f.acts ∧ 0 ∉ indices(f.self) ∧ 0 ∉ indices(f.entities) ∧ (if let r: typing.Routine ≔ implementationOf(c.whole, f.at) then r.about.module = c.routine.about.module ∧ 0 ∈ indices(r.body) else false)
+≔ ¬f.acts ∧ seqs.isEmpty(f.self) ∧ seqs.isEmpty(f.entities) ∧ (if let r: typing.Routine ≔ implementationOf(c.whole, f.at) then r.about.module = c.routine.about.module ∧ seqs.hasItems(r.body) else false)
 
 // 必ず終わって、検査も残らないと調べてある関数か
 fn endsSafely(whole: typing.Program, at: names.Place): Bool
@@ -476,7 +476,7 @@ fn callees(xs: Seq[typed.Expr], out: Seq[names.Place]): Seq[names.Place]
 ≔ seqs.reduce(xs, out, (out, x) ↦
     let more: Seq[names.Place] ≔ callees(x.evidence, callees(x.parts, out))
     match x.kind {
-        typed.CallOf(target) ↦ if isOpenIn(more, target) then more else more ++ [target]
+        typed.CallOf(target) ↦ if seqs.contains(more, target) then more else more ++ [target]
         _ ↦ more
     }
 )
@@ -497,15 +497,15 @@ fn endingFrom(c: Context, xs: Seq[names.Place], i: ℕ, calls: Seq[descent.Call]
     else if xs[i] ∈ c.routine.stopping ∪ c.opened then never
     else
         if let r: typing.Routine ≔ implementationOf(c.whole, xs[i]) then
-            if r.about.module ≠ c.routine.about.module ∨ 0 ∉ indices(r.body) then never
+            if r.about.module ≠ c.routine.about.module ∨ seqs.isEmpty(r.body) then never
             else match (if let n: Nest ≔ seqs.first(c.nests, n ↦ n.of.routine.about.at = xs[i]) then endingHere(c, n, c.opened ∪ c.routine.stopping ∪ { xs[j] | j ∈ indices(xs) }) else function(c.whole, r, r.body[0], [], [], c.opened ∪ c.routine.stopping ∪ { xs[j] | j ∈ indices(xs) })) {
                 Functions(_, checks, kept, used, _, sites) ↦
                     let inner: Seq[names.Place] ≔ innerPlaces(r.body, [])
-                    if seqs.any(sites, x ↦ x.open ∨ (x.call.from ≠ xs[i] ∧ ¬isOpenIn(inner, x.call.from))) ∨ ¬areNoticed(r.body, sites) then never
+                    if seqs.any(sites, x ↦ x.open ∨ (x.call.from ≠ xs[i] ∧ seqs.lacks(inner, x.call.from))) ∨ ¬areNoticed(r.body, sites) then never
                     else
                         let own: Seq[Site] ≔ seqs.keep(sites, x ↦ isOwnModule(c, x.call.to))
-                        let more: Seq[names.Place] ≔ seqs.reduce(own, xs, (out, x) ↦ if isOpenIn(out, x.call.to) ∨ isOpenIn(inner, x.call.to) then out else out ++ [x.call.to])
-                        endingFrom(c, more, i + 1, calls ++ seqs.map(own, x ↦ x.call), safe ∧ 0 ∉ indices(checks) ∧ 0 ∉ indices(kept), wanted ++ used)
+                        let more: Seq[names.Place] ≔ seqs.reduce(own, xs, (out, x) ↦ if seqs.contains(out, x.call.to) ∨ seqs.contains(inner, x.call.to) then out else out ++ [x.call.to])
+                        endingFrom(c, more, i + 1, calls ++ seqs.map(own, x ↦ x.call), safe ∧ seqs.isEmpty(checks) ∧ seqs.isEmpty(kept), wanted ++ used)
                 _ ↦ never
             }
         else if let d: typing.Derived ≔ seqs.first(c.whole.derived, x ↦ x.at = xs[i] ∧ x.module = c.routine.about.module) then
@@ -514,8 +514,8 @@ fn endingFrom(c: Context, xs: Seq[names.Place], i: ℕ, calls: Seq[descent.Call]
                     if seqs.any(sites, x ↦ x.open ∨ x.call.from ≠ xs[i]) ∨ ¬areNoticed([d.value], sites) then never
                     else
                         let own: Seq[Site] ≔ seqs.keep(sites, x ↦ isOwnModule(c, x.call.to))
-                        let more: Seq[names.Place] ≔ seqs.reduce(own, xs, (out, x) ↦ if isOpenIn(out, x.call.to) then out else out ++ [x.call.to])
-                        endingFrom(c, more, i + 1, calls ++ seqs.map(own, x ↦ x.call), safe ∧ 0 ∉ indices(checks) ∧ 0 ∉ indices(kept), wanted ++ used)
+                        let more: Seq[names.Place] ≔ seqs.reduce(own, xs, (out, x) ↦ if seqs.contains(out, x.call.to) then out else out ++ [x.call.to])
+                        endingFrom(c, more, i + 1, calls ++ seqs.map(own, x ↦ x.call), safe ∧ seqs.isEmpty(checks) ∧ seqs.isEmpty(kept), wanted ++ used)
                 _ ↦ never
             }
         else never
@@ -576,7 +576,7 @@ fn acyclic(whole: typing.Program, uses: Seq[Use]): Step
             // 一周に入る証明の使用
             let round: Seq[Use] ≔ seqs.keep(uses, y ↦ y.call.from ∈ back ∧ from ∈ descent.reached(all, {y.call.to}))
             let c: Context ≔ nowhere(whole, own.about)
-            if seqs.any(round, y ↦ y.module ≠ x.module) ∨ seqs.all(round, y ↦ 0 ∈ indices(y.call.sizes) ∧ seqs.all(y.call.sizes, z ↦ ¬z.less)) then
+            if seqs.any(round, y ↦ y.module ≠ x.module) ∨ seqs.all(round, y ↦ seqs.hasItems(y.call.sizes) ∧ seqs.all(y.call.sizes, z ↦ ¬z.less)) then
                 wrong(c, names.Circular, own.about.name, from.at)
             else if descent.isDescending(seqs.map(round, y ↦ y.call)) then none
             else unsupported(c, "a proof that uses itself for a case not shown to be smaller", from.at)
@@ -591,10 +591,10 @@ fn apartFrom(whole: typing.Program): Step
     {
         let xs: Seq[typed.Expr] ≔ r.body ++ seqs.map(r.clauses, y ↦ y.condition)
         let public: Seq[names.Place] ≔ publicOf(whole, r.about.at)
-        let own: names.Place ≔ if 0 ∈ indices(public) then public[0] else r.about.at
+        let own: names.Place ≔ seqs.head(public) or r.about.at
         let start: Seq[names.Place] ≔ []
         let given: Seq[names.Place] ≔ seqs.reduce(xs, start, (out, x) ↦ mentioned(x, false, out))
-        isOpenIn(relied(whole, given, 0), own)
+        seqs.contains(relied(whole, given, 0), own)
     }
     if let r: typing.Routine ≔ seqs.first(whole.routines, x ↦ usesOwn(x)) then
         unsupported(nowhere(whole, r.about), "a proof given with by that uses the function it is given in", r.about.at.at)
@@ -608,9 +608,9 @@ fn relied(whole: typing.Program, xs: Seq[names.Place], i: ℕ): Seq[names.Place]
     else
         let more: Seq[names.Place] ≔ seqs.reduce(whole.routines, xs, (out, r) ↦
             let public: Seq[names.Place] ≔ publicOf(whole, r.about.at)
-            if r.about.at = xs[i] ∨ (0 ∈ indices(public) ∧ public[0] = xs[i]) then
+            if r.about.at = xs[i] ∨ (seqs.hasItems(public) ∧ public[0] = xs[i]) then
                 seqs.reduce(r.body ++ seqs.map(r.clauses, y ↦ y.condition), out, (out, x) ↦ mentioned(x, true, out))
-            else if r.proves ∧ endsWith(r, xs[i]) ∧ ¬isOpenIn(out, r.about.at) then out ++ [r.about.at]
+            else if r.proves ∧ endsWith(r, xs[i]) ∧ seqs.lacks(out, r.about.at) then out ++ [r.about.at]
             else out
         )
         relied(whole, more, i + 1)
@@ -626,6 +626,6 @@ fn mentioned(x: typed.Expr, all: Bool, out: Seq[names.Place]): Seq[names.Place]
         typed.Applies(target) ↦ [target]
         _ ↦ []
     }
-    let inner: Seq[names.Place] ≔ seqs.reduce(x.parts, out ++ seqs.keep(target, y ↦ ¬isOpenIn(out, y)), (out, y) ↦ mentioned(y, all, out))
+    let inner: Seq[names.Place] ≔ seqs.reduce(x.parts, out ++ seqs.keep(target, y ↦ seqs.lacks(out, y)), (out, y) ↦ mentioned(y, all, out))
     seqs.reduce(x.evidence, inner, (out, y) ↦ mentioned(y, true, out))
 }

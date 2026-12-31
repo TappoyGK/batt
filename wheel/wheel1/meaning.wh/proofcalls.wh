@@ -22,7 +22,7 @@ record Chosen {
 fn calledRoutine(c: Context, x: typed.Expr, target: names.Place, p: Path): Chosen or none
 {
     if let r: typing.Routine ≔ routineAt(c.whole, target) then
-        if 0 ∉ indices(r.about.signature.generics) then Chosen { routine ≔ r, args ≔ [], path ≔ p }
+        if seqs.isEmpty(r.about.signature.generics) then Chosen { routine ≔ r, args ≔ [], path ≔ p }
         else if isInner(c, target) then Chosen { routine ≔ routineHere(c, target), args ≔ argumentsHere(c, target), path ≔ p }
         else
             let args: Seq[names.Term] ≔ generic.argumentsOf(r.about, typesOf(x.parts), x.ty)?
@@ -36,7 +36,7 @@ fn calledRoutine(c: Context, x: typed.Expr, target: names.Place, p: Path): Chose
 // 値として使う呼び出し
 fn callIn(c: Context, x: typed.Expr, target: names.Place, p: Path): Step
 {
-    if 0 ∈ indices(x.evidence) then
+    if seqs.hasItems(x.evidence) then
         if let k: Chosen ≔ calledRoutine(c, x, target, p) then
             let Many(xs, q) ≔ received(c, x.parts, k.routine.about.signature.values, "argument", k.path, [])?
             let here: names.Place ≔ names.Place { file ≔ c.file, at ≔ x.at }
@@ -107,7 +107,7 @@ fn reaching(c: Context, x: typed.Expr, r: typing.Routine, xs: Seq[Got], p: Path)
     if r.about.at ∈ open then unsupported(c, "a proof that this recursive call ends", x.at)
     else if let whole: typing.Routine ≔ implementationOf(c.whole, r.about.at) then
         let body: Seq[typed.Expr] ≔ bodyIn(generic.routineWith(whole, argumentsFor(c, whole.about, x, p)))
-        if 0 ∉ indices(body) then unsupported(c, "this call", x.at)
+        if seqs.isEmpty(body) then unsupported(c, "this call", x.at)
         else bodyValue(inMode(inside(c with { nests ≔ [] }, whole.about.at.file, xs, []), Stopping(open ∪ {r.about.at})), body[0].parts, 0, x.at, p)
     else unsupported(c, "a call in a proof of a function whose body is not given", x.at)
 }
@@ -177,7 +177,7 @@ fn recall(c: Context, args: Seq[ℕ], p: Path): Step
 // 全称の i 番の変数に選ぶ値。条件の中の f(x)↓ で、変数がそのまま実引数になっている位置から決める。
 fn chosenFor(asked: Seq[Seq[typed.Expr]], v: ℕ, args: Seq[ℕ]): ℕ or none
 {
-    if 0 ∉ indices(asked) then none
+    if seqs.isEmpty(asked) then none
     else if let m: ℕ ≔ seqs.position(asked[0], y ↦ y.kind = typed.LocalValue(v)) then if m ∈ indices(args) then args[m] else none
     else none
 }
@@ -200,7 +200,7 @@ fn recalled(c: Context, x: typed.Expr, args: Seq[ℕ], p: Path): Step
             if op ≠ "∀" then Proven(false, p)
             else if among = "⊆" then
                 if ¬subsetPromise(x) then Proven(false, p)
-                else if let v: ℕ ≔ chosenFor(askedIn([part(x, 1)]), countGots(c.locals), args) then
+                else if let v: ℕ ≔ chosenFor(askedIn([part(x, 1)]), seqs.len(c.locals), args) then
                     let d: Context ≔ inMode(c, Proving(∅))
                     let One(s, q) ≔ eval(d, part(x, 0), p)?
                     let t: names.Term ≔ rangeItem(part(x, 0), among)
@@ -213,7 +213,7 @@ fn recalled(c: Context, x: typed.Expr, args: Seq[ℕ], p: Path): Step
                 else Proven(false, p)
             else
                 let inner: typed.Expr ≔ withinName(c, x, op, among, n)
-                if let v: ℕ ≔ chosenFor(askedIn([inner]), countGots(c.locals), args) then
+                if let v: ℕ ≔ chosenFor(askedIn([inner]), seqs.len(c.locals), args) then
                     let r: typed.Expr ≔ part(x, 0)
                     let Proven(yes, q) ≔ (match written(r).kind {
                         typed.TypeRange(t, _) ↦
@@ -315,18 +315,18 @@ fn endsIn(c: Context, x: typed.Expr, p: Path): Step
             let Next(q) ≔ recall(c, args, q0)?
             if hasEnded(q, walk.applied(), args) then truth(q, true, code.Truth(true))
             else if c.mode = Assuming then truth(ending(q, walk.applied(), args), true, code.Truth(true))
-            else if 0 ∉ indices(xs) then unsupported(c, "this call", x.at)
+            else if seqs.isEmpty(xs) then unsupported(c, "this call", x.at)
             else match xs[0].term {
                 // 名前で選んだ関数なら、その関数の停止を調べる。
                 code.Closure(_, target, _, held) ↦
-                    if 0 ∈ indices(held) then unsupported(c, "a proof that a call of this function value ends", x.at)
+                    if seqs.hasItems(held) then unsupported(c, "a proof that a call of this function value ends", x.at)
                     else
                         let named: typed.Expr ≔ x with { kind ≔ typed.CallOf(target), parts ≔ [x.parts[i] | i ∈ indices(x.parts) ∧ i > 0] }
                         let One(_, s) ≔ endsIn(c, named, q)?
                         truth(ending(s, walk.applied(), args), true, code.Truth(true))
                 _ ↦
                     if let w: Waiting ≔ waitingAt(q.waiting, xs[0].value) then
-                        let One(_, s) ≔ appliedHere(if c.static then inMode(c, Stopping(∅)) else c, x, w, [xs[i] | i ∈ indices(xs) ∧ i > 0], q)?
+                        let One(_, s) ≔ appliedHere(if c.static then inMode(c, Stopping(∅)) else c, x, w, seqs.tail(xs), q)?
                         truth(ending(s, walk.applied(), args), true, code.Truth(true))
                     else unsupported(c, "a proof that a call of this function value ends", x.at)
             }
@@ -341,12 +341,12 @@ fn endsIn(c: Context, x: typed.Expr, p: Path): Step
 
 // 関数の値と、それに渡す実引数
 fn appliedTo(c: Context, x: typed.Expr, p: Path): Step
-    pre 0 ∈ indices(x.parts)
+    pre seqs.hasItems(x.parts)
 {
     let One(f, q) ≔ eval(c, part(x, 0), p)?
     let k: facts.Class ≔ facts.classOf(q.known, f.value)
     if let s: Promised ≔ promisedFrom(c, k.types, q) then
-        let skipped: ℕ ≔ countGots(s.ahead) + countTerms(s.effects)
+        let skipped: ℕ ≔ seqs.len(s.ahead) + seqs.len(s.effects)
         let Many(xs, r) ≔ received(c, [x.parts[i] | i ∈ indices(x.parts) ∧ i > 0], s.values, "argument", q, s.ahead ++ receivers(s.effects))?
         Many([f] ++ [xs[i] | i ∈ indices(xs) ∧ i ≥ skipped], r)
     else unsupported(c, "calling this function", x.at)
@@ -414,7 +414,7 @@ fn expanded(c: Context, x: typed.Expr, r: typing.Routine, xs: Seq[Got], p: Path)
         let args: Seq[names.Term] ≔ argumentsFor(c, whole.about, x, p)
         let body: Seq[typed.Expr] ≔ bodyIn(generic.routineWith(whole, args))
         let base: Context ≔ inMode(inside(c with { nests ≔ [] }, whole.about.at.file, xs, []), Proving(open ∪ {r.about.at}))
-        if 0 ∉ indices(body) then unsupported(c, "this call", x.at)
+        if seqs.isEmpty(body) then unsupported(c, "this call", x.at)
         else
             let One(y, q) ≔ bodyValue(base, body[0].parts, 0, x.at, p)?
             let Typed(t, s) ≔ settle(base, returnsOf(r.about), xs, [], q)?
@@ -447,9 +447,6 @@ fn bodyIn(r: typing.Routine): Seq[typed.Expr]
     r.body
 }
 
-fn isOpenIn(xs: Seq[names.Place], x: names.Place): Bool
-≔ seqs.any(xs, y ↦ y = x)
-
 fn bodyValue(c: Context, xs: Seq[typed.Expr], i: ℕ, at: source.Pos, p: Path): Step
 {
     // 本体の出口の型
@@ -471,8 +468,8 @@ fn bodyValue(c: Context, xs: Seq[typed.Expr], i: ℕ, at: source.Pos, p: Path): 
             let Entered(d, q) ≔ folded(c, xs, i, w, Pure, p)?
             bodyValue(d, xs, i + 1, at, q)
         typed.ExitOf(way) ↦
-            if isStopping(c) ∧ 0 ∉ indices(xs[i].parts) then truth(p, true, code.Truth(true))
-            else if (way = tree.Fail ∧ ¬isStopping(c)) ∨ 0 ∉ indices(xs[i].parts) then unsupported(c, "a call in a proof that does not give a value", at)
+            if isStopping(c) ∧ seqs.isEmpty(xs[i].parts) then truth(p, true, code.Truth(true))
+            else if (way = tree.Fail ∧ ¬isStopping(c)) ∨ seqs.isEmpty(xs[i].parts) then unsupported(c, "a call in a proof that does not give a value", at)
             else if isStopping(c) then
                 let Called(_, q) ≔ exitOf(c, xs[i].parts[0], Pure, p)?
                 truth(q, true, code.Truth(true))
@@ -541,7 +538,7 @@ fn inOrder(xs: Seq[typed.Expr], types: Seq[names.Term]): Bool
 fn unwritten(x: typed.Expr): typed.Kind
 {
     match x.kind {
-        typed.Written(_) ↦ if 0 ∈ indices(x.parts) then x.parts[0].kind else x.kind
+        typed.Written(_) ↦ if seqs.isEmpty(x.parts) then x.kind else x.parts[0].kind
         _ ↦ x.kind
     }
 }

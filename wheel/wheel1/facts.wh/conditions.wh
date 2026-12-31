@@ -56,13 +56,13 @@ impl fn above(f: Facts, a: ℕ, b: ℕ): Formula {
 // 0 以上
 fn notNegative(x: Linear): Formula
 {
-    if 0 ∈ indices(x.parts) then AtLeast(x) else Always(x.plus ≥ 0.0)
+    if seqs.isEmpty(x.parts) then Always(x.plus ≥ 0.0) else AtLeast(x)
 }
 
 // 0 より大きい
 fn positive(x: Linear): Formula
 {
-    if 0 ∈ indices(x.parts) then AtLeast(over(x)) else Always(x.plus > 0.0)
+    if seqs.isEmpty(x.parts) then Always(x.plus > 0.0) else AtLeast(over(x))
 }
 
 // x > 0 という条件。整数だけなら、0 以上という条件に直す。
@@ -194,7 +194,7 @@ impl fn isPlainlyFalse(f: Facts, x: Formula): Bool {
 fn areOpposed(f: Facts, x: Linear, y: Linear): Bool
 {
     let both: Linear ≔ settled(f, combined(x, 1.0, y, 1.0))
-    0 ∉ indices(both.parts) ∧ isNever(both)
+    seqs.isEmpty(both.parts) ∧ isNever(both)
 }
 
 // 別の定数か、別のケースの値と分かっているか
@@ -299,11 +299,11 @@ fn isRefuted(f: Facts, depth: ℕ): Bool
 // 真になった v が刻みの整数倍という条件なら、その値も決める。
 fn stepped(f: Facts, v: ℕ): Facts
 {
-    let i: ℕ ≔ madeOf(f, find(f, v), x ↦ x.value = v ∧ 0 ∈ indices(x.args) ∧ (match x.how {
+    let i: ℕ ≔ madeOf(f, find(f, v), x ↦ x.value = v ∧ seqs.hasItems(x.args) ∧ (match x.how {
         MultipleOf(_) ↦ true
         _ ↦ false
     })) or f.written
-    if i ∉ indices(f.made) ∨ 0 ∉ indices(f.made[i].args) then f
+    if i ∉ indices(f.made) ∨ seqs.isEmpty(f.made[i].args) then f
     else match f.made[i].how {
         MultipleOf(step) ↦ asMultiple(f, f.made[i].args[0], step)
         _ ↦ f
@@ -333,7 +333,7 @@ fn withApart(f: Facts, x: Formula): Facts
 fn isImpossible(f: Facts): Bool
 {
     if f.impossible ∨ anyEqual(f) then true
-    else if 0 ∉ indices(f.rows) then false
+    else if seqs.isEmpty(f.rows) then false
     else
         let rows: Seq[Linear] ≔ settledRows(f)
         isInfeasible(naturalRows(f, valuesIn(rows, []), rows))

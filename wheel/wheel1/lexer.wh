@@ -109,7 +109,7 @@ fn letter(c: Char): Bool
 }
 
 impl fn isCaseName(s: Text): Bool {
-    0 ∈ indices(s) ∧ isUpper(s[0])
+    seqs.hasItems(s) ∧ isUpper(s[0])
 }
 
 fn isUpper(c: Char): Bool

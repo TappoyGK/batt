@@ -32,7 +32,7 @@ record Stepped {
 
 impl fn fitted(p: meaning.Program): meaning.Program {
     // 範囲を付けた型がなければ、変わる演算はほとんどない。
-    if 0 ∉ indices(p.subsets) then p
+    if seqs.isEmpty(p.subsets) then p
     else p with { functions ≔ functionsFrom(p.definitions, p.functions, []) }
 }
 
@@ -139,7 +139,7 @@ fn value(env: Env, x: code.Value): code.Value
         code.Operation(w, ty, a, b) ↦ code.Operation(w, if isDirect(env, x, w, a, b) then names.Word("int64") else ty, value(env, a), value(env, b))
         _ ↦
             let xs: Seq[code.Value] ≔ walk.childrenOf(x)
-            if 0 ∈ indices(xs) then walk.rebuilt(x, valuesFrom(env, xs)) else x
+            if seqs.isEmpty(xs) then x else walk.rebuilt(x, valuesFrom(env, xs))
     }
 }
 

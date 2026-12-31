@@ -47,7 +47,7 @@ fn allIn(c: Context, s: ℕ, t: names.Term, p: Path): Step
 
 fn bothIn(c: Context, xs: Seq[ℕ], t: names.Term, p: Path): Step
 {
-    if 0 ∉ indices(xs) ∨ 1 ∉ indices(xs) ∨ isTooDeep(c) then Proven(false, p)
+    if seqs.len(xs) < 2 ∨ isTooDeep(c) then Proven(false, p)
     else
         let inner: Context ≔ atDepth(c, c.depth + 1)
         let Proven(yes, q) ≔ allIn(inner, xs[0], t, p)?
@@ -114,21 +114,21 @@ fn extentOf(c: Context, t: names.Term, within: Seq[names.Term], p: Path): Step
     else if let item: names.Term ≔ elementOf(t) then
         let Spanned(own, q) ≔ extentOf(c, item, within, p)?
         match own {
-            EachOf(xs) ↦ if countGots(xs) > 8 then extent(Exactly(power(2, countGots(xs))), q) else everySubset(t, xs, [[]], q)
+            EachOf(xs) ↦ if seqs.len(xs) > 8 then extent(Exactly(power(2, seqs.len(xs))), q) else everySubset(t, xs, [[]], q)
             Exactly(n) ↦ extent(if n > 4096 then Uncounted else Exactly(power(2, n)), q)
             _ ↦ extent(if isUnclear(own) then Uncounted else Endless, q)
         }
     else if isMap(t) then
         let Extents(all, q) ≔ extentsOf(c, shape.partsOf(t), within, [], p)?
-        extent(if 1 ∈ indices(all) then extentOfMaps(tallied(all[0]), tallied(all[1]), isNode(t, "→")) else Uncounted, q)
+        extent(if seqs.len(all) ≥ 2 then extentOfMaps(tallied(all[0]), tallied(all[1]), isNode(t, "→")) else Uncounted, q)
     else if isNode(t, "tuple") then everyRow(c, shape.partsOf(t), within, facts.RecordOf("", "tuple"), xs ↦ code.Fields(t, xs), t, p)
     else
         let fields: Seq[Text] ≔ fieldNames(c.definitions, t, [])
         let types: Seq[names.Term] ≔ [fieldType(c, t, fields[i]) | i ∈ indices(fields)]
         let cases: Seq[scope.Definition] ≔ seqs.keep(scope.ownOf(c.definitions, moduleOf(t), nameOf(t)), d ↦ d.meaning = scope.CaseOf)
         if ¬isDeclared(t) ∨ seqs.any(types, x ↦ depends(x)) then extent(Uncounted, p)
-        else if 0 ∈ indices(fields) then everyRow(c, types, within ++ [t], facts.RecordOf(moduleOf(t), nameOf(t)), xs ↦ code.Fields(t, xs), t, p)
-        else if 0 ∈ indices(cases) then extentOfCases(c, t, cases, within ++ [t], EachOf([]), p)
+        else if seqs.hasItems(fields) then everyRow(c, types, within ++ [t], facts.RecordOf(moduleOf(t), nameOf(t)), xs ↦ code.Fields(t, xs), t, p)
+        else if seqs.hasItems(cases) then extentOfCases(c, t, cases, within ++ [t], EachOf([]), p)
         else extent(Uncounted, p)
 }
 
@@ -153,7 +153,7 @@ fn power(n: ℕ, k: ℕ): ℕ
 fn tallied(x: Extent): Extent
 {
     match x {
-        EachOf(xs) ↦ Exactly(countGots(xs))
+        EachOf(xs) ↦ Exactly(seqs.len(xs))
         Within(_) ↦ Uncounted
         _ ↦ x
     }
@@ -201,7 +201,7 @@ fn plusExtent(a: Extent, b: Extent): Extent
     if isNone(a) then b
     else if isNone(b) then a
     else match (a, b) {
-        (EachOf(xs), EachOf(ys)) ↦ if countGots(xs) + countGots(ys) > 256 then Exactly(countGots(xs) + countGots(ys)) else EachOf(xs ++ ys)
+        (EachOf(xs), EachOf(ys)) ↦ if seqs.len(xs) + seqs.len(ys) > 256 then Exactly(seqs.len(xs) + seqs.len(ys)) else EachOf(xs ++ ys)
         _ ↦ match (tallied(a), tallied(b)) {
             (Endless, _) ↦ Endless
             (_, Endless) ↦ Endless
@@ -318,7 +318,7 @@ fn extentRefined(c: Context, t: names.Term, base: names.Term, within: Seq[names.
         else if let y: names.Term ≔ aliasOf(c, t) then nearRange(y)
         else if let x: names.Term ≔ writtenAs(c, t) then
             let xs: Seq[names.Term] ≔ shape.partsOf(x)
-            if 1 ∈ indices(xs) then span.both(nearRange(xs[0]), span.conditionAt(withoutPoints(xs[1]), levelOf(x))) else span.all()
+            if seqs.len(xs) ≥ 2 then span.both(nearRange(xs[0]), span.conditionAt(withoutPoints(xs[1]), levelOf(x))) else span.all()
         else span.all()
     }
     // 整数の範囲をちょうど表す型か
@@ -328,7 +328,7 @@ fn extentRefined(c: Context, t: names.Term, base: names.Term, within: Seq[names.
         else if let y: names.Term ≔ aliasOf(c, t) then isRangeType(y)
         else if let x: names.Term ≔ writtenAs(c, t) then
             let xs: Seq[names.Term] ≔ shape.partsOf(x)
-            1 ∈ indices(xs) ∧ span.isPlainAt(xs[1], levelOf(x)) ∧ isRangeType(xs[0])
+            seqs.len(xs) ≥ 2 ∧ span.isPlainAt(xs[1], levelOf(x)) ∧ isRangeType(xs[0])
         else false
     }
     fn siftedSteps(k: ℤ, high: ℤ, g: shape.Grid, out: Seq[Got], p: Path): Step
@@ -389,7 +389,7 @@ fn writtenAs(c: Context, t: names.Term): names.Term or none
 {
     let x: names.Term ≔ (if isNode(t, "where") ∨ isNode(t, "subset") then t else definedAs(c, t))?
     let xs: Seq[names.Term] ≔ shape.partsOf(x)
-    if isNode(x, "where") ∧ 1 ∈ indices(xs) then xs[1] else if isNode(x, "subset") then x else none
+    if isNode(x, "where") ∧ seqs.len(xs) ≥ 2 then xs[1] else if isNode(x, "subset") then x else none
 }
 
 fn withoutPoints(x: names.Term): names.Term
@@ -435,7 +435,7 @@ fn isTotalAt(c: Context, m: Got, k: Got, p: Path): Step
         if i ∉ indices(all) then Proven(false, p)
         else
             let xs: Seq[names.Term] ≔ shape.partsOf(all[i])
-            if ¬isNode(all[i], "→") ∨ 0 ∉ indices(xs) then go(i + 1, p)
+            if ¬isNode(all[i], "→") ∨ seqs.isEmpty(xs) then go(i + 1, p)
             else if isNode(xs[0], "in") then go(i + 1, p)
             else
                 let Proven(yes, q) ≔ proveMember(c, k.value, xs[0], p)?
@@ -449,13 +449,13 @@ fn mapMembership(c: Context, x: Got, parts: Seq[names.Term], total: Bool, p: Pat
     // xs はキーと値が交互に並ぶ。
     fn pairsMembership(xs: Seq[ℕ], i: ℕ, out: facts.Formula, p: Path): Step
     {
-        if i ∉ indices(xs) ∨ i + 1 ∉ indices(xs) ∨ 0 ∉ indices(parts) ∨ 1 ∉ indices(parts) then Holds(out, p)
+        if i ∉ indices(xs) ∨ i + 1 ∉ indices(xs) ∨ seqs.len(parts) < 2 then Holds(out, p)
         else
             let Holds(a, q) ≔ membership(c, plainGot(shapeOf(c, parts[0]), xs[i], code.Variable(0)), parts[0], p)?
             let Holds(b, r) ≔ membership(c, plainGot(shapeOf(c, parts[1]), xs[i + 1], code.Variable(0)), parts[1], q)?
             pairsMembership(xs, i + 2, facts.both(out, facts.both(a, b)), r)
     }
-    if 0 ∉ indices(parts) ∨ 1 ∉ indices(parts) then unsupported(c, "a condition of this type", c.routine.about.at.at)
+    if seqs.len(parts) < 2 then unsupported(c, "a condition of this type", c.routine.about.at.at)
     else if total ∧ ¬isNode(parts[0], "in") then
         let d: facts.Valued ≔ facts.build(p.known, facts.DomainOf, [x.value])
         let Spanned(own, q) ≔ extentOf(c, parts[0], [], knowing(p, d.facts))?
@@ -471,7 +471,7 @@ fn mapMembership(c: Context, x: Got, parts: Seq[names.Term], total: Bool, p: Pat
                     if within = facts.Always(false) then Holds(within, u) else decided(keys ∧ values, u)
             Uncounted ↦ unsupported(c, "a map from every value of a type whose values cannot be counted", c.routine.about.at.at)
             Exactly(n) ↦
-                let many: ℕ ≔ if let ks: Seq[ℕ] ≔ facts.partsOf(q.known, x.value, facts.PairsOf) then ∑(i ∈ indices(ks)) 1 else 2 × n
+                let many: ℕ ≔ if let ks: Seq[ℕ] ≔ facts.partsOf(q.known, x.value, facts.PairsOf) then seqs.len(ks) else 2 × n
                 if many < 2 × n then Holds(facts.Always(false), q) else decided(false, withSteps(q, p.steps))
             _ ↦ decided(false, withSteps(q, p.steps))
         }
@@ -489,7 +489,7 @@ fn mapMembership(c: Context, x: Got, parts: Seq[names.Term], total: Bool, p: Pat
 fn valueTypes(x: names.Term): Seq[names.Term]
 {
     let xs: Seq[names.Term] ≔ shape.partsOf(x)
-    if 1 ∈ indices(xs) then [xs[1]] else []
+    if seqs.len(xs) ≥ 2 then [xs[1]] else []
 }
 
 // 値の型が t の写像だと、すでに分かっているか
@@ -614,10 +614,10 @@ fn testOf(c: Context, x: Got, t: names.Term, within: Seq[names.Term], p: Path): 
     if t = names.Word("ℕ") then One(truthOf(code.IsMember(t, x.term)), p)
     else if let _: shape.Grid ≔ gridOf(c, t) then One(truthOf(code.IsMember(t, x.term)), p)
     else if let y: names.Term ≔ aliasOf(c, t) then testOf(c, x, y, within, p)
-    else if isNode(t, "fn") ∨ isNode(t, "closed") then (if 0 ∈ indices(c.whole.sought) then testFunction(c, x, t, p) else One(truthOf(code.Truth(true)), p))
+    else if isNode(t, "fn") ∨ isNode(t, "closed") then (if seqs.isEmpty(c.whole.sought) then One(truthOf(code.Truth(true)), p) else testFunction(c, x, t, p))
     else if isNamedSubset(c, t) then One(truthOf(code.IsMember(t, x.term)), p)
     else if let r: Refined ≔ refinedOf(c, t, p) then testRefined(c, x, r, within, p)
-    else if 0 ∉ indices(within) ∧ isBare(c, t) then One(truthOf(code.Truth(true)), p)
+    else if seqs.isEmpty(within) ∧ isBare(c, t) then One(truthOf(code.Truth(true)), p)
     else if isNode(t, "in") then
         if let s: code.Value ≔ regionTerm(p, regionOf(t)) then One(truthOf(code.HasItem(setOf(x.ty), s, x.term)), p)
         else unsupported(c, "a check of this type", c.routine.about.at.at)
@@ -654,7 +654,7 @@ fn testRefined(c: Context, x: Got, r: Refined, within: Seq[names.Term], p: Path)
 fn isRelated(t: names.Term): Bool
 {
     match t {
-        names.Node(tag, xs) ↦ (tag ∈ {"where", "subset"} ∧ usesOuter(if tag = "where" ∧ 1 ∈ indices(xs) then xs[1] else t)) ∨ seqs.any(xs, x ↦ isRelated(x))
+        names.Node(tag, xs) ↦ (tag ∈ {"where", "subset"} ∧ usesOuter(if tag = "where" ∧ seqs.len(xs) ≥ 2 then xs[1] else t)) ∨ seqs.any(xs, x ↦ isRelated(x))
         _ ↦ false
     }
 }
@@ -662,7 +662,7 @@ fn isRelated(t: names.Term): Bool
 // 二つの検査。guarded なら、first が真のときだけ続く計算をする。s は、命令のない所から second を計算した経路。
 fn alsoTested(first: code.Value, p: Path, second: code.Value, s: Path, guarded: Bool): Step
 {
-    if ¬guarded ∨ 0 ∉ indices(s.steps) ∨ first = code.Truth(true) then One(truthOf(bothOf(first, second)), withSteps(s, p.steps ++ s.steps))
+    if ¬guarded ∨ seqs.isEmpty(s.steps) ∨ first = code.Truth(true) then One(truthOf(bothOf(first, second)), withSteps(s, p.steps ++ s.steps))
     else
         let q: Path ≔ numbered(withSteps(s, p.steps))
         let slot: code.Slot ≔ code.Slot { id ≔ q.numbers, ty ≔ names.Word("Bool") }
@@ -673,9 +673,9 @@ fn testRecord(c: Context, x: Got, t: names.Term, within: Seq[names.Term], p: Pat
 {
     let fields: Seq[Text] ≔ fieldNames(c.definitions, t, [])
     if ¬isRestricted(c, t, ∅) then One(truthOf(code.Truth(true)), p)
-    else if 0 ∈ indices(fields) ∧ ¬isAmong(within, t) then testFields(c, x, t, fields, within ++ [t], code.Truth(true), p)
+    else if seqs.hasItems(fields) ∧ ¬isAmong(within, t) then testFields(c, x, t, fields, within ++ [t], code.Truth(true), p)
     // 自分自身を含み得る型は、その型の所属を調べる関数を呼ぶ。
-    else if 0 ∈ indices(regionsIn(t)) then testWithin(c, x, t, p)
+    else if seqs.hasItems(regionsIn(t)) then testWithin(c, x, t, p)
     else One(truthOf(code.IsMember(t, x.term)), withWanted(p, p.wanted ++ [Instance { target ≔ testing(), args ≔ [t], sizes ≔ [] }]))
 }
 
@@ -689,7 +689,7 @@ fn regionsIn(t: names.Term): Seq[ℕ]
         _ ↦ []
     }) else []
     if isNode(t, "in") then [regionOf(t)]
-    else if isNode(t, "where") then countsAt(2) ++ (if 0 ∈ indices(xs) then regionsIn(xs[0]) else [])
+    else if isNode(t, "where") then countsAt(2) ++ (if seqs.isEmpty(xs) then [] else regionsIn(xs[0]))
     else if isNode(t, "closed") then countsAt(1)
     else seqs.flat(xs, x ↦ regionsIn(x))
 }
@@ -725,7 +725,7 @@ fn testWithin(c: Context, x: Got, t: names.Term, p: Path): Step
 fn testData(c: Context, x: Got, t: names.Term, p: Path): Step
 {
     let fields: Seq[Text] ≔ fieldNames(c.definitions, t, [])
-    if 0 ∈ indices(fields) then testFields(c, x, t, fields, [t], code.Truth(true), p)
+    if seqs.hasItems(fields) then testFields(c, x, t, fields, [t], code.Truth(true), p)
     else testCases(c, x, t, code.Truth(true), p)
 }
 
@@ -774,9 +774,9 @@ fn isRestricted(c: Context, t: names.Term, seen: Set[names.Term]): Bool
     else match t {
         names.Grid(_, _) ↦ true
         names.Node(tag, xs) ↦
-            if tag ∈ {"apply", "tuple"} then seqs.any(xs, x ↦ isRestricted(c, x, seen)) ∨ (0 ∈ indices(shape.argumentsOf(t)) ∧ holdsRestrictedApart(c, xs, seen))
+            if tag ∈ {"apply", "tuple"} then seqs.any(xs, x ↦ isRestricted(c, x, seen)) ∨ (seqs.hasItems(shape.argumentsOf(t)) ∧ holdsRestrictedApart(c, xs, seen))
             // 探索では、選ぶ関数に契約を結び付ける。
-            else (tag ≠ "fn" ∧ tag ≠ "closed") ∨ 0 ∈ indices(c.whole.sought)
+            else (tag ≠ "fn" ∧ tag ≠ "closed") ∨ seqs.hasItems(c.whole.sought)
         names.Named(_, _, _) ↦ holdsRestricted(c, t, seen ∪ {t})
         names.Local(_) ↦ true
         names.Member(_, _, _) ↦ true
@@ -817,7 +817,7 @@ fn tested(p: Path, r: Path, ty: names.Term, whole: code.Value, item: code.Slot, 
 
 fn testMap(c: Context, x: Got, parts: Seq[names.Term], total: Bool, within: Seq[names.Term], p: Path): Step
 {
-    if 0 ∉ indices(parts) ∨ 1 ∉ indices(parts) then unsupported(c, "a check of this type", c.routine.about.at.at)
+    if seqs.len(parts) < 2 then unsupported(c, "a check of this type", c.routine.about.at.at)
     else
         let keys: names.Term ≔ setOf(keyType(x.ty))
         let whole: code.Value ≔ code.KeysOf(x.ty, x.term)

@@ -116,7 +116,7 @@ fn spanOf(definitions: scope.Definitions, ty: names.Term, inside: Bool): Span
             if let x: names.Term ≔ shape.definitionOf(definitions, module, name, "", scope.Alias) then spanOf(definitions, x, true)
             else all()
         names.Node(tag, xs) ↦
-            if tag ≠ "subset" ∨ 1 ∉ indices(xs) then all()
+            if tag ≠ "subset" ∨ seqs.len(xs) < 2 then all()
             else both(spanOf(definitions, xs[0], false), if inside then ofCondition(xs[1]) else all())
         _ ↦ all()
     }
@@ -134,7 +134,7 @@ fn isRange(definitions: scope.Definitions, ty: names.Term, inside: Bool): Bool
             if let x: names.Term ≔ shape.definitionOf(definitions, module, name, "", scope.Alias) then isRange(definitions, x, true)
             else false
         names.Node(tag, xs) ↦
-            if tag ≠ "subset" ∨ 1 ∉ indices(xs) ∨ ¬inside then false else isPlain(xs[1]) ∧ isRange(definitions, xs[0], false)
+            if tag ≠ "subset" ∨ seqs.len(xs) < 2 ∨ ¬inside then false else isPlain(xs[1]) ∧ isRange(definitions, xs[0], false)
         _ ↦ false
     }
 }
@@ -150,7 +150,7 @@ impl fn isPlain(x: names.Term): Bool {
 impl fn conditionAt(x: names.Term, level: ℕ): Span {
     match x {
         names.Node(op, xs) ↦
-            if 1 ∉ indices(xs) then all()
+            if seqs.len(xs) < 2 then all()
             else if op = "∧" then both(conditionAt(xs[0], level), conditionAt(xs[1], level))
             else if xs[0] = names.Local(level) then compared(op, literal(xs[1]))
             else if xs[1] = names.Local(level) then compared(turned(op), literal(xs[0]))
@@ -162,7 +162,7 @@ impl fn conditionAt(x: names.Term, level: ℕ): Span {
 impl fn isPlainAt(x: names.Term, level: ℕ): Bool {
     match x {
         names.Node(op, xs) ↦
-            if 1 ∉ indices(xs) then false
+            if seqs.len(xs) < 2 then false
             else if op = "∧" then isPlainAt(xs[0], level) ∧ isPlainAt(xs[1], level)
             else if op ∉ {"=", "<", "≤", ">", "≥"} then false
             else if xs[0] = names.Local(level) then literal(xs[1]) ≠ Open
@@ -195,7 +195,7 @@ fn literal(x: names.Term): End
 {
     match x {
         names.Word(w) ↦ if areDigits(w) then At(ofDigits(w)) else Open
-        names.Node(tag, xs) ↦ if tag = "−" ∧ 0 ∈ indices(xs) ∧ 1 ∉ indices(xs) then endTimes(literal(xs[0]), −1) else Open
+        names.Node(tag, xs) ↦ if tag = "−" ∧ seqs.len(xs) = 1 then endTimes(literal(xs[0]), −1) else Open
         _ ↦ Open
     }
 }
@@ -207,7 +207,7 @@ fn isDigit(c: Char): Bool
 }
 
 fn areDigits(s: Text): Bool
-≔ 0 ∈ indices(s) ∧ seqs.all(s, isDigit)
+≔ seqs.hasItems(s) ∧ seqs.all(s, isDigit)
 
 impl fn ofDigits(digits: Text): ℕ {
     digitsFrom(digits, 0)

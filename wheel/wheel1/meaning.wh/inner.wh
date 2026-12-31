@@ -29,7 +29,7 @@ fn routineHere(c: Context, target: names.Place): typing.Routine
     let r: typing.Routine ≔ routineAt(c.whole, target) or typing.Routine {
         about ≔ c.routine.about, proves ≔ false, clauses ≔ [], body ≔ [], needs ≔ [], gaps ≔ [], promises ≔ [], traces ≔ []
     }
-    if 0 ∈ indices(args) then generic.routineWith(r, args) else r
+    if seqs.isEmpty(args) then r else generic.routineWith(r, args)
 }
 
 // 続けて宣言した関数。どれも同じ位置の状態から調べ、一つの本体で分かったことを、ほかの本体にも後の式にも使わない。
@@ -62,14 +62,14 @@ fn declared(c: Context, x: typed.Nested, p: Path): Step
     let start: Path ≔ marked(p, p.reached ∧ ¬c.sampled, p.asked)
     let first: Step ≔ innerFunction(c, x, [], start)
     let doubtful: Bool ≔ match first {
-        Functions(_, _, _, _, xs, _) ↦ 0 ∈ indices(xs)
+        Functions(_, _, _, _, xs, _) ↦ seqs.hasItems(xs)
         Wrong(problem) ↦ problem.reason = names.Unsupported
         _ ↦ false
     }
     let types: Seq[names.Term] ≔ ownTypes(x)
     // 示せない条件があれば、宣言した位置の状態のまま、仮引数だけを決めて反例を探す。
-    let found: Step ≔ if ¬doubtful ∨ ¬p.reached ∨ c.sampled ∨ c.routine.stopping ≠ ∅ ∨ 0 ∉ indices(types) then first
-        else triedHere(first, seqs.map(types, t ↦ shortened(choicesOf(c, t, 0), if 1 ∈ indices(types) then 3 else 9)), 0)
+    let found: Step ≔ if ¬doubtful ∨ ¬p.reached ∨ c.sampled ∨ c.routine.stopping ≠ ∅ ∨ seqs.isEmpty(types) then first
+        else triedHere(first, seqs.map(types, t ↦ shortened(choicesOf(c, t, 0), if seqs.len(types) ≥ 2 then 3 else 9)), 0)
     let Functions(made, checks, kept, wanted, doubts, sites) ≔ found?
     // 本体で使った番号は別の関数のものなので、ここから先で同じ番号を使ってよい。
     Next(p with {
@@ -86,14 +86,14 @@ fn ownTypes(x: typed.Nested): Seq[names.Term]
 fn innerFunction(c: Context, x: typed.Nested, samples: Seq[Sample], p: Path): Step
 {
     let r: typing.Routine ≔ routineHere(c, x.routine.about.at)
-    if 0 ∉ indices(r.body) ∨ seqs.any(x.captured, i ↦ i ∉ indices(c.locals)) then unsupported(c, "a function declared here", x.routine.about.at.at)
+    if seqs.isEmpty(r.body) ∨ seqs.any(x.captured, i ↦ i ∉ indices(c.locals)) then unsupported(c, "a function declared here", x.routine.about.at.at)
     else
         let effects: Seq[names.Term] ≔ r.about.signature.effects
         let given: Seq[Got] ≔ [c.locals[x.captured[i]] with { term ≔ code.Variable(p.numbers + 1 + i) } | i ∈ indices(x.captured) ∧ x.captured[i] ∈ indices(c.locals)]
         let types: Seq[names.Term] ≔ [r.about.signature.values[i] | i ∈ indices(r.about.signature.values) ∧ i ∉ indices(x.captured)]
         let start: Path ≔ entering(reserved(p, valuesTypes(given)))
         let Opened(inputs, p1) ≔ inputsFrom(c, types, samples, start.numbers, reserved(start, types), receivers(effects) ++ given)?
-        innerRun(c with { sampled ≔ c.sampled ∨ 0 ∈ indices(samples) }, x, r, inputs, p1)
+        innerRun(c with { sampled ≔ c.sampled ∨ seqs.hasItems(samples) }, x, r, inputs, p1)
 }
 
 fn entering(p: Path): Path
@@ -105,10 +105,10 @@ fn examinedCall(c: Context, target: names.Place, xs: Seq[Got], p: Path): Step
     if ¬c.sampled ∨ c.static ∨ c.plain ∨ ¬p.reached ∨ c.routine.stopping ≠ ∅ then Next(p)
     else if let n: Nest ≔ seqs.first(c.nests, n ↦ n.of.routine.about.at = target ∧ n.left > 0) then
         let r: typing.Routine ≔ routineHere(c, target)
-        let effects: ℕ ≔ countTerms(r.about.signature.effects)
+        let effects: ℕ ≔ seqs.len(r.about.signature.effects)
         let inputs: Seq[Got] ≔ [if i < effects then xs[i] else xs[i] with { term ≔ code.Variable(p.numbers + 1 + i) } | i ∈ indices(xs)]
         let d: Context ≔ c with { nests ≔ seqs.map(c.nests, m ↦ if m.of.routine.about.at = target then m with { left ≔ less(m.left, 1) } else m) }
-        let y: Step ≔ if 0 ∈ indices(r.body) then innerRun(d, n.of, r, inputs, entering(reserved(p, valuesTypes(inputs)))) else Next(p)
+        let y: Step ≔ if seqs.isEmpty(r.body) then Next(p) else innerRun(d, n.of, r, inputs, entering(reserved(p, valuesTypes(inputs))))
         if isAnswer(y) then y else Next(p)
     else Next(p)
 }
@@ -116,17 +116,17 @@ fn examinedCall(c: Context, target: names.Place, xs: Seq[Got], p: Path): Step
 // 仮引数を決めた後の本体
 fn innerRun(c: Context, x: typed.Nested, r: typing.Routine, inputs: Seq[Got], p1: Path): Step
 {
-    if 0 ∉ indices(r.body) then unsupported(c, "a function declared here", x.routine.about.at.at)
+    if seqs.isEmpty(r.body) then unsupported(c, "a function declared here", x.routine.about.at.at)
     else
         let effects: Seq[names.Term] ≔ r.about.signature.effects
         let args: Seq[names.Term] ≔ argumentsHere(c, x.routine.about.at)
-        let borrowed: Seq[names.Term] ≔ seqs.keep(effects, t ↦ isNode(t, "active") ∧ 0 ∈ indices(shape.partsOf(t)))
-        let Next(p2) ≔ (if 0 ∈ indices(borrowed) ∧ 0 ∈ indices(shape.partsOf(borrowed[0])) then anyState(c, shape.partsOf(borrowed[0])[0], p1) else Next(p1))?
+        let borrowed: Seq[names.Term] ≔ seqs.keep(effects, t ↦ isNode(t, "active") ∧ seqs.hasItems(shape.partsOf(t)))
+        let Next(p2) ≔ (if seqs.hasItems(borrowed) ∧ seqs.hasItems(shape.partsOf(borrowed[0])) then anyState(c, shape.partsOf(borrowed[0])[0], p1) else Next(p1))?
         let Typed(returns, p3) ≔ settle(c, returnsOf(r.about), inputs, [], p2)?
         let params: Seq[code.Slot] ≔ slotsOf(afterReceivers(inputs, effects, []))
         let own: names.Place ≔ r.about.at
         let inner: Context ≔ c with {
-            file ≔ own.file, plain ≔ false, locals ≔ inputs, ended ≔ [], session ≔ [], owners ≔ [], within ≔ 0 ∈ indices(borrowed), mended ≔ false, folding ≔ [], turning ≔ false, goal ≔ []
+            file ≔ own.file, plain ≔ false, locals ≔ inputs, ended ≔ [], session ≔ [], owners ≔ [], within ≔ seqs.hasItems(borrowed), mended ≔ false, folding ≔ [], turning ≔ false, goal ≔ []
             awaited ≔ [], hoped ≔ names.Untyped, counted ≔ false, mode ≔ Running
             routine ≔ Routine {
                 about ≔ r.about, own ≔ own, contract ≔ Contract { file ≔ own.file, clauses ≔ r.clauses, backing ≔ [], states ≔ valuesOf(p2.standing) }, inputs ≔ inputs
@@ -138,7 +138,7 @@ fn innerRun(c: Context, x: typed.Nested, r: typing.Routine, inputs: Seq[Got], p1
         let Done(b, q) ≔ block(inner, r.body[0], ready)?
         let Next(_) ≔ plainSteps(inner, b, q)?
         // 取引の中から呼ぶと、途中の失敗を値として受け取らずに渡す。
-        let splits: Bool ≔ meetsFailure(c, own) ∧ 0 ∉ indices(borrowed) ∧ ¬isActing(r.about) ∧ own ∈ c.whole.joining
+        let splits: Bool ≔ meetsFailure(c, own) ∧ seqs.isEmpty(borrowed) ∧ ¬isActing(r.about) ∧ own ∈ c.whole.joining
         let again: Context ≔ inner with { within ≔ true, routine ≔ inner.routine with { args ≔ args ++ [walk.joined()] } }
         let Done(b1, q1) ≔ (if splits then block(again, r.body[0], resumed(ready, q)) else Done(b, q))?
         let f: code.Function ≔ code.Function {

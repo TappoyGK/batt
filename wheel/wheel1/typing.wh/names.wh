@@ -44,7 +44,7 @@ record State {
     solved: solve.Solved
     waits: Seq[Wait]
     held: Bool
-    holding ≔ held ∨ 0 ∈ indices(waits)
+    holding ≔ held ∨ seqs.hasItems(waits)
 }
 
 type Step ≔ One(typed.Expr, State) | Many(Seq[typed.Expr], State) | Next(State) | Within(Context, typed.Expr, Locals) | Lifted(pairing.Routine) | Gathered(Seq[pairing.Routine]) | Bound(typed.Expr, Locals, State)
@@ -91,6 +91,10 @@ fn simple(at: source.Pos, kind: typed.Kind, ty: names.Term, parts: Seq[typed.Exp
 {
     One(expr(at, kind, ty, parts), st)
 }
+
+// 契約の節か、証明の中か。そこに書いた等式は、同じ値だと示せれば比較を実行しない。
+fn isClaim(c: Context): Bool
+≔ c.clause ∈ {"pre", "defined", "failed", "post"} ∨ (c.clause = "body" ∧ seqs.isEmpty(c.returned))
 
 fn waiting(st: State, ty: names.Term, need: Need, at: source.Pos): State
 {
@@ -144,11 +148,11 @@ fn start(x: tree.Tree, last: source.Pos): source.Pos
         tree.Record(y, _) ↦ start(y, last)
         tree.Pair(y, _) ↦ start(y, last)
         tree.Chosen(y, _) ↦ start(y, last)
-        tree.Tuple(xs) ↦ if 0 ∈ indices(xs) then start(xs[0], last) else last
-        tree.Set(xs) ↦ if 0 ∈ indices(xs) then start(xs[0], last) else last
-        tree.Map(xs) ↦ if 0 ∈ indices(xs) then start(xs[0], last) else last
+        tree.Tuple(xs) ↦ if seqs.isEmpty(xs) then last else start(xs[0], last)
+        tree.Set(xs) ↦ if seqs.isEmpty(xs) then last else start(xs[0], last)
+        tree.Map(xs) ↦ if seqs.isEmpty(xs) then last else start(xs[0], last)
         tree.Apply(y, _) ↦ start(y, last)
-        tree.Lambda(xs, y) ↦ if 0 ∈ indices(xs) then start(xs[0], last) else start(y, last)
+        tree.Lambda(xs, y) ↦ if seqs.isEmpty(xs) then start(y, last) else start(xs[0], last)
         tree.Typed(y, _) ↦ start(y, last)
         tree.Case(y, _) ↦ start(y, last)
         tree.Subset(t, _, _) ↦ t.start
@@ -196,7 +200,7 @@ fn regular(c: Context, t: names.Term, at: source.Pos): Step
             if tag ≠ "apply" then
                 let Shape(_) ≔ regularFrom(c, xs, 0, at)?
                 Shape(t)
-            else if 0 ∉ indices(xs) then Shape(t)
+            else if seqs.isEmpty(xs) then Shape(t)
             else
                 let Shape(_) ≔ regularFrom(c, xs, 1, at)?
                 applied(c, t, xs[0], xs, at)
@@ -208,17 +212,12 @@ fn applied(c: Context, t: names.Term, head: names.Term, xs: Seq[names.Term], at:
 {
     match head {
         names.Named(_, module, name) ↦
-            if parameters(c, module, name) + 1 = length(xs) then Shape(t) else wrong(c, names.Arity, name, at)
+            if parameters(c, module, name) + 1 = seqs.len(xs) then Shape(t) else wrong(c, names.Arity, name, at)
         names.Word(_) ↦ Shape(t)
         names.Untyped ↦ Shape(t)
         // 型引数は型を表す。型引数を取るものは表せない。
         _ ↦ wrong(c, names.Arity, "", at)
     }
-}
-
-fn length(xs: Seq[names.Term]): ℕ
-{
-    ∑(i ∈ indices(xs)) 1
 }
 
 // 型の形が決まらなかったときの、その理由
@@ -331,8 +330,8 @@ fn promise(c: Context, f: tree.Tree, clauses: Seq[tree.Tree], t: names.Term, l: 
         let xs: Seq[names.Term] ≔ shape.partsOf(whole)
         let local: Locals ≔ Locals { env ≔ env, shapes ≔ l.shapes ++ allOf(whole) }
         let inner: Context ≔ c with {
-            returned ≔ if 2 ∈ indices(xs) then [xs[2]] else [], optional ≔ 0 ∈ indices(s.returned) ∧ isOptional(s.returned[0]), clause ≔ "type", judged ≔ [], judging ≔ "body", awaits ≔ names.Untyped
-            outcome ≔ if 0 ∈ indices(s.returned) then present(s.returned[0]) else names.Untyped
+            returned ≔ if seqs.len(xs) ≥ 3 then [xs[2]] else [], optional ≔ seqs.hasItems(s.returned) ∧ isOptional(s.returned[0]), clause ≔ "type", judged ≔ [], judging ≔ "body", awaits ≔ names.Untyped
+            outcome ≔ if seqs.isEmpty(s.returned) then names.Untyped else present(s.returned[0])
         }
         let Clauses(cs) ≔ clausesFrom(inner, scope.effective(clauses, place(c, f)), local, [])?
         Promises(local, [promised(c, t, l, traces(cs, false), traces(cs, true))])
@@ -397,8 +396,20 @@ fn settledAll(s: solve.Solved, xs: Seq[typed.Expr]): Seq[typed.Expr]
     post indices(result) = indices(xs)
 ≔ seqs.map(xs, x ↦ settled(s, x))
 
-impl fn isComparable(p: Program, ty: names.Term): Bool {
-    if 0 ∉ indices(p.linked.scopes) then false else comparable(plain(p.linked, p.linked.scopes[0], source.start()), ty, [])
+impl fn requirementsOf(p: Program, d: pairing.Declared): Seq[Bool] {
+    let s: scope.Signature ≔ d.signature
+    if seqs.isEmpty(s.generics) ∨ seqs.isEmpty(p.linked.scopes) then s.generics
+    else
+        let written: names.Term ≔ present(seqs.head(s.returned) or names.Untyped)
+        let returned: names.Term ≔ match shape.of(p.linked.definitions, allOf(d.inputs), written) {
+            shape.One(t) ↦ t
+            _ ↦ written
+        }
+        required(plain(p.linked, p.linked.scopes[0], source.start()), s.generics, d.inputs, returned, [])
+}
+
+impl fn isComparable(p: Program, generics: Seq[Bool], ty: names.Term): Bool {
+    if seqs.isEmpty(p.linked.scopes) then false else comparable(plain(p.linked, p.linked.scopes[0], source.start()) with { generics ≔ generics }, ty, [])
 }
 
 // 等値を計算できるか。seen は調べている途中の宣言。
@@ -414,7 +425,7 @@ fn comparable(c: Context, t: names.Term, seen: Seq[names.Term]): Bool
 
 fn comparableNode(c: Context, t: names.Term, xs: Seq[names.Term], seen: Seq[names.Term]): Bool
 {
-    if 0 ∉ indices(xs) then true
+    if seqs.isEmpty(xs) then true
     else match xs[0] {
         // 宣言した型は、中身の型だけで決まる。
         names.Named(_, module, name) ↦ comparableData(c, xs[0], module, name, rest(xs, 1), seen)
@@ -434,7 +445,7 @@ fn comparableData(c: Context, t: names.Term, module: Text, name: Text, args: Seq
 {
     // 型引数は、比較できるかどうかだけで区別する。再帰先で型引数の綴りが伸び続けても、組は有限個になる。
     let plain: Seq[names.Term] ≔ seqs.map(args, x ↦ if comparable(c, x, seen) then word("ℤ") else names.Node("fn", []))
-    let one: names.Term ≔ if 0 ∈ indices(plain) then names.Node("apply", [t] ++ plain) else t
+    let one: names.Term ≔ if seqs.isEmpty(plain) then t else names.Node("apply", [t] ++ plain)
     holds(seen, one) ∨ comparableParts(c, module, name, plain, seen ++ [one])
 }
 

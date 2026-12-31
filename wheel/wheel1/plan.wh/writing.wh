@@ -85,8 +85,8 @@ fn reversed(xs: Seq[code.Value]): Seq[code.Value]
 // 一段の中の更新が書く所。型が状態と同じレコードの項目か、状態そのもの
 fn stemsIn(b: code.Block, ty: names.Term): Seq[Stem]
 ≔ seqs.reduce(replacedIn(b), [], (out, x) ↦ match x {
-    code.Replaced(_, code.FieldAt(owner, _, label), _) ↦ if owner = ty ∧ ¬seqs.any(out, y ↦ y = Within(label)) then out ++ [Within(label)] else out
-    code.Replaced(map, _, _) ↦ if map = ty ∧ ¬seqs.any(out, y ↦ y = Whole) then out ++ [Whole] else out
+    code.Replaced(_, code.FieldAt(owner, _, label), _) ↦ if owner = ty ∧ seqs.lacks(out, Within(label)) then out ++ [Within(label)] else out
+    code.Replaced(map, _, _) ↦ if map = ty ∧ seqs.lacks(out, Whole) then out ++ [Whole] else out
     _ ↦ out
 })
 
@@ -139,7 +139,7 @@ fn handedOn(t: Trail, ring: Ring, xs: Seq[code.Value]): Trail or none
         else
             let ys: Seq[code.Value] ≔ heldOnce(t, xs[i])?
             let others: Seq[code.Value] ≔ [xs[k] | k ∈ indices(xs) ∧ k ≠ i]
-            if 0 ∈ indices(ys) ∧ ¬areApart(t, others) ∨ ¬areReads(t, others) then none
+            if seqs.hasItems(ys) ∧ ¬areApart(t, others) ∨ ¬areReads(t, others) then none
             else t with { writes ≔ t.writes ++ ys }
 }
 
@@ -208,7 +208,7 @@ fn takenFrom(t: Trail, bs: Seq[code.Block], i: ℕ): Trail or none
 
 // 変数 id が写像を受け取る。書いたなら、これまでの変数の写像は古い。
 fn movedTo(t: Trail, id: ℕ, ys: Seq[code.Value]): Trail
-≔ if 0 ∈ indices(ys) then t with { past ≔ t.past ∪ t.now, now ≔ {id}, writes ≔ t.writes ++ ys }
+≔ if seqs.hasItems(ys) then t with { past ≔ t.past ∪ t.now, now ≔ {id}, writes ≔ t.writes ++ ys }
   else t with { now ≔ t.now ∪ {id} }
 
 fn areReads(t: Trail, xs: Seq[code.Value]): Bool
@@ -247,7 +247,7 @@ fn touch(t: Trail, x: code.Value): Touch or none
         match y {
             Maps(ys) ↦
                 // 先に別の更新を書くなら、置き換える値を求める順が決まらない。
-                if areApart(t, [b]) ∨ 0 ∉ indices(ys) ∧ areReads(t, [b]) then Maps(ys ++ [x]) else none
+                if areApart(t, [b]) ∨ seqs.isEmpty(ys) ∧ areReads(t, [b]) then Maps(ys ++ [x]) else none
             Records(_) ↦ none
             _ ↦ if areReads(t, [b]) then Reads else none
         }
@@ -262,7 +262,7 @@ fn lookedUp(t: Trail, a: code.Value, others: Seq[code.Value]): Touch or none
 {
     let y: Touch ≔ touch(t, a)?
     match y {
-        Maps(ys) ↦ if 0 ∉ indices(ys) ∧ areReads(t, others) then Reads else none
+        Maps(ys) ↦ if seqs.isEmpty(ys) ∧ areReads(t, others) then Reads else none
         Records(_) ↦ none
         _ ↦ if areReads(t, others) then (if y = Apart ∧ areApart(t, others) then Apart else Reads) else none
     }
@@ -275,8 +275,8 @@ fn readsOnly(t: Trail, xs: Seq[code.Value]): Touch or none
 fn gathered(t: Trail, xs: Seq[code.Value]): Touch or none
 {
     let at: Seq[ℕ] ≔ [k | k ∈ indices(xs) ∧ ¬areReads(t, [xs[k]])]
-    if 0 ∉ indices(at) then readsOnly(t, xs)
-    else if 1 ∈ indices(at) ∨ at[0] ∉ indices(xs) then none
+    if seqs.isEmpty(at) then readsOnly(t, xs)
+    else if seqs.len(at) ≥ 2 ∨ at[0] ∉ indices(xs) then none
     else
         let y: Touch ≔ touch(t, xs[at[0]])?
         let others: Seq[code.Value] ≔ [xs[k] | k ∈ indices(xs) ∧ k ≠ at[0]]
@@ -285,7 +285,7 @@ fn gathered(t: Trail, xs: Seq[code.Value]): Touch or none
             Maps(ys) ↦
                 if at[0] ∉ indices(labels) then none
                 else if t.stem ≠ Within(labels[at[0]]) then none
-                else if areApart(t, others) ∨ 0 ∉ indices(ys) ∧ areReads(t, others) then Records(ys)
+                else if areApart(t, others) ∨ seqs.isEmpty(ys) ∧ areReads(t, others) then Records(ys)
                 else none
             _ ↦ none
         }

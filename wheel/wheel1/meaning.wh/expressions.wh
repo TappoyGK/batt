@@ -45,7 +45,7 @@ fn evaluated(c: Context, x: typed.Expr, p: Path): Step
         typed.Literal(w) ↦ literal(c, x, w, p)
         typed.LocalValue(i) ↦ if i ∈ indices(c.locals) then One(c.locals[i], p) else unsupported(c, "this name", x.at)
         typed.StateOf(late) ↦ stateRead(c, x, late, p)
-        typed.ResultValue ↦ if 0 ∈ indices(c.ended) then One(c.ended[0].given, p) else unsupported(c, "result", x.at)
+        typed.ResultValue ↦ if seqs.isEmpty(c.ended) then unsupported(c, "result", x.at) else One(c.ended[0].given, p)
         typed.Performs(_, _) ↦ wrong(c, names.Effects, "!", x.at)
         typed.Transacts(_, _) ↦ wrong(c, names.Effects, "tx", x.at)
         typed.Bears ↦ wrong(c, names.Effects, "fresh", x.at)
@@ -65,7 +65,7 @@ fn evaluated(c: Context, x: typed.Expr, p: Path): Step
         typed.Operator(w) ↦
             if w ∈ {"∧", "∨", "⇒"} then shortOf(c, x, w, p)
             else if w ∈ {"∈", "∉"} then within(c, x, w = "∈", p)
-            else if 1 ∈ indices(x.parts) then binary(c, x, w, p)
+            else if seqs.len(x.parts) ≥ 2 then binary(c, x, w, p)
             else unary(c, x, w, p)
         typed.Belongs(w, t, _) ↦ belongsTo(c, x, w, t, p)
         typed.Outside(_) ↦ eval(whereWritten(c, x), part(x, 0), p)
@@ -93,7 +93,7 @@ fn evaluated(c: Context, x: typed.Expr, p: Path): Step
 
 fn stateRead(c: Context, x: typed.Expr, late: Bool, p: Path): Step
 {
-    if 0 ∉ indices(c.ended) then unsupported(c, "the state of an effect here", x.at)
+    if seqs.isEmpty(c.ended) then unsupported(c, "the state of an effect here", x.at)
     else
         let e: Exit ≔ c.ended[0]
         let i: ℕ ≔ if late then 1 else 0
@@ -117,7 +117,7 @@ fn calledValue(c: Context, x: typed.Expr, target: names.Place, p: Path): Step
 fn resultIn(t: names.Term): names.Term
 {
     let xs: Seq[names.Term] ≔ shape.partsOf(t)
-    if 0 ∈ indices(xs) then valueType(xs[0]) else t
+    if seqs.isEmpty(xs) then t else valueType(xs[0])
 }
 
 // 型 t の書いてある値。型引数のある関数を選んだのなら、その型引数を t から決める。
@@ -128,7 +128,7 @@ fn writtenValue(c: Context, x: typed.Expr, t: names.Term, p: Path): Step
         // 四つ目からの部分は契約で、型引数を決めるのに使わない。
         let groups: Seq[names.Term] ≔ [if i = 2 then resultIn(written[i]) else written[i] | i ∈ indices(written) ∧ i < 3]
         // 仮引数どうしに依存する型は、呼ばれるまで決まらないので、形から決める。中に関数型があるときも、契約を除いた形で照合する。
-        if readsBeyond(groups, countGots(c.locals)) ∨ seqs.any(groups, x ↦ hasArrow(x)) then functionNamed(c, x, target, shape.partsOf(x.ty), p)
+        if readsBeyond(groups, seqs.len(c.locals)) ∨ seqs.any(groups, x ↦ hasArrow(x)) then functionNamed(c, x, target, shape.partsOf(x.ty), p)
         else
             let Typed(settled, q) ≔ settle(c, names.Node("", groups), c.locals, [], p)?
             functionNamed(c, x, target, shape.partsOf(settled), q)
@@ -143,7 +143,7 @@ fn readsBeyond(xs: Seq[names.Term], n: ℕ): Bool
 })
 
 fn takenValue(c: Context, x: typed.Expr, t: names.Term, p: Path): Step
-    pre 0 ∈ indices(x.parts)
+    pre seqs.hasItems(x.parts)
 {
     if isChoosing(part(x, 0)) then receivedAs(c, part(x, 0), t, c.locals, "let", Pure, p)
     else
@@ -154,9 +154,9 @@ fn takenValue(c: Context, x: typed.Expr, t: names.Term, p: Path): Step
 }
 
 fn invokedValue(c: Context, x: typed.Expr, entities: Seq[ℕ], limit: Seq[names.Term], p: Path): Step
-    pre 0 ∈ indices(x.parts)
+    pre seqs.hasItems(x.parts)
 {
-    if 0 ∈ indices(entities) ∨ 0 ∈ indices(limit) then wrong(c, names.Effects, "!", x.at)
+    if seqs.hasItems(entities) ∨ seqs.hasItems(limit) then wrong(c, names.Effects, "!", x.at)
     else if c.static ∨ c.plain then valueApplied(c, x, p)
     else
         let Called(y, q) ≔ callValue(c, x, [], p)?
@@ -164,7 +164,7 @@ fn invokedValue(c: Context, x: typed.Expr, entities: Seq[ℕ], limit: Seq[names.
 }
 
 fn builtInValue(c: Context, x: typed.Expr, name: Text, p: Path): Step
-    pre 0 ∈ indices(x.parts)
+    pre seqs.hasItems(x.parts)
 {
     if name = "Code" then charOf(c, x, p)
     else
@@ -182,14 +182,14 @@ fn constructed(c: Context, x: typed.Expr, module: Text, ty: Text, name: Text, p:
 }
 
 fn fieldRead(c: Context, x: typed.Expr, name: Text, p: Path): Step
-    pre 0 ∈ indices(x.parts)
+    pre seqs.hasItems(x.parts)
 {
     let One(y, q) ≔ eval(c, part(x, 0), p)?
     field(c, x.ty, y, name, x.at, q)
 }
 
 fn belongsTo(c: Context, x: typed.Expr, w: Text, t: names.Term, p: Path): Step
-    pre 0 ∈ indices(x.parts)
+    pre seqs.hasItems(x.parts)
 {
     let One(y, q0) ≔ eval(c, part(x, 0), p)?
     if isTestable(c, t) then
@@ -223,18 +223,18 @@ fn sequenceWritten(c: Context, x: typed.Expr, p: Path): Step
     let item: names.Term ≔ hopedItem(c, x.ty)
     let Many(xs, q) ≔ (if hasArrow(x.ty) then partsWritten(c, x.parts, seqs.map(x.parts, y ↦ item), p) else evals(hoping(c, item), x.parts, p, []))?
     let v: facts.Valued ≔ facts.build(q.known, facts.ListOf, valuesOf(xs))
-    let n: facts.Valued ≔ facts.constant(v.facts, facts.integer(count(x.parts)))
+    let n: facts.Valued ≔ facts.constant(v.facts, facts.integer(seqs.len(x.parts)))
     let y: Got ≔ plainGot(x.ty, v.value, code.Items(x.ty, codesOf(xs)))
     One(y, gatheredAs(c, y, if item = names.Untyped then writtenForm(x.ty) else sequence(item), knowing(q, withLength(n.facts, v.value, n.value))))
 }
 
 fn matchedValue(c: Context, x: typed.Expr, patterns: Seq[typed.Pattern], p: Path): Step
     pre ∀i ∈ indices(patterns). i + 1 ∈ indices(x.parts)
-    pre 0 ∈ indices(x.parts)
+    pre seqs.hasItems(x.parts)
 {
     let One(y, q) ≔ eval(calm(c), part(x, 0), p)?
     let One(z, r1) ≔ stored(c, y, q)?
-    let waits: Bool ≔ c.waits ∧ c.plain ∧ x.ty = names.Word("Bool") ∧ 0 ∈ indices(patterns) ∧ isCase(patterns[0])
+    let waits: Bool ≔ c.waits ∧ c.plain ∧ x.ty = names.Word("Bool") ∧ seqs.hasItems(patterns) ∧ isCase(patterns[0])
     // ケースは、前に仮定した条件の選択が決まって初めて分かることがある。
     let r: Path ≔ if waits ∧ ¬facts.hasCase(r1.known, z.value) then knowing(r1, facts.simplified(r1.known)) else r1
     if waits ∧ ¬facts.hasCase(r.known, z.value) then
@@ -265,7 +265,7 @@ fn matchesLearnt(v: ℕ, p: Path): Path
 fn matchLearnt(p: Path, d: Described): Path
 {
     let old: Path ≔ p with { sets ≔ seqs.keep(p.sets, e ↦ e.kind ≠ "match" ∨ ¬isSame(p, e.range, d.range)) }
-    if 0 ∉ indices(d.exprs) then p
+    if seqs.isEmpty(d.exprs) then p
     else match eval(d.inner, d.exprs[0], old) {
         One(y, r) ↦
             if d.item ≠ names.Word("Bool") then matchesLearnt(d.value, knowing(quiet(p, r), facts.unite(r.known, d.value, y.value)) with { sets ≔ seqs.keep(p.sets, e ↦ e ≠ d) })
@@ -283,7 +283,7 @@ fn showsPressed(p: Path, x: facts.Formula): Bool
     // 終わった枝の中の match と、真偽でない値を渡す match は、数が多い。ケースが分かったときにだけ計算し直す。
     let waiting: Seq[Described] ≔ seqs.keep(p.sets, d ↦ d.kind = "match" ∧ ¬d.loose ∧ d.item = names.Word("Bool"))
     fn holdsIn(q: Path): Bool
-    ≔ 0 ∈ indices(waiting) ∧ (shows(pressed(waiting, q), x) ∨ seqs.any(waiting, d ↦ ¬facts.hasCase(q.known, d.range) ∧ showsEach(waiting, d, 0, q, x)))
+    ≔ seqs.hasItems(waiting) ∧ (shows(pressed(waiting, q), x) ∨ seqs.any(waiting, d ↦ ¬facts.hasCase(q.known, d.range) ∧ showsEach(waiting, d, 0, q, x)))
     // 控えの条件 y を仮定して示せるか。だめなら、y の中の選択を一つずつ、どちらの場合にも示せるかを調べる。
     fn showsWith(y: facts.Formula, q: Path): Bool
     {
@@ -308,7 +308,7 @@ fn pressed(waiting: Seq[Described], p: Path): Path
 
 // match d の i 番から後のどの枝のケースを仮定しても、x を示せるか。p では、それより前のケースでないと分かっている。
 fn showsEach(waiting: Seq[Described], d: Described, i: ℕ, p: Path, x: facts.Formula): Bool
-≔ if 0 ∉ indices(d.exprs) then false
+≔ if seqs.isEmpty(d.exprs) then false
   else match d.exprs[0].kind {
       typed.MatchOf(patterns) ↦
           if i ∉ indices(patterns) then true
@@ -371,23 +371,23 @@ fn mapWritten(c: Context, x: typed.Expr, p: Path): Step
 }
 
 fn builtFrom(c: Context, x: typed.Expr, kind: Text, more: Bool, p: Path): Step
-    pre 1 ∈ indices(x.parts)
-    pre more ⇒ 2 ∈ indices(x.parts)
-    pre kind = "→" ⇒ 2 ∈ indices(x.parts)
-    pre kind = "→" ∧ more ⇒ 3 ∈ indices(x.parts)
+    pre seqs.len(x.parts) ≥ 2
+    pre more ⇒ seqs.len(x.parts) ≥ 3
+    pre kind = "→" ⇒ seqs.len(x.parts) ≥ 3
+    pre kind = "→" ∧ more ⇒ seqs.len(x.parts) ≥ 4
 {
     let One(s, q) ≔ rangeOf(calm(c), x, more, p)?
     let n: ℕ ≔ if more then 2 else 1
     if kind ≠ "→" then gather(c, kind, s, [part(x, n)], x.ty, q)
     else
         let k: typed.Expr ≔ part(x, n)
-        if k.kind = typed.LocalValue(countGots(c.locals)) then gather(c, kind, s, [part(x, n + 1)], x.ty, q)
+        if k.kind = typed.LocalValue(seqs.len(c.locals)) then gather(c, kind, s, [part(x, n + 1)], x.ty, q)
         else keyed(c, x, s, [k, part(x, n + 1)], q)
 }
 
 fn combinedFrom(c: Context, x: typed.Expr, op: Text, more: Bool, p: Path): Step
-    pre 1 ∈ indices(x.parts)
-    pre more ⇒ 2 ∈ indices(x.parts)
+    pre seqs.len(x.parts) ≥ 2
+    pre more ⇒ seqs.len(x.parts) ≥ 3
 {
     let One(s, q) ≔ rangeOf(c, x, more, p)?
     let term: Seq[typed.Expr] ≔ [part(x, if more then 2 else 1)]
@@ -417,10 +417,10 @@ fn bornIn(f: facts.Facts, v: ℕ, x: Period): facts.Facts
 
 // 呼び出し先が生んだ個体は、この関数も生んだことになる。
 fn newness(c: Context, x: typed.Expr, p: Path): Step
-    pre 0 ∈ indices(x.parts)
+    pre seqs.hasItems(x.parts)
 {
     let One(y, q) ≔ eval(c, part(x, 0), p)?
-    if 0 ∉ indices(c.ended) then unsupported(c, "created", x.at)
+    if seqs.isEmpty(c.ended) then unsupported(c, "created", x.at)
     else
         let t: Period ≔ c.ended[0].period
         let k: facts.Constant ≔ facts.born(q.known, y.value, t.id, t.since)
@@ -511,7 +511,7 @@ fn exitPlainly(c: Context, x: typed.Expr, p: Path): Step
 fn leaning(c: Context, x: typed.Expr, r: typing.Routine, xs: Seq[Got], p: Path): Step
 {
     // 停止だけを調べるときと、確かめた結論を使うときは、pre を問わない。
-    if 0 ∉ indices(x.evidence) ∨ isStopping(c) ∨ c.mode = Assuming then Next(p)
+    if seqs.isEmpty(x.evidence) ∨ isStopping(c) ∨ c.mode = Assuming then Next(p)
     else
         let contract: Contract ≔ Contract { file ≔ r.about.at.file, clauses ≔ r.clauses, backing ≔ seqs.map(x.evidence, e ↦ Backing { call ≔ x, proves ≔ e }), states ≔ [] }
         let Covered(done, q) ≔ covered(c, contract, xs, p)?
@@ -584,7 +584,7 @@ fn computedExit(c: Context, x: typed.Expr, r: typing.Routine, xs: Seq[Got], y: A
     else if let whole: typing.Routine ≔ implementationOf(c.whole, r.about.at) then
         let body: Seq[typed.Expr] ≔ bodyIn(generic.routineWith(whole, argumentsFor(c, whole.about, x, p)))
         let base: Context ≔ inMode(inside(c with { nests ≔ [] }, whole.about.at.file, xs, []), Proving(open ∪ {r.about.at}))
-        if 0 ∉ indices(body) then Called(y, p)
+        if seqs.isEmpty(body) then Called(y, p)
         else match bodyExit(base, x.ty, body[0].parts, 0, [], withoutAnswer(y, p)) {
             Called(z, q) ↦
                 // 本体の出口は、契約から分かる出口と同じもの。
@@ -620,7 +620,7 @@ fn bodyExit(c: Context, ty: names.Term, xs: Seq[typed.Expr], i: ℕ, onward: Seq
                 bodyExit(d, ty, xs, i + 1, onward, q)
         typed.ExitOf(way) ↦
             let next: Seq[After] ≔ if way = tree.Tail then onward else [Leaves(way = tree.Fail)]
-            if 0 ∈ indices(xs[i].parts) then exitThrough(c, ty, xs[i].parts[0], next, p)
+            if seqs.hasItems(xs[i].parts) then exitThrough(c, ty, xs[i].parts[0], next, p)
             else
                 let Called(y, q) ≔ settledExit(c, ty, [], p)?
                 arrive(c, ty, y, next, xs[i].at, q)
@@ -642,7 +642,7 @@ fn leavesFrom(c: Context, xs: Seq[typed.Expr]): Bool
 
 fn isRound(onward: Seq[After]): Bool
 {
-    if 0 ∉ indices(onward) then false
+    if seqs.isEmpty(onward) then false
     else match onward[0] {
         Repeats(_, _, _, _, _) ↦ true
         _ ↦ false
@@ -683,15 +683,15 @@ fn arrive(c: Context, ty: names.Term, y: Asked, onward: Seq[After], at: source.P
 // 値 v が着いた。呼び出しの出口なら from にそれがある。
 fn arriveWith(c: Context, ty: names.Term, v: Got, from: Seq[Asked], onward: Seq[After], at: source.Pos, p: Path): Step
 {
-    if 0 ∉ indices(onward) then
-        if 0 ∈ indices(from) then Called(from[0], p)
+    if seqs.isEmpty(onward) then
+        if seqs.hasItems(from) then Called(from[0], p)
         // 真偽値なら、値が真であることを、その条件と結び付ける。
         else if v.ty = names.Word("Bool") ∧ ¬isValue(v) then settledExit(c, ty, [v], knowing(p, facts.assume(p.known, facts.iff(facts.Is(v.value, true), v.formula))))
         else settledExit(c, ty, [v], p)
     else
-        let rest: Seq[After] ≔ [onward[i] | i ∈ indices(onward) ∧ i > 0]
-        let there: facts.Formula ≔ if 0 ∈ indices(from) then facts.Is(from[0].exit.has, true) else facts.Always(true)
-        let open: Bool ≔ 0 ∈ indices(from) ∧ from[0].optional
+        let rest: Seq[After] ≔ seqs.tail(onward)
+        let there: facts.Formula ≔ if seqs.isEmpty(from) then facts.Always(true) else facts.Is(from[0].exit.has, true)
+        let open: Bool ≔ seqs.hasItems(from) ∧ from[0].optional
         let known: Path ≔ if open then withoutAnswer(from[0], p) else p
         match onward[0] {
             Leaves(fails) ↦
@@ -793,7 +793,7 @@ fn chooseArrived(c: Context, ty: names.Term, x: typed.Expr, v: Got, from: Seq[As
 // fail { … } が出口を受け取る。失敗なら、詰め替えた値で失敗する。渡す値は問わない。
 fn convertArrived(c: Context, ty: names.Term, v: Got, from: Seq[Asked], onward: Seq[After], at: source.Pos, p: Path): Step
 {
-    if 0 ∉ indices(from) then arriveWith(c, ty, v, from, onward, at, p)
+    if seqs.isEmpty(from) then arriveWith(c, ty, v, from, onward, at, p)
     else
         let not: facts.Formula ≔ facts.Is(from[0].exit.fails, false)
         let fault: facts.Formula ≔ facts.Is(from[0].exit.fails, true)
@@ -899,20 +899,15 @@ fn isCalling(x: typed.Kind): Bool
     }
 }
 
-fn count(xs: Seq[typed.Expr]): ℕ
-{
-    ∑(i ∈ indices(xs)) 1
-}
-
 fn literal(c: Context, x: typed.Expr, w: Text, p: Path): Step
 {
     if w ∈ {"true", "false"} then truth(p, w = "true", code.Truth(w = "true"))
     else if w ∈ {"defined", "failed"} then
-        if 0 ∉ indices(c.ended) then unsupported(c, w, x.at)
+        if seqs.isEmpty(c.ended) then unsupported(c, w, x.at)
         else
             let e: Exit ≔ c.ended[0]
-            if w = "defined" then condition(p, facts.Is(e.has, true), if 0 ∈ indices(e.terms) then e.terms[0] else code.ExitDefined(e.id))
-            else condition(p, facts.Is(e.fails, true), if 1 ∈ indices(e.terms) then e.terms[1] else code.ExitFailed(e.id))
+            if w = "defined" then condition(p, facts.Is(e.has, true), if seqs.isEmpty(e.terms) then code.ExitDefined(e.id) else e.terms[0])
+            else condition(p, facts.Is(e.fails, true), if seqs.len(e.terms) ≥ 2 then e.terms[1] else code.ExitFailed(e.id))
     else if x.ty = names.Word("ℤ") then made(p, number(p, integer(w, 0)), x.ty, code.Integer(false, w))
     else if x.ty = names.Word("ℚ") then fraction(grid.decimal(w), p)
     else

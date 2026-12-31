@@ -73,7 +73,7 @@ impl fn parts(paths: Seq[source.Byte], contents: Seq[Seq[source.Byte]], lastPath
     match renewal.made(old, files) {
         renewal.Unmade(problem) ↦ Parts { answer ≔ stopped(problem), written ≔ [], kept ≔ [] }
         renewal.Units(p, units, renewed) ↦
-            let kept: Seq[Text] ≔ seqs.keep(units, u ↦ ¬seqs.any(renewed, x ↦ x = u))
+            let kept: Seq[Text] ≔ seqs.keep(units, u ↦ seqs.lacks(renewed, u))
             let marks: Seq[Text] ≔ seqs.keep(spelling.linesIn(old.out), x ↦ seqs.any(kept, u ↦ startsWith(x, u ++ " ")))
             let start: Parts ≔ Parts {
                 answer ≔ Answer { status ≔ 0, out ≔ seqs.flat(marks, x ↦ x ++ "\n"), err ≔ "" }
@@ -142,7 +142,7 @@ fn linked(p: meaning.Program): Answer
 impl fn header(paths: Seq[source.Byte], contents: Seq[Seq[source.Byte]], roots: Seq[source.Byte]): Answer or none {
     let some: Seq[Text] ≔ lines(roots)?
     let files: Seq[package.File] ≔ filesOf(paths, contents)?
-    if 0 ∉ indices(some) then Answer { status ≔ 2, out ≔ "", err ≔ "error: no file\n" }
+    if seqs.isEmpty(some) then Answer { status ≔ 2, out ≔ "", err ≔ "error: no file\n" }
     else
         let p: meaning.Program ≔ match meaning.program(files, some) {
             meaning.Sound(p) ↦ p
@@ -200,8 +200,8 @@ fn unsought(x: meaning.Sought): Answer
 
 fn calledAs(x: meaning.Candidate): Text
 {
-    let generics: Text ≔ if 0 ∈ indices(x.generics) then "[" ++ listed(x.generics) ++ "]" else ""
-    x.name ++ generics ++ "(" ++ (if 0 ∈ indices(x.effects) then listed(x.effects) ++ "; " else "") ++ listed(x.values) ++ ")"
+    let generics: Text ≔ if seqs.isEmpty(x.generics) then "" else "[" ++ listed(x.generics) ++ "]"
+    x.name ++ generics ++ "(" ++ (if seqs.isEmpty(x.effects) then "" else listed(x.effects) ++ "; ") ++ listed(x.values) ++ ")"
 }
 
 fn listed(xs: Seq[names.Term]): Text
@@ -253,7 +253,7 @@ fn reasoned(files: Seq[package.File], x: meaning.Reason): Text
         meaning.Enough ↦ "  limit: this can be shown with higher limits of the search, so it is not missing a premise\n"
         meaning.Moved(y) ↦ "  limit: with higher limits of the search, the next problem is " ++ report.explanation(y)
     }
-    (if 0 ∈ indices(x.goal) then "  not shown: " ++ placed(files, x.goal) ++ seqs.flat(x.goal, y ↦ pieceText(files, y)) ++ "\n" else "") ++ seqs.flat(x.given, y ↦ "  given: " ++ excerpted(files, y)) ++ limit
+    (if seqs.hasItems(x.goal) then "  not shown: " ++ placed(files, x.goal) ++ seqs.flat(x.goal, y ↦ pieceText(files, y)) ++ "\n" else "") ++ seqs.flat(x.given, y ↦ "  given: " ++ excerpted(files, y)) ++ limit
 }
 
 fn excerpted(files: Seq[package.File], x: meaning.Excerpt): Text
@@ -283,7 +283,7 @@ fn pieceText(files: Seq[package.File], x: meaning.Fragment): Text
 
 fn startOf(x: meaning.Excerpt, some: Seq[lexer.Token]): Text
 {
-    let at: source.Pos ≔ if x.introduced ∧ 0 ∈ indices(some) then some[0].start else x.at
+    let at: source.Pos ≔ if x.introduced ∧ seqs.hasItems(some) then some[0].start else x.at
     x.file ++ ":" ++ spelling.decimal(at.line) ++ ":" ++ spelling.decimal(at.column) ++ ": "
 }
 

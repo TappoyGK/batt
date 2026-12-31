@@ -17,7 +17,7 @@ record Sifted {
 }
 
 fn siftedFrom(p: Path, range: ℕ, tests: Seq[Described]): Sifted
-≔ if 4 ∈ indices(tests) then Sifted { base ≔ range, tests ≔ tests }
+≔ if seqs.len(tests) ≥ 5 then Sifted { base ≔ range, tests ≔ tests }
   else if let d: Described ≔ describedAt(p, range, "filter") then
       if d.loose then Sifted { base ≔ range, tests ≔ tests } else siftedFrom(p, d.range, [d] ++ tests)
   else Sifted { base ≔ range, tests ≔ tests }
@@ -147,7 +147,7 @@ fn divisionOf(c: Context, base: ℕ, additive: Bool, p: Path): Division or none
       else if let xs: Seq[ℕ] ≔ facts.partsOf(p.known, row[0], facts.ListOf) then WrittenRow(xs)
       else none
   else if let xs: Seq[ℕ] ≔ facts.partsOf(p.known, base, facts.SetOf) then
-      if areDistinct(p, xs) then Items(xs) else if 4 ∈ indices(xs) then none else Repeated(xs)
+      if areDistinct(p, xs) then Items(xs) else if seqs.len(xs) ≥ 5 then none else Repeated(xs)
   else if let xs: Seq[ℕ] ≔ facts.partsOf(p.known, base, facts.SetJoin("∪")) then unionDivided(c, xs[0], xs[1], p)
   else if ¬additive then none
   else if let xs: Seq[ℕ] ≔ facts.partsOf(p.known, base, facts.SetJoin("∖")) then
@@ -166,7 +166,7 @@ fn unionDivided(c: Context, a: ℕ, b: ℕ, p: Path): Division or none
 fn onlyItem(p: Path, s: ℕ): ℕ or none
 {
     let xs: Seq[ℕ] ≔ facts.partsOf(p.known, s, facts.SetOf)?
-    if 0 ∈ indices(xs) ∧ 1 ∉ indices(xs) then xs[0] else none
+    if seqs.len(xs) = 1 then xs[0] else none
 }
 
 fn areDistinct(p: Path, xs: Seq[ℕ]): Bool
@@ -178,7 +178,7 @@ fn areDisjoint(c: Context, a: ℕ, b: ℕ, p: Path): Bool
 {
     fn isEmptyJoin(x: ℕ, y: ℕ): Bool
     ≔ if let both: ℕ ≔ facts.knownAs(p.known, facts.SetJoin("∩"), [x, y]) then
-          if let items: Seq[ℕ] ≔ facts.partsOf(p.known, both, facts.SetOf) then 0 ∉ indices(items) else false
+          if let items: Seq[ℕ] ≔ facts.partsOf(p.known, both, facts.SetOf) then seqs.isEmpty(items) else false
       else false
     fn isAbsurdIn(v: ℕ, q: Path): Bool
     ≔ match enters(c, v, b, q) {

@@ -10,12 +10,7 @@ fn quantified(s: Scope, op: lexer.Token, xs: Seq[tree.Tree], among: lexer.Token,
     let One(range) ≔ domain(s, d, e)?
     let Opened(local) ≔ declare(s, spellings(xs), [], e)?
     let One(condition) ≔ value(s, y, local)?
-    One(names.Node(op.spelling, [names.Word(among.spelling), names.Count(count(xs)), range, condition]))
-}
-
-fn count(xs: Seq[tree.Tree]): ℕ
-{
-    ∑(i ∈ indices(xs)) 1
+    One(names.Node(op.spelling, [names.Word(among.spelling), names.Count(seqs.len(xs)), range, condition]))
 }
 
 fn aggregate(s: Scope, op: lexer.Token, name: lexer.Token, d: tree.Tree, condition: Seq[tree.Tree], y: tree.Tree, e: Env): Found
@@ -29,7 +24,7 @@ fn lambda(s: Scope, xs: Seq[tree.Tree], y: tree.Tree, e: Env): Found
 {
     let Opened(local) ≔ declare(s, spellings(xs), [], e)?
     let One(b) ≔ value(s, y, local)?
-    One(names.Node("lambda", [names.Count(count(xs)), b]))
+    One(names.Node("lambda", [names.Count(seqs.len(xs)), b]))
 }
 
 // 内包表記。x ∈ s ∧ p(x) では先頭だけが x を導入する。
@@ -61,7 +56,7 @@ fn chosen(s: Scope, whole: tree.Tree, condition: tree.Tree, e: Env): Found
 
 fn comprehension(s: Scope, tag: Text, xs: Seq[tree.Tree], condition: tree.Tree, e: Env): Found
 {
-    if 0 ∉ indices(xs) then vague(s, names.Binder, "")
+    if seqs.isEmpty(xs) then vague(s, names.Binder, "")
     else if tag = "set" ∧ isMembership(xs[0]) then
         // 左全体が 名前 ∈ 範囲 なら絞り込み。名前でなければ、集める真偽値になる。
         let Scoped(range, local) ≔ qualifier(s, xs[0], e)?
@@ -198,12 +193,7 @@ fn patternName(s: Scope, t: lexer.Token, xs: Seq[Text]): Found
     else if lexer.isCaseName(t.spelling) then
         let One(x) ≔ own(s, t, names.ValueName, 0)?
         Pattern(x, xs)
-    else Pattern(names.Bound(length(xs)), xs ++ [t.spelling])
-}
-
-fn length(xs: Seq[Text]): ℕ
-{
-    ∑(i ∈ indices(xs)) 1
+    else Pattern(names.Bound(seqs.len(xs)), xs ++ [t.spelling])
 }
 
 fn patterns(s: Scope, ps: Seq[tree.Tree], e: Env, out: Seq[names.Term], xs: Seq[Text]): Found
@@ -310,7 +300,7 @@ fn body(s: Scope, tag: Text, lets: Seq[tree.Tree], exit: tree.Tree, i: ℕ, e: E
 impl fn innerIn(x: names.Term): ℕ or none {
     match x {
         names.Node(tag, xs) ↦
-            if tag ≠ "inner" ∨ 0 ∉ indices(xs) then none
+            if tag ≠ "inner" ∨ seqs.isEmpty(xs) then none
             else match xs[0] {
                 names.Count(k) ↦ k
                 _ ↦ none
@@ -337,7 +327,7 @@ impl fn together(s: Scope, xs: Seq[tree.Tree], e: Env, from: ℕ): Found {
         if i ∉ indices(xs) then readTogether(s, xs, local)
         else match xs[i] {
             tree.Routine(_, tree.Leaf(t), _, _, _) ↦
-                if has(seen, t.spelling) then wrong(s, names.Duplicate, t)
+                if seqs.contains(seen, t.spelling) then wrong(s, names.Duplicate, t)
                 else enteredAll(i + 1, entered(local, t.spelling, from + i), seen ++ [t.spelling])
             _ ↦ vague(s, names.WrongKind, "fn")
         }
@@ -440,7 +430,7 @@ fn proofOf(s: Scope, p: tree.Tree, e: Env): Found
         tree.Lambda(xs, y) ↦
             let Opened(local) ≔ declare(s, spellings(xs), [], e)?
             let One(b) ≔ proofBody(s, y, local)?
-            One(names.Node("lambda", [names.Count(count(xs)), b]))
+            One(names.Node("lambda", [names.Count(seqs.len(xs)), b]))
         _ ↦ vague(s, names.WrongKind, "by")
     }
 }
@@ -449,7 +439,7 @@ fn proofBody(s: Scope, x: tree.Tree, e: Env): Found
 {
     match x {
         tree.Body(lets, tree.Exit(_, way, tree.Call(f, args))) ↦
-            if 0 ∈ indices(lets) ∨ way ≠ tree.Tail then vague(s, names.WrongKind, "by")
+            if seqs.hasItems(lets) ∨ way ≠ tree.Tail then vague(s, names.WrongKind, "by")
             else
                 let One(z) ≔ proofCall(s, f, args, e)?
                 One(names.Node("body", [names.Node("tail", [z])]))

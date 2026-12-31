@@ -18,12 +18,12 @@ impl fn isDescending(all: Seq[Call]): Bool {
         let near: Set[names.Place] ≔ reached(round, {x})
         let own: Seq[Call] ≔ seqs.keep(round, y ↦ y.from ∈ near)
         let nodes: Seq[names.Place] ≔ nodesOf(own)
-        0 ∉ indices(nodes) ∨ nodes[0] ≠ x ∨ isChosen(own, nodes)
+        seqs.isEmpty(nodes) ∨ nodes[0] ≠ x ∨ isChosen(own, nodes)
     )
 }
 
 fn nodesOf(all: Seq[Call]): Seq[names.Place]
-≔ seqs.reduce(all, [], (out, x) ↦ if seqs.any(out, y ↦ y = x.from) then out else out ++ [x.from])
+≔ seqs.reduce(all, [], (out, x) ↦ if seqs.contains(out, x.from) then out else out ++ [x.from])
 
 // 関数と、その中で選んだ引数の組
 record Choice {

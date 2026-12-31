@@ -55,10 +55,10 @@ fn lowered(t: algebra.Term, next: ℕ): Lowered
                 code.Operation(w, _, _, _) ↦ w = "∧"
                 _ ↦ false
             }
-            if joins ∧ 0 ∈ indices(xs) ∧ 1 ∈ indices(xs) then
+            if joins ∧ seqs.len(xs) ≥ 2 then
                 let a: Lowered ≔ lowered(xs[0], next)
                 let b: Lowered ≔ lowered(xs[1], a.next)
-                if 0 ∉ indices(b.steps) then Lowered { steps ≔ a.steps, value ≔ walk.rebuilt(x, [a.value, b.value]), next ≔ b.next }
+                if seqs.isEmpty(b.steps) then Lowered { steps ≔ a.steps, value ≔ walk.rebuilt(x, [a.value, b.value]), next ≔ b.next }
                 // 右側の命令は、左側が真のときだけ動かす。
                 else picked(names.Word("Bool"), a, b, Lowered { steps ≔ [], value ≔ code.Truth(false), next ≔ b.next })
             else
@@ -113,7 +113,7 @@ fn folded(x: algebra.Folding, next: ℕ): Lowered
     let item: code.Slot ≔ code.Slot { id ≔ row.id + 1, ty ≔ x.item.ty }
     let types: Seq[names.Term] ≔ seqs.map(x.states, s ↦ s.ty) ++ (if early then [names.Word("Bool"), x.ty] else [])
     let states: Seq[code.Slot] ≔ [code.Slot { id ≔ item.id + 1 + i, ty ≔ types[i] } | i ∈ indices(types)]
-    let slot: code.Slot ≔ code.Slot { id ≔ item.id + 1 + stateCount(states), ty ≔ if 1 ∈ indices(types) then names.Node("tuple", types) else if 0 ∈ indices(types) then types[0] else names.Word("Bool") }
+    let slot: code.Slot ≔ code.Slot { id ≔ item.id + 1 + seqs.len(states), ty ≔ if seqs.len(types) ≥ 2 then names.Node("tuple", types) else if seqs.isEmpty(types) then names.Word("Bool")  else types[0]}
     let own: Seq[code.Value] ≔ seqs.map(states, s ↦ code.Variable(s.id))
     let body: Moved ≔ movedTo(x, x.step, item, own, slot.id + 1)
     let steps: Seq[code.Step] ≔ range.steps ++ start.steps ++ begun.steps ++ first.steps ++ [
@@ -121,11 +121,11 @@ fn folded(x: algebra.Folding, next: ℕ): Lowered
         code.Fold(slot, states, begun.values ++ (if early then [code.Truth(false), first.value] else []), x.over, code.Variable(row.id), item, code.Course { start ≔ start.value, pace ≔ x.pace }, body.block)
     ]
     // 反復の後で読む状態
-    let last: Seq[code.Value] ≔ if 1 ∈ indices(types) then [code.FieldAt(slot.ty, code.Variable(slot.id), spelling.decimal(i)) | i ∈ indices(types)] else [code.Variable(slot.id)]
+    let last: Seq[code.Value] ≔ if seqs.len(types) ≥ 2 then [code.FieldAt(slot.ty, code.Variable(slot.id), spelling.decimal(i)) | i ∈ indices(types)] else [code.Variable(slot.id)]
     if ¬early ∧ isPacked(finish, x.states) then Lowered { steps ≔ steps, value ≔ code.Variable(slot.id), next ≔ body.next }
     else
         let end: algebra.Term ≔ swappedStates(finish, x.states, last)
-        let n: ℕ ≔ stateCount(x.states)
+        let n: ℕ ≔ seqs.len(x.states)
         let whole: algebra.Term ≔ if early ∧ n ∈ indices(last) ∧ n + 1 ∈ indices(last) then algebra.Choose(x.ty, algebra.Leaf(last[n]), algebra.Leaf(last[n + 1]), end) else end
         let y: Lowered ≔ lowered(whole, body.next)
         y with { steps ≔ steps ++ y.steps }
@@ -152,7 +152,7 @@ record Moved {
 // 一段の行き先。own は状態の変数で、途中で終わる反復では、終わったかどうかと値が後ろに続く。
 fn movedTo(x: algebra.Folding, m: algebra.Move, item: code.Slot, own: Seq[code.Value], next: ℕ): Moved
 {
-    let n: ℕ ≔ stateCount(x.states)
+    let n: ℕ ≔ seqs.len(x.states)
     fn inside(t: algebra.Term): algebra.Term
     ≔ swappedStates(algebra.swapped(t, algebra.Item(x.item.id), algebra.Leaf(code.Variable(item.id))), x.states, own)
     fn go(m: algebra.Move, next: ℕ): Moved
@@ -174,9 +174,6 @@ fn movedTo(x: algebra.Folding, m: algebra.Move, item: code.Slot, own: Seq[code.V
     }
     go(m, next)
 }
-
-fn stateCount(xs: Seq[code.Slot]): ℕ
-≔ ∑(i ∈ indices(xs)) 1
 
 fn swappedAll(xs: Seq[algebra.Term], old: algebra.Term, new: algebra.Term): Seq[algebra.Term]
 ≔ seqs.map(xs, x ↦ algebra.swapped(x, old, new))
@@ -218,11 +215,11 @@ fn prunedInside(b: algebra.Base, x: code.Step): code.Step
             code.Branch(a, yes, no) ↦ x with { end ≔ code.Branch(a, prunedBlock(yes), prunedBlock(no)) }
             _ ↦ x
         }
-        pruned(b, inner, stepCount(inner.steps))
+        pruned(b, inner, seqs.len(inner.steps))
     }
     match x {
         code.Loop(slot, kind, ty, a, item, inner, xs) ↦
-            let y: code.Block ≔ pruned(b, code.Block { steps ≔ inner, end ≔ code.Again([], xs) }, stepCount(inner))
+            let y: code.Block ≔ pruned(b, code.Block { steps ≔ inner, end ≔ code.Again([], xs) }, seqs.len(inner))
             code.Loop(slot, kind, ty, a, item, y.steps, xs)
         code.Fold(slot, states, starts, ty, a, item, way, y) ↦ code.Fold(slot, states, starts, ty, a, item, way, prunedBlock(y))
         _ ↦ x
@@ -243,7 +240,7 @@ fn isRemovable(b: algebra.Base, x: code.Step): Bool
         code.Call(_, target, types, _, _) ↦ algebra.isPlain(b, target, types)
         code.Set(_, _) ↦ true
         code.Pick(_, _, yes, no) ↦ areRemovable(b, yes.steps) ∧ areRemovable(b, no.steps)
-        code.Take(_, _, absent) ↦ 0 ∉ indices(absent)
+        code.Take(_, _, absent) ↦ seqs.isEmpty(absent)
         code.Make(_, _, _) ↦ true
         code.Loop(_, _, _, _, _, inner, _) ↦ areRemovable(b, inner)
         code.Fold(_, _, _, _, _, _, _, y) ↦ isPassing(y)
@@ -259,7 +256,7 @@ fn areRemovable(b: algebra.Base, xs: Seq[code.Step]): Bool
 
 fn hoistedSide(p: meaning.Program, params: Seq[code.Slot], x: code.Side): code.Side
 {
-    let next: ℕ ≔ walk.topOf(x.steps) + slotCount(params) + 1
+    let next: ℕ ≔ walk.topOf(x.steps) + seqs.len(params) + 1
     code.Side { steps ≔ hoisted(p, params, x.steps, next, []), value ≔ x.value }
 }
 
