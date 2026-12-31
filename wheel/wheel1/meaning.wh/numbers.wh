@@ -280,17 +280,17 @@ fn pickingFrom(c: Context, x: typed.Expr): Context
     _ ↦ hoping(c, names.Untyped)
 }
 
-fn index(c: Context, x: typed.Expr, p: Path): Step
-    pre seqs.len(x.parts) ≥ 2
+// 式 row の値の、式 place の値の所
+fn index(c: Context, x: typed.Expr, row: typed.Expr, place: typed.Expr, p: Path): Step
 {
-    let One(xs, q) ≔ eval(pickingFrom(c, part(x, 0)), part(x, 0), p)?
-    let One(i, r) ≔ eval(hoping(c, names.Untyped), part(x, 1), q)?
+    let One(xs, q) ≔ eval(pickingFrom(c, row), row, p)?
+    let One(i, r) ≔ eval(hoping(c, names.Untyped), place, q)?
     if let _: names.Term ≔ itemOf(xs.ty) then
         let Holds(y, r1) ≔ inRange(r, i.value, xs.value)?
         let Many(both, r2) ≔ (if shows(r1, y) then Many([xs, i], r1) else storedAll(c, [xs, i], r1, []))?
         let zs: code.Value ≔ termAt(both, 0)
         let k: code.Value ≔ termAt(both, 1)
-        let Next(s) ≔ lackingOf(c, if isTrial(c.whole) then belonging(c, part(x, 1), "indices", part(x, 0)) else [], demanded(c, y, false, code.IsIndex(xs.ty, zs, k), Demand { kind ≔ "[]", doubt ≔ "deciding whether this index is one of the sequence" }, x.at, r2))?
+        let Next(s) ≔ lackingOf(c, if isTrial(c.whole) then belonging(c, place, "indices", row) else [], demanded(c, y, false, code.IsIndex(xs.ty, zs, k), Demand { kind ≔ "[]", doubt ≔ "deciding whether this index is one of the sequence" }, x.at, r2))?
         itemRead(c, x.ty, xs.value, i.value, code.IndexAt(xs.ty, zs, k), s)
     else
         let d: facts.Valued ≔ facts.build(r.known, facts.DomainOf, [xs.value])
@@ -299,7 +299,7 @@ fn index(c: Context, x: typed.Expr, p: Path): Step
         let Many(both, s1) ≔ (if yes then Many([xs, i], s) else storedAll(c, [xs, i], s, []))?
         let m: code.Value ≔ termAt(both, 0)
         let k: code.Value ≔ termAt(both, 1)
-        let Next(s2) ≔ lackingOf(c, if isTrial(c.whole) then belonging(c, part(x, 1), "dom", part(x, 0)) else [], keyDemanded(c, yes, i.value, d.value, code.HasItem(setOf(keyType(xs.ty)), code.KeysOf(xs.ty, m), k), x.at, s1))?
+        let Next(s2) ≔ lackingOf(c, if isTrial(c.whole) then belonging(c, place, "dom", row) else [], keyDemanded(c, yes, i.value, d.value, code.HasItem(setOf(keyType(xs.ty)), code.KeysOf(xs.ty, m), k), x.at, s1))?
         let One(v, t) ≔ lookup(c, x.ty, xs.value, i.value, s2)?
         One(plainGot(x.ty, v.value, code.ValueAt(xs.ty, m, k)), t)
 }
@@ -923,13 +923,9 @@ fn occupied(c: Context, x: Got, at: source.Pos, p: Path): Step
 }
 
 // 量化の名前を一つ束縛した中身。残りの名前も同じ範囲を使うので、範囲の中で束縛する番号を一つ進める。
-fn withinName(c: Context, x: typed.Expr, op: Text, among: Text, n: ℕ): typed.Expr
-    pre seqs.len(x.parts) ≥ 2
-{
-    if n ≤ 1 then part(x, 1)
-    else
-        x with { kind ≔ typed.Quantify(op, among, n − 1), parts ≔ [if i = 0 then fromOutside(x.parts[i], seqs.len(c.locals)) else x.parts[i] | i ∈ indices(x.parts)] }
-}
+fn withinName(c: Context, x: typed.Expr, k: typed.Quantifier): typed.Expr
+≔ if k.count ≤ 1 then k.body
+  else x with { kind ≔ typed.Quantify(k with { count ≔ k.count − 1, range ≔ fromOutside(k.range, seqs.len(c.locals)) }) }
 
 // 先頭から n 個の束縛だけが見える所で書いた式
 fn fromOutside(x: typed.Expr, n: ℕ): typed.Expr
@@ -1085,20 +1081,18 @@ fn whereWritten(c: Context, x: typed.Expr): Context
 }
 
 // 量化。名前が複数なら、同じ範囲についての量化を重ねる。
-fn quantify(c: Context, x: typed.Expr, op: Text, among: Text, n: ℕ, p: Path): Step
-    pre seqs.len(x.parts) ≥ 2
-    pre seqs.hasItems(x.parts)
+fn quantify(c: Context, x: typed.Expr, k: typed.Quantifier, p: Path): Step
 {
-    let inner: typed.Expr ≔ withinName(c, x, op, among, n)
-    let r: typed.Expr ≔ written(part(x, 0))
-    let there: Context ≔ whereWritten(c, part(x, 0))
+    let inner: typed.Expr ≔ withinName(c, x, k)
+    let r: typed.Expr ≔ written(k.range)
+    let there: Context ≔ whereWritten(c, k.range)
     match r.kind {
         typed.TypeRange(t, _) ↦
             let Typed(u, q) ≔ settle(c, t, there.locals, [], p)?
-            everyValue(c, op, if among = "⊆" then setOf(u) else u, inner, x.at, q)
+            everyValue(c, k.word, if k.among = "⊆" then setOf(u) else u, inner, x.at, q)
         _ ↦
             let One(s, q) ≔ eval(there, r, p)?
-            if among = "⊆" then eachSubset(c, op, s, inner, x.ty, q) else gather(c, op, s, [inner], x.ty, q)
+            if k.among = "⊆" then eachSubset(c, k.word, s, inner, x.ty, q) else gather(c, k.word, s, [inner], x.ty, q)
     }
 }
 
@@ -1360,7 +1354,7 @@ fn reached(c: Context, x: typed.Expr, reach: Reach, p: Path): Step
         typed.Choose(k) ↦ pick(c, x, k, false, reach, p)
         typed.MatchOf(patterns) ↦ pickCase(c, x, patterns, false, reach, p)
         typed.ChooseValue(pattern, k) ↦ pickValue(c, x, pattern, k, false, reach, p)
-        typed.OrElse ↦ orElse(c, x, false, reach, p)
+        typed.OrElse(a, b) ↦ orElse(c, x, a, b, false, reach, p)
         typed.Converts(patterns, gone) ↦
             let Called(y, q) ≔ converted(c, x, patterns, gone, p)?
             takeValue(c, y, q)
@@ -1411,7 +1405,7 @@ fn exitOf(c: Context, x: typed.Expr, reach: Reach, p: Path): Step
         typed.Choose(k) ↦ pick(c, x, k, true, reach, p)
         typed.MatchOf(patterns) ↦ pickCase(c, x, patterns, true, reach, p)
         typed.ChooseValue(pattern, k) ↦ pickValue(c, x, pattern, k, true, reach, p)
-        typed.OrElse ↦ orElse(c, x, true, reach, p)
+        typed.OrElse(a, b) ↦ orElse(c, x, a, b, true, reach, p)
         typed.Converts(patterns, gone) ↦ if reach = Pure then leaves(c, "fail", x.at) else converted(c, x, patterns, gone, p)
         _ ↦
             let One(y, q) ≔ reached(c, x, reach, p)?

@@ -148,15 +148,15 @@ fn peeled(c: Context, x: typed.Expr, types: Seq[names.Term], items: Seq[Got], p:
     {
         if i ∉ indices(types) then Peeled(items, [x], p)
         else match x.kind {
-            typed.Quantify(op, among, n) ↦
-                if op ≠ "∀" then Peeled([], [], p)
+            typed.Quantify(k) ↦
+                if k.word ≠ "∀" then Peeled([], [], p)
                 else
-                    let inner: typed.Expr ≔ withinName(c, x, op, among, n)
+                    let inner: typed.Expr ≔ withinName(c, x, k)
                     let q: Path ≔ numbered(p)
                     let v: facts.Valued ≔ facts.any(q.known)
-                    let Typed(limit, r) ≔ ranged(c, part(x, 0), among, v.value, knowing(q, v.facts))?
+                    let Typed(limit, r) ≔ ranged(c, k.range, k.among, v.value, knowing(q, v.facts))?
                     let item: Got ≔ plainGot(types[i], v.value, code.Variable(q.numbers)) with { limits ≔ [limit] }
-                    if ¬names.same(types[i], rangeItem(part(x, 0), among)) then Peeled([], [], p)
+                    if ¬names.same(types[i], rangeItem(k.range, k.among)) then Peeled([], [], p)
                     else go(i + 1, withLocals(c, [item]), inner, items ++ [item], r)
             _ ↦ Peeled([], [], p)
         }
@@ -247,17 +247,20 @@ fn agrees(c: Context, p: Path, a: Meant, b: Meant, n: ℕ): Bool
 fn agreesIn(c: Context, p: Path, x: typed.Expr, a: Seq[Meant], y: typed.Expr, b: Seq[Meant], n: ℕ): Bool
 {
     if ¬names.same(x.ty, y.ty) ∨ ¬isComparable(c, x.kind) then false
-    else if let u: Peeling ≔ peelingOf(x) then
-        if let w: Peeling ≔ peelingOf(y) then
-            u.word = w.word ∧ agreesAll(c, p, [part(x, 0)], a, [part(y, 0)], b, n)
-                ∧ agreesAll(c, p, u.rest, a ++ [Bound(n)], w.rest, b ++ [Bound(n)], n + 1)
-        else false
     else if let u: Walked ≔ walkedIn(x) then
         if let w: Walked ≔ walkedIn(y) then u.pace = w.pace ∧ u.proceeds = w.proceeds ∧ agreesWalk(c, p, x, u, a, y, w, b, n) else false
     else match (x.kind, y.kind) {
         (typed.Choose(k), typed.Choose(m)) ↦ agreesAll(c, p, [k.test, k.yes, k.no], a, [m.test, m.yes, m.no], b, n)
         (typed.ChooseValue(pattern, k), typed.ChooseValue(other, m)) ↦
             pattern = other ∧ agreesAll(c, p, [k.test, k.no], a, [m.test, m.no], b, n) ∧ agreesWith(c, p, k.yes, a, m.yes, b, namesOf([pattern]), n)
+        (typed.IndexOf(xs, i), typed.IndexOf(ys, j)) ↦ agreesAll(c, p, [xs, i], a, [ys, j], b, n)
+        (typed.OrElse(v, w), typed.OrElse(s, t)) ↦ agreesAll(c, p, [v, w], a, [s, t], b, n)
+        (typed.Quantify(q), typed.Quantify(r)) ↦
+            q.word = r.word ∧ q.among = r.among ∧ agreesAll(c, p, [q.range], a, [r.range], b, n) ∧ agreesWith(c, p, pastName(x, q), a, pastName(y, r), b, 1, n)
+        (typed.Filter(range, condition), typed.Filter(from, test)) ↦ agreesAll(c, p, [range], a, [from], b, n) ∧ agreesWith(c, p, condition, a, test, b, 1, n)
+        (typed.Combine(op, s, t), typed.Combine(other, u, w)) ↦ op = other ∧ agreesDrawn(c, p, s, [t], a, u, [w], b, n)
+        (typed.Build(kind, s, t), typed.Build(other, u, w)) ↦ kind = other ∧ agreesDrawn(c, p, s, [t], a, u, [w], b, n)
+        (typed.BuildMap(s, k, v), typed.BuildMap(u, l, w)) ↦ agreesDrawn(c, p, s, [k, v], a, u, [l, w], b, n)
         _ ↦ x.kind = y.kind ∧ (match x.kind {
             // 枝ごとに、パターンの変数の数だけ束縛が増える。
             typed.MatchOf(patterns) ↦ agreesAll(c, p, [part(x, 0)], a, [part(y, 0)], b, n) ∧ (∀i ∈ indices(patterns). agreesWith(c, p, part(x, i + 1), a, part(y, i + 1), b, namesOf([patterns[i]]), n))
@@ -271,6 +274,14 @@ fn agreesIn(c: Context, p: Path, x: typed.Expr, a: Seq[Meant], y: typed.Expr, b:
 // more 個の束縛を加えて同じか
 fn agreesWith(c: Context, p: Path, x: typed.Expr, a: Seq[Meant], y: typed.Expr, b: Seq[Meant], more: ℕ, n: ℕ): Bool
 ≔ agreesAll(c, p, [x], a ++ boundFrom(n, more), [y], b ++ boundFrom(n, more), n + more)
+
+// 範囲から一つ取り出し、その名前の見える条件と部分 xs、ys が同じか
+fn agreesDrawn(c: Context, p: Path, s: typed.Source, xs: Seq[typed.Expr], a: Seq[Meant], u: typed.Source, ys: Seq[typed.Expr], b: Seq[Meant], n: ℕ): Bool
+≔ agreesAll(c, p, [s.range], a, [u.range], b, n) ∧ agreesAll(c, p, s.conditions ++ xs, a ++ [Bound(n)], u.conditions ++ ys, b ++ [Bound(n)], n + 1)
+
+// 量化 x の名前を一つ束縛した中身
+fn pastName(x: typed.Expr, q: typed.Quantifier): typed.Expr
+≔ if q.count ≤ 1 then q.body else x with { kind ≔ typed.Quantify(q with { count ≔ q.count − 1 }) }
 
 // let の並びと出口。束縛は後の部分から見える。
 fn agreesBody(c: Context, p: Path, xs: Seq[typed.Expr], a: Seq[Meant], ys: Seq[typed.Expr], b: Seq[Meant], n: ℕ): Bool
@@ -351,27 +362,6 @@ fn namesOf(xs: Seq[typed.Pattern]): ℕ
 fn agreesAll(c: Context, p: Path, xs: Seq[typed.Expr], a: Seq[Meant], ys: Seq[typed.Expr], b: Seq[Meant], n: ℕ): Bool
 ≔ indices(xs) = indices(ys) ∧ (∀i ∈ indices(xs). i ∈ indices(ys) ∧ agrees(c, p, Formed(xs[i], a, []), Formed(ys[i], b, []), n))
 
-// 変数を一つ束縛する式。word は種類、rest は変数の見える部分。
-record Peeling {
-    word: typed.Kind
-    rest: Seq[typed.Expr]
-}
-
-fn peelingOf(x: typed.Expr): Peeling or none
-    post seqs.hasItems(x.parts)
-{
-    let rest: Seq[typed.Expr] ≔ [x.parts[i] | i ∈ indices(x.parts) ∧ i > 0]
-    match x.kind {
-        typed.Quantify(op, among, n) ↦ Peeling {
-            word ≔ typed.Quantify(op, among, 1), rest ≔ if n ≤ 1 then rest else [x with { kind ≔ typed.Quantify(op, among, n − 1) }]
-        }
-        typed.Combine(_, _) ↦ Peeling { word ≔ x.kind, rest ≔ rest }
-        typed.Filter(_) ↦ Peeling { word ≔ x.kind, rest ≔ rest }
-        typed.Build(_, _) ↦ Peeling { word ≔ x.kind, rest ≔ rest }
-        _ ↦ none
-    }
-}
-
 // 部分がそれぞれ同じなら、全体も同じ値になる式
 fn isComparable(c: Context, x: typed.Kind): Bool
 {
@@ -389,13 +379,16 @@ fn isComparable(c: Context, x: typed.Kind): Bool
         typed.RecordOf(_) ↦ true
         typed.FieldOf(_) ↦ true
         typed.Operator(_) ↦ true
-        typed.Quantify(_, _, _) ↦ true
-        typed.Combine(_, _) ↦ true
-        typed.Filter(_) ↦ true
-        typed.Build(_, _) ↦ true
+        typed.Quantify(_) ↦ true
+        typed.Combine(_, _, _) ↦ true
+        typed.Filter(_, _) ↦ true
+        typed.Build(_, _, _) ↦ true
+        typed.BuildMap(_, _, _) ↦ true
         typed.MatchOf(_) ↦ true
         typed.Choose(_) ↦ true
         typed.ChooseValue(_, _) ↦ true
+        typed.IndexOf(_, _) ↦ true
+        typed.OrElse(_, _) ↦ true
         typed.Lambda(_) ↦ true
         typed.LetOf(_, _) ↦ true
         typed.Repeats(_) ↦ true
@@ -409,7 +402,7 @@ fn isComparable(c: Context, x: typed.Kind): Bool
         typed.Limited(_) ↦ true
         typed.Written(_) ↦ true
         typed.Taken(_, _) ↦ true
-        _ ↦ x ∈ {typed.IndexOf, typed.Returns, typed.TupleOf, typed.SequenceOf, typed.SetOf, typed.MapOf, typed.OrElse}
+        _ ↦ x ∈ {typed.Returns, typed.TupleOf, typed.SequenceOf, typed.SetOf, typed.MapOf}
     }
 }
 
@@ -433,7 +426,7 @@ fn assumePremises(c: Context, p: Path): Step
     {
         if i ∉ indices(contract.clauses) then Next(p)
         else if contract.clauses[i].kind ≠ "pre" then go(i + 1, p)
-        else if monotone(c, contract.clauses[i].condition) then
+        else if isMonotone(c, contract.clauses[i].condition) then
             let Next(q) ≔ takeMonotone(c, contract.clauses[i].condition, p)?
             go(i + 1, q)
         else if isPledged(contract.clauses[i].condition) ∧ asksEnding([contract.clauses[i].condition]) then

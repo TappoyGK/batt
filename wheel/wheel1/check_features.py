@@ -59,8 +59,12 @@ def tried(compiler, folder, example, searched):
         # 呼び出しのない例も、emit か、C と接続する app で C にできることを見る。
         if want == "reject":
             return "ok", "", ""
-        code, out, err = run(compiler, "app" if any(".platform." in x for x in sources) else "emit", folder / "in")
-        return ("ok", "", "") if code == 0 else ("unsupported" if code == 3 else "wrong", "C", why(err, out))
+        joined = any(".platform." in x for x in sources)
+        code, out, err = run(compiler, "app" if joined else "emit", folder / "in")
+        if code:
+            return "unsupported" if code == 3 else "wrong", "C", why(err, out)
+        err = unbuilt(compiler, folder, out) if joined else ""
+        return ("wrong", "C", err[:200]) if err else ("ok", "", "")
     for way in ([], ["--direct"]):
         code, out, err = run(compiler, "emit", *way, folder / "in")
         if code:
@@ -76,6 +80,17 @@ def tried(compiler, folder, example, searched):
             if answer not in (out.strip(), " ".join(out.split()[:2]) if out.startswith("violation ") else None):
                 return "wrong", "run", f"f({args}) should be {answer}: {out.strip()} {err.strip()[:200]} {' '.join(way)}"
     return "ok", "", ""
+
+
+def unbuilt(compiler, folder, text):
+    """C と接続するプログラムを、書いてあるヘッダーと合わせて調べたときのエラー。実体の中身は相手側が書くので、実行はしない。"""
+    for name in set(re.findall(r'#include "(.*)\.h"', text)) - {"platform", "numbers"}:
+        code, out, err = run(compiler, "header", next((folder / "in").rglob(name + ".wh")).relative_to(folder / "in"), folder / "in")
+        if code:
+            return why(err, out)
+        (folder / f"{name}.h").write_text(out)
+    (folder / "app.c").write_text(text)
+    return run("clang", "-std=c23", "-fsyntax-only", "-I", folder, "-I", HERE / "include", folder / "app.c")[2]
 
 
 def split(args):

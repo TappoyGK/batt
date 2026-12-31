@@ -61,7 +61,7 @@ fn evaluated(c: Context, x: typed.Expr, p: Path): Step
         typed.Construct(module, ty, name) ↦ constructed(c, x, module, ty, name, p)
         typed.RecordOf(written) ↦ recordOf(c, x, written, p)
         typed.FieldOf(name) ↦ fieldRead(c, x, name, p)
-        typed.IndexOf ↦ index(c, x, p)
+        typed.IndexOf(xs, i) ↦ index(c, x, xs, i, p)
         typed.Operator(w) ↦
             if w ∈ {"∧", "∨", "⇒"} then shortOf(c, x, w, p)
             else if w ∈ {"∈", "∉"} then within(c, x, w = "∈", p)
@@ -72,7 +72,7 @@ fn evaluated(c: Context, x: typed.Expr, p: Path): Step
         typed.SequenceOf ↦ sequenceWritten(c, x, p)
         typed.Choose(k) ↦ pick(c, x, k, false, Pure, p)
         typed.Returns ↦ if c.static then endsIn(c, part(x, 0), p) else endsPlainly(c, part(x, 0), p)
-        typed.OrElse ↦ orElse(c, x, false, Pure, p)
+        typed.OrElse(a, b) ↦ orElse(c, x, a, b, false, Pure, p)
         typed.ChooseValue(pattern, k) ↦ pickValue(c, x, pattern, k, false, Pure, p)
         typed.Converts(_, _) ↦ leaves(c, "fail", x.at)
         typed.MatchOf(patterns) ↦ matchedValue(c, x, patterns, p)
@@ -80,10 +80,15 @@ fn evaluated(c: Context, x: typed.Expr, p: Path): Step
         typed.TupleOf ↦ tupleWritten(c, x, p)
         typed.SetOf ↦ setWritten(c, x, p)
         typed.MapOf ↦ mapWritten(c, x, p)
-        typed.Filter(kind) ↦ filtered(c, x, kind, p)
-        typed.Build(kind, more) ↦ builtFrom(c, x, kind, more, p)
-        typed.Combine(op, more) ↦ combinedFrom(c, x, op, more, p)
-        typed.Quantify(op, among, n) ↦ quantify(c, x, op, among, n, p)
+        typed.Filter(range, condition) ↦ rangeOf(c, typed.Source { range ≔ range, conditions ≔ [condition] }, p)
+        typed.Build(kind, s, item) ↦
+            let One(y, q) ≔ rangeOf(calm(c), s, p)?
+            gather(c, kind, y, [item], x.ty, q)
+        typed.BuildMap(s, key, value) ↦
+            let One(y, q) ≔ rangeOf(calm(c), s, p)?
+            if key.kind = typed.LocalValue(seqs.len(c.locals)) then gather(c, "→", y, [value], x.ty, q) else keyed(c, x, y, [key, value], q)
+        typed.Combine(op, s, term) ↦ combinedFrom(c, x, op, s, term, p)
+        typed.Quantify(k) ↦ quantify(c, x, k, p)
         typed.Updated ↦ updated(c, x, p)
         _ ↦ unsupported(c, "this expression", x.at)
     }
@@ -370,31 +375,13 @@ fn mapWritten(c: Context, x: typed.Expr, p: Path): Step
     One(y, gatheredAs(c, y, if item = names.Untyped then writtenForm(x.ty) else names.Node("⇀", [keyType(x.ty), item]), r))
 }
 
-fn builtFrom(c: Context, x: typed.Expr, kind: Text, more: Bool, p: Path): Step
-    pre seqs.len(x.parts) ≥ 2
-    pre more ⇒ seqs.len(x.parts) ≥ 3
-    pre kind = "→" ⇒ seqs.len(x.parts) ≥ 3
-    pre kind = "→" ∧ more ⇒ seqs.len(x.parts) ≥ 4
+fn combinedFrom(c: Context, x: typed.Expr, op: Text, s: typed.Source, term: typed.Expr, p: Path): Step
 {
-    let One(s, q) ≔ rangeOf(calm(c), x, more, p)?
-    let n: ℕ ≔ if more then 2 else 1
-    if kind ≠ "→" then gather(c, kind, s, [part(x, n)], x.ty, q)
+    let One(y, q) ≔ rangeOf(c, s, p)?
+    if op ≠ "⋂" then gather(c, op, y, [term], x.ty, q)
     else
-        let k: typed.Expr ≔ part(x, n)
-        if k.kind = typed.LocalValue(seqs.len(c.locals)) then gather(c, kind, s, [part(x, n + 1)], x.ty, q)
-        else keyed(c, x, s, [k, part(x, n + 1)], q)
-}
-
-fn combinedFrom(c: Context, x: typed.Expr, op: Text, more: Bool, p: Path): Step
-    pre seqs.len(x.parts) ≥ 2
-    pre more ⇒ seqs.len(x.parts) ≥ 3
-{
-    let One(s, q) ≔ rangeOf(c, x, more, p)?
-    let term: Seq[typed.Expr] ≔ [part(x, if more then 2 else 1)]
-    if op ≠ "⋂" then gather(c, op, s, term, x.ty, q)
-    else
-        let One(t, r) ≔ lackingOf(c, if ¬isTrial(c.whole) ∨ more then [] else quotedIn(c.file, part(x, 0)) ++ [names.Said(" ≠ ∅")], occupied(c, s, x.at, q))?
-        gather(c, op, t, term, x.ty, r)
+        let One(z, r) ≔ lackingOf(c, if ¬isTrial(c.whole) ∨ seqs.hasItems(s.conditions) then [] else quotedIn(c.file, s.range) ++ [names.Said(" ≠ ∅")], occupied(c, y, x.at, q))?
+        gather(c, op, z, [term], x.ty, r)
 }
 
 // 個体の生成
@@ -683,7 +670,7 @@ fn exitThrough(c: Context, ty: names.Term, x: typed.Expr, onward: Seq[After], p:
         typed.Choose(k) ↦ exitThrough(c, ty, k.test, [Chooses(c, x)] ++ onward, p)
         typed.MatchOf(_) ↦ exitThrough(c, ty, part(x, 0), [Chooses(c, x)] ++ onward, p)
         typed.ChooseValue(_, k) ↦ exitThrough(c, ty, k.test, [Chooses(c, x)] ++ onward, p)
-        typed.OrElse ↦ exitThrough(c, ty, part(x, 0), [Chooses(c, x)] ++ onward, p)
+        typed.OrElse(y, _) ↦ exitThrough(c, ty, y, [Chooses(c, x)] ++ onward, p)
         typed.Converts(_, _) ↦ exitThrough(c, ty, part(x, 0), [Chooses(c, x)] ++ onward, p)
         _ ↦
             // 値を渡すと示せる呼び出しは、その値を使う。
@@ -749,7 +736,7 @@ fn arriveWith(c: Context, ty: names.Term, v: Got, from: Seq[Asked], onward: Seq[
 fn goneArrived(c: Context, ty: names.Term, x: typed.Expr, onward: Seq[After], p: Path): Step
 {
     match x.kind {
-        typed.OrElse ↦ exitThrough(c, ty, part(x, 1), onward, p)
+        typed.OrElse(_, y) ↦ exitThrough(c, ty, y, onward, p)
         typed.ChooseValue(_, k) ↦ bodyExit(c, ty, k.no.parts, 0, onward, p)
         _ ↦ unsupported(c, "this body in a proof", x.at)
     }
@@ -781,7 +768,7 @@ fn bindArrived(c: Context, ty: names.Term, v: Got, from: Seq[Asked], xs: Seq[typ
 fn chooseArrived(c: Context, ty: names.Term, x: typed.Expr, v: Got, from: Seq[Asked], i: ℕ, onward: Seq[After], p: Path): Step
 {
     match x.kind {
-        typed.OrElse ↦ arriveWith(c, ty, v, seqs.map(from, y ↦ present(y)), onward, x.at, p)
+        typed.OrElse(_, _) ↦ arriveWith(c, ty, v, seqs.map(from, y ↦ present(y)), onward, x.at, p)
         typed.Choose(k) ↦
             let not: facts.Formula ≔ facts.negation(v.formula)
             if shows(p, v.formula) then bodyExit(c, ty, k.yes.parts, 0, onward, p)

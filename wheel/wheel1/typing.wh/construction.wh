@@ -215,10 +215,10 @@ fn changeAt(c: Context, key: tree.Tree, y: tree.Tree, name: Text, ty: names.Term
     let item: Context ≔ awaiting(c, typeAt(shape.partsOf(own), 1))
     if (¬isMap(ty) ∧ ¬isList(ty, "Seq")) ∨ seqs.len(parts) < 2 then wrong(c, names.TypeMismatch, name, at)
     else if isMembership(key) then
-        let Bound(r, local, st1) ≔ qualifier(c, key, l, st, false)?
-        let Next(st2) ≔ meet(c, st1, elementOf(st1, r), parts[0], r.at)?
+        let Drawn(s, local, st1) ≔ qualifier(c, key, l, st, false)?
+        let Next(st2) ≔ meet(c, st1, elementOf(st1, s.range), parts[0], s.range.at)?
         let One(z, st3) ≔ given(item, y, local, st2, parts[1], false)?
-        simple(at, typed.Change(name, typed.EachKey), ty, [r, z], st3)
+        simple(at, typed.Change(name, typed.EachKey), ty, [s.range, z], st3)
     else
         let One(k, st1) ≔ given(c, key, l, st, parts[0], false)?
         let One(z, st2) ≔ given(item, y, l, st1, parts[1], false)?
@@ -254,7 +254,8 @@ fn quantified(c: Context, op: lexer.Token, xs: Seq[tree.Tree], among: lexer.Toke
     let One(r, st1) ≔ range(c, d, l, st, true)?
     let item: names.Term ≔ if among.spelling = "⊆" then known(st1, r.ty) else elementOf(st1, r)
     let One(z, st2) ≔ given(c, y, introduceAll(l, fieldNames(xs), item), st1, word("Bool"), false)?
-    simple(op.start, typed.Quantify(op.spelling, among.spelling, seqs.len(xs)), word("Bool"), [r, z], st2)
+    let q: typed.Quantifier ≔ typed.Quantifier { word ≔ op.spelling, among ≔ among.spelling, count ≔ seqs.len(xs), range ≔ r, body ≔ z }
+    simple(op.start, typed.Quantify(q), word("Bool"), [], st2)
 }
 
 fn introduceAll(l: Locals, xs: Seq[Text], item: names.Term): Locals
@@ -270,7 +271,7 @@ fn aggregate(c: Context, op: lexer.Token, name: lexer.Token, d: tree.Tree, condi
     let fits: Bool ≔ if op.spelling ∈ {"∑", "∏"} then isNumber(ty) else isList(ty, "Set")
     if isVar(ty) then wrong(c, names.NeedType, "", z.at)
     else if ¬fits then wrong(c, names.TypeMismatch, op.spelling, z.at)
-    else simple(op.start, typed.Combine(op.spelling, seqs.hasItems(cs)), ty, [r] ++ cs ++ [z], st3)
+    else simple(op.start, typed.Combine(op.spelling, typed.Source { range ≔ r, conditions ≔ cs }, z), ty, [], st3)
 }
 
 fn comprehension(c: Context, at: source.Pos, whole: tree.Tree, condition: tree.Tree, l: Locals, st: State, want: Seq[names.Term]): Step
@@ -286,30 +287,27 @@ fn comprehension(c: Context, at: source.Pos, whole: tree.Tree, condition: tree.T
 fn listing(c: Context, at: source.Pos, kind: Text, x: tree.Tree, condition: tree.Tree, l: Locals, st: State, want: Seq[names.Term]): Step
 {
     if kind = "Set" ∧ isMembership(x) then
-        let Bound(r, local, st1) ≔ qualifier(c, x, l, st, false)?
+        let Drawn(s, local, st1) ≔ qualifier(c, x, l, st, false)?
         let One(z, st2) ≔ given(c, condition, local, st1, word("Bool"), false)?
-        let item: names.Term ≔ elementOf(st2, r)
-        simple(at, typed.Filter(kind), listOf(kind, item), [r, z], waiting(st2, item, Comparable, at))
+        let item: names.Term ≔ elementOf(st2, s.range)
+        simple(at, typed.Filter(s.range, z), listOf(kind, item), [], waiting(st2, item, Comparable, at))
     else
-        let Bound(r, local, st1) ≔ qualifier(c, condition, l, st, kind = "Seq")?
-        let parts: Seq[typed.Expr] ≔ if isPair(r.kind) ∧ seqs.hasItems(r.parts) then r.parts else [r]
-        built(c, at, kind, x, parts, local, st1, want)
+        let Drawn(s, local, st1) ≔ qualifier(c, condition, l, st, kind = "Seq")?
+        built(c, at, kind, x, s, local, st1, want)
 }
 
-fn built(c: Context, at: source.Pos, kind: Text, x: tree.Tree, parts: Seq[typed.Expr], l: Locals, st: State, want: Seq[names.Term]): Step
-    pre seqs.hasItems(parts)
+fn built(c: Context, at: source.Pos, kind: Text, x: tree.Tree, s: typed.Source, l: Locals, st: State, want: Seq[names.Term]): Step
 {
     let first: names.Term ≔ names.Var(st.solved.next)
-    let made: typed.Kind ≔ typed.Build(kind, seqs.len(parts) ≥ 2)
     if kind = "→" then
         let second: names.Term ≔ names.Var(st.solved.next + 1)
         let Next(start) ≔ (if seqs.isEmpty(want) then Next(unknowns(st, 2, at)) else meet(c, unknowns(st, 2, at), names.Node("⇀", [first, second]), want[0], at))?
         let Paired(y, z, more) ≔ pair(c, x, l, start, known(start, first), known(start, second))?
-        simple(at, made, names.Node("⇀", [first, second]), parts ++ [y, z], waiting(more, first, Comparable, at))
+        simple(at, typed.BuildMap(s, y, z), names.Node("⇀", [first, second]), [], waiting(more, first, Comparable, at))
     else
         let Next(start) ≔ (if seqs.isEmpty(want) then Next(unknowns(st, 1, at)) else meet(c, unknowns(st, 1, at), listOf(kind, first), want[0], at))?
         let One(y, more) ≔ given(c, x, l, start, first, false)?
-        simple(at, made, listOf(kind, first), parts ++ [y], if kind = "Set" then waiting(more, first, Comparable, at) else more)
+        simple(at, typed.Build(kind, s, y), listOf(kind, first), [], if kind = "Set" then waiting(more, first, Comparable, at) else more)
 }
 
 fn isMembership(x: tree.Tree): Bool
@@ -320,12 +318,7 @@ fn isMembership(x: tree.Tree): Bool
     }
 }
 
-fn isPair(kind: typed.Kind): Bool
-{
-    kind = typed.Operator("∧")
-}
-
-// 先頭の x ∈ s が x を導入する。続く条件は一つにまとめ、範囲と条件を並べた ∧ で返す。
+// 先頭の x ∈ s が x を導入する。続く条件は一つにまとめる。
 fn qualifier(c: Context, x: tree.Tree, l: Locals, st: State, ordered: Bool): Step
 {
     match x {
@@ -333,23 +326,19 @@ fn qualifier(c: Context, x: tree.Tree, l: Locals, st: State, ordered: Bool): Ste
             if op.spelling = "∈" then
                 let One(r, more) ≔ range(c, b, l, st, false)?
                 if ordered ∧ r.kind ≠ typed.BuiltIn("indices") then wrong(c, names.WrongKind, "order", r.at)
-                else Bound(r, introduce(l, fieldName(a), [elementOf(more, r)], []), more)
+                else Drawn(typed.Source { range ≔ r, conditions ≔ [] }, introduce(l, fieldName(a), [elementOf(more, r)], []), more)
             else if op.spelling = "∧" then
-                let Bound(r, local, st1) ≔ qualifier(c, a, l, st, ordered)?
+                let Drawn(s, local, st1) ≔ qualifier(c, a, l, st, ordered)?
                 let One(z, st2) ≔ given(c, b, local, st1, word("Bool"), false)?
-                Bound(joined(op.start, r, z), local, st2)
+                Drawn(narrowed(op.start, s, z), local, st2)
             else wrong(c, names.Binder, op.spelling, op.start)
         _ ↦ wrong(c, names.Binder, "", place(c, x))
     }
 }
 
-fn joined(at: source.Pos, r: typed.Expr, z: typed.Expr): typed.Expr
-{
-    let both: typed.Kind ≔ typed.Operator("∧")
-    if isPair(r.kind) ∧ seqs.len(r.parts) ≥ 2 then
-        expr(at, both, word("Bool"), [r.parts[0], expr(at, both, word("Bool"), [r.parts[1], z])])
-    else expr(at, both, word("Bool"), [r, z])
-}
+// 条件 z を加える。
+fn narrowed(at: source.Pos, s: typed.Source, z: typed.Expr): typed.Source
+≔ s with { conditions ≔ [if let y: typed.Expr ≔ seqs.head(s.conditions) then expr(at, typed.Operator("∧"), word("Bool"), [y, z]) else z] }
 
 // 枝
 

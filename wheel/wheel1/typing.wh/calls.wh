@@ -347,7 +347,7 @@ fn limitOfValue(c: Context, l: Locals, x: typed.Expr): Step
         typed.Choose(k) ↦ limitOfAny(c, l, [k.yes, k.no])
         typed.ChooseValue(_, k) ↦ limitOfAny(c, l, [k.yes, k.no])
         typed.MatchOf(_) ↦ limitOfAny(c, l, seqs.tail(x.parts))
-        typed.OrElse ↦ limitOfAny(c, l, x.parts)
+        typed.OrElse(a, b) ↦ limitOfAny(c, l, [a, b])
         typed.BodyOf ↦ if let y: typed.Expr ≔ seqs.last(x.parts) then limitOfValue(c, l, y) else Limits([])
         // ほかの出口は、ここへ値を渡さない。
         typed.ExitOf(way) ↦ if way = tree.Tail then limitOfAny(c, l, x.parts) else Limits([])
@@ -359,7 +359,10 @@ fn limitOfValue(c: Context, l: Locals, x: typed.Expr): Step
             else Limits([])
         _ ↦
             let t: names.Term ≔ calledAs(c, l, x)
-            let some: Seq[typed.Expr] ≔ if x.kind = typed.IndexOf ∧ seqs.hasItems(x.parts) then itemsIn(x.parts[0]) else []
+            let some: Seq[typed.Expr] ≔ match x.kind {
+                typed.IndexOf(xs, _) ↦ itemsIn(xs)
+                _ ↦ []
+            }
             if isNode(t, "fn") then Limits(seqs.map(limitIn(t), y ↦ placed(y)))
             else if seqs.hasItems(some) then limitOfAny(c, l, some)
             else wrong(c, names.NeedType, "", x.at)
@@ -413,14 +416,11 @@ fn writtenOf(c: Context, l: Locals, x: typed.Expr): names.Term
         typed.Invokes(_, _) ↦ if let t: names.Term ≔ returnedAs(c, l, x) then (if readsInput([t]) then names.Untyped else t) else names.Untyped
         typed.SequenceOf ↦ itemsWritten(c, l, x.parts) or names.Untyped
         typed.ResultValue ↦ c.outcome
-        typed.OrElse ↦ if seqs.isEmpty(x.parts) then names.Untyped else writtenOf(c, l, x.parts[0])
+        typed.OrElse(y, _) ↦ writtenOf(c, l, y)
         typed.Taken(t, _) ↦ t
         typed.Written(t) ↦ t
         typed.Limited(_) ↦ if seqs.isEmpty(x.parts) then names.Untyped else writtenOf(c, l, x.parts[0])
-        typed.IndexOf ↦
-            if seqs.isEmpty(x.parts) then names.Untyped
-            else
-                pickedFrom(writtenOf(c, l, x.parts[0])) or names.Untyped
+        typed.IndexOf(xs, _) ↦ pickedFrom(writtenOf(c, l, xs)) or names.Untyped
         _ ↦ names.Untyped
     })
 }
@@ -440,8 +440,8 @@ fn calledAs(c: Context, l: Locals, x: typed.Expr): names.Term
                 (if seqs.hasItems(r.about.signature.generics) ∨ seqs.isEmpty(r.about.signature.returned) then unaliased(c, instantiatedReturn(c, l, target, x.parts) or names.Untyped) else unaliased(c, present(r.about.signature.returned[0])))
             else names.Untyped
         typed.Invokes(_, _) ↦ unaliased(c, returnedAs(c, l, x) or names.Untyped)
-        typed.OrElse ↦ if seqs.isEmpty(x.parts) then names.Untyped else calledAs(c, l, x.parts[0])
-        typed.IndexOf ↦ if seqs.isEmpty(x.parts) then names.Untyped else unaliased(c, pickedFrom(calledAs(c, l, x.parts[0])) or names.Untyped)
+        typed.OrElse(y, _) ↦ calledAs(c, l, y)
+        typed.IndexOf(xs, _) ↦ unaliased(c, pickedFrom(calledAs(c, l, xs)) or names.Untyped)
         _ ↦ writtenOf(c, l, x)
     }
     let parts: Seq[names.Term] ≔ shape.partsOf(t)
@@ -535,6 +535,12 @@ fn bindingType(xs: Seq[scope.Binding], k: ℕ): names.Term or none
     seqs.firstOf(xs, x ↦ if x.value = names.Local(k) ∧ seqs.hasItems(x.ty) then x.ty[0] else none)
 }
 
+fn isOrElse(x: typed.Expr): Bool
+≔ match x.kind {
+    typed.OrElse(_, _) ↦ true
+    _ ↦ false
+}
+
 // 関数の値の呼び出し。marked は ! の有無。
 fn invoked(c: Context, at: source.Pos, f: typed.Expr, entities: Seq[ℕ], types: Seq[names.Term], args: Seq[tree.Tree], l: Locals, st: State, omit: Bool, marked: Bool): Step
 {
@@ -544,7 +550,7 @@ fn invoked(c: Context, at: source.Pos, f: typed.Expr, entities: Seq[ℕ], types:
         let wants: Seq[names.Term] ≔ shape.partsOf(parts[1])
         let t: names.Term ≔ calledAs(c, l, f)
         // 右辺の匿名関数も、左辺の型で受け取る。
-        if isNode(t, "fn") ∧ f.kind = typed.OrElse then invoked(c, at, takenAs(f, t, []), entities, types, args, l, st, omit, marked)
+        if isNode(t, "fn") ∧ isOrElse(f) then invoked(c, at, takenAs(f, t, []), entities, types, args, l, st, omit, marked)
         else if ¬isNode(t, "fn") then
             // 宣言した関数を中に持つ値から選ぶ式なら、その宣言の型で一度受け取ってから呼ぶ。
             let Finished(g) ≔ declaredBy(c, l, f, st)?
@@ -598,7 +604,7 @@ fn declaredWhole(c: Context, l: Locals, x: typed.Expr): typed.Expr
 fn isPicked(x: typed.Expr): Bool
 ≔ match x.kind {
     typed.FieldOf(_) ↦ true
-    typed.IndexOf ↦ true
+    typed.IndexOf(_, _) ↦ true
     _ ↦ false
 }
 
@@ -643,11 +649,11 @@ fn isChosen(x: typed.Expr): Bool
     typed.Choose(_) ↦ true
     typed.ChooseValue(_, _) ↦ true
     typed.MatchOf(_) ↦ true
-    typed.OrElse ↦ true
+    typed.OrElse(_, _) ↦ true
     typed.BodyOf ↦ true
     typed.ExitOf(_) ↦ true
     typed.FieldOf(_) ↦ true
-    typed.IndexOf ↦ true
+    typed.IndexOf(_, _) ↦ true
     _ ↦ false
 }
 
@@ -668,15 +674,15 @@ fn heldOf(c: Context, l: Locals, x: typed.Expr): names.Term
             else
                 let own: names.Term ≔ heldOf(c, l, x.parts[0])
                 solve.instantiate(shape.definitionOf(c.linked.definitions, moduleOf(x.parts[0].ty), nameOf(x.parts[0].ty), name, scope.Stored) or names.Untyped, argsOf(own))
-        typed.IndexOf ↦
-            if seqs.isEmpty(x.parts) ∨ ¬isOpened(x.parts[0]) then writtenOf(c, l, x)
+        typed.IndexOf(xs, _) ↦
+            if ¬isOpened(xs) then writtenOf(c, l, x)
             else
-                let whole: names.Term ≔ heldOf(c, l, x.parts[0])
+                let whole: names.Term ≔ heldOf(c, l, xs)
                 if isMap(whole) then typeAt(shape.partsOf(whole), 1) else itemOf(whole, "Seq") or names.Untyped
         typed.Choose(k) ↦ heldByAll(c, l, [k.yes, k.no])
         typed.ChooseValue(_, k) ↦ heldByAll(c, l, [k.yes, k.no])
         typed.MatchOf(_) ↦ heldByAll(c, l, seqs.tail(x.parts))
-        typed.OrElse ↦ heldByAll(c, l, x.parts)
+        typed.OrElse(a, b) ↦ heldByAll(c, l, [a, b])
         typed.BodyOf ↦ if let y: typed.Expr ≔ seqs.last(x.parts) then heldOf(c, l, y) else names.Untyped
         typed.ExitOf(way) ↦ if way = tree.Tail then heldByAll(c, l, x.parts) else names.Untyped
         _ ↦ writtenOf(c, l, x)

@@ -27,14 +27,14 @@ fn copied(c: Context, v: typed.Expr): typed.Expr or none
     let n: ℕ ≔ seqs.len(c.locals) + 1
     if let item: names.Term ≔ itemOf(v.ty) then
         let range: typed.Expr ≔ expr(at, typed.BuiltIn("indices"), setOf(names.Word("ℤ")), [v])
-        expr(at, typed.Build("Seq", false), v.ty, [range, expr(at, typed.IndexOf, item, [v, expr(at, typed.LocalValue(n), names.Word("ℤ"), [])])])
+        expr(at, typed.Build("Seq", typed.Source { range ≔ range, conditions ≔ [] }, expr(at, typed.IndexOf(v, expr(at, typed.LocalValue(n), names.Word("ℤ"), [])), item, [])), v.ty, [])
     else if isMap(v.ty) then
         let parts: Seq[names.Term] ≔ shape.partsOf(v.ty)
         if seqs.len(parts) < 2 then none
         else
             let key: typed.Expr ≔ expr(at, typed.LocalValue(n), parts[0], [])
             let range: typed.Expr ≔ expr(at, typed.BuiltIn("dom"), setOf(parts[0]), [v])
-            expr(at, typed.Build("→", false), v.ty, [range, key, expr(at, typed.IndexOf, parts[1], [v, key])])
+            expr(at, typed.BuildMap(typed.Source { range ≔ range, conditions ≔ [] }, key, expr(at, typed.IndexOf(v, key), parts[1], [])), v.ty, [])
     else if isNode(v.ty, "tuple") then
         let xs: Seq[typed.Expr] ≔ boundFrom(c, at, n, shape.partsOf(v.ty))
         expr(at, typed.MatchOf([typed.OfTuple(seqs.map(xs, x ↦ typed.Named))]), v.ty, [v, alone(expr(at, typed.TupleOf, v.ty, xs))])

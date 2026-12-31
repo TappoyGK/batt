@@ -160,35 +160,35 @@ fn carries(c: Context, p: Path, x: Meant, y: Meant, n: ℕ, depth: ℕ): Bool
     else if seqs.hasItems(v) ∧ seqs.hasItems(w) then expands(c, p, v[0], w[0], depth)
     else match (headOf(x), headOf(y)) {
         (Formed(d, a, _), Formed(e, b, _)) ↦
-            // i 番の部分が、k 個の束縛を加えて、同じ向きか逆の向きか
-            fn same(i: ℕ, k: ℕ): Bool
-                pre i ∈ indices(d.parts)
-                pre i ∈ indices(e.parts)
-            ≔ carries(c, p, Formed(part(d, i), a ++ boundFrom(n, k), []), Formed(part(e, i), b ++ boundFrom(n, k), []), n + k, depth)
-            fn reverse(i: ℕ, k: ℕ): Bool
-                pre i ∈ indices(d.parts)
-                pre i ∈ indices(e.parts)
-            ≔ carries(c, p, Formed(part(e, i), b ++ boundFrom(n, k), []), Formed(part(d, i), a ++ boundFrom(n, k), []), n + k, depth)
-            fn fixed(i: ℕ, k: ℕ): Bool
-                pre i ∈ indices(d.parts)
-                pre i ∈ indices(e.parts)
-            ≔ agrees(c, p, Formed(part(d, i), a ++ boundFrom(n, k), []), Formed(part(e, i), b ++ boundFrom(n, k), []), n + k)
-            if d.kind ≠ e.kind then false
-            else match d.kind {
-                typed.Operator(op) ↦
-                    if op ∈ {"∪", "∩", "∧", "∨"} then same(0, 0) ∧ same(1, 0)
-                    else if op = "∖" then same(0, 0) ∧ reverse(1, 0)
-                    else if op ∈ {"⊆", "⇒"} then reverse(0, 0) ∧ same(1, 0)
-                    else if op = "¬" then reverse(0, 0)
-                    else if op = "∈" then fixed(0, 0) ∧ same(1, 0)
-                    else op = "∉" ∧ fixed(0, 0) ∧ reverse(1, 0)
-                typed.Quantify(op, among, k) ↦ among = "∈" ∧ (if op = "∃" then same(0, 0) else reverse(0, 0)) ∧ same(1, k)
-                typed.Combine(op, more) ↦
-                    if op = "⋃" then same(0, 0) ∧ same(1, 1) ∧ (¬more ∨ same(2, 1))
-                    else op = "⋂" ∧ reverse(0, 0) ∧ (if more then reverse(1, 1) ∧ same(2, 1) else same(1, 1))
-                typed.Filter(kind) ↦ kind = "Set" ∧ same(0, 0) ∧ indices(d.parts) = indices(e.parts) ∧ (∀i ∈ indices(d.parts). i = 0 ∨ same(i, 1))
-                // 最後の部分が要素。写像の内包表記は、値が同じでなければ比べない。
-                typed.Build(kind, _) ↦ kind = "Set" ∧ same(0, 0) ∧ indices(d.parts) = indices(e.parts) ∧ (∀i ∈ indices(d.parts). i = 0 ∨ (if i + 1 ∈ indices(d.parts) then same(i, 1) else fixed(i, 1)))
+            // 部分 u と v が、k 個の束縛を加えて、同じ向きか逆の向きか
+            fn same(u: typed.Expr, v: typed.Expr, k: ℕ): Bool
+            ≔ carries(c, p, Formed(u, a ++ boundFrom(n, k), []), Formed(v, b ++ boundFrom(n, k), []), n + k, depth)
+            fn reverse(u: typed.Expr, v: typed.Expr, k: ℕ): Bool
+            ≔ carries(c, p, Formed(v, b ++ boundFrom(n, k), []), Formed(u, a ++ boundFrom(n, k), []), n + k, depth)
+            fn fixed(u: typed.Expr, v: typed.Expr, k: ℕ): Bool
+            ≔ agrees(c, p, Formed(u, a ++ boundFrom(n, k), []), Formed(v, b ++ boundFrom(n, k), []), n + k)
+            match (d.kind, e.kind) {
+                (typed.Operator(op), typed.Operator(other)) ↦
+                    if op ≠ other ∨ indices(d.parts) ≠ indices(e.parts) then false
+                    else if op = "¬" then reverse(part(d, 0), part(e, 0), 0)
+                    else if op = "−" then false
+                    else
+                        let (d0: typed.Expr, d1: typed.Expr) ≔ (part(d, 0), part(d, 1))
+                        let (e0: typed.Expr, e1: typed.Expr) ≔ (part(e, 0), part(e, 1))
+                        if op ∈ {"∪", "∩", "∧", "∨"} then same(d0, e0, 0) ∧ same(d1, e1, 0)
+                        else if op = "∖" then same(d0, e0, 0) ∧ reverse(d1, e1, 0)
+                        else if op ∈ {"⊆", "⇒"} then reverse(d0, e0, 0) ∧ same(d1, e1, 0)
+                        else if op = "∈" then fixed(d0, e0, 0) ∧ same(d1, e1, 0)
+                        else op = "∉" ∧ fixed(d0, e0, 0) ∧ reverse(d1, e1, 0)
+                (typed.Quantify(q), typed.Quantify(r)) ↦
+                    q.word = r.word ∧ q.among = "∈" ∧ r.among = "∈" ∧ q.count = r.count
+                        ∧ (if q.word = "∃" then same(q.range, r.range, 0) else reverse(q.range, r.range, 0)) ∧ same(q.body, r.body, q.count)
+                (typed.Combine(op, s, t), typed.Combine(other, u, w)) ↦
+                    if op = "⋃" then other = "⋃" ∧ same(s.range, u.range, 0) ∧ seqs.agree(s.conditions, u.conditions, (x, y) ↦ same(x, y, 1)) ∧ same(t, w, 1)
+                    else op = "⋂" ∧ other = "⋂" ∧ reverse(s.range, u.range, 0) ∧ seqs.agree(s.conditions, u.conditions, (x, y) ↦ reverse(x, y, 1)) ∧ same(t, w, 1)
+                (typed.Filter(range, condition), typed.Filter(from, test)) ↦ same(range, from, 0) ∧ same(condition, test, 1)
+                (typed.Build(kind, s, item), typed.Build(other, u, made)) ↦
+                    kind = "Set" ∧ other = "Set" ∧ same(s.range, u.range, 0) ∧ seqs.agree(s.conditions, u.conditions, (x, y) ↦ same(x, y, 1)) ∧ fixed(item, made, 1)
                 _ ↦ false
             }
         _ ↦ false
@@ -223,30 +223,41 @@ fn boundsEach(c: Context, p: Path, a: Described, b: Described, y: ℕ): Bool
 fn boundItems(a: Described): Seq[Meant]
 ≔ [Settled(a.inner.locals[i].value) | i ∈ indices(a.inner.locals)] ++ [Bound(0)]
 
-// ∀s, t ⊆ u. s ⊆ t ⇒ f(s) ⊆ f(t) の形か。
-fn monotone(c: Context, x: typed.Expr): Bool
-    post result ⇒ x.kind = typed.Quantify("∀", "⊆", 2) ∧ part(x, 1).kind = typed.Operator("⇒") ∧ part(part(x, 1), 1).kind = typed.Operator("⊆") ∧ seqs.hasItems(part(part(part(x, 1), 1), 0).parts)
-{
-    if x.kind ≠ typed.Quantify("∀", "⊆", 2) ∨ ¬plainLocal(part(x, 0)) then false
-    else if part(x, 1).kind ≠ typed.Operator("⇒") then false
-    else
-        let a: typed.Expr ≔ part(part(x, 1), 0)
-        let b: typed.Expr ≔ part(part(x, 1), 1)
-        let n: ℕ ≔ seqs.len(c.locals)
-        a.kind = typed.Operator("⊆") ∧ b.kind = typed.Operator("⊆")
-            ∧ part(a, 0).kind = typed.LocalValue(n) ∧ part(a, 1).kind = typed.LocalValue(n + 1)
-            ∧ callsOn(part(b, 0), n) ∧ callsOn(part(b, 1), n + 1)
-            ∧ part(part(b, 0), 0).kind = part(part(b, 1), 0).kind
+// ∀s, t ⊆ limit. s ⊆ t ⇒ function(s) ⊆ function(t)
+record Monotone {
+    limit: typed.Expr
+    function: typed.Expr
 }
 
-fn callsOn(x: typed.Expr, n: ℕ): Bool
-    post result ⇒ seqs.len(x.parts) ≥ 2
+fn isMonotone(c: Context, x: typed.Expr): Bool
+≔ if let _: Monotone ≔ monotone(c, x) then true else false
+
+// 条件 x が言う単調性。その形でなければ none
+fn monotone(c: Context, x: typed.Expr): Monotone or none
 {
+    let n: ℕ ≔ seqs.len(c.locals)
     match x.kind {
-        typed.Invokes(xs, limits) ↦ seqs.isEmpty(xs) ∧ seqs.isEmpty(limits) ∧ seqs.len(x.parts) = 2
-            ∧ plainLocal(part(x, 0)) ∧ part(x, 1).kind = typed.LocalValue(n)
-        _ ↦ false
+        typed.Quantify(q) ↦
+            if q.word ≠ "∀" ∨ q.among ≠ "⊆" ∨ q.count ≠ 2 ∨ ¬plainLocal(q.range) ∨ q.body.kind ≠ typed.Operator("⇒") then none
+            else
+                let a: typed.Expr ≔ part(q.body, 0)
+                let b: typed.Expr ≔ part(q.body, 1)
+                if a.kind ≠ typed.Operator("⊆") ∨ b.kind ≠ typed.Operator("⊆") then none
+                else if part(a, 0).kind ≠ typed.LocalValue(n) ∨ part(a, 1).kind ≠ typed.LocalValue(n + 1) then none
+                else
+                    let f: typed.Expr ≔ calledOn(part(b, 0), n)?
+                    let g: typed.Expr ≔ calledOn(part(b, 1), n + 1)?
+                    if f.kind = g.kind then Monotone { limit ≔ q.range, function ≔ f } else none
+        _ ↦ none
     }
+}
+
+// 束縛 n だけを渡す呼び出しなら、その関数の束縛
+fn calledOn(x: typed.Expr, n: ℕ): typed.Expr or none
+≔ match x.kind {
+    typed.Invokes(xs, limits) ↦
+        if seqs.isEmpty(xs) ∧ seqs.isEmpty(limits) ∧ seqs.len(x.parts) = 2 ∧ plainLocal(part(x, 0)) ∧ part(x, 1).kind = typed.LocalValue(n) then part(x, 0) else none
+    _ ↦ none
 }
 
 // 同じ関数への二つの適用なら、実引数の包含を結果へ移せる。
@@ -312,15 +323,15 @@ fn byMinimality(c: Context, p: Path, goal: facts.Valued, y: ℕ): Bool
 fn givesAt(c: Context, p: Path, k: Pledge, args: Seq[ℕ]): Bool
     post result ⇒ seqs.len(args) ≥ 2
 {
-    if seqs.len(args) < 2 ∨ seqs.len(args) ≥ 3 ∨ ¬monotone(k.within, k.of) then false
-    else
-        let call: typed.Expr ≔ part(part(part(k.of, 1), 1), 0)
+    if seqs.len(args) ≠ 2 then false
+    else if let m: Monotone ≔ monotone(k.within, k.of) then
         let xs: Seq[Got] ≔ k.within.locals
-        match (part(k.of, 0).kind, part(call, 0).kind) {
+        match (m.limit.kind, m.function.kind) {
             (typed.LocalValue(i), typed.LocalValue(j)) ↦ i ∈ indices(xs) ∧ j ∈ indices(xs)
                 ∧ isSame(p, args[0], xs[j].value) ∧ expands(c, p, args[1], xs[i].value, 0)
             _ ↦ false
         }
+    else false
 }
 
 fn plainLocal(x: typed.Expr): Bool
@@ -340,20 +351,27 @@ fn localEquality(x: typed.Expr): Bool
     })
 }
 
-fn appliedEnding(x: typed.Expr): Bool
-    post result ⇒ x.kind = typed.Returns ∧ seqs.hasItems(part(x, 0).parts)
+// 条件 x が f(s)↓ なら、その呼び出し f(s)
+fn endingCall(x: typed.Expr): typed.Expr or none
+    post seqs.hasItems(result.parts)
 {
-    x.kind = typed.Returns ∧ (match part(x, 0).kind {
-        typed.Invokes(xs, limits) ↦ seqs.isEmpty(xs) ∧ seqs.isEmpty(limits)
-        _ ↦ false
-    })
+    if x.kind ≠ typed.Returns then none
+    else match part(x, 0).kind {
+        typed.Invokes(xs, limits) ↦ if seqs.isEmpty(xs) ∧ seqs.isEmpty(limits) then part(x, 0) else none
+        _ ↦ none
+    }
 }
 
-fn subsetPromise(x: typed.Expr): Bool
-    post result ⇒ x.kind = typed.Quantify("∀", "⊆", 1) ∧ part(x, 1).kind = typed.Returns ∧ seqs.hasItems(part(part(x, 1), 0).parts)
-{
-    x.kind = typed.Quantify("∀", "⊆", 1) ∧ plainLocal(part(x, 0)) ∧ appliedEnding(part(x, 1))
+// 条件 x が ∀s ⊆ u. f(s)↓ なら、f(s)
+fn subsetCall(x: typed.Expr): typed.Expr or none
+    post seqs.hasItems(result.parts)
+≔ match x.kind {
+    typed.Quantify(q) ↦ if q.word = "∀" ∧ q.among = "⊆" ∧ q.count = 1 ∧ plainLocal(q.range) then endingCall(q.body) else none
+    _ ↦ none
 }
+
+fn promisesSubsets(x: typed.Expr): Bool
+≔ if let _: typed.Expr ≔ subsetCall(x) then true else false
 
 fn assumeEnds(c: Context, x: typed.Expr, p: Path): Step
     pre seqs.hasItems(x.parts)
@@ -384,7 +402,9 @@ fn boundedGuard(d: Described): Bool
     else
         let guard: typed.Expr ≔ part(d.exprs[0], 0)
         let n: ℕ ≔ seqs.len(d.inner.locals)
-        guard.kind = typed.Operator("⊆") ∧ callsOn(part(guard, 0), n) ∧ part(guard, 1).kind = typed.LocalValue(n)
+        if guard.kind ≠ typed.Operator("⊆") ∨ part(guard, 1).kind ≠ typed.LocalValue(n) then false
+        else if let _: typed.Expr ≔ calledOn(part(guard, 0), n) then true
+        else false
 }
 
 // 部分集合 t についての前件 guard が真の枝で、真と分かっている ∀s ⊆ u. P(s) を t に当てはめる。

@@ -1164,6 +1164,9 @@ FEATURES = [
               main_entry="on bank\nuse moves\n\nimpl fn main(db: ledger.Ledger; n: ℕ): ℕ !{tx(db!add)} {\n    tx db as s { moves.twice!(s; n) }\n}\n",
               moves_spec="on bank\n\nfn twice(s: tx ledger.Ledger; n: ℕ): ℕ !{s!add}\n    post ¬failed\n    post after.s.total = before.s.total + n + n\n",
               moves="on bank\n\nimpl fn twice(s: tx ledger.Ledger; n: ℕ): ℕ !{s!add} {\n    let _: ℕ ≔ s!add(n)\n    s!add(n)\n}\n"),
+        # 枝の中の取引から、失敗し得る関数を呼ぶ。
+        files(ledger_tx=LEDGER, bank_platform="use ledger\n\nentry fn main(db: ledger.Ledger; n: ℕ): ℕ !{tx(db!add)}\n    may fail\n",
+              main_entry="on bank\n\nimpl fn main(db: ledger.Ledger; n: ℕ): ℕ !{tx(db!add)} {\n    fn small(k: ℕ): ℕ\n        may fail\n    ≔ if k > 100 then fail k else k\n    fn more(k: ℕ): ℕ\n        may fail\n    {\n        let x: ℕ ≔ small(k)\n        x + 1\n    }\n    if n > 3 then\n        tx db as s { \n            let k: ℕ ≔ more(n)\n            s!add(k)\n        }\n    else 0\n}\n"),
         files("reject", ledger_tx=LEDGER, bank_platform="use ledger\n\nentry fn main(db: ledger.Ledger; n: ℕ): ℕ !{tx(db!add)}\n",
               main_entry="on bank\n\nimpl fn main(db: ledger.Ledger; n: ℕ): ℕ !{tx(db!add)} {\n    db!add(n)\n}\n")]),
     ("08§1", "契約の中の、値がないことのある呼び出し", [
@@ -1256,6 +1259,15 @@ FEATURES = [
         ({"m.spec.wh": "", "m.wh": "proof p[T](x: T, y: T)\n    pre x = y\n    post y = x\n{\n    assert y = x\n}\n"}, (), "proved"),
         ({"m.spec.wh": "", "m.wh": "proof p[T](x: T, y: T)\n    post y = x\n{ auto }\n"}, (), "reject"),
         ({"m.spec.wh": "fn a(f: fn(x: ℤ): ℤ): (fn(x: ℤ): ℤ)\n    post result = f\n", "m.wh": "impl fn a(f: fn(x: ℤ): ℤ): (fn(x: ℤ): ℤ) ≔ f\n"}, (), "proved")]),
+    ("05§5", "反復の後の計算は、どの種類の式の中でも、完走した後の添字を読む", [
+        f("n: ℤ", "ℤ", "{\n    let xs: Seq[ℤ] ≔ [n, n, n]\n    fn go(xs: Seq[ℤ], i: ℕ): ℤ\n    ≔ if i ∉ indices(xs) then (if i > 2 then 100 else 200) else go(xs, i + 1)\n    go(xs, 0)\n}\n", ("1", "ret 100")),
+        f("n: ℤ", "ℤ", "{\n    let xs: Seq[ℤ] ≔ [n, n, n]\n    fn go(xs: Seq[ℤ], i: ℕ): ℤ\n    ≔ if i ∉ indices(xs) then (if n > 0 then i else 9) else go(xs, i + 1)\n    go(xs, 0)\n}\n", ("1", "ret 3")),
+        f("n: ℤ", "ℤ", "{\n    let xs: Seq[ℤ] ≔ [n, n, n]\n    fn go(xs: Seq[ℤ], i: ℕ): ℤ\n    ≔ if i ∉ indices(xs) then [7, 7, 7, 8][i] else go(xs, i + 1)\n    go(xs, 0)\n}\n", ("1", "ret 8")),
+        f("n: ℤ", "ℤ", "{\n    let xs: Seq[ℤ] ≔ [n, n, n]\n    fn go(xs: Seq[ℤ], i: ℕ): ℤ\n    ≔ if i ∉ indices(xs) then (∑(k ∈ {i}) k) else go(xs, i + 1)\n    go(xs, 0)\n}\n", ("1", "ret 3")),
+        f("n: ℤ", "ℤ", "{\n    let xs: Seq[ℤ] ≔ [n, n, n]\n    fn go(xs: Seq[ℤ], i: ℕ): ℤ\n    ≔ if i ∉ indices(xs) then (if ∀k ∈ {5}. k > i then 1 else 2) else go(xs, i + 1)\n    go(xs, 0)\n}\n", ("1", "ret 1")),
+        f("n: ℤ", "ℤ", "{\n    let xs: Seq[ℤ] ≔ [n, n, n]\n    fn go(xs: Seq[ℤ], i: ℕ): ℤ\n    ≔ if i ∉ indices(xs) then [k + i | k ∈ indices([n])][0] else go(xs, i + 1)\n    go(xs, 0)\n}\n", ("1", "ret 3")),
+        f("n: ℤ", "ℤ", "{\n    let xs: Seq[ℤ] ≔ [n, n, n]\n    fn go(xs: Seq[ℤ], i: ℕ): ℤ\n    ≔ if i ∉ indices(xs) then { k ↦ i | k ∈ {0} }[0] else go(xs, i + 1)\n    go(xs, 0)\n}\n", ("1", "ret 3")),
+        f("n: ℤ", "ℤ", "{\n    let xs: Seq[ℤ] ≔ [n, n, n]\n    fn go(xs: Seq[ℤ], i: ℕ): ℤ\n    ≔ if i ∉ indices(xs) then (match (n, i) { (_, b) ↦ b }) else go(xs, i + 1)\n    go(xs, 0)\n}\n", ("1", "ret 3"))]),
     ("05§5", "途中で終わる反復の先の違反は、そこまで続く入力でだけ反例にする", [
         loop("if i ∉ indices(xs) then 8 else if i > 5 then go(xs, i + 1) else 7", ("[0]", "ret 7"), ("[]", "ret 7")),
         loop("if i ∉ indices(xs) then 8 else if xs[i] > 5 then go(xs, i + 2) else 7", ("[0]", "ret 7"), ("[9, 9]", "violation post")),

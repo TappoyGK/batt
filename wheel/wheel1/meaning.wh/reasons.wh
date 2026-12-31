@@ -175,13 +175,14 @@ fn knownWithin(whole: typing.Program, file: Text, x: typed.Expr, i: ℕ, through
     }
     match x.kind {
         typed.Operator(w) ↦ if i = 0 ∨ w ∉ {"∧", "⇒", "∨"} then [] else [condition(0) with { sense ≔ if w = "∨" then Denied else Plainly }]
-        typed.Quantify(_, _, _) ↦ if i = 0 then [] else [condition(0) with { at ≔ x.at }]
-        typed.Filter(_) ↦ if i = 0 then [] else [introduction(i − 1)]
-        typed.Build(_, more) ↦ if i = 0 then [] else [introduction(if more ∧ i > 1 then 1 else 0)]
-        typed.Combine(_, more) ↦ if i = 0 then [] else [introduction(if more ∧ i > 1 then 1 else 0)]
+        typed.Quantify(_) ↦ if i = 0 then [] else [condition(0) with { at ≔ x.at }]
+        typed.Filter(_, _) ↦ if i = 0 then [] else [introduction(i − 1)]
+        typed.Build(_, s, _) ↦ if i = 0 then [] else [introduction(if seqs.hasItems(s.conditions) ∧ i > 1 then 1 else 0)]
+        typed.BuildMap(s, _, _) ↦ if i = 0 then [] else [introduction(if seqs.hasItems(s.conditions) ∧ i > 1 then 1 else 0)]
+        typed.Combine(_, s, _) ↦ if i = 0 then [] else [introduction(if seqs.hasItems(s.conditions) ∧ i > 1 then 1 else 0)]
         typed.Choose(_) ↦ if i = 0 then [] else [condition(0) with { sense ≔ if i = 2 then Denied else Plainly }]
         typed.ChooseValue(_, _) ↦ if i = 0 then [] else if i = 1 then [introduction(0)] else [condition(0) with { sense ≔ Absent }]
-        typed.OrElse ↦ if i = 0 then [] else [condition(0) with { sense ≔ Absent }]
+        typed.OrElse(_, _) ↦ if i = 0 then [] else [condition(0) with { sense ≔ Absent }]
         typed.MatchOf(_) ↦ if i = 0 then [] else arm()
         typed.Converts(_, _) ↦ if i = 0 then [] else arm()
         typed.BodyOf ↦ seqs.flat([parts[j] | j ∈ indices(parts) ∧ j < i], y ↦ knownAfter(whole, file, y, [], through))
@@ -290,8 +291,8 @@ fn missing(c: Context, x: typed.Expr, p: Path): Seq[names.Place]
                 Wrong(problem) ↦ [problem.at]
                 _ ↦ here
             }
-        typed.Quantify(op, _, _) ↦
-            if op ≠ "∀" then here
+        typed.Quantify(k) ↦
+            if k.word ≠ "∀" then here
             else match allOpened(c, x, [], p) {
                 Pledged(_, y, inner, q) ↦ missing(inner, y, q)
                 Wrong(problem) ↦ [problem.at]

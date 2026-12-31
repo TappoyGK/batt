@@ -375,7 +375,7 @@ fn namesLocals(xs: Seq[typed.Expr]): Bool
 // 本体が使う外側の束縛。列 own を今の添字で読むところは数えない。
 fn readsOf(x: typed.Expr, own: Seq[ℕ], index: ℕ, out: Set[ℕ]): Set[ℕ]
 {
-    let isItem: Bool ≔ x.kind = typed.IndexOf ∧ part(x, 1).kind = typed.LocalValue(index) ∧ seqs.any(own, i ↦ part(x, 0).kind = typed.LocalValue(i))
+    let isItem: Bool ≔ if let xs: typed.Expr ≔ indexedBy(x, index) then seqs.any(own, i ↦ xs.kind = typed.LocalValue(i)) else false
     if isItem then out
     else
         let more: Set[ℕ] ≔ match x.kind {
@@ -878,20 +878,18 @@ fn conjuncts(x: typed.Expr): Seq[typed.Expr]
 // 列 rows の添字の範囲を、n 番の束縛より前だけにする。depth は、ここで見える束縛の数。
 fn shortened(x: typed.Expr, rows: Set[ℕ], n: ℕ, depth: ℕ): typed.Expr
 {
-    let whole: Bool ≔ seqs.hasItems(x.parts) ∧ coversRow(x.parts[0], rows)
     let index: typed.Expr ≔ expr(x.at, typed.LocalValue(n), names.Word("ℤ"), [])
     match x.kind {
-        typed.Combine(op, more) ↦
-            if whole ∧ op = "∑" ∧ ¬more ∧ part(x, 1).kind = typed.Literal("1") then index else shortenedParts(x, rows, n, depth, 1)
-        typed.Quantify(op, among, count) ↦
-            let y: typed.Expr ≔ shortenedParts(x, rows, n, depth, count)
-            if ¬whole ∨ among ≠ "∈" ∨ seqs.len(y.parts) < 2 then y
-            else
-                let bounds: Seq[typed.Expr] ≔ boundsFrom(x.at, depth, count, index)
-                let word: Text ≔ if op = "∀" then "⇒" else "∧"
-                x with { parts ≔ [y.parts[0], seqs.reduce(bounds, y.parts[1], (out, x) ↦ joinedBy(word, x, out))] }
-        typed.Filter(_) ↦ shortenedParts(x, rows, n, depth, 1)
-        typed.Build(_, _) ↦ shortenedParts(x, rows, n, depth, 1)
+        typed.Combine(op, s, term) ↦
+            if op = "∑" ∧ coversRow(s.range, rows) ∧ seqs.isEmpty(s.conditions) ∧ term.kind = typed.Literal("1") then index else shortenedParts(x, rows, n, depth, 1)
+        typed.Quantify(k) ↦
+            let body: typed.Expr ≔ shortened(k.body, rows, n, depth + k.count)
+            let bounds: Seq[typed.Expr] ≔ if coversRow(k.range, rows) ∧ k.among = "∈" then boundsFrom(x.at, depth, k.count, index) else []
+            let word: Text ≔ if k.word = "∀" then "⇒" else "∧"
+            x with { kind ≔ typed.Quantify(k with { range ≔ shortened(k.range, rows, n, depth), body ≔ seqs.reduce(bounds, body, (out, y) ↦ joinedBy(word, y, out)) }) }
+        typed.Filter(_, _) ↦ shortenedParts(x, rows, n, depth, 1)
+        typed.Build(_, _, _) ↦ shortenedParts(x, rows, n, depth, 1)
+        typed.BuildMap(_, _, _) ↦ shortenedParts(x, rows, n, depth, 1)
         typed.Operator(w) ↦
             if w ∉ {"∈", "∉"} ∨ seqs.len(x.parts) < 2 then shortenedParts(x, rows, n, depth, 0)
             else if ¬coversRow(x.parts[1], rows) then shortenedParts(x, rows, n, depth, 0)

@@ -28,13 +28,7 @@ impl fn isFormed(kind: Kind, xs: Seq[Expr]): Bool
     AssertOf ↦ seqs.hasItems(xs)
     TakesOf ↦ seqs.hasItems(xs)
     ShowsOf(_) ↦ seqs.hasItems(xs)
-    IndexOf ↦ seqs.len(xs) ≥ 2
-    OrElse ↦ seqs.len(xs) ≥ 2
-    Quantify(_, _, _) ↦ seqs.len(xs) ≥ 2
     Outside(_) ↦ seqs.hasItems(xs)
-    Combine(_, more) ↦ seqs.len(xs) ≥ 2 ∧ (more ⇒ seqs.len(xs) ≥ 3)
-    Filter(_) ↦ seqs.len(xs) ≥ 2
-    Build(kind, more) ↦ seqs.len(xs) ≥ 2 ∧ (more ∨ kind = "→" ⇒ seqs.len(xs) ≥ 3) ∧ (more ∧ kind = "→" ⇒ seqs.len(xs) ≥ 4)
     Repeats(_) ↦ seqs.len(xs) ≥ 2
     Transacts(_, _) ↦ seqs.hasItems(xs)
     _ ↦ true
@@ -44,16 +38,40 @@ impl fn partsOf(x: Expr): Seq[Expr]
 ≔ match x.kind {
     Choose(k) ↦ choiceParts(k)
     ChooseValue(_, k) ↦ choiceParts(k)
+    IndexOf(a, b) ↦ [a, b]
+    OrElse(a, b) ↦ [a, b]
+    Quantify(q) ↦ [q.range, q.body]
+    Filter(range, condition) ↦ [range, condition]
+    Combine(_, s, term) ↦ sourceParts(s) ++ [term]
+    Build(_, s, item) ↦ sourceParts(s) ++ [item]
+    BuildMap(s, key, value) ↦ sourceParts(s) ++ [key, value]
     _ ↦ x.parts
 }
 
 fn choiceParts(k: Choice): Seq[Expr]
 ≔ [k.test, k.yes, k.no]
 
+fn sourceParts(s: Source): Seq[Expr]
+≔ [s.range] ++ s.conditions
+
+fn sourceWith(s: Source, f: fn(i: ℕ, y: Expr): Expr): Source
+≔ Source { range ≔ f(0, s.range), conditions ≔ [f(i + 1, s.conditions[i]) | i ∈ indices(s.conditions)] }
+
+// 範囲と条件の次の部分の番号
+fn beyond(s: Source): ℕ
+≔ seqs.len(s.conditions) + 1
+
 impl fn mapped(x: Expr, f: fn(i: ℕ, y: Expr): Expr): Expr
 ≔ match x.kind {
     Choose(k) ↦ x with { kind ≔ Choose(choiceWith(k, f)) }
     ChooseValue(p, k) ↦ x with { kind ≔ ChooseValue(p, choiceWith(k, f)) }
+    IndexOf(a, b) ↦ x with { kind ≔ IndexOf(f(0, a), f(1, b)) }
+    OrElse(a, b) ↦ x with { kind ≔ OrElse(f(0, a), f(1, b)) }
+    Quantify(q) ↦ x with { kind ≔ Quantify(q with { range ≔ f(0, q.range), body ≔ f(1, q.body) }) }
+    Filter(range, condition) ↦ x with { kind ≔ Filter(f(0, range), f(1, condition)) }
+    Combine(op, s, term) ↦ x with { kind ≔ Combine(op, sourceWith(s, f), f(beyond(s), term)) }
+    Build(kind, s, item) ↦ x with { kind ≔ Build(kind, sourceWith(s, f), f(beyond(s), item)) }
+    BuildMap(s, key, value) ↦ x with { kind ≔ BuildMap(sourceWith(s, f), f(beyond(s), key), f(beyond(s) + 1, value)) }
     _ ↦ x with { parts ≔ [f(i, x.parts[i]) | i ∈ indices(x.parts)] }
 }
 

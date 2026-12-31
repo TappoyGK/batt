@@ -88,7 +88,7 @@ fn mayFail(c: Context, x: typed.Expr): Bool
         typed.Choose(k) ↦ mayFail(c, k.yes) ∨ mayFail(c, k.no)
         typed.ChooseValue(_, k) ↦ mayFail(c, k.yes) ∨ mayFail(c, k.no)
         typed.MatchOf(_) ↦ anyMayFail(c, x.parts, 1)
-        typed.OrElse ↦ anyMayFail(c, x.parts, 0)
+        typed.OrElse(a, b) ↦ mayFail(c, a) ∨ mayFail(c, b)
         typed.BodyOf ↦ mayFail(c, lastPart(x))
         typed.ExitOf(way) ↦ way = tree.Tail ∧ anyMayFail(c, x.parts, 0)
         _ ↦ false
@@ -506,11 +506,11 @@ fn tail(given: Context, x: typed.Expr, at: source.Pos, p: Path): Step
             let Done(no, s) ≔ block(c, k.no, again)?
             done(resumed(q, s), code.Branch(d.term, yes, no))
         typed.ChooseValue(pattern, k) ↦ chooseValue(c, x.at, pattern, k, p)
-        typed.OrElse ↦
-            let Called(y, q) ≔ exitOf(c, part(x, 0), Receiving, p)?
+        typed.OrElse(first, other) ↦
+            let Called(y, q) ≔ exitOf(c, first, Receiving, p)?
             let Next(r) ≔ handed(c, present(y), at, presentAfter(y, withSteps(q, [])))?
             let yes: code.Block ≔ code.Block { steps ≔ r.steps, end ≔ code.Return(y.exit.id) }
-            let Done(no, s) ≔ tail(c, part(x, 1), at, absentAfter(y, resumed(q, r)))?
+            let Done(no, s) ≔ tail(c, other, at, absentAfter(y, resumed(q, r)))?
             done(resumed(q, s), code.Branch(code.ExitDefined(y.exit.id), yes, no))
         typed.Converts(patterns, gone) ↦
             let Called(y, q) ≔ converted(c, x, patterns, gone, p)?

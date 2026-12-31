@@ -39,8 +39,9 @@ fn isChoosing(x: typed.Expr): Bool
         typed.Choose(_) ↦ true
         typed.ChooseValue(_, _) ↦ true
         typed.MatchOf(_) ↦ true
-        typed.OrElse ↦ true
-        typed.Build(_, _) ↦ true
+        typed.OrElse(_, _) ↦ true
+        typed.Build(_, _, _) ↦ true
+        typed.BuildMap(_, _, _) ↦ true
         typed.Operator(w) ↦ w = "++"
         _ ↦ false
     }
@@ -286,16 +287,15 @@ fn isGone(y: Asked, p: Path): Bool
 ≔ shows(withoutAnswer(y, withSteps(p, [])), facts.Is(y.exit.has, false))
 
 // 左辺の値か、なければ右辺の値
-fn orElse(c: Context, x: typed.Expr, whole: Bool, reach: Reach, p: Path): Step
-    pre seqs.len(x.parts) ≥ 2
+fn orElse(c: Context, x: typed.Expr, first: typed.Expr, other: typed.Expr, whole: Bool, reach: Reach, p: Path): Step
 {
     // 受け取る型が決まっていれば、左辺の呼び出しの型引数もその型から決める。
-    let Called(y, q) ≔ exitOf(hoping(calm(c), seqs.head(c.awaited) or c.hoped), part(x, 0), reach, p)?
+    let Called(y, q) ≔ exitOf(hoping(calm(c), seqs.head(c.awaited) or c.hoped), first, reach, p)?
     let start: Path ≔ enter(q, facts.Always(true))
     // 条件の中では、値があるかどうかが分かっていれば、使う方だけを計算する。
     if c.plain ∧ isThereIn(y, q) then (if whole then Called(present(y), q) else takenAs(c, present(y), x.at, q))
-    else if c.plain ∧ isGone(y, q) then resultOf(c, part(x, 1), whole, reach, withoutAnswer(y, q))
-    else parted(c, x, isThere(y), if whole then Called(present(y), start) else takenAs(c, y, x.at, start), Whole(part(x, 1)), whole, reach, withoutAnswer(y, q))
+    else if c.plain ∧ isGone(y, q) then resultOf(c, other, whole, reach, withoutAnswer(y, q))
+    else parted(c, x, isThere(y), if whole then Called(present(y), start) else takenAs(c, y, x.at, start), Whole(other), whole, reach, withoutAnswer(y, q))
 }
 
 // 条件 d で分かれる二つの道の結果を合わせる。first は d が真の道の結果、p は分かれる前の経路。

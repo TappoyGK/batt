@@ -63,12 +63,12 @@ fn chosen(outer: Context, x: tree.Tree, l: Locals, st: State, want: names.Term, 
                 tree.List(_, _) ↦
                     let One(y, st1) ≔ given(awaiting(c, listOf("Seq", own)), a, l, st, listOf("Seq", want), false)?
                     let One(z, st2) ≔ given(c, b, l, st1, word("ℤ"), false)?
-                    simple(place(c, x), typed.IndexOf, want, [y, z], st2)
+                    simple(place(c, x), typed.IndexOf(y, z), want, [], st2)
                 tree.Map(_) ↦
                     let key: names.Term ≔ names.Var(st.solved.next)
                     let One(y, st1) ≔ given(awaiting(c, names.Node("⇀", [key, own])), a, l, unknowns(st, 1, place(c, x)), names.Node("⇀", [key, want]), false)?
                     let One(z, st2) ≔ given(c, b, l, st1, key, false)?
-                    simple(place(c, x), typed.IndexOf, want, [y, z], st2)
+                    simple(place(c, x), typed.IndexOf(y, z), want, [], st2)
                 _ ↦ passedOn(c, own, x, l, st, want, omit)
             }
         tree.Tuple(xs) ↦
@@ -572,10 +572,10 @@ fn index(c: Context, at: source.Pos, a: tree.Tree, b: tree.Tree, l: Locals, st: 
     if isVar(ty) then wrong(c, names.NeedType, "", at)
     else if isMap(ty) ∧ seqs.len(parts) ≥ 2 then
         let Next(st3) ≔ meet(c, st2, y.ty, parts[0], y.at)?
-        simple(at, typed.IndexOf, parts[1], [x, y], st3)
+        simple(at, typed.IndexOf(x, y), parts[1], [], st3)
     else if let item: names.Term ≔ itemOf(ty, "Seq") then
         let Next(st3) ≔ meet(c, st2, y.ty, word("ℤ"), y.at)?
-        simple(at, typed.IndexOf, item, [x, y], st3)
+        simple(at, typed.IndexOf(x, y), item, [], st3)
     else wrong(c, names.TypeMismatch, "", at)
 }
 
@@ -684,7 +684,7 @@ fn orElse(c: Context, at: source.Pos, a: tree.Tree, b: tree.Tree, l: Locals, st:
 fn otherwise(c: Context, at: source.Pos, x: typed.Expr, b: tree.Tree, l: Locals, st: State, omit: Bool): Step
 {
     let One(y, more) ≔ given(c, b, l, st, x.ty, omit)?
-    if ¬x.absent then wrong(c, names.NoAbsence, "or", x.at) else One(branching(at, typed.OrElse, x.ty, [x, y], y.absent), more)
+    if ¬x.absent then wrong(c, names.NoAbsence, "or", x.at) else One(branching(at, typed.OrElse(x, y), x.ty, [], y.absent), more)
 }
 
 // 呼び出し先の失敗を詰め替え、この関数からも失敗で出る。枝のない失敗は、返す先と型が同じならそのまま渡す。

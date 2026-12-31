@@ -412,12 +412,12 @@ fn premises(c: Context, p: Path): Step
             let k: typed.Expr ≔ contract.clauses[i].condition
             let within: Context ≔ inside(c, contract.file, c.routine.inputs, [])
             if contract.clauses[i].kind ≠ "pre" then go(i + 1, p)
-            else if monotone(c, k) then
+            else if isMonotone(c, k) then
                 let Next(q) ≔ takeMonotone(c, k, p)?
                 go(i + 1, q)
-            else if subsetPromise(k) then
+            else if promisesSubsets(k) then
                 let Pledged(_, x, d, q) ≔ allOpened(within, k, [], enter(p, facts.Always(true)))?
-                let Next(r) ≔ (if x.kind = typed.Returns ∧ seqs.hasItems(part(x, 0).parts) then assumeEnds(d, part(x, 0), q) else unsupported(c, "this body in a proof", k.at))?
+                let Next(r) ≔ (if let call: typed.Expr ≔ endingCall(x) then assumeEnds(d, call, q) else unsupported(c, "this body in a proof", k.at))?
                 go(i + 1, apart(p, r) with { pledges ≔ p.pledges ++ [Pledge { of ≔ k, within ≔ within }] })
             else if isPledged(k) ∧ asksEnding([k]) then
                 let Next(q) ≔ takePledge(inside(c, contract.file, c.routine.inputs, [notYet()]), k, p)?
@@ -427,8 +427,8 @@ fn premises(c: Context, p: Path): Step
                 let One(y, r) ≔ eval(inMode(within, Assuming), k, ending(q, walk.applied(), valuesOf(xs)))?
                 let Next(s) ≔ granted(c, y.formula, r)?
                 go(i + 1, s)
-            else if appliedEnding(k) then
-                let Next(q) ≔ assumeEnds(within, part(k, 0), p)?
+            else if let call: typed.Expr ≔ endingCall(k) then
+                let Next(q) ≔ assumeEnds(within, call, p)?
                 go(i + 1, q)
             else
                 let One(y, q) ≔ eval(within, k, p)?
@@ -577,12 +577,12 @@ fn eachCase(c: Context, x: typed.Expr, z: Got, all: Seq[scope.Definition], reaso
 fn picked(c: Context, whole: typed.Expr, p: Path): Step
 {
     match whole.kind {
-        typed.Quantify(_, among, _) ↦
+        typed.Quantify(k) ↦
             let Next(q) ≔ established(c, whole, names.Contract, "take", whole.at, p)?
             let v: facts.Valued ≔ facts.witness(q.known)
-            let Typed(limit, r) ≔ ranged(c, part(whole, 0), among, v.value, numbered(knowing(q, v.facts)))?
-            let one: Got ≔ plainGot(rangeItem(part(whole, 0), among), v.value, code.Variable(r.numbers)) with { limits ≔ [limit] }
-            let One(y, s) ≔ eval(withLocals(c, [one]), part(whole, 1), r)?
+            let Typed(limit, r) ≔ ranged(c, k.range, k.among, v.value, numbered(knowing(q, v.facts)))?
+            let one: Got ≔ plainGot(rangeItem(k.range, k.among), v.value, code.Variable(r.numbers)) with { limits ≔ [limit] }
+            let One(y, s) ≔ eval(withLocals(c, [one]), k.body, r)?
             let Next(t) ≔ granted(c, y.formula, s)?
             Opened([one], t)
         _ ↦ unsupported(c, "this step of a proof", whole.at)
@@ -601,15 +601,14 @@ fn exhibited(c: Context, x: typed.Expr, here: source.Pos, at: source.Pos, p: Pat
 // goal は存在の命題で、c はその名前を束縛する前の文脈
 fn exhibitedFor(c: Context, goal: typed.Expr, y: Got, at: source.Pos, p: Path): Step
 ≔ match goal.kind {
-    typed.Quantify(_, among, _) ↦
-        let range: typed.Expr ≔ part(goal, 0)
+    typed.Quantify(k) ↦
         let name: typed.Expr ≔ expr(at, typed.LocalValue(seqs.len(c.locals)), y.ty, [])
-        let belongs: typed.Expr ≔ match range.kind {
-            typed.TypeRange(t, promises) ↦ expr(at, typed.Belongs("∈", if among = "⊆" then setOf(t) else t, promises), names.Word("Bool"), [name])
-            _ ↦ expr(at, typed.Operator(if among = "⊆" then "⊆" else "∈"), names.Word("Bool"), [name, range])
+        let belongs: typed.Expr ≔ match k.range.kind {
+            typed.TypeRange(t, promises) ↦ expr(at, typed.Belongs("∈", if k.among = "⊆" then setOf(t) else t, promises), names.Word("Bool"), [name])
+            _ ↦ expr(at, typed.Operator(k.among), names.Word("Bool"), [name, k.range])
         }
         let Next(q) ≔ established(withLocals(c, [y]), belongs, names.Contract, "show", at, p)?
-        let Next(r) ≔ established(withLocals(c, [y]), part(goal, 1), names.Contract, "show", at, q)?
+        let Next(r) ≔ established(withLocals(c, [y]), k.body, names.Contract, "show", at, q)?
         let One(z, s) ≔ eval(c, goal, r)?
         granted(c, z.formula, s)
     _ ↦ unsupported(c, "this step of a proof", at)

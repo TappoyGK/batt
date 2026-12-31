@@ -30,7 +30,7 @@ fn proofOf(c: Context, r: pairing.Routine, x: tree.Tree, l: Locals): Step
 // 量化した名前の型
 fn itemOf(x: typed.Expr): names.Term
 ≔ match x.kind {
-    typed.Quantify(_, among, _) ↦ if among = "⊆" then x.parts[0].ty else elementOf(begin(), x.parts[0])
+    typed.Quantify(q) ↦ if q.among = "⊆" then q.range.ty else elementOf(begin(), q.range)
     _ ↦ names.Untyped
 }
 

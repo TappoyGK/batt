@@ -13,7 +13,7 @@ python3 -B wheel/wheel1/check_features.py tmp/wheel/wheel --write    # 表を書
 - 表の後には、処理系が未対応と答える理由のうち、例が触れていないものを並べる。推論で示せないだけのものと、通常は出ないものを含む。
 
 <!-- ここから check_features.py が書く -->
-規則 180 件のうち、通らない例がある未完成の規則は 0 件。残る 180 件は置いた例が通るだけで、完成とは限らない。例は 763 個のうち 763 個が通る。
+規則 181 件のうち、通らない例がある未完成の規則は 0 件。残る 181 件は置いた例が通るだけで、完成とは限らない。例は 772 個のうち 772 個が通る。
 
 | 仕様 | 規則 | 状態 | 通る例 | 足りないもの |
 | --- | --- | --- | --- | --- |
@@ -174,7 +174,7 @@ python3 -B wheel/wheel1/check_features.py tmp/wheel/wheel --write    # 表を書
 | [09§3](../design/spec/09-effects.md) | 列、写像、項目、選ぶ式から取り出した、作用のある関数を呼ぶ | 例は通る | 10/10 |  |
 | [09§4](../design/spec/09-effects.md) | 外部状態の契約 before、after | 例は通る | 1/1 |  |
 | [09§3](../design/spec/09-effects.md) | 取引を始める関数を値として渡す | 例は通る | 1/1 |  |
-| [09§5](../design/spec/09-effects.md) | 取引 tx | 例は通る | 4/4 |  |
+| [09§5](../design/spec/09-effects.md) | 取引 tx | 例は通る | 5/5 |  |
 | [08§1](../design/spec/08-contracts.md) | 契約の中の、値がないことのある呼び出し | 例は通る | 10/10 |  |
 | [08§3](../design/spec/08-contracts.md) | 契約の中の、異常終了しないと示せる呼び出し | 例は通る | 2/2 |  |
 | [03§2](../design/spec/03-declarations.md) | 契約に書いた匿名関数の中の failed と defined | 例は通る | 3/3 |  |
@@ -188,6 +188,7 @@ python3 -B wheel/wheel1/check_features.py tmp/wheel/wheel --write    # 表を書
 | [05§3](../design/spec/05-types.md) | 読んだ項目の条件は、枝の中で一度使った後も、枝の外と後の枝で使える | 例は通る | 3/3 |  |
 | [05§3](../design/spec/05-types.md) | if let と or の左辺の型引数も、受け取る場所に書いた関数型から決める | 例は通る | 8/8 |  |
 | [05§2](../design/spec/05-types.md) | 契約の等式は、同じ値だと示せれば比較を求めない。示せなければ、Eq のない型では拒否する | 例は通る | 11/11 |  |
+| [05§5](../design/spec/05-types.md) | 反復の後の計算は、どの種類の式の中でも、完走した後の添字を読む | 例は通る | 8/8 |  |
 | [05§5](../design/spec/05-types.md) | 途中で終わる反復の先の違反は、そこまで続く入力でだけ反例にする | 例は通る | 6/6 |  |
 | [08§1](../design/spec/08-contracts.md) | 異常終了の既定と may fail | 例は通る | 11/11 |  |
 | [10§1](../design/spec/10-tests.md) | 純粋な関数の探索 | 例は通る | 1/1 |  |

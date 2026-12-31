@@ -128,7 +128,7 @@ fn undecided(): Text
 fn isPledged(x: typed.Expr): Bool
 {
     match x.kind {
-        typed.Quantify(op, _, _) ↦ op = "∀" ∧ (isOverType(part(x, 0)) ∨ asksEnding(typed.partsOf(x)) ∨ isPledged(part(x, 1)))
+        typed.Quantify(k) ↦ k.word = "∀" ∧ (isOverType(k.range) ∨ asksEnding([k.range, k.body]) ∨ isPledged(k.body))
         _ ↦ false
     }
 }
@@ -146,14 +146,14 @@ fn isOverType(x: typed.Expr): Bool
 fn allOpened(c: Context, x: typed.Expr, items: Seq[Got], p: Path): Step
 {
     match x.kind {
-        typed.Quantify(op, among, n) ↦
-            if op ≠ "∀" then Pledged(items, x, c, p)
+        typed.Quantify(k) ↦
+            if k.word ≠ "∀" then Pledged(items, x, c, p)
             else
                 let q: Path ≔ numbered(p)
                 let v: facts.Valued ≔ facts.any(q.known)
-                let Typed(limit, r) ≔ ranged(c, part(x, 0), among, v.value, knowing(q, v.facts))?
-                let item: Got ≔ plainGot(rangeItem(part(x, 0), among), v.value, code.Variable(q.numbers)) with { limits ≔ [limit] }
-                allOpened(withLocals(c, [item]), withinName(c, x, op, among, n), items ++ [item], r)
+                let Typed(limit, r) ≔ ranged(c, k.range, k.among, v.value, knowing(q, v.facts))?
+                let item: Got ≔ plainGot(rangeItem(k.range, k.among), v.value, code.Variable(q.numbers)) with { limits ≔ [limit] }
+                allOpened(withLocals(c, [item]), withinName(c, x, k), items ++ [item], r)
         _ ↦ Pledged(items, x, c, p)
     }
 }
@@ -196,25 +196,25 @@ fn askedIn(xs: Seq[typed.Expr]): Seq[Seq[typed.Expr]]
 fn recalled(c: Context, x: typed.Expr, args: Seq[ℕ], p: Path): Step
 {
     match x.kind {
-        typed.Quantify(op, among, n) ↦
-            if op ≠ "∀" then Proven(false, p)
-            else if among = "⊆" then
-                if ¬subsetPromise(x) then Proven(false, p)
-                else if let v: ℕ ≔ chosenFor(askedIn([part(x, 1)]), seqs.len(c.locals), args) then
+        typed.Quantify(k) ↦
+            if k.word ≠ "∀" then Proven(false, p)
+            else if k.among = "⊆" then
+                let call: typed.Expr ≔ if let call: typed.Expr ≔ subsetCall(x) then call else ret Proven(false, p)
+                if let v: ℕ ≔ chosenFor(askedIn([k.body]), seqs.len(c.locals), args) then
                     let d: Context ≔ inMode(c, Proving(∅))
-                    let One(s, q) ≔ eval(d, part(x, 0), p)?
-                    let t: names.Term ≔ rangeItem(part(x, 0), among)
+                    let One(s, q) ≔ eval(d, k.range, p)?
+                    let t: names.Term ≔ rangeItem(k.range, k.among)
                     let item: names.Term ≔ elementOf(t) or names.Untyped
                     let Proven(yes, r) ≔ proveMember(d, v, setOf(names.Node("in", [names.Count(s.value), item])), q)?
                     if ¬yes then Proven(false, p)
                     else
-                        let Next(u) ≔ assumeEnds(withLocals(d, [plainGot(t, v, code.Variable(0))]), part(part(x, 1), 0), r)?
+                        let Next(u) ≔ assumeEnds(withLocals(d, [plainGot(t, v, code.Variable(0))]), call, r)?
                         Proven(true, u)
                 else Proven(false, p)
             else
-                let inner: typed.Expr ≔ withinName(c, x, op, among, n)
+                let inner: typed.Expr ≔ withinName(c, x, k)
                 if let v: ℕ ≔ chosenFor(askedIn([inner]), seqs.len(c.locals), args) then
-                    let r: typed.Expr ≔ part(x, 0)
+                    let r: typed.Expr ≔ k.range
                     let Proven(yes, q) ≔ (match written(r).kind {
                         typed.TypeRange(t, _) ↦
                             let Typed(u, q0) ≔ settle(c, t, whereWritten(c, r).locals, [], p)?
@@ -222,7 +222,7 @@ fn recalled(c: Context, x: typed.Expr, args: Seq[ℕ], p: Path): Step
                         _ ↦ isWithin(c, v, r, p)
                     })?
                     if ¬yes then Proven(false, p)
-                    else recalled(withLocals(c, [plainGot(rangeItem(r, among), v, code.Variable(0))]), inner, args, q)
+                    else recalled(withLocals(c, [plainGot(rangeItem(r, k.among), v, code.Variable(0))]), inner, args, q)
                 else Proven(false, p)
         _ ↦
             let One(_, q) ≔ eval(c, x, p)?

@@ -844,7 +844,7 @@ fn defines(k: typed.Clause): Bool
 fn branches(xs: Seq[typed.Expr]): Bool
 ≔ seqs.any(xs, x ↦ (match x.kind {
     typed.MatchOf(_) ↦ true
-    typed.Quantify(_, _, _) ↦ true
+    typed.Quantify(_) ↦ true
     _ ↦ false
 }) ∨ branches(typed.partsOf(x)))
 

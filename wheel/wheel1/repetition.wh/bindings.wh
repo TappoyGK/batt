@@ -6,7 +6,7 @@ use typed
 // 束縛の番号
 
 fn readsIn(xs: Seq[typed.Expr]): Set[ℕ]
-≔ ⋃(i ∈ indices(xs)) (readsOf(xs[i].kind) ∪ readsIn(xs[i].parts ++ xs[i].evidence))
+≔ ⋃(i ∈ indices(xs)) (readsOf(xs[i].kind) ∪ readsIn(typed.partsOf(xs[i]) ++ xs[i].evidence))
 
 fn readsOf(x: typed.Kind): Set[ℕ]
 {

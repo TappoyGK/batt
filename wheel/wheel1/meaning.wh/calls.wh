@@ -248,7 +248,10 @@ fn joinedIn(x: typed.Expr): Set[names.Place]
 }
 
 fn valuesIn(x: typed.Expr): Set[names.Place]
-≔ ⋃(i ∈ indices(x.parts)) joinedIn(x.parts[i])
+{
+    let parts: Seq[typed.Expr] ≔ typed.partsOf(x)
+    ⋃(i ∈ indices(parts)) joinedIn(parts[i])
+}
 
 // 取引の中から呼ぶ関数が呼ぶ関数を、増えなくなるまで加える。
 fn joiningFrom(rows: Seq[Meeting], found: Set[names.Place]): Set[names.Place]

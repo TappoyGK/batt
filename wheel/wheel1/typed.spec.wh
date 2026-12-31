@@ -29,13 +29,7 @@ fn isFormed(kind: Kind, xs: Seq[Expr]): Bool
         AssertOf ↦ seqs.hasItems(xs)
         TakesOf ↦ seqs.hasItems(xs)
         ShowsOf(_) ↦ seqs.hasItems(xs)
-        IndexOf ↦ seqs.len(xs) ≥ 2
-        OrElse ↦ seqs.len(xs) ≥ 2
-        Quantify(_, _, _) ↦ seqs.len(xs) ≥ 2
         Outside(_) ↦ seqs.hasItems(xs)
-        Combine(_, more) ↦ seqs.len(xs) ≥ 2 ∧ (more ⇒ seqs.len(xs) ≥ 3)
-        Filter(_) ↦ seqs.len(xs) ≥ 2
-        Build(kind, more) ↦ seqs.len(xs) ≥ 2 ∧ (more ∨ kind = "→" ⇒ seqs.len(xs) ≥ 3) ∧ (more ∧ kind = "→" ⇒ seqs.len(xs) ≥ 4)
         Repeats(_) ↦ seqs.len(xs) ≥ 2
         Transacts(_, _) ↦ seqs.hasItems(xs)
         _ ↦ true
@@ -77,6 +71,21 @@ record Choice {
     no: Expr
 }
 
+// ∀ か ∃。among は ∈ か ⊆、count は同じ範囲から取る名前の数
+record Quantifier {
+    word: Text
+    among: Text
+    count: ℕ
+    range: Expr
+    body: Expr
+}
+
+// 名前を一つ取り出す範囲と、それに続く条件。条件は、あれば一つにまとめてある。
+record Source {
+    range: Expr
+    conditions: Seq[Expr]
+}
+
 type Kind ≔
     Literal(Text)
     | LocalValue(ℕ)
@@ -98,7 +107,7 @@ type Kind ≔
     | Updated                             // 元の値、Change の並び
     | Change(Text, Way)                   // 項目名。全体なら値、一つのキーならキーと値、範囲なら範囲と値
     | FieldOf(Text)
-    | IndexOf                             // 列か写像、添字
+    | IndexOf(Expr, Expr)                 // 列か写像、添字
     | Operator(Text)
     | Belongs(Text, names.Term, Seq[Promise])    // ∈ か ∉ と、右の型。型の中の条件
     | Returns                             // f(x)↓
@@ -106,12 +115,13 @@ type Kind ≔
     | IsNew                               // created(x)
     | TupleOf | SequenceOf | SetOf
     | MapOf                               // キーと値が交互に並ぶ
-    | OrElse
-    | Quantify(Text, Text, ℕ)             // ∀ か ∃、∈ か ⊆、名前の数。範囲、条件
+    | OrElse(Expr, Expr)                  // 左辺、値がないときの右辺
+    | Quantify(Quantifier)
     | Outside(ℕ)                          // 先頭からこの数の束縛だけが見える所で書いた式。名前を重ねた量化の、内側の範囲に使う
-    | Combine(Text, Bool)                 // ∑ など。Bool は絞り込みの有無。範囲、絞り込み、項
-    | Filter(Text)                        // 集まりの種類。範囲、条件
-    | Build(Text, Bool)                   // 範囲、導入に続く条件、要素。写像ならキーと値
+    | Combine(Text, Source, Expr)         // ∑ など。項
+    | Filter(Expr, Expr)                  // 範囲、条件
+    | Build(Text, Source, Expr)           // 列か集合の内包表記。要素
+    | BuildMap(Source, Expr, Expr)        // 写像の内包表記。キー、値
     | TypeRange(names.Term, Seq[Promise])        // 量化の範囲に書いた型。型の中の条件
     | Choose(Choice)
     | ChooseValue(Pattern, Choice)        // if let
