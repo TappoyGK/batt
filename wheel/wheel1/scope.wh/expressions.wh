@@ -343,7 +343,7 @@ fn readTogether(s: Scope, xs: Seq[tree.Tree], local: Env): Found
                 let here: Scope ≔ s with { about ≔ t.start }
                 let Signed(x, inner) ≔ header(here, signature, local)?
                 let Many(rest) ≔ many(here, clauses ++ bodies, inner, names.ValueName, [])?
-                go(i + 1, out ++ [names.Node("fn", x.effects ++ x.values ++ x.returned ++ rest)])
+                go(i + 1, out ++ [names.FunctionType(names.Header { effects ≔ x.effects, values ≔ x.values, returned ≔ x.returned, clauses ≔ rest })])
             _ ↦ vague(s, names.WrongKind, "fn")
         }
     }

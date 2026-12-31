@@ -128,7 +128,7 @@ fn evidence(c: Context, declared: names.Term, t: names.Term): Seq[Evidence]
     match declared {
         names.Generic(k) ↦ [Evidence { generic ≔ k, ty ≔ t }]
         _ ↦
-            if isNode(declared, "fn") ∨ seqs.isEmpty(names.partsOf(declared)) then []
+            if names.isFunction(declared) ∨ seqs.isEmpty(names.partsOf(declared)) then []
             else if let y: names.Term ≔ aliasOf(c, t) then evidence(c, declared, y)
             else if names.isAlike(declared, t) then evidenceFrom(c, names.partsOf(declared), names.partsOf(t), []) else []
     }
@@ -205,7 +205,7 @@ record Meeting {
 // 失敗に出会い得る関数を、呼び出し先から呼び出し元へ、増えなくなるまで広げる。
 fn withFailing(whole: typing.Program): typing.Program
 {
-    let risky: Bool ≔ seqs.any(whole.promises, x ↦ isNode(x.ty, "fn") ∧ ¬neverFails(x.clauses))
+    let risky: Bool ≔ seqs.any(whole.promises, x ↦ names.isFunction(x.ty) ∧ ¬neverFails(x.clauses))
     let first: typing.Program ≔ whole with { failing ≔ ∅, risky ≔ risky }
     let bodied: Seq[typing.Routine] ≔ seqs.keep(whole.routines, r ↦ ¬r.proves ∧ seqs.hasItems(r.body))
     let borrows: Bool ≔ seqs.any(bodied, r ↦ borrowsIn(r))

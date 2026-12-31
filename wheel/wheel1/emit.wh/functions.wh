@@ -120,7 +120,7 @@ fn holdsFunction(l: layout.Layout, types: Seq[names.Term], i: ℕ): Bool
 {
     if i ∉ indices(types) then false
     else match layout.kindOf(l, types[i]).form {
-        layout.Function ↦ true
+        layout.Function(_) ↦ true
         layout.Missing ↦ true
         layout.Plain ↦ holdsFunction(l, types, i + 1)
         layout.Items(t) ↦ holdsFunction(l, joined(types, [t]), i + 1)
@@ -288,7 +288,7 @@ fn pointersFrom(c: Context, xs: Seq[layout.Kind], out: Text): Text
             layout.Elements(item) ↦ listHead(x.key, typeOf(c, item), out)
             layout.Pairs(_, _) ↦ listHead(x.key, "wh_p" ++ x.key, out)
             layout.Variants(_) ↦ line(out, 0, "struct wh_t" ++ x.key ++ " { int which; const void *parts; };")
-            layout.Function ↦ line(out, 0, "struct wh_t" ++ x.key ++ " { void (*run)(void); const void *env; };")
+            layout.Function(_) ↦ line(out, 0, "struct wh_t" ++ x.key ++ " { void (*run)(void); const void *env; };")
             _ ↦ out
         }
     )

@@ -93,10 +93,8 @@ fn flag(x: Bool): Text
 ≔ if x then "true" else "false"
 
 fn runType(c: Context, ty: names.Term): Text
-{
-    let x: layout.Shape ≔ layout.functionOf(ty)
-    exitOf(c, x.returned) ++ " (*)(" ++ runTypes(c, x.values, runHolders(x.effects, "const void *, bool")) ++ ")"
-}
+≔ if let x: names.Arrow ≔ names.arrowOf(ty) then exitOf(c, x.gives) ++ " (*)(" ++ runTypes(c, x.values, runHolders(x.effects, "const void *, bool")) ++ ")"
+  else "void (*)(void)"
 
 fn runHolders(xs: Seq[names.Term], out: Text): Text
 ≔ out ++ seqs.flat(xs, x ↦ ", " ++ border.typeName(x) ++ " *")
@@ -115,7 +113,7 @@ fn closuresFrom(c: Context, all: Seq[code.Function], out: Text): Text
                 // 取引の中で違う出口になり得る関数には、取引用の版がある。
                 let inside: Seq[names.Term] ≔ types ++ [walk.joined()]
                 let other: Text ≔ if let _: code.Function ≔ functionOf(all, target, inside) then "(joined ? " ++ targetOf(c.targets, target, inside) ++ " : " ++ label ++ ")" else label
-                closure(c, spelling.decimal(i), other, ty, params, out)
+                if let x: names.Arrow ≔ names.arrowOf(ty) then closure(c, spelling.decimal(i), other, ty, x, params, out) else out
             _ ↦ out
         }
     )
@@ -125,15 +123,14 @@ fn closuresFrom(c: Context, all: Seq[code.Function], out: Text): Text
 fn functionOf(all: Seq[code.Function], target: names.Place, args: Seq[names.Term]): code.Function or none
 ≔ seqs.first(all, f ↦ (f.at = target ∨ seqs.contains(f.public, target)) ∧ names.allSame(f.args, args))
 
-fn closure(c: Context, n: Text, label: Text, ty: names.Term, params: Seq[code.Slot], out: Text): Text
+fn closure(c: Context, n: Text, label: Text, ty: names.Term, x: names.Arrow, params: Seq[code.Slot], out: Text): Text
 {
-    let x: layout.Shape ≔ layout.functionOf(ty)
     let own: ℕ ≔ seqs.len(x.values)
     let all: ℕ ≔ seqs.len(params)
     let held: Seq[names.Term] ≔ [params[i].ty | i ∈ indices(params) ∧ i + own < all]
     let kind: Text ≔ typeOf(c, ty)
     let first: Text ≔ if seqs.isEmpty(held) then out ++ "\n" else line(out ++ "\n", 0, "typedef struct { wh_env env; " ++ slotsFrom(c, held, "") ++ "} wh_kept_" ++ n ++ ";")
-    let head: Text ≔ line(first, 0, "static " ++ exitOf(c, x.returned) ++ " wh_apply_" ++ n ++ "([[maybe_unused]] const void *env, [[maybe_unused]] bool joined" ++ slotted(c, x.values, "x", holding(x.effects, "")) ++ ") {")
+    let head: Text ≔ line(first, 0, "static " ++ exitOf(c, x.gives) ++ " wh_apply_" ++ n ++ "([[maybe_unused]] const void *env, [[maybe_unused]] bool joined" ++ slotted(c, x.values, "x", holding(x.effects, "")) ++ ") {")
     let run: Text ≔ line(line(head, 1, "return " ++ label ++ "(" ++ listed("x", x.values, listed("((const wh_kept_" ++ n ++ " *)env)->p", held, listed("h", x.effects, ""))) ++ ");"), 0, "}")
     let given: Text ≔ if seqs.isEmpty(held) then "" else slotted(c, held, "x", "")
     let mover: Text ≔ if areFlat(c.plan, held) then "nullptr" else "wh_moves_kept_" ++ n

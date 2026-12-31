@@ -120,6 +120,15 @@ fn remaining(h: ℕ, hits: Set[ℕ], power: hits → ℕ): ℕ
 
 
 # 渡した関数が止まるなら止まる関数と、それを使う関数
+MAYBE = """record R[T] {
+    v: Seq[T]
+}
+type O[T] ≔ N | S(T)
+fn mk(n: ℤ): R[(fn(x: ℤ): ℤ or none)] ≔ R { v ≔ [x ↦ x + n] }
+fn pick(n: ℤ): O[(fn(x: ℤ): ℤ or none
+    post result ≥ x + n)] ≔ S(x ↦ x + n)
+"""
+
 ENDING = {
     "m.spec.wh": "fn g(n: ℕ): ℕ\n\nproof ends(n: ℕ)\n    post g(n)↓\n",
     "k.spec.wh": "fn ap[A](x: A, f: fn(x: A): A): A\n\nproof apEnds[A](x: A, f: fn(x: A): A)\n    pre ∀y ∈ A. f(y)↓\n    post ap(x, f)↓\n",
@@ -459,6 +468,12 @@ FEATURES = [
         f("n: ℤ", "ℤ", "mk(n, true)[0](5)", ("3", "ret 8"), more="fn mk[T](n: ℤ, y: T): Seq[(fn(x: ℤ): ℤ\n    post result ≥ x + n)] ≔ [x ↦ x + n]\n"),
         f("n: ℤ", "ℤ", "mk(n).v[0](5)", ("3", "ret 8"), more="record R[T] {\n    v: Seq[T]\n}\nfn mk(n: ℤ): R[(fn(x: ℤ): ℤ\n    post result ≥ x + n)] ≔ R { v ≔ [x ↦ x + n] }\n"),
         f("n: ℤ", "ℤ", "mk(n)[0](5)", want="reject", more="fn mk(n: ℤ): Seq[(fn(x: ℤ): ℤ or none)] ≔ [x ↦ x + n]\n")]),
+    ("09§2", "値から取り出した関数の、値を渡さないことがあるという約束を見落とさない", [
+        f("n: ℤ", "ℤ", "mk(n).v[0](5)", want="reject", more=MAYBE),
+        f("n: ℤ", "ℤ", "mk(n).v[0](5) or 1", ("3", "ret 8"), more=MAYBE),
+        f("n: ℤ", "ℤ", "{\n    let r: R[(fn(x: ℤ): ℤ or none)] ≔ mk(n)\n    r.v[0](5)\n}", want="reject", more=MAYBE),
+        f("n: ℤ", "ℤ", "match pick(n) {\n    N ↦ 0\n    S(g) ↦ g(5)\n}", want="reject", more=MAYBE),
+        f("n: ℤ", "ℤ", "match pick(n) {\n    N ↦ 0\n    S(g) ↦ g(5) or 1\n}", ("3", "ret 8"), more=MAYBE)]),
     ("05§3", "型の位置に書いた、総称レコードの値の項目", [
         f("xs: Seq[ℤ], n: ℤ", "Bool", "xs ∈ Seq[R { v ≔ {n} }.v]", more="record R[T] {\n    v: T\n}\n"),
         f("xs: Seq[ℤ]", "Bool", "xs ∈ Seq[∑(x ∈ {1, 2}) x]", want="reject"),

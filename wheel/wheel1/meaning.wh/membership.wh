@@ -776,9 +776,10 @@ fn isRestricted(c: Context, t: names.Term, seen: Set[names.Term]): Bool
     else match t {
         names.Grid(_, _) ↦ true
         names.Applied(head, args) ↦ seqs.any(names.partsOf(t), x ↦ isRestricted(c, x, seen)) ∨ (seqs.hasItems(shape.argumentsOf(t)) ∧ holdsRestrictedApart(c, head, args, seen))
-        names.Node(tag, _) ↦
-            // 探索では、選ぶ関数に契約を結び付ける。
-            tag ≠ "fn" ∨ seqs.hasItems(c.whole.sought)
+        names.Node(_, _) ↦ true
+        // 探索では、選ぶ関数に契約を結び付ける。
+        names.Function(_) ↦ seqs.hasItems(c.whole.sought)
+        names.FunctionType(_) ↦ seqs.hasItems(c.whole.sought)
         names.FunctionWith(_, _) ↦ seqs.hasItems(c.whole.sought)
         names.InSet(_, _, _) ↦ true
         names.Subset(_, _, _) ↦ true

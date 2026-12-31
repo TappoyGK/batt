@@ -173,7 +173,7 @@ fn hiddenFrom(l: layout.Layout): Set[Text]
         )
         if more = hidden then hidden else go(more)
     }
-    go(seqs.reduce(l.kinds, {"any", "missing"}, (out, k) ↦ if k.form = layout.Function then out ∪ {k.key} else out))
+    go(seqs.reduce(l.kinds, {"any", "missing"}, (out, k) ↦ if names.isFunction(k.ty) then out ∪ {k.key} else out))
 }
 
 fn isAmong(types: Seq[names.Term], t: names.Term): Bool

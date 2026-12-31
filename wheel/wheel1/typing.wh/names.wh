@@ -310,15 +310,15 @@ fn promise(c: Context, f: tree.Tree, clauses: Seq[tree.Tree], t: names.Term, l: 
         _ ↦ ret wrong(c, names.WrongKind, "", c.within.about)
     }
     let Shape(whole) ≔ shapeOf(c, l, t, c.within.about)?
-    if ¬areEffects(c, s.effects) ∨ anyHoldsEffect(c, s.values ++ s.returned, 0) then wrong(c, names.Effects, "", c.within.about)
+    if ¬areEffects(c, s.effects) ∨ anyHoldsEffect(c, s.values ++ s.returned) then wrong(c, names.Effects, "", c.within.about)
     else
         let limit: Seq[names.Term] ≔ limitIn(t)
         // 上限に書けるのは、この関数型が受け取る実体の操作だけ。
         let Next(_) ≔ (if seqs.any(limit, x ↦ namesOuter(x)) then wrong(c, names.Effects, "", c.within.about) else grounded(c, s.effects, seqs.map(limit, x ↦ placed(x)), c.within.about))?
-        let xs: Seq[names.Term] ≔ names.partsOf(whole)
-        let local: Locals ≔ Locals { env ≔ env, shapes ≔ l.shapes ++ allOf(whole) }
+        let given: Seq[names.Term] ≔ if let f: names.Arrow ≔ names.arrowOf(whole) then f.effects ++ f.values else []
+        let local: Locals ≔ Locals { env ≔ env, shapes ≔ l.shapes ++ given }
         let inner: Context ≔ c with {
-            returned ≔ if seqs.len(xs) ≥ 3 then [xs[2]] else [], optional ≔ seqs.hasItems(s.returned) ∧ names.isOptional(s.returned[0]), clause ≔ "type", judged ≔ [], judging ≔ "body", awaits ≔ names.Untyped
+            returned ≔ if let f: names.Arrow ≔ names.arrowOf(whole) then [f.gives] else [], optional ≔ seqs.hasItems(s.returned) ∧ names.isOptional(s.returned[0]), clause ≔ "type", judged ≔ [], judging ≔ "body", awaits ≔ names.Untyped
             outcome ≔ if seqs.isEmpty(s.returned) then names.Untyped else names.present(s.returned[0])
         }
         let Clauses(cs) ≔ clausesFrom(inner, scope.effective(clauses, place(c, f)), local, [])?
@@ -399,7 +399,7 @@ fn comparable(c: Context, t: names.Term, seen: Seq[names.Term]): Bool
         names.Generic(i) ↦ i ∈ indices(c.generics) ∧ c.generics[i]
         names.Named(_, module, name) ↦ comparableData(c, t, module, name, [], seen)
         _ ↦
-            if isNode(t, "fn") then false
+            if names.isFunction(t) then false
             // 宣言した型は、中身の型だけで決まる。
             else if seqs.hasItems(shape.argumentsOf(t)) then comparableData(c, shape.headOf(t), moduleOf(t), nameOf(t), shape.argumentsOf(t), seen)
             else comparableFrom(c, names.partsOf(t), seen)
@@ -416,8 +416,9 @@ fn comparableFrom(c: Context, xs: Seq[names.Term], seen: Seq[names.Term]): Bool
 
 fn comparableData(c: Context, t: names.Term, module: Text, name: Text, args: Seq[names.Term], seen: Seq[names.Term]): Bool
 {
+    let incomparable: names.Term ≔ names.Function(names.Arrow { effects ≔ [], values ≔ [], gives ≔ names.Integer })
     // 型引数は、比較できるかどうかだけで区別する。再帰先で型引数の綴りが伸び続けても、組は有限個になる。
-    let plain: Seq[names.Term] ≔ seqs.map(args, x ↦ if comparable(c, x, seen) then names.Integer else names.Node("fn", []))
+    let plain: Seq[names.Term] ≔ seqs.map(args, x ↦ if comparable(c, x, seen) then names.Integer else incomparable)
     let one: names.Term ≔ names.applied(t, plain)
     holds(seen, one) ∨ comparableParts(c, module, name, plain, seen ++ [one])
 }

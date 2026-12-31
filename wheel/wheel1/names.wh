@@ -11,6 +11,9 @@ impl fn same(a: Term, b: Term): Bool {
         (Unordered(tag, xs), Unordered(other, ys)) ↦ tag = other ∧ within(xs, ys) ∧ within(ys, xs)
         (Applied(g, xs), Applied(h, ys)) ↦ same(g, h) ∧ allSame(xs, ys)
         (Optional(x), Optional(y)) ↦ same(x, y)
+        (Function(x), Function(y)) ↦ allSame(x.effects, y.effects) ∧ allSame(x.values, y.values) ∧ same(x.gives, y.gives)
+        (FunctionType(x), FunctionType(y)) ↦
+            allSame(x.effects, y.effects) ∧ allSame(x.values, y.values) ∧ allSame(x.returned, y.returned) ∧ allSame(x.clauses, y.clauses)
         (Active(x), Active(y)) ↦ same(x, y)
         (Exit(x), Exit(y)) ↦ same(x, y)
         (Subset(x, p, i), Subset(y, q, j)) ↦ i = j ∧ same(x, y) ∧ same(p, q)
@@ -47,6 +50,8 @@ impl fn partsOf(t: Term): Seq[Term]
     TotalMap(k, x) ↦ [k, x]
     Applied(head, xs) ↦ [head] ++ xs
     Optional(x) ↦ [x]
+    Function(x) ↦ x.effects ++ x.values ++ [x.gives]
+    FunctionType(x) ↦ x.effects ++ x.values ++ x.returned ++ x.clauses
     Active(x) ↦ [x]
     Exit(x) ↦ [x]
     Subset(x, p, _) ↦ [x, p]
@@ -67,6 +72,10 @@ impl fn mapped(t: Term, f: fn(x: Term): Term): Term
     TotalMap(k, x) ↦ TotalMap(f(k), f(x))
     Applied(head, xs) ↦ Applied(f(head), seqs.map(xs, f))
     Optional(x) ↦ Optional(f(x))
+    Function(x) ↦ Function(Arrow { effects ≔ seqs.map(x.effects, f), values ≔ seqs.map(x.values, f), gives ≔ f(x.gives) })
+    FunctionType(x) ↦ FunctionType(Header {
+        effects ≔ seqs.map(x.effects, f), values ≔ seqs.map(x.values, f), returned ≔ seqs.map(x.returned, f), clauses ≔ seqs.map(x.clauses, f)
+    })
     Active(x) ↦ Active(f(x))
     Exit(x) ↦ Exit(f(x))
     Subset(x, p, i) ↦ Subset(f(x), f(p), i)
@@ -87,6 +96,18 @@ impl fn withParts(t: Term, xs: Seq[Term]): Term
     TotalMap(k, x) ↦ TotalMap(partAt(xs, 0, k), partAt(xs, 1, x))
     Applied(head, _) ↦ Applied(partAt(xs, 0, head), [xs[i] | i ∈ indices(xs) ∧ i ≥ 1])
     Optional(x) ↦ Optional(partAt(xs, 0, x))
+    Function(x) ↦
+        let values: ℕ ≔ seqs.len(x.effects)
+        let last: ℕ ≔ values + seqs.len(x.values)
+        Function(Arrow { effects ≔ replaced(x.effects, xs, 0), values ≔ replaced(x.values, xs, values), gives ≔ partAt(xs, last, x.gives) })
+    FunctionType(x) ↦
+        let values: ℕ ≔ seqs.len(x.effects)
+        let returned: ℕ ≔ values + seqs.len(x.values)
+        let clauses: ℕ ≔ returned + seqs.len(x.returned)
+        FunctionType(Header {
+            effects ≔ replaced(x.effects, xs, 0), values ≔ replaced(x.values, xs, values)
+            returned ≔ replaced(x.returned, xs, returned), clauses ≔ replaced(x.clauses, xs, clauses)
+        })
     Active(x) ↦ Active(partAt(xs, 0, x))
     Exit(x) ↦ Exit(partAt(xs, 0, x))
     Subset(x, p, i) ↦ Subset(partAt(xs, 0, x), partAt(xs, 1, p), i)
@@ -95,6 +116,10 @@ impl fn withParts(t: Term, xs: Seq[Term]): Term
     FunctionWith(x, held) ↦ FunctionWith(partAt(xs, 0, x), held)
     _ ↦ t
 }
+
+// old の i 番目を、xs の from + i 番目に替えた列
+fn replaced(old: Seq[Term], xs: Seq[Term], from: ℕ): Seq[Term]
+≔ [partAt(xs, from + i, old[i]) | i ∈ indices(old)]
 
 fn partAt(xs: Seq[Term], i: ℕ, other: Term): Term
 ≔ if i ∈ indices(xs) then xs[i] else other
@@ -132,6 +157,25 @@ impl fn isMap(t: Term): Bool
 impl fn isTotalMap(t: Term): Bool
 ≔ match t {
     TotalMap(_, _) ↦ true
+    _ ↦ false
+}
+
+impl fn arrowOf(t: Term): Arrow or none
+≔ match t {
+    Function(x) ↦ x
+    _ ↦ none
+}
+
+impl fn headerOf(t: Term): Header or none
+≔ match t {
+    FunctionType(x) ↦ x
+    _ ↦ none
+}
+
+impl fn isFunction(t: Term): Bool
+≔ match t {
+    Function(_) ↦ true
+    FunctionType(_) ↦ true
     _ ↦ false
 }
 

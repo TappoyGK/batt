@@ -111,10 +111,7 @@ fn add(l: Layout, ty: names.Term): Layout
         let base: names.Term ≔ shapeOf(l, ty)
         if names.same(base, ty) then
             let form: Form ≔ formOf(l, ty)
-            if form = Function then
-                let x: Shape ≔ functionOf(ty)
-                add(typesFrom(withKind(l, Kind { ty ≔ ty, key ≔ spelling.decimal(l.count), form ≔ form, own ≔ true }), x.values), x.returned)
-            else if form = Plain then withKind(l, Kind { ty ≔ ty, key ≔ "entity", form ≔ form, own ≔ false })
+            if form = Plain then withKind(l, Kind { ty ≔ ty, key ≔ "entity", form ≔ form, own ≔ false })
             else parts(withKind(l, Kind { ty ≔ ty, key ≔ spelling.decimal(l.count), form ≔ form, own ≔ true }), form)
         else
             let more: Layout ≔ add(l, base)
@@ -126,6 +123,7 @@ fn add(l: Layout, ty: names.Term): Layout
 fn parts(l: Layout, form: Form): Layout
 {
     match form {
+        Function(x) ↦ add(typesFrom(l, x.values), x.gives)
         Items(item) ↦ add(l, item)
         Elements(item) ↦ add(l, item)
         Pairs(key, item) ↦ add(add(add(l, key), item), names.SetOf(key))
@@ -151,7 +149,7 @@ fn formOf(l: Layout, ty: names.Term): Form
         names.Named(_, module, name) ↦
             // 定義のない型は個体の種類
             if isDefined(l.definitions, module, name) then declared(l.definitions, shape.argumentsOf(ty), module, name, [], []) else Plain
-        names.Node(tag, _) ↦ if tag = "fn" then Function else Missing
+        names.Function(x) ↦ Function(x)
         names.TupleOf(xs) ↦ Members(positioned(xs, []))
         names.PartialMap(key, item) ↦ Pairs(key, item)
         names.SetOf(item) ↦ Elements(item)
@@ -264,11 +262,8 @@ fn withRecast(l: Layout, from: names.Term, to: names.Term): Layout
             (Pairs(k, x), Pairs(m, y)) ↦ withRecast(withRecast(next, k, m), x, y)
             (Members(xs), Members(ys)) ↦ withRecasts(next, seqs.map(xs, x ↦ x.ty), seqs.map(ys, y ↦ y.ty))
             (Variants(xs), Variants(ys)) ↦ seqs.reduceAt(xs, next, (l, i, x) ↦ if i ∈ indices(ys) then withRecasts(l, x.parts, ys[i].parts) else l)
-            (Function, Function) ↦
-                // 引数は逆の向きに変換する。
-                let x: Shape ≔ functionOf(a.ty)
-                let y: Shape ≔ functionOf(b.ty)
-                withRecast(withRecasts(next, y.values, x.values), x.returned, y.returned)
+            // 引数は逆の向きに変換する。
+            (Function(x), Function(y)) ↦ withRecast(withRecasts(next, y.values, x.values), x.gives, y.gives)
             _ ↦ next
         }
 }
@@ -318,14 +313,6 @@ fn visit(l: Layout, x: code.Value): Layout
         code.IsNew(a) ↦ visit(l, a)
         code.Closure(ty, target, types, xs) ↦ visitAll(withClosure(add(l, ty), code.Closure(ty, target, types, [])), xs)
         _ ↦ l
-    }
-}
-
-impl fn functionOf(ty: names.Term): Shape {
-    let xs: Seq[names.Term] ≔ names.partsOf(ty)
-    Shape {
-        effects ≔ if seqs.isEmpty(xs) then [] else names.partsOf(xs[0]), values ≔ if seqs.len(xs) ≥ 2 then names.partsOf(xs[1]) else []
-        returned ≔ if seqs.len(xs) ≥ 3 then xs[2] else names.Untyped
     }
 }
 

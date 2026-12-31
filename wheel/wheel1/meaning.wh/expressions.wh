@@ -47,7 +47,7 @@ fn evaluated(c: Context, x: typed.Expr, p: Path): Step
         typed.IsNew(y) ↦ newness(c, x, y, p)
         typed.CallOf(target, _) ↦ calledValue(c, x, target, p)
         typed.Lambda(_, _) ↦ lambda(c, x, p)
-        typed.FunctionOf(target) ↦ functionNamed(c, x, target, names.partsOf(x.ty), p)
+        typed.FunctionOf(target) ↦ functionNamed(c, x, target, x.ty, p)
         typed.Limited(_, y) ↦ eval(c, y, p)
         typed.Written(t, y) ↦ writtenValue(c, y, t, p)
         typed.Taken(t, _, y) ↦ takenValue(c, y, t, p)
@@ -113,25 +113,25 @@ fn calledValue(c: Context, x: typed.Expr, target: names.Place, p: Path): Step
         if ¬y.never then wrong(c, names.MayFail, "", x.at) else takeValue(c, y, q)
 }
 
-// 関数型の三つ目の部分から、値の型だけを取り出す。
-fn resultIn(t: names.Term): names.Term
-{
-    let xs: Seq[names.Term] ≔ names.partsOf(t)
-    if seqs.isEmpty(xs) then t else names.present(xs[0])
+// 書いた関数型から、受け取る値と渡す値の型だけを残した型
+fn uncontracted(t: names.Term): names.Term
+≔ match t {
+    names.FunctionType(f) ↦ names.Function(names.Arrow { effects ≔ f.effects, values ≔ f.values, gives ≔ names.present(seqs.head(f.returned) or names.Untyped) })
+    _ ↦ t
 }
 
 // 型 t の書いてある値。型引数のある関数を選んだのなら、その型引数を t から決める。
 fn writtenValue(c: Context, x: typed.Expr, t: names.Term, p: Path): Step
 ≔ match x.kind {
     typed.FunctionOf(target) ↦
-        let written: Seq[names.Term] ≔ names.partsOf(t)
-        // 四つ目からの部分は契約で、型引数を決めるのに使わない。
-        let groups: Seq[names.Term] ≔ [if i = 2 then resultIn(written[i]) else written[i] | i ∈ indices(written) ∧ i < 3]
+        // 作用の上限と契約は、型引数を決めるのに使わない。
+        let plain: names.Term ≔ uncontracted(t)
+        let parts: Seq[names.Term] ≔ names.partsOf(plain)
         // 仮引数どうしに依存する型は、呼ばれるまで決まらないので、形から決める。中に関数型があるときも、契約を除いた形で照合する。
-        if readsBeyond(groups, seqs.len(c.locals)) ∨ seqs.any(groups, x ↦ hasArrow(x)) then functionNamed(c, x, target, names.partsOf(x.ty), p)
+        if readsBeyond(parts, seqs.len(c.locals)) ∨ seqs.any(parts, x ↦ hasArrow(x)) then functionNamed(c, x, target, x.ty, p)
         else
-            let Typed(settled, q) ≔ settle(c, names.Node("", groups), c.locals, [], p)?
-            functionNamed(c, x, target, names.partsOf(settled), q)
+            let Typed(settled, q) ≔ settledWithin(c, plain, c.locals, [], p)?
+            functionNamed(c, x, target, settled, q)
     _ ↦ eval(c, x, p)
 }
 

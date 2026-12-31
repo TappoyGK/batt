@@ -616,7 +616,7 @@ fn lastCall(c: Context, b: code.Block, d: ℕ, out: Text): Text
             code.Call(_, target, types, entities, args) ↦
                 let applied: Bool ≔ target = walk.applied()
                 let takes: Seq[names.Term] ≔ if ¬applied then takesOf(c.targets, target, types)
-                    else if seqs.isEmpty(types) then [] else [types[0]] ++ layout.functionOf(types[0]).values
+                    else if seqs.isEmpty(types) then [] else [types[0]] ++ (if let f: names.Arrow ≔ names.arrowOf(types[0]) then f.values else [])
                 let fits: Bool ≔ seqs.len(takes) = seqs.len(args)
                 // この関数の変数に置いた関数の値は、中身を移せない。
                 if ¬fits ∨ areFlat(c.plan, takes) ∨ seqs.any(c.near, n ↦ seqs.any(args, x ↦ walk.valueUses(x, n))) then plain
@@ -800,7 +800,7 @@ fn mover(c: Context, k: layout.Kind, out: Text): Text
                     line(out, 1, "if (a->which == " ++ spelling.decimal(i) ++ ") a->parts = wh_move_one(a->parts, sizeof(wh_t" ++ part ++ "), " ++ (if areFlat(c.plan, x.parts) then "nullptr" else "wh_moves_" ++ part) ++ ");")
             )
             line(cases, 0, "}")
-        layout.Function ↦ line(out, 0, "WH_MOVE_RUN(" ++ k.key ++ ")")
+        layout.Function(_) ↦ line(out, 0, "WH_MOVE_RUN(" ++ k.key ++ ")")
         _ ↦ line(line(out, 0, head), 0, "}")
     }
     line(line(one, 0, "WH_MOVES(" ++ k.key ++ ", " ++ ty ++ ")"), 0, "WH_GIVEN(" ++ k.key ++ ")")

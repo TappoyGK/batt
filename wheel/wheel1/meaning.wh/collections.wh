@@ -69,7 +69,9 @@ fn depends(t: names.Term): Bool
     match t {
         names.Local(_) ↦ true
         names.Member(_, _, _) ↦ true
-        names.Node(tag, xs) ↦ if shape.isRegion(t) then true else if tag = "fn" then hasMember(t) else anyDependent(xs)
+        names.Function(_) ↦ hasMember(t)
+        names.FunctionType(_) ↦ hasMember(t)
+        names.Node(_, xs) ↦ shape.isRegion(t) ∨ anyDependent(xs)
         names.Subset(base, _, _) ↦ usesOuter(t) ∨ depends(base)
         _ ↦ ¬isPinned(t) ∧ anyDependent(names.partsOf(t))
     }
@@ -93,7 +95,7 @@ fn anyDepends(c: Context, ty: names.Term, fields: Seq[Text]): Bool
 // inputs は束縛の番号の順の値、self は項目の持ち主
 fn settle(c: Context, t: names.Term, inputs: Seq[Got], self: Seq[Got], p: Path): Step
 {
-    if isNode(t, "fn") then closing(c, t, if seqs.isEmpty(self) then inputs else self, p)
+    if names.isFunction(t) then closing(c, t, if seqs.isEmpty(self) then inputs else self, p)
     else if ¬depends(t) ∧ ¬holdsBound(t) then Typed(t, p)
     else match t {
         names.Subset(base, _, level) ↦ refining(c, t, base, level, inputs, self, p)
@@ -105,7 +107,7 @@ fn settle(c: Context, t: names.Term, inputs: Seq[Got], self: Seq[Got], p: Path):
 
 // 中の関数型のどれかが、束縛を使って契約を書いているか。外側の値を使うかどうかは、関数型ごとに closing が調べる。
 fn holdsBound(t: names.Term): Bool
-≔ if isNode(t, "fn") then hasBinding(t) else ¬isPinned(t) ∧ seqs.any(names.partsOf(t), x ↦ holdsBound(x))
+≔ if names.isFunction(t) then hasBinding(t) else ¬isPinned(t) ∧ seqs.any(names.partsOf(t), x ↦ holdsBound(x))
 
 // base の部分型 t が外側の値を使うなら、その値と組にする。level より前の番号が、外側の束縛
 fn refining(c: Context, t: names.Term, base: names.Term, level: ℕ, inputs: Seq[Got], self: Seq[Got], p: Path): Step

@@ -8,6 +8,21 @@ type Size ≔ { q ∈ ℚ | q > 0.0 }
 // 型が使う外側の値。Lent は実体、Kept は値の番号
 type Held ≔ Lent | Kept(ℕ)
 
+// 値の形としての関数型。or none、作用の上限、契約は区別しない
+record Arrow {
+    effects: Seq[Term]
+    values: Seq[Term]
+    gives: Term
+}
+
+// 書いた関数型
+record Header {
+    effects: Seq[Term]
+    values: Seq[Term]
+    returned: Seq[Term]            // 戻り型と作用の上限
+    clauses: Seq[Term]
+}
+
 // 名前を宣言元と束縛の位置に置き換えた型と式。別名と束縛の綴りは残らない。
 type Term ≔
     Integer | Natural | Rational | Boolean | Character
@@ -23,6 +38,8 @@ type Term ≔
     | SeqOf(Term) | SetOf(Term) | TupleOf(Seq[Term])
     | PartialMap(Term, Term)       // K ⇀ V
     | TotalMap(Term, Term)         // K → V
+    | Function(Arrow)
+    | FunctionType(Header)
     | Grid(Term, Size)             // 刻みの基底型 ℤ か ℚ と、大きさ
     | Applied(Term, Seq[Term])     // 宣言した型と、型引数
     | Optional(Term)               // 戻り型の T or none
@@ -67,6 +84,15 @@ fn isTuple(t: Term): Bool
 fn isMap(t: Term): Bool
 
 fn isTotalMap(t: Term): Bool
+
+// 値の形としての関数型なら、その部分
+fn arrowOf(t: Term): Arrow or none
+
+// 書いた関数型なら、その部分
+fn headerOf(t: Term): Header or none
+
+// 値の形としての関数型か、書いた関数型か
+fn isFunction(t: Term): Bool
 
 // 型引数を付けた型。なければ、宣言した型そのもの
 fn applied(head: Term, args: Seq[Term]): Term

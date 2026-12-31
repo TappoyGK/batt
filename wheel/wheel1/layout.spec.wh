@@ -18,7 +18,7 @@ record Variant {
 // Missing は、C での表し方がまだない型
 // Elements は集合、Pairs は写像のキーと値。
 type Form ≔ Plain | Items(names.Term) | Elements(names.Term) | Pairs(names.Term, names.Term)
-    | Members(Seq[Member]) | Variants(Seq[Variant]) | Function | Missing
+    | Members(Seq[Member]) | Variants(Seq[Variant]) | Function(names.Arrow) | Missing
 
 // key は C の型と補助の関数の名前に付ける。所属条件だけが違う型は、同じ key を持つ。
 // own なら、この型のために C の型を宣言する。
@@ -50,15 +50,6 @@ record Recast {
     from: names.Term
     to: names.Term
 }
-
-// 関数の型の形の部分
-record Shape {
-    effects: Seq[names.Term]
-    values: Seq[names.Term]
-    returned: names.Term
-}
-
-fn functionOf(ty: names.Term): Shape
 
 type Arranged ≔ Ready(Layout) | Impossible(code.Function, names.Term)
 

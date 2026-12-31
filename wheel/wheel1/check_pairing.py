@@ -101,6 +101,8 @@ def term(x):
             return (tag, frozenset(map(term, xs)))
         case ("Applied", head, args):
             return ("apply", term(head), *map(term, args))
+        case ("FunctionType", f):
+            return ("fn", *(tuple(map(term, f[k])) for k in ("effects", "values", "returned", "clauses")))
         case ("Optional", item):
             return ("or", term(item), "none")
         case ("Active", owner):

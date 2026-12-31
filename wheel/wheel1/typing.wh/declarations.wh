@@ -432,7 +432,7 @@ fn routine(linked: pairing.Linked, r: pairing.Routine, out: Seq[Routine]): Step
     let l: Locals ≔ Locals { env ≔ r.env, shapes ≔ allOf(r.about.inputs) }
     // 入口には、開始中の取引を渡せない。
     let enters: Bool ≔ r.within.file.role = parser.Platform ∧ seqs.any(s.effects, x ↦ isActive(base, x))
-    if enters ∨ ¬areEffects(base, s.effects) ∨ anyHoldsEffect(base, s.values ++ s.returned, 0) then wrong(base, names.Effects, r.about.name, r.about.at.at)
+    if enters ∨ ¬areEffects(base, s.effects) ∨ anyHoldsEffect(base, s.values ++ s.returned) then wrong(base, names.Effects, r.about.name, r.about.at.at)
     else
         let Next(_) ≔ permissions(base, limitOf(r.about), r.about)?
         let Next(_) ≔ grounded(base, s.effects, limitOf(r.about), r.about.at.at)?

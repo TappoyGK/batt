@@ -22,12 +22,13 @@ impl fn isPlainRegion(t: names.Term): Bool {
 impl fn closed(all: scope.Definitions, t: names.Term): names.Term {
     match t {
         names.Subset(base, condition, level) ↦ names.Subset(closed(all, base), condition, level)
-        names.Node(tag, _) ↦
+        names.FunctionType(_) ↦ t
+        names.Function(_) ↦ t
+        names.Node(_, _) ↦
             if isRegion(t) then (match of(all, [], t) {
                 One(item) ↦ names.Subset(item, names.Node("∈", [names.Local(0), t]), 0)
                 _ ↦ t
             })
-            else if tag = "fn" then t
             else names.mapped(t, x ↦ closed(all, x))
         _ ↦ names.mapped(t, x ↦ closed(all, x))
     }

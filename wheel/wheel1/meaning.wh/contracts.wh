@@ -352,10 +352,7 @@ fn boundFrom(n: ℕ, more: ℕ): Seq[Meant]
 ≔ if more = 0 then [] else [Bound(n)] ++ boundFrom(n + 1, more − 1)
 
 fn inputsOf(t: names.Term): ℕ
-{
-    let groups: Seq[names.Term] ≔ names.partsOf(t)
-    if seqs.len(groups) ≥ 2 then seqs.len(names.partsOf(groups[1])) else 0
-}
+≔ if let f: names.Arrow ≔ names.arrowOf(t) then seqs.len(f.values) else 0
 
 // パターンが導入する変数の数
 fn namesOf(xs: Seq[typed.Pattern]): ℕ

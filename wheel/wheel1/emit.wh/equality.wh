@@ -56,19 +56,19 @@ fn recastHeads(c: Context, out: Text): Text
 
 fn passed(c: Context, a: layout.Kind, b: layout.Kind, out: Text, head: Bool): Text
 {
-    if a.form ≠ layout.Function ∨ b.form ≠ layout.Function then out
-    else
-        let from: layout.Shape ≔ layout.functionOf(a.ty)
-        let to: layout.Shape ≔ layout.functionOf(b.ty)
-        let start: Text ≔ "static " ++ exitOf(c, to.returned) ++ " " ++ passName(a, b) ++ "(const void *env, bool joined" ++ slotted(c, to.values, "p", holding(to.effects, "")) ++ ")"
-        let kept: Text ≔ "wh_kept_" ++ a.key ++ "_" ++ b.key
-        if head then line(line(out, 0, "typedef struct { wh_env env; " ++ typeOf(c, a.ty) ++ " p0; } " ++ kept ++ ";"), 0, start ++ ";")
-        else
-            let inner: Text ≔ line(line(moverOf(c, "kept_" ++ a.key ++ "_" ++ b.key, kept, [a.ty], out), 0, start ++ " {"), 1, "const " ++ typeOf(c, a.ty) ++ " *f = &((const " ++ kept ++ " *)env)->p0;")
-            let given: Text ≔ recastAll(c, to.values, from.values, "")
-            let call: Text ≔ line(inner, 1, exitOf(c, from.returned) ++ " e = ((" ++ runType(c, a.ty) ++ ")f->run)(" ++ listed("h", to.effects, "f->env, joined") ++ (if given = "" then "" else ", ") ++ given ++ ");")
-            let made: Text ≔ line(call, 1, exitOf(c, to.returned) ++ " out = { .failed = e.failed, .defined = e.defined };")
-            line(line(line(made, 1, "if (e.defined) out.value = " ++ recast(c, from.returned, to.returned, "e.value") ++ ";"), 1, "return out;"), 0, "}")
+    match (a.form, b.form) {
+        (layout.Function(from), layout.Function(to)) ↦
+            let start: Text ≔ "static " ++ exitOf(c, to.gives) ++ " " ++ passName(a, b) ++ "(const void *env, bool joined" ++ slotted(c, to.values, "p", holding(to.effects, "")) ++ ")"
+            let kept: Text ≔ "wh_kept_" ++ a.key ++ "_" ++ b.key
+            if head then line(line(out, 0, "typedef struct { wh_env env; " ++ typeOf(c, a.ty) ++ " p0; } " ++ kept ++ ";"), 0, start ++ ";")
+            else
+                let inner: Text ≔ line(line(moverOf(c, "kept_" ++ a.key ++ "_" ++ b.key, kept, [a.ty], out), 0, start ++ " {"), 1, "const " ++ typeOf(c, a.ty) ++ " *f = &((const " ++ kept ++ " *)env)->p0;")
+                let given: Text ≔ recastAll(c, to.values, from.values, "")
+                let call: Text ≔ line(inner, 1, exitOf(c, from.gives) ++ " e = ((" ++ runType(c, a.ty) ++ ")f->run)(" ++ listed("h", to.effects, "f->env, joined") ++ (if given = "" then "" else ", ") ++ given ++ ");")
+                let made: Text ≔ line(call, 1, exitOf(c, to.gives) ++ " out = { .failed = e.failed, .defined = e.defined };")
+                line(line(line(made, 1, "if (e.defined) out.value = " ++ recast(c, from.gives, to.gives, "e.value") ++ ";"), 1, "return out;"), 0, "}")
+        _ ↦ out
+    }
 }
 
 fn recastsFrom(c: Context, out: Text): Text
@@ -312,7 +312,7 @@ fn definition(c: Context, k: layout.Kind, out: Text): Text
             let equal: Text ≔ line(equalHead(k.key, start), 1, "if (a.which != b.which) return false;")
             line(printCases(c, k.key, xs, printHead(k.key, closed(equalCases(c, k.key, xs, equal)))), 0, "}")
         // 関数の値は比べられない。等しさは、関数を含む型の補助の関数から参照されるだけで、呼ばれない。
-        layout.Function ↦
+        layout.Function(_) ↦
             let equal: Text ≔ line(line(equalHead(k.key, out), 1, "return false;"), 0, "}")
             line(line(printHead(k.key, equal), 1, if seqs.isEmpty(c.sought) then "printf(\"fn\");" else "wh_say_function(a.env);"), 0, "}")
         _ ↦ out

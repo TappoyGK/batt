@@ -97,6 +97,9 @@ fn shape(k: Known, t: names.Term, seen: Seq[names.Term]): Shaped
         names.Named(_, module, name) ↦ expanded(k, t, module, name, seen)
         names.Local(_) ↦ element(k, t, seen)
         names.Member(_, _, _) ↦ element(k, t, seen)
+        names.FunctionType(f) ↦ functionShape(k, f)
+        // 契約を除いた後の形
+        names.Function(_) ↦ One(t)
         names.Node(tag, xs) ↦ nodeShape(k, t, tag, xs, seen)
         names.Applied(head, args) ↦
             if ¬isAlias(k, head) then shapedWithin(k, t, seen)
@@ -144,10 +147,7 @@ fn element(k: Known, t: names.Term, seen: Seq[names.Term]): Shaped
 
 fn nodeShape(k: Known, t: names.Term, tag: Text, xs: Seq[names.Term], seen: Seq[names.Term]): Shaped
 {
-    if tag = "fn" ∧ seqs.len(xs) ≥ 4 then functionShape(k, names.partsOf(xs[0]), names.partsOf(xs[1]), names.partsOf(xs[2]))
-    // 契約を除いた後の形
-    else if tag = "fn" then One(t)
-    else if tag = "call" ∧ seqs.len(xs) ≥ 2 ∧ xs[0] = names.Word("indices") then One(names.Integer)
+    if tag = "call" ∧ seqs.len(xs) ≥ 2 ∧ xs[0] = names.Word("indices") then One(names.Integer)
     else if tag ∈ {"", "case", "inputs", "returns", "effects", "variable"} then shapedWithin(k, t, seen)
     // 残りは値の式。値が集合なら、その要素の型として使う。
     else element(k, t, seen)
@@ -178,19 +178,14 @@ fn shapes(k: Known, xs: Seq[names.Term], seen: Seq[names.Term], out: Seq[names.T
 }
 
 // 受け取る関数では、入力と結果の型を残す。or none、作用、契約は区別に使わない。
-fn functionShape(k: Known, effects: Seq[names.Term], values: Seq[names.Term], returned: Seq[names.Term]): Shaped
+fn functionShape(k: Known, f: names.Header): Shaped
 {
-    let Many(groups) ≔ arguments(k, effects, values)?
-    let given: Seq[names.Term] ≔ k.assigned ++ joinedParts(groups)
-    if seqs.isEmpty(returned) then One(names.Node("fn", groups))
+    let Many(effects) ≔ argumentsFrom(k, f.effects, [])?
+    let Many(values) ≔ argumentsFrom(k with { assigned ≔ k.assigned ++ effects }, f.values, [])?
+    if seqs.isEmpty(f.returned) then Unclear("fn")
     else
-        let One(r) ≔ shape(k with { assigned ≔ given }, names.present(returned[0]), [])?
-        One(names.Node("fn", groups ++ [r]))
-}
-
-fn joinedParts(groups: Seq[names.Term]): Seq[names.Term]
-{
-    if seqs.len(groups) ≥ 2 then names.partsOf(groups[0]) ++ names.partsOf(groups[1]) else []
+        let One(r) ≔ shape(k with { assigned ≔ k.assigned ++ effects ++ values }, names.present(f.returned[0]), [])?
+        One(names.Function(names.Arrow { effects ≔ effects, values ≔ values, gives ≔ r }))
 }
 
 fn keys(k: Known, x: names.Term, seen: Seq[names.Term]): Shaped

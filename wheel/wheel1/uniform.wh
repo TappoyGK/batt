@@ -92,9 +92,7 @@ impl fn canonical(grown: Seq[Spot], t: names.Term): names.Term {
 
 impl fn general(t: names.Term): names.Term {
     match t {
-        names.Node(tag, xs) ↦
-            if tag = "fn" then names.Node(tag, [if i = 1 then names.Node("", seqs.map(names.partsOf(xs[i]), x ↦ anything())) else if i = 2 then anything() else xs[i] | i ∈ indices(xs)])
-            else names.mapped(t, x ↦ anything())
+        names.Function(f) ↦ names.Function(f with { values ≔ seqs.map(f.values, x ↦ anything()), gives ≔ anything() })
         names.Applied(head, args) ↦ names.Applied(head, seqs.map(args, x ↦ anything()))
         _ ↦ names.mapped(t, x ↦ anything())
     }
@@ -223,12 +221,10 @@ fn value(b: Bridge, x: code.Value): code.Value
             let whole: Seq[names.Term] ≔ unified(b.functions, placeKey(target), types)
             if names.allSame(whole, types) then y
             else if let d: Callee ≔ seqs.first(b.callees, z ↦ z.at = target) then
-                let parts: Seq[names.Term] ≔ names.partsOf(ty)
-                let own: names.Term ≔ names.Node("fn", [
-                    if seqs.isEmpty(parts) then names.Node("", []) else parts[0],
-                    names.Node("", seqs.map(d.values, t ↦ shapeOf(b, solve.instantiate(t, whole)))),
-                    shapeOf(b, solve.instantiate(d.returned, whole))
-                ])
+                let own: names.Term ≔ names.Function(names.Arrow {
+                    effects ≔ if let f: names.Arrow ≔ names.arrowOf(ty) then f.effects else []
+                    values ≔ seqs.map(d.values, t ↦ shapeOf(b, solve.instantiate(t, whole))), gives ≔ shapeOf(b, solve.instantiate(d.returned, whole))
+                })
                 code.Recast(own, ty, code.Closure(own, target, whole, held))
             else y
         _ ↦ y

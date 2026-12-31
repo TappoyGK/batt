@@ -405,7 +405,7 @@ fn binding(c: Context, x: tree.Tree, l: Locals, st: State): Step
 fn limited(c: Context, l: Locals, x: typed.Expr): typed.Expr
 {
     let t: names.Term ≔ if isLocal(x) then writtenOf(c, l, x) else names.Untyped
-    if isNode(t, "fn") ∧ seqs.hasItems(limitIn(t)) then expr(x.at, typed.Written(t, x), x.ty) else x
+    if seqs.hasItems(limitIn(t)) then expr(x.at, typed.Written(t, x), x.ty) else x
 }
 
 fn isLocal(x: typed.Expr): Bool
@@ -517,7 +517,7 @@ fn receiveCase(c: Context, at: source.Pos, pattern: tree.Tree, x: tree.Tree, l: 
     else if isVar(ty) then wrong(c, names.NeedType, "", y.at)
     else
         let Finished(z) ≔ declaredBy(c, l, y, st1)?
-        let Taken(p, local) ≔ patternIn(c, pattern, ty, heldOf(c, l, z), l)?
+        let Taken(p, local) ≔ patternIn(c, pattern, ty, openedAs(c, l, z), l)?
         if let other: typed.Pattern ≔ uncovered(c, [p], ty) then
             if ¬passes then wrong(c, names.LeavesOut, patternText(other), at)
             else if c.clause ≠ "body" ∨ seqs.isEmpty(c.returned) then wrong(c, names.WrongKind, "?", at)

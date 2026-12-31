@@ -1,6 +1,5 @@
 use code
 use facts
-use layout
 use lexer
 use names
 use package
@@ -388,8 +387,8 @@ fn testFunction(c: Context, x: Got, t: names.Term, p: Path): Step
         let truth: names.Term ≔ names.Boolean
         let Opened(inputs, q) ≔ anyInputs(running(c), want.values, p with { steps ≔ [], waiting ≔ [] }, skipped)?
         let params: Seq[Got] ≔ [inputs[i] | i ∈ indices(inputs) ∧ i ≥ seqs.len(skipped)]
-        let shaped: layout.Shape ≔ layout.functionOf(x.ty)
-        let ty: names.Term ≔ shaped.returned
+        let shaped: names.Arrow ≔ if let f: names.Arrow ≔ names.arrowOf(x.ty) then f else ret unsupported(c, "this function type", at)
+        let ty: names.Term ≔ shaped.gives
         let first: ℕ ≔ q.numbers + 1
         let place: names.Place ≔ names.Place { file ≔ c.file, at ≔ at }
         let inner: Context ≔ keeping(withLocals(running(c), params), place, want, inputs, want.returns, q)
@@ -406,7 +405,7 @@ fn testFunction(c: Context, x: Got, t: names.Term, p: Path): Step
             module ≔ c.routine.about.module, name ≔ c.routine.about.name, at ≔ place, public ≔ [], args ≔ args, entities ≔ [], inner ≔ true, opens ≔ false
             params ≔ held ++ slotsOf(params) ++ answer, returns ≔ truth, accepts ≔ [], known ≔ [], body ≔ b, owned ≔ [], outset ≔ []
         }
-        let kind: names.Term ≔ names.Node("fn", [names.Node("", []), names.Node("", shaped.values ++ [truth, truth, ty]), truth])
+        let kind: names.Term ≔ names.Function(names.Arrow { effects ≔ [], values ≔ shaped.values ++ [truth, truth, ty], gives ≔ truth })
         let slot: code.Slot ≔ code.Slot { id ≔ made.numbers, ty ≔ kind }
         let allowed: code.Allowed ≔ code.Allowed {
             absent ≔ want.optional, failing ≔ ¬neverFails(want.contract.clauses), acts ≔ seqs.hasItems(want.limit) ∨ seqs.hasItems(want.effects)
