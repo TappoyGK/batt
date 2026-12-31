@@ -3,6 +3,7 @@ use facts
 use generic
 use names
 use pairing
+use role
 use seqs
 use shape
 use source
@@ -44,6 +45,10 @@ fn call(c: Context, x: typed.Expr, target: names.Place, p: Path): Step
     if let r: typing.Routine ≔ routineAt(c.whole, target) then
         if seqs.isEmpty(r.about.signature.generics) then callOf(c, x, r, [], p)
         else if isInner(c, target) then callOf(c, x, routineHere(c, target), argumentsHere(c, target), p)
+        else if let i: ℕ ≔ unnamedFunction(typed.argsOf(x)) then
+            let One(y, q) ≔ eval(c, typed.argsOf(x)[i], p)?
+            let One(held, s) ≔ stored(c, y, q)?
+            call(withLocals(c, [held]), withArgument(x, i, seqs.len(c.locals)), target, s)
         else if let args: Seq[names.Term] ≔ generic.argumentsOf(r.about, typesOf(typed.argsOf(x)), x.ty) then
             let Kinds(known, q) ≔ conditioned(c, r.about, typed.argsOf(x), args, [], p)?
             let inner: Context ≔ c with { hoped ≔ names.Untyped }
@@ -53,6 +58,21 @@ fn call(c: Context, x: typed.Expr, target: names.Place, p: Path): Step
         else unsupported(c, "a call that does not determine a type parameter", x.at)
     else unsupported(c, "this call", x.at)
 }
+
+// 呼び出しや項目から直接渡す関数の値のうち、最初のもの。どの値を使う契約が付いているかは、計算しないと分からない。
+fn unnamedFunction(xs: Seq[typed.Expr]): ℕ or none
+    post result ∈ indices(xs)
+≔ seqs.position(xs, x ↦ names.isFunction(x.ty) ∧ (match x.kind {
+    typed.CallOf(_, _) ↦ true
+    typed.Invokes(_) ↦ true
+    typed.FieldOf(_, _) ↦ true
+    typed.IndexOf(_, _) ↦ true
+    _ ↦ false
+}))
+
+// i 番目の実引数を、新しく加えた n 番の束縛に替えた呼び出し
+fn withArgument(x: typed.Expr, i: ℕ, n: ℕ): typed.Expr
+≔ typed.mapped(pushed(x, n), (j, y) ↦ if j = i then y with { kind ≔ typed.LocalValue(n), evidence ≔ [] } else y)
 
 // 候補の型引数のうち、新しい検査を残さない最初のもので調べた呼び出し。検査が残るなら、入力にない条件を加えたことになる。
 fn closest(c: Context, x: typed.Expr, r: typing.Routine, args: Seq[names.Term], tries: Seq[Seq[names.Term]], p: Path): Step or none
@@ -102,11 +122,12 @@ fn conditioned(c: Context, d: pairing.Declared, xs: Seq[typed.Expr], args: Seq[n
 {
     fn go(i: ℕ, found: Seq[Evidence], p: Path): Step
     {
-        if i ∉ indices(xs) ∨ i ∉ indices(d.signature.values) then Kinds([agreed(p.known, seqs.keep(found, x ↦ x.generic = k), args[k]) | k ∈ indices(args)], p)
+        if i ∉ indices(xs) ∨ i ∉ indices(d.signature.values) then Kinds([agreed(c, p, seqs.keep(found, x ↦ x.generic = k), args[k]) | k ∈ indices(args)], p)
         else
             let Typed(t, q) ≔ (match xs[i].kind {
                 typed.Written(t, _) ↦ settle(c, t, c.locals, [], p)
-                typed.LocalValue(j) ↦ Typed(if j ∈ indices(c.locals) ∧ seqs.hasItems(c.locals[j].limits) then c.locals[j].limits[0] else xs[i].ty, p)
+                typed.LocalValue(j) ↦ Typed(typeOfLocal(c, j, p) or xs[i].ty, p)
+                typed.Lambda(needs, whole) ↦ Typed(if seqs.hasItems(needs) then xs[i].ty else plainForm(xs[i].ty, Exits { fails ≔ anyFailure(c, [whole]), absent ≔ whole.absent }), p)
                 _ ↦ Typed(xs[i].ty, p)
             })?
             let empty: Bool ≔ xs[i].kind = typed.SequenceOf([])
@@ -115,13 +136,31 @@ fn conditioned(c: Context, d: pairing.Declared, xs: Seq[typed.Expr], args: Seq[n
     go(0, found, p)
 }
 
-fn agreed(f: facts.Facts, xs: Seq[Evidence], other: names.Term): names.Term
+// j 番の束縛に書いてある型。書いていなくても、値の関数型が分かっていれば、その型
+fn typeOfLocal(c: Context, j: ℕ, p: Path): names.Term or none
+{
+    let x: Got ≔ (if j ∈ indices(c.locals) then c.locals[j] else none)?
+    seqs.head(x.limits) or (if names.isFunction(x.ty) then seqs.first(facts.classOf(p.known, x.value).types, t ↦ if let _: Promised ≔ promisedBy(c, t, p) then true else false) else none)
+}
+
+// 同じ型引数の位置にある型 xs から決めた型引数。契約だけが違う関数なら、どれも受け取れる、出口と値の条件のない型にする。
+fn agreed(c: Context, p: Path, xs: Seq[Evidence], other: names.Term): names.Term
 {
     if seqs.isEmpty(xs) then other
     else
         let ty: names.Term ≔ xs[0].ty
-        if seqs.all(xs, x ↦ isSameType(f, x.ty, ty)) then ty else other
+        if seqs.all(xs, x ↦ isSameType(p.known, x.ty, ty)) then ty
+        else if ¬names.isFunction(other) then other
+        else
+            let known: Seq[Promised] ≔ seqs.flat(xs, x ↦ if let s: Promised ≔ promisedBy(c, x.ty, p) then [s] else [])
+            if seqs.len(known) = seqs.len(xs) ∧ seqs.all(known, s ↦ takesAll(s)) then
+                plainForm(other, Exits { fails ≔ seqs.any(known, s ↦ ¬neverFails(s.contract.clauses)), absent ≔ seqs.any(known, s ↦ s.optional) })
+            else other
 }
+
+// どの入力も受け取り、作用がない関数の型か
+fn takesAll(s: Promised): Bool
+≔ seqs.isEmpty(s.effects) ∧ seqs.isEmpty(s.limit) ∧ ¬seqs.any(s.contract.clauses, k ↦ k.kind = role.Pre)
 
 fn evidence(c: Context, declared: names.Term, t: names.Term): Seq[Evidence]
 {

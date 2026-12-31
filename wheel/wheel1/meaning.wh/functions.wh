@@ -95,6 +95,21 @@ fn writtenForm(t: names.Term): names.Term
     _ ↦ names.mapped(t, x ↦ writtenForm(x))
 }
 
+// 関数の、値のある正常終了のほかにあり得る出口
+record Exits {
+    fails: Bool
+    absent: Bool
+}
+
+// 値の型の形 t の関数を、出口 x のほかに条件を付けずに書いた型
+fn plainForm(t: names.Term, x: Exits): names.Term
+≔ match writtenForm(t) {
+    names.FunctionType(f) ↦ names.FunctionType(f with {
+        returned ≔ if x.absent then seqs.map(f.returned, y ↦ names.Optional(y)) else f.returned, clauses ≔ if x.fails then [] else f.clauses
+    })
+    y ↦ y
+}
+
 // 関数の入った値を作る式 x を、契約の節を書かない型で受け取る。失敗や作用があるか、値を渡さないことがある関数なら、型は付けない。
 fn plainlyReceived(c: Context, x: typed.Expr, p: Path): Step
 ≔ match receivedAs(c, x, writtenForm(x.ty), [], "field", Pure, p) {
@@ -104,12 +119,19 @@ fn plainlyReceived(c: Context, x: typed.Expr, p: Path): Step
 
 // 式の型から決まり、どこにも書いていない関数型
 fn unwritten(c: Context, t: names.Term): typed.Promise or none
-≔ if names.isFunction(t) ∧ t = writtenForm(shapeOf(c, t)) then
+{
+    let shaped: names.Term ≔ shapeOf(c, t)
     let never: typed.Expr ≔ expr(c.routine.about.at.at, typed.Literal("false"), names.Boolean)
-    typed.Promise {
-        ty ≔ t, module ≔ c.routine.about.module, file ≔ c.file, shapes ≔ [], clauses ≔ [typed.Clause { at ≔ never.at, kind ≔ role.Failed, condition ≔ never }], traces ≔ []
-    }
-  else none
+    let clauses: Seq[typed.Clause] ≔ (if ¬names.isFunction(t) then none
+        else if isPlainly(t, shaped, false) then [typed.Clause { at ≔ never.at, kind ≔ role.Failed, condition ≔ never }]
+        else if isPlainly(t, shaped, true) then []
+        else none)?
+    typed.Promise { ty ≔ t, module ≔ c.routine.about.module, file ≔ c.file, shapes ≔ [], clauses ≔ clauses, traces ≔ [] }
+}
+
+// t は、値の型の形 shaped の関数を、出口のほかに条件を付けずに書いた型か
+fn isPlainly(t: names.Term, shaped: names.Term, fails: Bool): Bool
+≔ t ∈ {plainForm(shaped, Exits { fails ≔ fails, absent ≔ false }), plainForm(shaped, Exits { fails ≔ fails, absent ≔ true })}
 
 fn promisedBy(c: Context, t: names.Term, p: Path): Promised or none
 {
@@ -168,11 +190,16 @@ fn calleeOf(f: Got, s: Promised, entities: Seq[ℕ]): Callee
     }
 }
 
+// 関数が値を渡さないことがあるなら、型検査でもそう分かっていること。型検査は、値のない出口の扱いを x.absent だけから調べている。
+fn foreseen(c: Context, x: typed.Expr, s: Promised): Step
+≔ if s.optional ∧ ¬x.absent then wrong(c, names.NeedValue, "", x.at) else Next(begin())
+
 // 関数の値の呼び出し
 fn callValue(c: Context, x: typed.Expr, k: typed.Invocation, p: Path): Step
 {
     let One(f, q) ≔ eval(c, k.function, p)?
     if let s: Promised ≔ promisedFrom(c, facts.classOf(q.known, f.value).types, q) then
+        let Next(_) ≔ foreseen(c, x, s)?
         let Many(xs, r) ≔ received(c, k.args, s.values, "argument", q, s.ahead ++ receivers(s.effects))?
         // by の証明が示すのは、この位置の関数型の pre
         let contract: Contract ≔ s.contract with { backing ≔ seqs.map(x.evidence, e ↦ Backing { args ≔ k.args, shown ≔ e }) }
@@ -195,6 +222,7 @@ fn valueApplied(c: Context, x: typed.Expr, k: typed.Invocation, p: Path): Step
     let One(f, q) ≔ eval(c, k.function, p)?
     if let s: Promised ≔ promisedFrom(c, facts.classOf(q.known, f.value).types, q) then
         let skipped: ℕ ≔ seqs.len(s.ahead) + seqs.len(s.effects)
+        let Next(_) ≔ foreseen(c, x, s)?
         let Many(xs, r) ≔ received(c, k.args, s.values, "argument", q, s.ahead ++ receivers(s.effects))?
         let args: Seq[ℕ] ≔ [f.value] ++ valuesOf([xs[i] | i ∈ indices(xs) ∧ i ≥ skipped])
         if let v: ℕ ≔ facts.knownAs(r.known, facts.Applied, args) then

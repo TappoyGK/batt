@@ -120,6 +120,25 @@ fn remaining(h: ℕ, hits: Set[ℕ], power: hits → ℕ): ℕ
 
 
 # 渡した関数が止まるなら止まる関数と、それを使う関数
+PASSED = """fn mk(n: ℤ): (fn(x: ℤ): ℤ
+    post result ≥ x + n) ≔ x ↦ x + n
+fn risky(n: ℤ): (fn(x: ℤ): ℤ
+    may fail
+    post result ≥ x + n) ≔ x ↦ x + n
+fn rare(n: ℤ): (fn(x: ℤ): ℤ or none
+    post result ≥ x + n) ≔ x ↦ x + n
+type O[T] ≔ N | S(T)
+fn pack(n: ℤ): O[(fn(x: ℤ): ℤ
+    post result ≥ x + n)] ≔ S(x ↦ x + n)
+record Box[T] {
+    v: T
+}
+fn box(n: ℤ): Box[(fn(x: ℤ): ℤ
+    post result ≥ x + n)] ≔ Box { v ≔ x ↦ x + n }
+fn id[A](a: A): A ≔ a
+fn two[A](a: A, t: fn(x: ℤ): Bool): A ≔ if t(2) then a else a
+fn pick[A](a: A, b: A, t: fn(x: ℤ): Bool): A ≔ if t(2) then a else b
+"""
 MAYBE = """record R[T] {
     v: Seq[T]
 }
@@ -474,6 +493,19 @@ FEATURES = [
         f("n: ℤ", "ℤ", "{\n    let r: R[(fn(x: ℤ): ℤ or none)] ≔ mk(n)\n    r.v[0](5)\n}", want="reject", more=MAYBE),
         f("n: ℤ", "ℤ", "match pick(n) {\n    N ↦ 0\n    S(g) ↦ g(5)\n}", want="reject", more=MAYBE),
         f("n: ℤ", "ℤ", "match pick(n) {\n    N ↦ 0\n    S(g) ↦ g(5) or 1\n}", ("3", "ret 8"), more=MAYBE)]),
+    ("09§2", "外側の値を使う契約の付いた関数を、型引数のある関数へ渡す", [
+        f("n: ℤ", "ℤ", "id(mk(n))(3)", ("1", "ret 4"), contract="failed ⇔ false; post result ≥ 3 + n", want="proved", more=PASSED),
+        f("n: ℤ", "ℤ", "two(mk(n), x ↦ x > n)(3)", ("1", "ret 4"), contract="failed ⇔ false; post result ≥ 3 + n", want="proved", more=PASSED),
+        f("n: ℤ", "ℤ", "match pack(n) {\n    N ↦ 3 + n\n    S(g) ↦ id(g)(3)\n}", ("1", "ret 4"), contract="failed ⇔ false; post result ≥ 3 + n", want="proved", more=PASSED),
+        f("n: ℤ", "ℤ", "id(box(n).v)(3)", ("1", "ret 4"), contract="failed ⇔ false; post result ≥ 3 + n", want="proved", more=PASSED)]),
+    ("09§2", "契約の違う関数を、同じ型引数へ渡す", [
+        f("n: ℤ", "ℤ", "pick(mk(n), mk(n + 1), x ↦ x > n)(3)", ("1", "ret 4"), ("5", "ret 9"), more=PASSED),
+        f("n: ℤ", "ℤ", "pick(y ↦ y, mk(n), x ↦ x > n)(3)", ("1", "ret 3"), ("5", "ret 8"), more=PASSED),
+        f("n: ℤ", "ℤ", "pick(risky(n), y ↦ y, x ↦ x > n)(3)", ("1", "ret 4"), ("5", "ret 3"), more=PASSED),
+        f("n: ℤ", "ℤ", "pick(rare(n), mk(n), x ↦ x > n)(3) or 0", ("1", "ret 4"), ("5", "ret 8"), more=PASSED),
+        f("n: ℤ", "ℤ", "pick(mk(n), rare(n), x ↦ x > n)(3)", want="reject", more=PASSED)]),
+    ("08§5", "反復の post の ∀ が、読み終えた要素から示せること", [
+        f("xs: Seq[ℤ]", "ℤ", "{\n    fn go(i: ℕ, out: ℤ): ℤ\n    {\n        if i ∉ indices(xs) then out else go(i + 1, if xs[i] > out then xs[i] else out)\n    }\n    go(0, xs[0])\n}", ("[2, 5, 3]", "ret 5"), contract="failed ⇔ false; pre 0 ∈ indices(xs); post ∀k ∈ indices(xs). xs[k] ≤ result", want="proved")]),
     ("05§3", "型の位置に書いた、総称レコードの値の項目", [
         f("xs: Seq[ℤ], n: ℤ", "Bool", "xs ∈ Seq[R { v ≔ {n} }.v]", more="record R[T] {\n    v: T\n}\n"),
         f("xs: Seq[ℤ]", "Bool", "xs ∈ Seq[∑(x ∈ {1, 2}) x]", want="reject"),

@@ -869,7 +869,12 @@ fn shortened(x: typed.Expr, rows: Set[ℕ], n: ℕ, depth: ℕ): typed.Expr
     let index: typed.Expr ≔ expr(x.at, typed.LocalValue(n), names.Integer)
     match x.kind {
         typed.Combine(op, s, term) ↦
-            if op = collect.Sum ∧ coversRow(s.range, rows) ∧ seqs.isEmpty(s.conditions) ∧ term.kind = typed.Literal("1") then index else shortenedParts(x, rows, n, depth, 1)
+            if op = collect.Sum ∧ coversRow(s.range, rows) ∧ seqs.isEmpty(s.conditions) ∧ term.kind = typed.Literal("1") then index
+            else if coversRow(s.range, rows) then
+                let read: typed.Expr ≔ joinedBy("<", expr(x.at, typed.LocalValue(depth), names.Integer), index)
+                let tests: Seq[typed.Expr] ≔ [seqs.reduce(s.conditions, read, (out, y) ↦ joinedBy("∧", out, shortened(y, rows, n, depth + 1)))]
+                x with { kind ≔ typed.Combine(op, s with { conditions ≔ tests }, shortened(term, rows, n, depth + 1)) }
+            else shortenedParts(x, rows, n, depth, 1)
         typed.Quantify(k) ↦
             let body: typed.Expr ≔ shortened(k.body, rows, n, depth + k.count)
             let bounds: Seq[typed.Expr] ≔ if coversRow(k.range, rows) ∧ k.among = typed.Members then boundsFrom(x.at, depth, k.count, index) else []

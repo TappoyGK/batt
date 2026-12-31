@@ -280,14 +280,26 @@ fn standingIn(k: ℕ, xs: Seq[names.Term], ys: Seq[names.Term]): names.Term or n
     standing(k, x, y)
 )
 
+// 値を渡さないことがある関数の型か
+fn givesNone(t: names.Term): Bool
+≔ if let f: names.Header ≔ names.headerOf(t) then seqs.any(f.returned, x ↦ names.isOptional(x)) else false
+
 // 型引数に当たる型を、実引数に書いてある型 types から集める。分からなければ Untyped。
 fn declaredArguments(c: Context, d: pairing.Declared, types: Seq[names.Term]): Seq[names.Term]
 {
+    // どれかの関数が値を渡さないことがあれば、型引数の関数も値を渡さないことがある。
     fn declaredAs(k: ℕ): names.Term or none
-    ≔ seqs.firstOf(seqs.pairs(d.signature.values, types), z ↦
-        let (t: names.Term, own: names.Term) ≔ z
-        standing(k, t, unaliased(c, own))
-    )
+    {
+        let all: Seq[names.Term] ≔ seqs.flat(seqs.pairs(d.signature.values, types), z ↦
+            let (t: names.Term, own: names.Term) ≔ z
+            if let x: names.Term ≔ standing(k, t, unaliased(c, own)) then [x] else []
+        )
+        let first: names.Term ≔ seqs.head(all)?
+        match first {
+            names.FunctionType(f) ↦ if seqs.any(all, x ↦ givesNone(x)) then names.FunctionType(f with { returned ≔ seqs.map(f.returned, x ↦ names.Optional(names.present(x))) }) else first
+            _ ↦ first
+        }
+    }
     [declaredAs(k) or names.Untyped | k ∈ indices(d.signature.generics)]
 }
 

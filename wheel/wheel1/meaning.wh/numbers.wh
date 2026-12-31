@@ -929,8 +929,12 @@ fn fromOutside(x: typed.Expr, n: ℕ): typed.Expr
 
 // from 番以降の束縛を、一つ後の番号で指す式
 fn pushed(x: typed.Expr, from: ℕ): typed.Expr
-≔ if isBefore(x.kind, from) then x
-  else typed.mapped(x, (i, y) ↦ pushed(y, from)) with { kind ≔ pushedKind(x, from), evidence ≔ seqs.map(x.evidence, e ↦ e with { call ≔ pushed(e.call, from) }) }
+{
+    if isBefore(x.kind, from) then x
+    else
+        let y: typed.Expr ≔ typed.mapped(x, (i, part) ↦ pushed(part, from))
+        y with { kind ≔ pushedKind(y, from), evidence ≔ seqs.map(x.evidence, e ↦ e with { call ≔ pushed(e.call, from) }) }
+}
 
 // from 番より前の束縛だけが見える式か
 fn isBefore(kind: typed.Kind, from: ℕ): Bool
