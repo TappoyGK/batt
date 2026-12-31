@@ -40,11 +40,12 @@ word   = letter { letter | digit } .
 as      effect  entity  entry   fn      impl    on      record  type    use
 else    fail    false   fresh   if      let     match   none    or      ret     then    true    tx    with
 after   before  by      created defined failed  may     post    pre     proof   result  trace
-assert  auto
+assert  auto    take    show
 ```
 
 - 予約語は構文を作る語と、言語が意味を定めるリテラル・契約の語に限る。例えば `result` は事後条件の結果、`before` と `after` は作用の前後の状態を指す。利用者の宣言で意味は変わらない。`result2`、`recordWithFee`、`Entry` は識別子である。
 - `auto` は[証明の本体](03-declarations.md#6証明の手順)で自動証明を指定する。`auto` を名前には使えない。`automatic` は識別子である。
+- `take` と `show` は[存在の証明](08-contracts.md#存在の証明)の手順に使う。`takeIt` や `showScore` は識別子である。
 - `Text`、`Set`、`dom`、`indices` などは字句上は識別子である。組み込みの型や演算の名前解決は型と演算の規則で定める。`pub` のように予約されていない語から特別な宣言を推測しない。
 - **単独の `_` は名前を付けずに一か所を受ける記号**である。束縛の `let _: T ≔ e` やパターンの `Err(_)`、`_ ↦ e` に使える。値を参照する名前にはならない。前後に英字、数字、別の `_` が直接あればその `_` の位置でエラーにする。`readFile` は一つの名前、`read_file` はエラーになる。
 

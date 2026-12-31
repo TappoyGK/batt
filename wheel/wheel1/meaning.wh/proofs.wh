@@ -457,6 +457,9 @@ fn proofFrom(c: Context, xs: Seq[typed.Expr], i: ℕ, p: Path): Step
         typed.LetOf(pattern, _) ↦
             let Opened(more, q) ≔ binding(c, xs[i], pattern, false, Pure, p)?
             proofFrom(withLocals(c, more), xs, i + 1, q)
+        typed.TakesOf ↦
+            let Opened(more, q) ≔ picked(c, part(xs[i], 0), p)?
+            proofFrom(withLocals(c, more), xs, i + 1, q)
         _ ↦
             let Paths(ps) ≔ proofStep(c, xs[i], p)?
             proofEach(c, xs, i + 1, ps, [])
@@ -569,9 +572,54 @@ fn eachCase(c: Context, x: typed.Expr, z: Got, all: Seq[scope.Definition], reaso
     go(0, p)
 }
 
+// take。∃ の式をここまでの根拠から示し、範囲と条件に合う任意の値を一つ置く。前に置いた値と同じかどうかは、分からないままにする。
+fn picked(c: Context, whole: typed.Expr, p: Path): Step
+{
+    match whole.kind {
+        typed.Quantify(_, among, _) ↦
+            let Next(q) ≔ established(c, whole, names.Assertion, "take", whole.at, p)?
+            let v: facts.Valued ≔ facts.witness(q.known)
+            let Typed(limit, r) ≔ ranged(c, part(whole, 0), among, v.value, numbered(knowing(q, v.facts)))?
+            let one: Got ≔ plainGot(rangeItem(part(whole, 0), among), v.value, code.Variable(r.numbers)) with { limits ≔ [limit] }
+            let One(y, s) ≔ eval(withLocals(c, [one]), part(whole, 1), r)?
+            let Next(t) ≔ granted(c, y.formula, s)?
+            Opened([one], t)
+        _ ↦ unsupported(c, "this step of a proof", whole.at)
+    }
+}
+
+// show。証拠の値が範囲に属し、条件を満たすことを順に示すと、位置 at の結論が成り立つ。
+fn exhibited(c: Context, x: typed.Expr, here: source.Pos, at: source.Pos, p: Path): Step
+{
+    let contract: Contract ≔ c.routine.contract
+    let One(y, q) ≔ eval(c, x, p)?
+    if let k: typed.Clause ≔ seqs.first(contract.clauses, z ↦ z.at = at) then exhibitedFor(inside(c, contract.file, c.routine.inputs, []), k.condition, y, here, q)
+    else unsupported(c, "this step of a proof", here)
+}
+
+// goal は存在の命題で、c はその名前を束縛する前の文脈
+fn exhibitedFor(c: Context, goal: typed.Expr, y: Got, at: source.Pos, p: Path): Step
+≔ match goal.kind {
+    typed.Quantify(_, among, _) ↦
+        let range: typed.Expr ≔ part(goal, 0)
+        let name: typed.Expr ≔ expr(at, typed.LocalValue(countGots(c.locals)), y.ty, [])
+        let belongs: typed.Expr ≔ match range.kind {
+            typed.TypeRange(t, promises) ↦ expr(at, typed.Belongs("∈", if among = "⊆" then setOf(t) else t, promises), names.Word("Bool"), [name])
+            _ ↦ expr(at, typed.Operator(if among = "⊆" then "⊆" else "∈"), names.Word("Bool"), [name, range])
+        }
+        let Next(q) ≔ established(withLocals(c, [y]), belongs, names.Assertion, "show", at, p)?
+        let Next(r) ≔ established(withLocals(c, [y]), part(goal, 1), names.Assertion, "show", at, q)?
+        let One(z, s) ≔ eval(c, goal, r)?
+        granted(c, z.formula, s)
+    _ ↦ unsupported(c, "this step of a proof", at)
+}
+
 fn proofStep(c: Context, x: typed.Expr, p: Path): Step
 {
     match x.kind {
+        typed.ShowsOf(at) ↦
+            let Next(q) ≔ exhibited(c, part(x, 0), x.at, at, p)?
+            Paths([q])
         typed.AssertOf ↦
             let Next(s) ≔ established(c, part(x, 0), names.Assertion, "assert", x.at, p)?
             Paths([s])

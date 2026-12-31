@@ -153,38 +153,38 @@ type Count ≔ Wrap(ℕ)
     names = numeric_bases(ranges)
     types = ("ℤ", "ℕ", "Positive", "Small")
     for declared in types:
-        signature = f"fn show(x: {declared}): Text"
+        signature = f"fn formatValue(x: {declared}): Text"
         spec = ranges + signature
         public = check_module(spec, "impl " + signature + " {\n}\n")
         for actual in types:
-            key = select(public, "show", (actual,), ranges=names)
-            assert key == ("show", ("ℤ",)) and public[key].inputs == (declared,)
+            key = select(public, "formatValue", (actual,), ranges=names)
+            assert key == ("formatValue", ("ℤ",)) and public[key].inputs == (declared,)
             if actual != declared:
-                other = f"fn show(x: {actual}): Text"
-                reject("duplicate show", check_module, spec + "\n" + other)
-                reject("signature mismatch show", check_module, spec, "impl " + other + " {\n}\n")
-        reject("no match show", select, public, "show", ("Count",))
+                other = f"fn formatValue(x: {actual}): Text"
+                reject("duplicate formatValue", check_module, spec + "\n" + other)
+                reject("signature mismatch formatValue", check_module, spec, "impl " + other + " {\n}\n")
+        reject("no match formatValue", select, public, "formatValue", ("Count",))
     # Positive の綴りだけから整数の範囲とは判定しない。
-    distinct = "type Positive ≔ Pos(ℕ)\nfn show(x: Positive): Text\nfn show(x: ℤ): Text"
+    distinct = "type Positive ≔ Pos(ℕ)\nfn formatValue(x: Positive): Text\nfn formatValue(x: ℤ): Text"
     assert len(read_declarations(distinct, header=True)) == 2
     print("integer ranges: 16 selections, 12 duplicate and 12 mismatch cases OK")
 
 
 def check_rational_inputs():
     radius = "type Radius ≔ { r ∈ ℚ | r ≥ 0.0 }\n"
-    integer = "fn show(x: ℤ): Text"
-    rational = "fn show(x: ℚ): Text"
-    limited = "fn show(x: Radius): Text"
+    integer = "fn formatValue(x: ℤ): Text"
+    rational = "fn formatValue(x: ℚ): Text"
+    limited = "fn formatValue(x: Radius): Text"
     names = numeric_bases(radius)
     public = check_module(radius + integer + "\n" + limited,
                           "impl " + integer + " {\n}\n", "impl " + limited + " {\n}\n")
     for actual, expected in (("ℤ", "ℤ"), ("ℕ", "ℤ"), ("ℚ", "Radius"), ("Radius", "Radius")):
-        key = select(public, "show", (actual,), ranges=names)
+        key = select(public, "formatValue", (actual,), ranges=names)
         assert public[key].inputs == (expected,)
-    reject("duplicate show", check_module, radius + limited + "\n" + rational)
-    reject("signature mismatch show", check_module, radius + limited, "impl " + rational + " {\n}\n")
-    reject("no match show", select, read_declarations(integer, header=True), "show", ("ℚ",))
-    reject("no match show", select, read_declarations(rational, header=True), "show", ("ℤ",))
+    reject("duplicate formatValue", check_module, radius + limited + "\n" + rational)
+    reject("signature mismatch formatValue", check_module, radius + limited, "impl " + rational + " {\n}\n")
+    reject("no match formatValue", select, read_declarations(integer, header=True), "formatValue", ("ℚ",))
+    reject("no match formatValue", select, read_declarations(rational, header=True), "formatValue", ("ℤ",))
     print("rational inputs: 4 selections, duplicate, mismatch and implicit conversions checked")
 
 

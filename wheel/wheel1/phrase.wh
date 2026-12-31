@@ -113,7 +113,7 @@ fn branches(p: Input, start: source.Pos, condition: tree.Tree, i: ℕ): Parse
             One(tree.If(start, condition, yes, no), k)
 }
 
-fn quantified(p: Input, i: ℕ): Parse
+impl fn quantified(p: Input, i: ℕ): Parse
 {
     let Many(names, j) ≔ series(p, NameOnly, i + 1)?
     if ¬is(p, j, "∈") ∧ ¬is(p, j, "⊆") then missing(p, j, "∈")

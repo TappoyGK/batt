@@ -43,6 +43,8 @@ impl fn opaque(f: Facts): Valued {
     pushed(f, Class { natural ≔ false, negative ≔ false, computed ≔ true, derived ≔ true, constant ≔ Unknown, domain ≔ Unsaid, types ≔ [] }, noForm())
 }
 
+impl fn witness(f: Facts): Valued ≔ derived(f, noForm())
+
 fn derived(f: Facts, form: Linear): Valued
 {
     pushed(f, Class { natural ≔ false, negative ≔ false, computed ≔ false, derived ≔ true, constant ≔ Unknown, domain ≔ Unsaid, types ≔ [] }, form)

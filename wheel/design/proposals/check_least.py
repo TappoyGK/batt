@@ -20,7 +20,7 @@ def example():
     return provider, {k: v for k, v in files.items() if k.startswith("reach.")}
 
 
-def check(wheel, files, status="accept", *, proofs=(), residual=(), location=None):
+def check(wheel, files, status="accept", *, proofs=(), residual=(), location=None, clause="↓"):
     r = invoke(wheel, files)
     lines = r.stdout.splitlines()
     assert lines, (r.returncode, r.stderr)
@@ -34,7 +34,8 @@ def check(wheel, files, status="accept", *, proofs=(), residual=(), location=Non
         if location:
             assert lines[0].split()[2] == location, (r.stdout, r.stderr)
         if status == "contract":
-            assert "contract: ↓" in r.stderr, r.stderr
+            assert f"contract: {clause}" in r.stderr, r.stderr
+    return lines
 
 
 def provider_checks(wheel, provider, reach):
@@ -86,17 +87,25 @@ def subset_checks(wheel, provider):
             "demo.wh": "use sets\nimpl fn one(u: Set[ℕ]): Set[u] { sets.least(u, s ↦ u ∖ s) }"}
     check(wheel, call, "unproven", location="demo.wh")
     sig = "fn test(u: Set[ℤ]): Bool"
-    for condition, status, kept in (
-        ("∀s ⊆ u. s ⊆ u", "accept", []),
-        ("∀s ⊆ u. s = u", "unproven", []),
-        ("∀t ∈ u. ∀s ⊆ u. t ∈ s", "unproven", []),
-        ("(∀s ⊆ u. s ⊆ u) ∧ (∀x ∈ u. x > 0)", "accept", ["contract demo.test pre "]),
-    ):
-        check(wheel, {"demo.spec.wh": sig,
-                      "demo.wh": f"impl {sig} {{ takeIt(u) }}\nfn takeIt(u: Set[ℤ]): Bool\n    pre {condition}\n{{ true }}"},
-              status, residual=kept)
+    def caller(condition, *, header=sig, argument="u", pre=""):
+        return {"demo.spec.wh": header + pre,
+                "demo.wh": f"impl {header} {{ takeIt({argument}) }}\nfn takeIt(u: Set[ℤ]): Bool\n    pre {condition}\n{{ true }}"}
+
+    check(wheel, caller("∀s ⊆ u. s ⊆ u"))
+    check(wheel, caller("∀s ⊆ u. s = u"), "unproven")
+    check(wheel, caller("∀t ∈ u. ∀s ⊆ u. t ∈ s"), "unproven")
+    positive = "∀x ∈ u. x > 0"
+    mixed = f"(∀s ⊆ u. s ⊆ u) ∧ ({positive})"
+    for condition in (positive, mixed):
+        lines = check(wheel, caller(condition), "contract", clause="pre", location="demo.wh")
+        witness, = (int(m[1]) for line in lines if (m := re.fullmatch(r"given u value \{(-?[0-9]+)\}", line)))
+        assert witness <= 0, lines
+    # 同じ条件でも {0} を渡せない場合と、どの集合が届くか分からない場合を分ける。
+    check(wheel, caller(mixed, pre=f"\n    pre {positive}"))
+    check(wheel, caller(mixed, header="fn test(read: fn(): Set[ℤ]): Bool", argument="read()"),
+          residual=["contract demo.test pre "])
     check(wheel, {"demo.spec.wh": sig, "demo.wh": f"impl {sig} {{ ∀s ⊆ u. s = u }}"})
-    print("subsets: unproven preconditions blocked, ordinary check and explicit quantifier allowed")
+    print("subsets: nonpositive singleton rejected, positive input proven, unknown result checked, explicit quantifier allowed")
 
 
 def drive_diagnostics(wheel, provider):

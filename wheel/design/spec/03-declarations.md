@@ -196,8 +196,9 @@ active     = "tx" path .
 
 ```ebnf
 steps      = "{" ( "auto" | instruction { NL instruction } ) "}" .
-instruction = "let" binding "≔" expr | action .
-action     = "assert" expr | proofCall
+instruction = "let" binding "≔" expr | takeStep | action .
+takeStep   = "take" name ("∈" | "⊆") expr separator expr .
+action     = "assert" expr | "show" name "≔" expr | proofCall
            | "if" expr "then" action "else" action
            | "match" expr "{" branch { NL branch } "}" .
 branch     = pattern "↦" action .
@@ -221,6 +222,8 @@ impl proof positive(n: ℕ) { auto }
 公開証明に対応する `impl proof` は[実装全体で一つ必要](04-names.md#提供側が照合するもの)。非公開の `proof` でも `post` の次の行に `{ auto }` を書ける。どちらも[すべての結論を静的に検査する](08-contracts.md#3証明を提供する)。
 
 `auto` は証明の本体全体を指定する。手順との併記、`if` や `match` の枝だけでの使用、通常の関数本体での使用は拒否する。書きかけの本体と区別するため、`{}` やコメントしかない本体は構文エラーとする。
+
+`take` は `let` と同じく後続の手順に名前を導入する。範囲の後の点は[量化式の区切り](02-expressions.md)と同じ。`show` は `assert` と同じ位置に置ける。いずれも証明専用で、関数本体、式、公開宣言には置けない。[存在の証明](08-contracts.md#存在の証明)に例と検査手順を示す。
 
 `assert` はその位置に至る根拠を使って静的に示す。`proofCall` は別の証明を適用する。どちらも実行時に値を渡さない。手順に末尾式はなく、各経路で証明の結論を検査する。[契約から入力を生成する検査](10-tests.md)のために宣言や手順を追加する必要はない。
 

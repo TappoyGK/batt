@@ -114,6 +114,15 @@ class Reader:
             items.append(read())
         return items
 
+    def quantified(self, quantifier, names):
+        if self.at() not in ("∈", "⊆"):
+            self.error("∈ or ⊆")
+        domain = (self.take(), *names, self.expr())
+        if self.token.kind != "separator":
+            self.error("separator")
+        self.take()
+        return (quantifier, domain, self.expr())
+
     def expr(self, *, element=False):
         if self.eat("if"):
             if self.eat("let"):
@@ -125,15 +134,7 @@ class Reader:
             self.take("else")
             return ("if", condition, yes, self.body())
         if self.at() in ("∀", "∃"):
-            quantifier = self.take()
-            names = self.series(self.name)
-            if self.at() not in ("∈", "⊆"):
-                self.error("∈ or ⊆")
-            domain = (self.take(), *names, self.expr())
-            if self.token.kind != "separator":
-                self.error("separator")
-            self.take()
-            return (quantifier, domain, self.expr())
+            return self.quantified(self.take(), self.series(self.name))
         if not element and self.lambda_head():
             if self.eat("("):
                 params = self.series(self.name)

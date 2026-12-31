@@ -59,7 +59,7 @@ fn valueIn(c: Context, x: typed.Expr, passes: Bool, reach: Reach, p: Path): Step
         Took(z, [], r)
     else if isCall(x.kind) ∨ (passes ∧ (x.absent ∨ mayFail(c, x))) then
         let Called(y, q) ≔ exitOf(c, x, reach, p)?
-        let One(z, r) ≔ take(c, y, q)?
+        let One(z, r) ≔ takeValue(c, y, q)?
         Took(z, [y], r)
     else
         let One(z, r) ≔ reached(c, x, reach, p)?
@@ -587,7 +587,7 @@ fn passExit(c: Context, y: Asked, at: source.Pos, p: Path): Step
         Next(q) ↦ done(q, code.Return(y.exit.id))
         Wrong(problem) ↦
             if ¬c.plain ∧ isUnfit(problem) ∧ y.never ∧ ¬y.optional then
-                let One(z, q) ≔ take(c, y, p)?
+                let One(z, q) ≔ takeValue(c, y, p)?
                 gave(c, z, tree.Tail, at, q)
             else Wrong(problem)
         x ↦ x

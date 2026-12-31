@@ -78,7 +78,7 @@ def check_consumer():
     files = source_files(EXAMPLES / "audio")
     module = "sound.spec.wh"
     header = files[module].read_text()
-    declarations, current, exits = BLOCK.findall(document("spec/08-contracts"))
+    declarations, current, exits = BLOCK.findall(document("spec/08-contracts").split("## 2　")[0])
     # この四つの公開宣言だけで、許される出口を区別する。
     spec = public({"m.spec.wh": exits})
     rules = {d.name: spec.contracts[f"m.spec.wh:{d.line}"]
@@ -115,7 +115,28 @@ def check_consumer():
     print("rejected: both index bounds at n = 1, unverified claims, each missing post, changed contract")
 
 
+def check_witness_names():
+    example, = (s for s in BLOCK.findall(document("spec/08-contracts")) if s.startswith("proof evenNext"))
+    header, steps = example.split("\n{")
+    body = "impl " + header.splitlines()[0] + " {" + steps
+    files = {"m.spec.wh": header, "m.wh": body}
+    private = provide({"m.spec.wh": "", "m.wh": example})
+    named = resolved(private, "m.wh:1")
+    assert named == resolved(provide(files), "m.wh:1")
+    assert named[1][:4] == ("take", "∈", ("local", 1), "ℕ")
+    assert named[2] == ("show", 1, ("+", ("local", 1), "1"))
+    # 指定は公開宣言の量化名。show の右辺には、その名前を導入しない。
+    reject("unknown proof goal", provide, {**files, "m.wh": body.replace("show j", "show k")})
+    reject("ambiguous proof goal", provide, {**files, "m.spec.wh": header + "\n    post ∃j ∈ ℕ. j = n"})
+    reject("unknown value j", provide, {**files, "m.wh": body.replace("≔ k", "≔ j")})
+    reject("unknown value k", provide, {**files, "m.wh": body.replace("k ∈ ℕ.", "k ∈ k.")})
+    subset = "proof p(u: Set[ℕ])\n    post ∃s ⊆ u. s = u\n{ take v ⊆ u. v = u\nshow s ≔ v }"
+    provide({"m.spec.wh": "", "m.wh": subset})
+    print("witness names: private and public goals, subset, unknown, ambiguous and out of scope")
+
+
 if __name__ == "__main__":
     check_by()
     check_provider()
     check_consumer()
+    check_witness_names()

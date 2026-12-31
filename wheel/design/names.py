@@ -156,6 +156,7 @@ class Package:
         self.payloads = {}
         self.signatures = {}
         self.contracts = {}
+        self.proof_goals = {}
         self.pairs = {}
         self.kinds = {}
         for file in sorted(sources if roots is None else roots):
@@ -278,6 +279,12 @@ class Package:
                                 f"operator failure {d.name}")
                 key = (module, kind, d.name, shape)
                 where = f"{file}:{d.line}"
+                if d.kind == "proof":
+                    # 量化名は通常の照合では消すが、show からは対応する宣言の節を引く。
+                    goals = self.proof_goals[where] = {}
+                    for i, (tag, expr) in enumerate(d.contracts):
+                        if tag == "post" and expr[0] == "∃" and len(expr[1]) == 3:
+                            goals.setdefault(expr[1][1], []).append(i)
                 impl = d.kind.startswith("impl ")
                 table = supplied if impl else helpers if d.body else declared
                 add(table, key, where, d.name)
@@ -296,12 +303,16 @@ class Package:
             require(self.signatures[place] == self.signatures[actual],
                     f"signature mismatch {name}: {place} / {actual}")
             self.pairs[place] = actual
+            if place in self.proof_goals:
+                self.proof_goals[actual] = self.proof_goals[place]
         for key, actual in supplied.items():
             require(key in declared, f"undeclared impl {key[2]} at {actual}")
         # 本体のエラーで公開宣言との不一致を隠さない。
         self.declared = declared
         self.helpers = helpers
         for scope, d, bindings in bodies:
+            if d.kind.endswith("proof"):
+                bindings["goals",] = self.proof_goals[f"{scope.file}:{d.line}"]
             scope.term(d.body, bindings)
         return self
 
@@ -390,6 +401,8 @@ class Scope:
 
     def routine(self, decl):
         sig, env, _ = self.declaration(decl)
+        if decl.kind.endswith("proof"):
+            env["goals",] = self.pkg.proof_goals[f"{self.file}:{decl.line}"]
         return sig, env
 
     def declaration(self, decl):
@@ -585,6 +598,11 @@ class Scope:
                     value = self.term(part[2], env)
                     pat, env = self.bind(part[1], env, unused)
                     items.append((part[0], pat, value))
+                elif part[0] == "take":
+                    relation, name, domain = part[1]
+                    base = self.domain(domain, env)
+                    env = declare(env, [name])
+                    items.append(("take", relation, env[name], base, self.term(part[2], env)))
                 elif part[0] == "functions":
                     # 連続する一組だけ先に登録する。呼び出し位置で捕捉を解決し直さない。
                     env = dict(env)
@@ -672,6 +690,12 @@ class Scope:
                 case _:
                     raise InvalidModule("expected proof call after by")
             return (tag, self.term(parts[0], env), self.term(evidence, env))
+        if tag == "show":
+            name, expr = parts
+            targets = env.get(("goals",), {}).get(name, [])
+            require(targets, f"unknown proof goal {name}")
+            require(len(targets) == 1, f"ambiguous proof goal {name}")
+            return ("show", targets[0], self.term(expr, env))
         if tag == "proof":
             target = self.term(parts[0], env, "proof")
             require(target[0] == "proof", "expected proof name")

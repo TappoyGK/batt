@@ -224,6 +224,8 @@ class FileReader(Reader):
         while True:
             if self.eat("let"):
                 items.append(self.binding(allow_propagation=False))
+            elif self.eat("take"):
+                items.append(self.quantified("take", [self.name()]))
             else:
                 items.append(self.step())
             if not self.eat("\n"):
@@ -234,6 +236,10 @@ class FileReader(Reader):
     def step(self):
         if self.eat("assert"):
             return ("assert", self.expr())
+        if self.eat("show"):
+            name = self.name()
+            self.take("≔")
+            return ("show", name, self.expr())
         if self.eat("if"):
             condition = self.expr()
             self.take("then")
@@ -294,6 +300,8 @@ def check_roles():
         ("proof p(x: ℕ)\npost x ≥ 0\n{ assert x ≥ 0 }", {impl}),
         ("impl proof p(x: ℕ) { q(x) }", {impl}),
         ("proof p(x: ℕ)\npost x ≥ 0\n{ auto }", {impl}),
+        ("impl proof p(n: ℕ) { take k ∈ ℕ. n = k + k\nshow j ≔ k + 1 }", {impl}),
+        ("impl proof p(u: Set[ℕ]) { take s ⊆ u. s = u\nif true then show t ≔ s else show t ≔ u }", {impl}),
         ("impl proof p(x: ℕ) {\n// 手順なし\nauto\n}", {impl}),
         ("entry fn start(): State", {platform}),
         ("tx Store { fn get(): ℕ }", {tx}),
@@ -378,6 +386,10 @@ def check_boundaries():
             "impl proof p() {}", "impl proof p() { // TODO\n}", "proof p()\npost true\n{}",
             "impl proof p() { auto\nassert true }", "impl proof p() { assert true\nauto }",
             "impl proof p() { if true then auto else assert true }",
+            "impl proof p() { take k ∈ ℕ }", "impl proof p() { take k, l ∈ ℕ. k = l }",
+            "impl proof p() { show j = 0 }", "impl proof p() { show _ ≔ 0 }",
+            "impl proof p() { if true then take x ∈ ℕ. true else assert true }",
+            "fn f(): ℕ { take x ∈ ℕ. true\nx }", "fn f(): ℕ { show x ≔ 1 }",
             "impl proof p(x: ℕ) { match x { _ ↦ auto } }", "impl proof p() { auto() }",
             "fn f(x: ℕ): ℕ ≔ assert x ≥ 0\nx", "impl fn f(x: ℕ): ℕ {\n    assert x ≥ 0\n    x\n}",
             "fn f(): T ≔ x\npost x > 0", "impl fn f(): T { x }\nnotADeclaration",

@@ -715,7 +715,7 @@ LEDGER = """tx Ledger {
         post ¬failed
         post result = n
         post after = before with { total ≔ before.total + n }
-    fn take(n: ℕ): ℕ
+    fn draw(n: ℕ): ℕ
         may fail
         post failed ⇔ before.total < n
         post result = n
@@ -739,10 +739,10 @@ ENDED = {
     "if": ("post result = (if n > 3 then n else 1)", "post result = (if n > 4 then n else 1)", "    tx db as s { if n > 3 then s!add(n) else s!add(1) }"),
     "途中の ret": ("post result = (if n > 3 then n else 1)", "post result = n", "    let a: ℕ ≔ tx db as s {\n        let b: ℕ ≔ s!add(1)\n        if n > 3 then ret n\n        else b\n    }\n    a"),
     "失敗する条件": ("failed ⇔ n > 3", "failed ⇔ n > 4", "    tx db as s {\n        let a: ℕ ≔ s!add(n)\n        if a > 3 then fail a else a\n    }"),
-    "失敗しないときの値": ("may fail\n    post ¬failed ⇒ result = n", "may fail\n    post ¬failed ⇒ result = n + 1", "    tx db as s { s!take(n) }"),
+    "失敗しないときの値": ("may fail\n    post ¬failed ⇒ result = n", "may fail\n    post ¬failed ⇒ result = n + 1", "    tx db as s { s!draw(n) }"),
     "不在": ("post result = (if n < 5 then n + 1 else 0)", "post result = (if n < 5 then n else 0)", "    tx db as s { s!seek(n) } or 0"),
     "本体の ?": ("post result = (if n < 5 then n + 1 else 9)", "post result = (if n < 6 then n + 1 else 9)", "    tx db as s {\n        let a: ℕ ≔ s!seek(n)?\n        a\n    } or 9"),
-    "別の取引でやり直す": ("post result = n", "post result = n + 1", "    if let a: ℕ ≔ tx db as s { s!take(n) } then a else tx db as s { s!add(1) }"),
+    "別の取引でやり直す": ("post result = n", "post result = n + 1", "    if let a: ℕ ≔ tx db as s { s!draw(n) } then a else tx db as s { s!add(1) }"),
     "組": ("post result = n + 1", "post result = n", "    let (a: ℕ, b: ℕ) ≔ tx db as s {\n        let a: ℕ ≔ s!add(n)\n        (a, 1)\n    }\n    a + b"),
     "真偽": ("post result = (if n > 3 then 1 else 0)", "post result = (if n > 4 then 1 else 0)", "    let a: Bool ≔ tx db as s {\n        let a: ℕ ≔ s!add(n)\n        a > 3\n    }\n    if a then 1 else 0"),
     "match": ("post result = (if n = 0 then 7 else n + 1)", "post result = (if n = 0 then 8 else n + 1)",
@@ -857,7 +857,7 @@ def joined(post, body):
 
 
 def ended(contract, body):
-    head = "entry fn main(db: ledger.Ledger; n: ℕ): ℕ !{tx(db!add, db!take, db!seek)}"
+    head = "entry fn main(db: ledger.Ledger; n: ℕ): ℕ !{tx(db!add, db!draw, db!seek)}"
     return {
         "ledger.tx.wh": LEDGER, "bank.platform.wh": f"use ledger\n\n{head}\n    {contract}\n", "m.spec.wh": MODEL,
         "m.wh": "impl fn kind(n: ℕ): K ≔ if n = 0 then A else B(n)\n",

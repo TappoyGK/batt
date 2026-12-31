@@ -292,6 +292,7 @@ FEATURES = [
         f("n: ℤ", "ℕ", "{\n    let x: ℤ ≔ g(n) fail { _ ↦ 7 }\n    if x < 0 then 0 else x\n}", ("3", "ret 3"), ("-1", "fail 7"), more=FALL, contract="may fail"),
         f("n: ℤ", "Out", "{\n    let _: Reply ≔ g(n) fail { Err(e) ↦ Declined(e) }\n    ret Paid\n}", ("3", "ret Paid"), ("-1", "fail Declined(-1)"), types=OUT, more=SETTLE, contract="may fail; post failed ⇔ result ≠ Paid"),
         f("n: ℤ", "Out", "{\n    let _: Reply ≔ g(n) fail { Err(e) ↦ Declined(e) }\n    ret Paid\n}", types=OUT, more=SETTLE.replace("    post failed ⇔ result ≠ Ok\n", ""), contract="may fail", want="reject"),
+        f("n: ℤ", "ℤ", "g(n) fail { j ↦ h(x ↦ x + j, 9) }", ("3", "ret 3"), ("-1", "fail 8"), more=FALL + "fn h(k: fn(ℤ): ℤ, x: ℤ): ℤ ≔ k(x)\n", contract="may fail"),
         f("n: ℤ", "ℤ", "g(n) fail { none ↦ 5 } or 6", ("0", "fail 5"), ("1", "ret 6"), ("2", "fail 2"), ("3", "ret 3"), more=FOUR, contract="may fail"),
         f("n: ℤ", "ℤ", "g(n) or 6", ("0", "ret 6"), ("1", "ret 6"), ("2", "fail 2"), more=FOUR, contract="may fail"),
         f("n: ℤ", "ℤ", "g(n) fail { _ ↦ 1 }", more=FOUR, contract="may fail", want="reject")]),
@@ -799,6 +800,18 @@ FEATURES = [
     ("08§3", "証明の let、if、match", [
         f("n: ℤ", "ℤ", "n", types=HEALTH, public="proof p(n: ℤ)\n    post (if n > 0 then n else −n) ≥ 0\nproof q(h: Health)\n    post (match h { Hp(n) ↦ n + 1 }) > 0\n",
           more="impl proof p(n: ℤ) {\n    let m: ℤ ≔ −n\n    if n > 0 then assert m < 0 else assert m ≥ 0\n}\nimpl proof q(h: Health) {\n    match h {\n        Hp(n) ↦ assert n ≥ 0\n    }\n}\n")]),
+    ("08§3", "存在を示した値を取る take と、証拠を渡す show", [
+        induction("proof p(n: ℕ)\n    pre ∃k ∈ ℕ. n = k + k\n    post ∃j ∈ ℕ. n + 2 = j + j\n", "    take k ∈ ℕ. n = k + k\n    show j ≔ k + 1\n"),
+        induction("proof p(n: ℕ)\n    pre ∃k ∈ ℕ. n = k + k\n    post ∃j ∈ ℕ. n + 2 = j + j\n", "    take k ∈ ℕ. n = k + k\n    show j ≔ k\n", "reject"),
+        induction("proof p(n: ℕ)\n    post ∃j ∈ ℕ. n + 2 = j + j\n", "    take k ∈ ℕ. n = k + k\n    show j ≔ k + 1\n", "reject"),
+        induction("proof p(u: Set[ℕ])\n    pre u ≠ ∅\n    post ∃j ∈ u. true\n", "    take k ∈ u. true\n    show j ≔ k\n"),
+        induction("proof p(u: Set[ℕ])\n    pre ∃k ∈ u. k > 3\n    post true\n", "    take k ∈ u. k > 3\n    take m ∈ u. m > 3\n    assert k = m\n", "reject"),
+        induction("proof p(u: Set[ℕ])\n    pre 0 ∈ u\n    post ∃s ⊆ u. s ≠ ∅\n", "    show s ≔ {0}\n"),
+        induction("proof p(u: Set[ℕ])\n    post ∃s ⊆ u. s = u\n", "    show s ≔ ∅\n", "reject"),
+        induction("proof p(n: ℕ)\n    post ∃j ∈ ℕ. j ≥ n ∧ j ≥ 5\n", "    if n > 5 then show j ≔ n else show j ≔ 5\n"),
+        induction("proof p(n: ℕ)\n    post ∃j ∈ ℕ. j = n\n    post ∃j ∈ ℕ. j = n + 1\n", "    show j ≔ n\n", "reject"),
+        f("n: ℕ", "ℕ", "n", ("4", "ret 4"), public="proof p(n: ℕ)\n    pre ∃k ∈ ℕ. n = k + k\n    post ∃j ∈ ℕ. n + 2 = j + j\n",
+          more="impl proof p(n: ℕ) {\n    take k ∈ ℕ. n = k + k\n    show j ≔ k + 1\n}\n")]),
     ("08§3", "型のすべての値についての前提", [
         fold("max(0, s − effective(power[b]))", "accept", ("10", "ret 15"), ("3", "ret 3")),
         fold("s + power[b]", "accept", ("1", "ret 9")),

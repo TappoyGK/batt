@@ -199,6 +199,8 @@ fn knownAfter(whole: typing.Program, file: Text, x: typed.Expr, until: Seq[ℕ],
         typed.LetOf(_, _) ↦ [excerpt(file, x, []) with { at ≔ x.at }] ++ seqs.flat(x.parts, y ↦ conclusionsOf(whole, y))
         typed.Applies(_) ↦ [excerpt(file, x, [])] ++ conclusionsOf(whole, x)
         typed.AssertOf ↦ [excerpt(file, part(x, 0), [])]
+        typed.TakesOf ↦ [excerpt(file, part(x, 0), [])]
+        typed.ShowsOf(_) ↦ [excerpt(file, x, [])]
         typed.BodyOf ↦ seqs.flat(x.parts, y ↦ knownAfter(whole, file, y, until, through))
         typed.StepsOf ↦ seqs.flat(x.parts, y ↦ knownAfter(whole, file, y, until, through))
         typed.ExitOf(way) ↦

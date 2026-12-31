@@ -534,9 +534,19 @@ fn follow(c: Context, x: facts.Formula, p: Path): Step
             else if let d: Described ≔ seqs.first(p.sets, d ↦ d.kind ∈ {"∃", "∀"} ∧ d.value = v) then
                 if d.kind = "∃" then witnessed(atDepth(c, c.depth + 1), d, p) else spread(atDepth(c, c.depth + 1), d, itemsOf(p, d.range), atEnds(atDepth(c, c.depth + 1), d, p))
             else Next(p)
-        facts.Same(a, _, yes, _) ↦ if ¬yes then Next(p) else if isTired(c, p, 1) then Next(sameLengths(a, p)) else equatedItems(c, a, sameLengths(a, p))
+        facts.Same(a, b, yes, _) ↦ if ¬yes then (if ¬c.static ∨ isTired(c, p, 1) then Next(p) else if isEmptySet(p, b) then inhabited(c, a, p) else if isEmptySet(p, a) then inhabited(c, b, p) else Next(p)) else if isTired(c, p, 1) then Next(sameLengths(a, p)) else equatedItems(c, a, sameLengths(a, p))
         _ ↦ Next(p)
     }
+}
+
+fn isEmptySet(p: Path, v: ℕ): Bool
+≔ if let xs: Seq[ℕ] ≔ facts.partsOf(p.known, v, facts.SetOf) then 0 ∉ indices(xs) else false
+
+// 空でない集合 s には要素がある。どの値かは分からない。
+fn inhabited(c: Context, s: ℕ, p: Path): Step
+{
+    let v: facts.Valued ≔ facts.witness(p.known)
+    enters(atDepth(c, c.depth + 1), v.value, s, knowing(p, v.facts))
 }
 
 // 条件を成り立つと決めたことで、新しく真と分かった量化から、さらに分かること。old は、その条件を計算する前。

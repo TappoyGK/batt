@@ -248,26 +248,23 @@ fn pickValue(c: Context, x: typed.Expr, pattern: typed.Pattern, whole: Bool, rea
         else parted(c, x, isThere(y), restOf(withLocals(c, more), x, Body(part(x, 1)), whole, reach, r), Body(part(x, 2)), whole, reach, knowingOnly(q, y.absent.known))
 }
 
-// if let の値がある枝での名前。枝の中の匿名関数が保持できるように、使うなら値を変数に入れる。
+// if let の値がある枝での名前。枝の中に、外側の値を引数で受け取る関数へ切り出すものがあれば、値を変数に入れる。
 fn openedThere(c: Context, x: typed.Expr, y: Asked, pattern: typed.Pattern, p: Path): Step
     pre 1 ∈ indices(x.parts)
 {
-    if c.plain ∨ ¬hasLambda([part(x, 1)]) then opened(c, y.exit.given, pattern, x.at, p)
+    if c.plain ∨ ¬(hasArrow(y.exit.given.ty) ∨ keepsOuter([part(x, 1)])) then opened(c, y.exit.given, pattern, x.at, p)
     else
         let One(z, q) ≔ taking(y, [], p)?
         opened(c, z, pattern, x.at, q)
 }
 
-fn hasLambda(xs: Seq[typed.Expr]): Bool
-{
-    seqs.any(xs, x ↦
-        let here: Bool ≔ match x.kind {
-            typed.Lambda(_) ↦ true
-            _ ↦ false
-        }
-        here ∨ hasLambda(x.parts)
-    )
-}
+// 匿名関数か取引の本体があるか
+fn keepsOuter(xs: Seq[typed.Expr]): Bool
+≔ seqs.any(xs, x ↦ (match x.kind {
+    typed.Lambda(_) ↦ true
+    typed.Transacts(_, _) ↦ true
+    _ ↦ keepsOuter(x.parts)
+}))
 
 // or の左辺の値。選んだ関数を受け取る型が決まっていれば、その型として受け取る。
 fn takenAs(c: Context, y: Asked, at: source.Pos, p: Path): Step
@@ -634,8 +631,12 @@ fn convertedFrom(c: Context, x: typed.Expr, y: Asked, patterns: Seq[typed.Patter
     if shows(q, not) ∧ (¬y.optional ∨ shows(absentAfter(y, q), not)) then Called(y, q)
     else
         let n: ℕ ≔ ∑(i ∈ indices(patterns)) 1
-        let Blocks(blocks, r) ≔ conversions(c, y.exit.given, patterns, x, marked(assume(withSteps(q, []), fault), false, q.asked), [])?
-        let Done(some, _) ≔ matched(c, y.exit.given, patterns, blocks, x.at, withSteps(r, []))?
+        let broken: Path ≔ marked(assume(withSteps(q, []), fault), false, q.asked)
+        // 枝の中に、外側の値を引数で受け取る関数へ切り出すものがあれば、値を変数に入れる。
+        let held: Bool ≔ hasArrow(y.exit.given.ty) ∨ keepsOuter([x.parts[i] | i ∈ indices(x.parts) ∧ i > 0])
+        let One(z, ready) ≔ (if held then stored(c, y.exit.given, broken) else One(y.exit.given, broken))?
+        let Blocks(blocks, r) ≔ conversions(c, z, patterns, x, ready, [])?
+        let Done(some, _) ≔ matched(c, z, patterns, blocks, x.at, withSteps(r, ready.steps))?
         if 0 ∉ indices(gone) then Called(settled(y, not), assume(does(resumed(q, r), code.Leave(code.Not(code.ExitFailed(y.exit.id)), some)), not))
         else
             let start: Path ≔ marked(assume(absentAfter(y, resumed(q, r)), fault), false, q.asked)

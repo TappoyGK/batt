@@ -25,7 +25,7 @@ tx Ledger {
         post ¬failed
         post after = before with { total ≔ before.total + n }
         post result = before.total + n
-    fn take(n: ℕ): Reply
+    fn draw(n: ℕ): Reply
         post failed ⇔ result ≠ Ok
         post result = Ok ⇒ n ≤ before.total
         post result = Ok ⇒ after = before with { total ≔ before.total − n }
@@ -36,28 +36,29 @@ tx Ledger {
 """
 PLATFORM = """use ledger
 
-entry fn move(db: ledger.Ledger; n: ℕ, m: ℕ): ℕ !{tx(db!add, db!take)}
+entry fn move(db: ledger.Ledger; n: ℕ, m: ℕ): ℕ !{tx(db!add, db!draw)}
 entry fn find(db: ledger.Ledger; n: ℕ): ℕ or none !{tx(db!seek)}
 entry fn small(db: ledger.Ledger; n: ℕ): ℕ !{tx(db!add)}
-entry fn twice(a: ledger.Ledger, b: ledger.Ledger; n: ℕ): ℕ !{tx(a!take), tx(b!add)}
+entry fn twice(a: ledger.Ledger, b: ledger.Ledger; n: ℕ): ℕ !{tx(a!draw), tx(b!add)}
+entry fn again(db: ledger.Ledger; n: ℕ): ℕ !{tx(db!seek), tx(db!add)}
 """
 MOVES = """on bank
 
-fn swap(s: tx ledger.Ledger; n: ℕ, m: ℕ): ledger.Reply !{s!add, s!take}
+fn swap(s: tx ledger.Ledger; n: ℕ, m: ℕ): ledger.Reply !{s!add, s!draw}
     post failed ⇔ result ≠ ledger.Ok
     post result = ledger.Ok ⇒ after.s.total + m = before.s.total + n
 """
 BODY = """on bank
 
-impl fn swap(s: tx ledger.Ledger; n: ℕ, m: ℕ): ledger.Reply !{s!add, s!take} {
+impl fn swap(s: tx ledger.Ledger; n: ℕ, m: ℕ): ledger.Reply !{s!add, s!draw} {
     let _: ℕ ≔ s!add(n)
-    s!take(m)
+    s!draw(m)
 }
 """
 ENTRY = """on bank
 use moves
 
-impl fn move(db: ledger.Ledger; n: ℕ, m: ℕ): ℕ !{tx(db!add, db!take)} {
+impl fn move(db: ledger.Ledger; n: ℕ, m: ℕ): ℕ !{tx(db!add, db!draw)} {
     let r: ledger.Reply ≔ tx db as s {
         if n > 100 then fail ledger.Err(n) else moves.swap!(s; n, m)
     }
@@ -79,12 +80,16 @@ impl fn small(db: ledger.Ledger; n: ℕ): ℕ !{tx(db!add)} {
     }
 }
 
-impl fn twice(a: ledger.Ledger, b: ledger.Ledger; n: ℕ): ℕ !{tx(a!take), tx(b!add)} {
-    let first: ledger.Reply ≔ tx a as s { s!take(n) }
+impl fn twice(a: ledger.Ledger, b: ledger.Ledger; n: ℕ): ℕ !{tx(a!draw), tx(b!add)} {
+    let first: ledger.Reply ≔ tx a as s { s!draw(n) }
     match first {
         ledger.Ok ↦ tx b as t { t!add(n) }
         ledger.Err(k) ↦ k
     }
+}
+
+impl fn again(db: ledger.Ledger; n: ℕ): ℕ !{tx(db!seek), tx(db!add)} {
+    if let k: ℕ ≔ tx db as s { s!seek(n) } then tx db as s { s!add(k) } else 0
 }
 """
 FILES = {"ledger.tx.wh": LEDGER, "bank.platform.wh": PLATFORM, "moves.spec.wh": MOVES, "moves.wh": BODY, "main.entry.wh": ENTRY}
@@ -128,7 +133,7 @@ Wheel_Int__Exit Wheel_ledger_Ledger_add(Wheel_Allocator *a, Wheel_ledger_Ledger_
     s->work += n.small;
     return (Wheel_Int__Exit){ false, true, { .small = s->work } };
 }
-Wheel_ledger_Reply__Exit Wheel_ledger_Ledger_take(Wheel_Allocator *a, Wheel_ledger_Ledger__Tx *s, Wheel_Int n) {
+Wheel_ledger_Reply__Exit Wheel_ledger_Ledger_draw(Wheel_Allocator *a, Wheel_ledger_Ledger__Tx *s, Wheel_Int n) {
     (void)a, say(s->owner->name, "take");
     if (n.small > s->work) return (Wheel_ledger_Reply__Exit){ true, true, { .tag = Wheel_ledger_Reply__Case_Err, .as_Err = { .small = s->work } } };
     s->work -= n.small;
@@ -169,7 +174,8 @@ int main(int argc, char **argv) {
     Wheel_Int n = whole(argv[2]);
     show(strcmp(argv[1], "move") == 0 ? Wheel_bank__Entry_move(m, &a, n, whole(argv[3]))
        : strcmp(argv[1], "find") == 0 ? Wheel_bank__Entry_find(m, &a, n)
-       : strcmp(argv[1], "small") == 0 ? Wheel_bank__Entry_small(m, &a, n) : Wheel_bank__Entry_twice(m, &a, &b, n));
+       : strcmp(argv[1], "small") == 0 ? Wheel_bank__Entry_small(m, &a, n)
+       : strcmp(argv[1], "again") == 0 ? Wheel_bank__Entry_again(m, &a, n) : Wheel_bank__Entry_twice(m, &a, &b, n));
     printf(" | %lld %lld\n", (long long)a.total, (long long)b.total);
     Wheel_Allocator__destroy(m);
 }
@@ -182,6 +188,8 @@ RUNS = [  # 引数、環境、標準出力、止まるときの標準エラー
     ("find 3", {}, "abegin aseek acommit ret none | 10 1", ""),
     ("small 2", {}, "abegin aadd acommit ret 12 | 12 1", ""),
     ("small 70", {}, "abegin aadd arollback", "violation"),
+    ("again 10", {}, "abegin aseek acommit abegin aadd acommit ret 20 | 20 1", ""),
+    ("again 3", {}, "abegin aseek acommit ret 0 | 10 1", ""),
     ("twice 4", {}, "abegin atake acommit bbegin badd bcommit ret 5 | 6 5", ""),
     ("twice 40", {}, "abegin atake arollback ret 10 | 10 1", ""),
     ("move 5 3", {"SHUT": "1"}, "", "did not begin"),

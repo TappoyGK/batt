@@ -386,6 +386,11 @@ fn stepOrArm(p: phrase.Input, i: ℕ, arms: Bool): phrase.Parse
             let phrase.One(y, k) ≔ step(p, j + 1)?
             phrase.One(tree.Arm(x, y), k)
     else if phrase.is(p, i, "let") then phrase.binding(p, i, false)
+    else if phrase.is(p, i, "take") then
+        if phrase.isName(p, i + 1) ∧ phrase.is(p, i + 2, ",") then phrase.missing(p, i + 2, "∈")
+        else
+            let phrase.One(x, j) ≔ phrase.quantified(p, i)?
+            phrase.One(tree.Take(x), j)
     else step(p, i)
 }
 
@@ -394,6 +399,12 @@ fn step(p: phrase.Input, i: ℕ): phrase.Parse
     if phrase.is(p, i, "assert") then
         let phrase.One(x, j) ≔ phrase.expr(p, i + 1)?
         phrase.One(tree.Assert(x), j)
+    else if phrase.is(p, i, "show") then
+        if ¬phrase.isName(p, i + 1) then phrase.missing(p, i + 1, "name")
+        else if ¬phrase.is(p, i + 2, "≔") then phrase.missing(p, i + 2, "≔")
+        else
+            let phrase.One(x, j) ≔ phrase.expr(p, i + 3)?
+            phrase.One(tree.Show(phrase.at(p, i + 1), x), j)
     else if phrase.is(p, i, "if") then
         let phrase.One(c, j) ≔ phrase.expr(p, i + 1)?
         if ¬phrase.is(p, j, "then") then phrase.missing(p, j, "then")

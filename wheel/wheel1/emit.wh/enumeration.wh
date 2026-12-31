@@ -441,8 +441,8 @@ fn trying(c: Context, f: code.Function, i: ℕ, asks: Bool, out: Text): Text
         Finite(n) ↦ if n ≥ 18446744073709551615 then "WH_LARGE" else "WH_FINITE(" ++ spelling.decimal(n) ++ "u)"
         _ ↦ "WH_ENDLESS"
     }
-    let show: Text ≔ shownFrom(c, types, inputsOf(c, types, asks, line(line(out ++ "\n", 0, "static void wh_show([[maybe_unused]] uint64_t n) {"), 1, "wh_functions = nullptr;")))
-    let try: Text ≔ inputsOf(c, types, asks, line(line(line(show, 0, "}"), 0, "static wh_tried wh_try([[maybe_unused]] uint64_t n) {"), 1, if seqs.any(c.plan.kinds, k ↦ isChosen(c, k)) then "wh_begin(), wh_gather();" else "wh_begin();"))
+    let printed: Text ≔ shownFrom(c, types, inputsOf(c, types, asks, line(line(out ++ "\n", 0, "static void wh_show([[maybe_unused]] uint64_t n) {"), 1, "wh_functions = nullptr;")))
+    let try: Text ≔ inputsOf(c, types, asks, line(line(line(printed, 0, "}"), 0, "static wh_tried wh_try([[maybe_unused]] uint64_t n) {"), 1, if seqs.any(c.plan.kinds, k ↦ isChosen(c, k)) then "wh_begin(), wh_gather();" else "wh_begin();"))
     let ready: Text ≔ line(line(try, 1, "if (wh_nothing) return wh_ended(false);"), 1, exitOf(c, f.returns) ++ " e;")
     let test: Text ≔ line(line(ready, 1, "wh_last_born = wh_highest;"), 1, "wh_trying = true;")
     let guarded: Text ≔ if asks then line(test, 1, "if (_setjmp(wh_refused) != 0) return wh_ended(false);") else test

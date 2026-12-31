@@ -145,7 +145,7 @@ struct Wheel_d_Tree {
 ```wheel
 use game
 
-entry fn show(players: Set[game.Player], scores: (players → ℕ)): (Char, ℕ)
+entry fn showScore(players: Set[game.Player], scores: (players → ℕ)): (Char, ℕ)
 ```
 
 処理系が `board.platform.h` から使えるようにする宣言を示す。`Wheel_game_Player` は第5節の型。ここでは入口で使う型だけを抜き出した。
@@ -172,7 +172,7 @@ typedef struct {
     Wheel__Tuple2__Char__Int value;
 } Wheel__Tuple2__Char__Int__Exit;
 
-Wheel__Tuple2__Char__Int__Exit Wheel_board__Entry_show(
+Wheel__Tuple2__Char__Int__Exit Wheel_board__Entry_showScore(
     Wheel_Allocator *allocator, Wheel__Set_game_Player v0, Wheel__Map_game_Player__Int v1);
 ```
 

@@ -193,6 +193,9 @@ fn any(f: Facts): Valued
 // 推論に使えない計算の結果
 fn opaque(f: Facts): Valued
 
+// 存在を示した値。推論には使えるが、入力のように任意の値にはならない。
+fn witness(f: Facts): Valued
+
 fn constant(f: Facts, x: Constant): Valued
 
 // a + b × times

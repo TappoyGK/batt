@@ -382,6 +382,11 @@ fn stepOrLet(s: Scope, x: tree.Tree, e: Env): Found
 {
     match x {
         tree.Let(_, p, y, passes) ↦ binding(s, p, y, passes, e)
+        // 名前は、条件と後の手順で見える。
+        tree.Take(tree.Quantified(op, xs, among, d, y)) ↦
+            let One(z) ≔ quantified(s, op, xs, among, d, y, e)?
+            let Opened(local) ≔ declare(s, spellings(xs), [], e)?
+            Scoped(z, local)
         _ ↦
             let One(z) ≔ proofStep(s, x, e)?
             Scoped(z, e)
@@ -398,6 +403,9 @@ fn proofStep(s: Scope, x: tree.Tree, e: Env): Found
             let One(b) ≔ proofStep(s, no, e)?
             One(names.Node("if", [d, a, b]))
         tree.Match(_, y, arms) ↦ cases(s, "match", y, arms, e, true)
+        tree.Show(name, y) ↦
+            let One(z) ≔ value(s, y, e)?
+            One(names.Node("show", [names.Word(name.spelling), z]))
         _ ↦ value(s, x, e)
     }
 }

@@ -114,6 +114,10 @@ def step(node):
     match node:
         case ("Assert", x):
             return ("assert", tree(x))
+        case ("Take", x):
+            return tree(x)
+        case ("Show", name, x):
+            return ("show", spelling(name), tree(x))
         case ("If", _, c, yes, no):
             return ("if", tree(c), step(yes), step(no))
         case ("Match", _, x, arms):

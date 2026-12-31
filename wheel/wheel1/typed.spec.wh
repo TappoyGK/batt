@@ -26,6 +26,8 @@ fn isFormed(kind: Kind, xs: Seq[Expr]): Bool
         Converts(ps, gone) ↦ 0 ∈ indices(xs) ∧ (∀i ∈ indices(ps). i + 1 ∈ indices(xs)) ∧ (0 ∈ indices(gone) ⇒ (∑(i ∈ indices(ps)) 1) + 1 ∈ indices(xs))
         LetOf(_, _) ↦ 0 ∈ indices(xs)
         AssertOf ↦ 0 ∈ indices(xs)
+        TakesOf ↦ 0 ∈ indices(xs)
+        ShowsOf(_) ↦ 0 ∈ indices(xs)
         IndexOf ↦ 0 ∈ indices(xs) ∧ 1 ∈ indices(xs)
         OrElse ↦ 0 ∈ indices(xs) ∧ 1 ∈ indices(xs)
         Quantify(_, _, _) ↦ 0 ∈ indices(xs) ∧ 1 ∈ indices(xs)
@@ -108,6 +110,8 @@ type Kind ≔
     // 証明の手順。Choose と MatchOf の枝は手順一つになる。
     | StepsOf                             // LetOf か手順の並び
     | AssertOf
+    | TakesOf                             // take。parts は ∃ の式。範囲と条件に合う値の束縛を一つ加える
+    | ShowsOf(source.Pos)                 // show。証拠を与える結論の位置。parts は証拠の式
     | Applies(names.Place)                // 選んだ証明の宣言
     | Backs(Seq[names.Term])              // by の右。全称で受ける変数の型。parts は Applies
 

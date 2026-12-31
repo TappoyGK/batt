@@ -462,7 +462,7 @@ fn routine(linked: pairing.Linked, r: pairing.Routine, out: Seq[Routine]): Step
 fn bodyOf(c: Context, r: pairing.Routine, l: Locals, ty: names.Term): Step
 {
     if 0 ∉ indices(r.body) then wrong(c, names.WrongKind, "", r.about.at.at)
-    else if r.proves then proofOf(c, r.body[0], l)
+    else if r.proves then proofOf(c, r, r.body[0], l)
     else body(c, r.body[0], l, begin(), ty, c.optional)
 }
 

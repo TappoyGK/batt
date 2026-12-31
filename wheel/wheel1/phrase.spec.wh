@@ -49,6 +49,9 @@ fn annotation(p: Input, i: ℕ): Parse
 
 fn typeAtom(p: Input, i: ℕ): Parse
 
+// ∀、∃、take の字句から、名前、範囲、区切り、条件まで
+fn quantified(p: Input, i: ℕ): Parse
+
 fn grid(p: Input, i: ℕ): Parse
 
 // 仮引数から戻り型まで。generics は読み終えた型引数。

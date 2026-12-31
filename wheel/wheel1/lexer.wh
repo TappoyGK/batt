@@ -167,6 +167,6 @@ fn wordKind(kind: Kind, s: Text): Kind
         "as", "effect", "entity", "entry", "fn", "impl", "on", "record", "type", "use",
         "else", "fail", "false", "fresh", "if", "let", "match", "none", "or", "ret", "then", "true",
         "tx", "with", "after", "before", "by", "created", "defined", "failed", "may", "post", "pre", "proof",
-        "result", "trace", "assert", "auto"
+        "result", "trace", "assert", "auto", "take", "show"
     } then Keyword else kind
 }

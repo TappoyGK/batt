@@ -93,16 +93,16 @@ def declarations():
         reject("signature mismatch midpoint", check_module, spec, impl.replace(before, after))
     for a, b in product(steps, repeat=2):
         if a != b:
-            reject("duplicate show", check_module,
-                   types + f"fn show(x: {a}): Text\nfn show(x: {b}): Text")
-    reject("signature mismatch show", check_module, types + "fn show(x: Position): Text",
-           "impl fn show(x: Velocity): Text {\n}\n")
+            reject("duplicate formatValue", check_module,
+                   types + f"fn formatValue(x: {a}): Text\nfn formatValue(x: {b}): Text")
+    reject("signature mismatch formatValue", check_module, types + "fn formatValue(x: Position): Text",
+           "impl fn formatValue(x: Velocity): Text {\n}\n")
     nominal = types + "type Location ≔ At(Position)\ntype Speed ≔ Rate(Velocity)\n"
-    header = nominal + "fn show(x: Location): Text\nfn show(x: Speed): Text"
-    names = check_module(header, "impl fn show(x: Location): Text {\n}\n",
-                         "impl fn show(x: Speed): Text {\n}\n")
+    header = nominal + "fn formatValue(x: Location): Text\nfn formatValue(x: Speed): Text"
+    names = check_module(header, "impl fn formatValue(x: Location): Text {\n}\n",
+                         "impl fn formatValue(x: Speed): Text {\n}\n")
     assert len(names) == 2
-    reject("no match show", select, names, "show", ("ℚ",))
+    reject("no match formatValue", select, names, "formatValue", ("ℚ",))
     print("steps: declarations, invalid steps, selection, signatures and wrappers OK")
     return steps["Position"][1], steps["Velocity"][1], steps["Volume"][1]
 

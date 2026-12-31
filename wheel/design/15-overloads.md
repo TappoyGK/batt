@@ -71,14 +71,14 @@ fn label(h: Health): Text
 
 | 場面 | 判断 |
 | --- | --- |
-| 同じモジュールで `show(x: ℤ)` と `show(x: ℕ)` を宣言 | 選択時の入力はどちらも `ℤ`。重複として拒否 |
-| `show(x: ℕ)` だけがあり、`n: ℤ` で `show(n)` を呼ぶ | 宣言は一つに決まる。その後で `n ≥ 0` を検査する。`show(−1)` ならその条件に違反する |
-| ヘッダーに `show(x: ℕ)`、実装に `show(x: ℤ)` と書く | 対応する宣言は見つかるが、[シグネチャの照合](14-modules.md)で不一致になる |
-| `type Count ≔ Wrap(ℕ)` を宣言し `show(x: Count)` を追加 | `Count` は別の型。`show(3)` で `Wrap` を暗黙に補わない |
+| 同じモジュールで `formatValue(x: ℤ)` と `formatValue(x: ℕ)` を宣言 | 選択時の入力はどちらも `ℤ`。重複として拒否 |
+| `formatValue(x: ℕ)` だけがあり、`n: ℤ` で `formatValue(n)` を呼ぶ | 宣言は一つに決まる。その後で `n ≥ 0` を検査する。`formatValue(−1)` ならその条件に違反する |
+| ヘッダーに `formatValue(x: ℕ)`、実装に `formatValue(x: ℤ)` と書く | 対応する宣言は見つかるが、[シグネチャの照合](14-modules.md)で不一致になる |
+| `type Count ≔ Wrap(ℕ)` を宣言し `formatValue(x: Count)` を追加 | `Count` は別の型。`formatValue(3)` で `Wrap` を暗黙に補わない |
 
-[第11章の数値の案](11-operators.md)では `show(x: ℤ)` と `show(x: ℚ)` は別の候補になる。`show(6 ÷ 3)` は商が整数でも後者を選ぶ。
+[第11章の数値の案](11-operators.md)では `formatValue(x: ℤ)` と `formatValue(x: ℚ)` は別の候補になる。`formatValue(6 ÷ 3)` は商が整数でも後者を選ぶ。
 
-`type Position ≔ 10⁻² × ℤ` と `type Velocity ≔ 10⁻³ × ℤ` の場合、`show(x: Position)` と `show(x: Velocity)` はともに `ℚ` を取る候補として重複する。実際、0.33 は両方の刻みに合う。公開宣言が `Position` を要求していれば、実装だけを `Velocity` に変えることもできない。候補を探した後は宣言した型名で照合する。
+`type Position ≔ 10⁻² × ℤ` と `type Velocity ≔ 10⁻³ × ℤ` の場合、`formatValue(x: Position)` と `formatValue(x: Velocity)` はともに `ℚ` を取る候補として重複する。実際、0.33 は両方の刻みに合う。公開宣言が `Position` を要求していれば、実装だけを `Velocity` に変えることもできない。候補を探した後は宣言した型名で照合する。
 
 [列の添字](README.md#列から添字の型を決める)も同じ規則に従う。`i: indices(xs)` と `i: ℤ` だけを変えた宣言は重複する。一方、ヘッダーの `indices(xs)` を実装だけで `ℤ` に変えたり、別の仮引数の添字に変えたりするとシグネチャの不一致になる。
 

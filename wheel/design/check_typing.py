@@ -131,7 +131,7 @@ def input_and_result():
         files = {
             "m.spec.wh": "fn f(x: ℤ): ℕ" + pre,
             "m.wh": "use other\nimpl fn f(n: ℤ): ℕ {\n" + source + "\n}",
-            "other.spec.wh": "fn read(n: ℤ): ℤ\nfn take(n: ℕ): ℕ",
+            "other.spec.wh": "fn read(n: ℤ): ℤ\nfn acceptNatural(n: ℕ): ℕ",
         }
         scope = Scope(public(files, "m.wh"), "m.wh")
         test = Check(scope)
@@ -140,7 +140,7 @@ def input_and_result():
 
     for body, place in (("let v: ℕ ≔ n\nv", "let"), ("let _: ℕ ≔ n\n0", "let"),
                         ("let v: ℤ ≔ n\nv", "tail"), ("ret n", "ret"), ("fail n", "fail"),
-                        ("other.take(n)", "take(0)")):
+                        ("other.acceptNatural(n)", "acceptNatural(0)")):
         reject(f"counterexample at {place}: n = −1", check, body)
 
     # 公開宣言の pre、分岐、先行する呼び出しを無視した −1 は反例にならない。

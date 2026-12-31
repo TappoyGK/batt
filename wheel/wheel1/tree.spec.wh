@@ -68,6 +68,8 @@ type Tree ≔
     | Routine(Head, Tree, Tree, Seq[Tree], Seq[Tree])  // 名前、Signature、契約、本体
     | Steps(Seq[Tree])
     | Assert(Tree)
+    | Take(Tree)                                       // take。中身は Quantified で、先頭の字句は take
+    | Show(lexer.Token, Tree)                          // show。結論の量化名と、証拠の式
 
 type Way ≔ Tail | Ret | Fail
 

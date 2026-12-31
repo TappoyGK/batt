@@ -806,7 +806,7 @@ fn withoutValue(c: Context, id: ℕ, has: ℕ, fails: ℕ): Exit
 }
 
 // 呼び出しの値を受け取る。なければ、この関数も同じ仕方で終わる。
-fn take(c: Context, x: Asked, p: Path): Step
+fn takeValue(c: Context, x: Asked, p: Path): Step
 {
     if ¬x.optional then taking(x, [], p)
     else

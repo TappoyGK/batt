@@ -110,7 +110,7 @@ fn calledValue(c: Context, x: typed.Expr, target: names.Place, p: Path): Step
     else if c.plain then calledPlainly(c, x, target, p)
     else
         let Called(y, q) ≔ call(c, x, target, p)?
-        if ¬y.never then wrong(c, names.MayFail, "", x.at) else take(c, y, q)
+        if ¬y.never then wrong(c, names.MayFail, "", x.at) else takeValue(c, y, q)
 }
 
 // 関数型の三つ目の部分から、値の型だけを取り出す。
@@ -159,7 +159,7 @@ fn invokedValue(c: Context, x: typed.Expr, entities: Seq[ℕ], limit: Seq[names.
     else if c.static ∨ c.plain then valueApplied(c, x, p)
     else
         let Called(y, q) ≔ callValue(c, x, [], p)?
-        if ¬y.never then wrong(c, names.MayFail, "", x.at) else take(c, y, q)
+        if ¬y.never then wrong(c, names.MayFail, "", x.at) else takeValue(c, y, q)
 }
 
 fn builtInValue(c: Context, x: typed.Expr, name: Text, p: Path): Step
@@ -469,7 +469,7 @@ fn valued(c: Context, x: typed.Expr, y: Asked, p: Path): Step
 {
     let Called(z, q) ≔ normally(c, x, y, p)?
     if y.optional ∧ ¬isThereIn(y, q) then unsupported(c, "that this call in a contract gives a value", x.at)
-    else take(c, present(z), q)
+    else takeValue(c, present(z), q)
 }
 
 // 異常終了しないと示せる出口

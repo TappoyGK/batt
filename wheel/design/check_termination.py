@@ -2,7 +2,6 @@
 
 import argparse
 from collections import Counter
-from graphlib import CycleError, TopologicalSorter
 from itertools import combinations, permutations, product
 from pathlib import Path
 import re
@@ -55,32 +54,42 @@ def relation(expr, *, nonempty=(), shorter=(), members=(), rests=None):
     return None
 
 
-def decreases(chosen, calls):
-    """必ず減る辺を除いた図に循環が残らないかを調べる。"""
-    weak = TopologicalSorter()
+def remaining(chosen, calls):
+    """対応がなければ None。増えないことを示したら、必ず減る辺だけを除く。"""
+    weak = []
     for caller, callee, args in calls:
         origins = []
         strict = False
         for param in chosen[callee]:
             fact = args.get(param)
             if fact is None:
-                return False
+                return None
             origin, smaller = fact
             origins.append(origin)
             strict |= smaller
         # 同じ元の引数を二度使うと和の上限が崩れる。
         if Counter(origins) != Counter(chosen[caller]):
-            return False
+            return None
         if not strict:
-            weak.add(callee, caller)
-    try:
-        weak.prepare()
-    except CycleError:
-        return False
-    return True
+            weak.append((caller, callee, args))
+    return weak
 
 
-def witness(params, calls, *, needed=(), known=(), bounds=None, positions=None):
+def cycles(calls):
+    """小さい照合例の推移閉包から、相互に到達できる組の内部だけを取り出す。"""
+    reach = {(a, b) for a, b, _ in calls}
+    nodes = {a for a, _ in reach}
+    for k in nodes:
+        reach |= {(a, b) for a, v in reach if v == k for w, b in reach if w == k}
+    cyclic = {a for a in nodes if (a, a) in reach}
+    while cyclic:
+        a = next(iter(cyclic))
+        group = {b for b in cyclic if (a, b) in reach and (b, a) in reach}
+        cyclic -= group
+        yield group, [e for e in calls if e[0] in group and e[1] in group]
+
+
+def witness(params, calls, *, needed=(), known=(), bounds=None, positions=None, heights=None):
     """再帰する一組の関数を受け取る。検査済みの外側の停止条件だけを仮定する。"""
     if not set(needed) <= set(known):
         return None
@@ -91,16 +100,29 @@ def witness(params, calls, *, needed=(), known=(), bounds=None, positions=None):
         for names in combinations(params[fn], width):
             yield from product(*[
                 (x, (upper[x], x)) if x in upper else
+                (x, ("height", x)) if x in (heights or {}).get(fn, ()) else
                 (x, *(("remaining", xs, x) for xs in (positions or {}).get(fn, {}).get(x, ())))
                 for x in names])
 
-    # 一対一の対応を求めるので、組の中で選ぶ引数の個数は共通。
+    # 一つの和で示せるときはその証拠を優先する。循環の残る選択を後から試す。
+    retry = []
     for width in range(1, min(map(len, params.values())) + 1):
         choices = [measures(fn, width) for fn in params]
         for selected in product(*choices):
             chosen = dict(zip(params, selected))
-            if decreases(chosen, calls):
+            weak = remaining(chosen, calls)
+            if weak is None:
+                continue
+            groups = list(cycles(weak))
+            if not groups:
                 return chosen
+            if len(weak) < len(calls):
+                retry.append((chosen, groups))
+    for chosen, groups in retry:
+        if all(witness({f: params[f] for f in group}, edges, bounds=bounds,
+                       positions=positions, heights=heights) is not None
+               for group, edges in groups):
+            return chosen
     return None
 
 
@@ -297,6 +319,23 @@ def callbacks():
     print("outcomes and mapAccum: membership, residual sequence and callback premises OK")
 
 
+def nested():
+    # b を 42 に戻す辺では a が減る。残る辺だけなら b が毎回減る。
+    params = {"f": ("a", "b")}
+    step = ("f", "f", {"a": ("a", False), "b": ("b", True)})
+    reset = ("f", "f", {"a": ("a", True)})
+    assert witness(params, [step, reset]) == {"f": ("a",)}
+    assert witness(params, [step, ("f", "f", {"a": ("a", False)})]) is None
+    # 子の列を返す枝とその列の一要素に進む枝。列の長さでは親の高さと比べられない。
+    params = {"tree": ("t",), "children": ("xs",)}
+    height = ("height", "xs")
+    calls = [("tree", "children", {height: ("t", True)}),
+             ("children", "tree", {"t": (height, True)})]
+    assert witness(params, calls) is None
+    assert witness(params, calls, heights={"children": ("xs",)}) == {"tree": ("t",), "children": (height,)}
+    print("termination: choose again after strict descent, tree through child sequence")
+
+
 def mutual():
     source = document("13-proofs")
     args = re.search(r"if empty\(xs\) then true else oddCount\(([^\n]+)\)\n.*?"
@@ -339,6 +378,7 @@ if __name__ == "__main__":
     numbers()
     sequences()
     callbacks()
+    nested()
     mutual()
     if args.compiler:
         raise SystemExit(compare(args.compiler.resolve()))

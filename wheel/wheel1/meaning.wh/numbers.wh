@@ -1339,11 +1339,11 @@ fn reached(c: Context, x: typed.Expr, reach: Reach, p: Path): Step
         typed.Performs(target, _) ↦ reachedCall(c, x, target, p)
         typed.Transacts(i, j) ↦
             let Called(y, q) ≔ transacted(c, x, i, j, x.ty, p)?
-            take(c, y, q)
+            takeValue(c, y, q)
         typed.Invokes(entities, _) ↦
             let Called(z, q0) ≔ callValue(c, x, entities, p)?
             let Called(y, q) ≔ passFailure(c, x, z, q0)?
-            take(c, y, q)
+            takeValue(c, y, q)
         typed.Bears ↦ bear(x, p)
         typed.Choose ↦ pick(c, x, false, reach, p)
         typed.MatchOf(patterns) ↦ pickCase(c, x, patterns, false, reach, p)
@@ -1351,7 +1351,7 @@ fn reached(c: Context, x: typed.Expr, reach: Reach, p: Path): Step
         typed.OrElse ↦ orElse(c, x, false, reach, p)
         typed.Converts(patterns, gone) ↦
             let Called(y, q) ≔ converted(c, x, patterns, gone, p)?
-            take(c, y, q)
+            takeValue(c, y, q)
         _ ↦ eval(c, x, p)
     }
 }
@@ -1360,7 +1360,7 @@ fn reachedCall(c: Context, x: typed.Expr, target: names.Place, p: Path): Step
 {
     let Called(z, q0) ≔ call(c, x, target, p)?
     let Called(y, q) ≔ passFailure(c, x, z, q0)?
-    take(c, y, q)
+    takeValue(c, y, q)
 }
 
 // 取引の中で届いた失敗を、値の束縛や不在の判定より先に、この区切りから渡す。

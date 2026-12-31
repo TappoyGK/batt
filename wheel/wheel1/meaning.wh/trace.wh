@@ -93,12 +93,15 @@ fn pieces(c: Context, file: Text, x: typed.Expr, inputs: Seq[Got], entities: Seq
         typed.SequenceOf ↦
             Pieces(seqs.map(x.parts, y ↦ pieceOf(file, y, [], inputs, entities)), p)
         typed.Build(_, _) ↦
-            let One(xs, q) ≔ eval(inside(c, file, inputs, []), part(part(x, 0), 0), p)?
-            Pieces([pieceOf(file, part(x, 1), [xs.value], inputs, entities)], q)
-        _ ↦
-            let Pieces(a, q) ≔ pieces(c, file, part(x, 0), inputs, entities, p)?
-            let Pieces(b, r) ≔ pieces(c, file, part(x, 1), inputs, entities, q)?
-            Pieces(a ++ b, r)
+            // 範囲は indices(列)
+            let Many(xs, q) ≔ evals(inside(c, file, inputs, []), part(x, 0).parts, p, [])?
+            Pieces([pieceOf(file, part(x, 1), valuesOf(xs), inputs, entities)], q)
+        _ ↦ seqs.reduce(x.parts, Pieces([], p), (out, y) ↦ match out {
+            Pieces(a, q) ↦
+                let Pieces(b, r) ≔ pieces(c, file, y, inputs, entities, q)?
+                Pieces(a ++ b, r)
+            _ ↦ out
+        })
     }
 }
 

@@ -45,7 +45,7 @@ PLATFORM = """use d
 use port
 
 entry fn born(n: ℕ): Seq[d.Player] !{fresh d.Player}
-entry fn show(players: Set[d.Player], scores: (players → ℕ)): (Set[Char], ℕ)
+entry fn score(players: Set[d.Player], scores: (players → ℕ)): (Set[Char], ℕ)
 entry fn round(io: port.Io; t: d.Tree): d.Tree !{io!echo}
 entry fn chain(a: d.A, n: d.Node): (d.A, d.Node)
 entry fn wide(io: port.Io; xs: Seq[d.Wide]): d.Wide !{io!wide}
@@ -64,7 +64,7 @@ impl fn born(n: ℕ): Seq[d.Player] !{fresh d.Player} {
     let b: d.Player ≔ fresh d.Player
     [a, b]
 }
-impl fn show(players: Set[d.Player], scores: (players → ℕ)): (Set[Char], ℕ) {
+impl fn score(players: Set[d.Player], scores: (players → ℕ)): (Set[Char], ℕ) {
     ({"é"[0], "é"[0], "x"[0]}, ∑(p ∈ players) scores[p])
 }
 impl fn round(io: port.Io; t: d.Tree): d.Tree !{io!echo} { io!echo(d.Fork(t, d.Leaf(7))) }
@@ -156,7 +156,7 @@ int main(int, char **argv) {
         Wheel_d_Player players[] = { p, p, q };
         Wheel__Map_d_Player__Int__Pair pairs[] = { { q, { .small = 2 } }, { p, { .small = 7 } }, { p, { .small = 7 } } };
         if (bad == 4) players[1] = (Wheel_d_Player){};
-        Wheel__Tuple2__Set__Char__Int t = Wheel_host__Entry_show(a, (Wheel__Set_d_Player){ 3, bad == 3 ? nullptr : players },
+        Wheel__Tuple2__Set__Char__Int t = Wheel_host__Entry_score(a, (Wheel__Set_d_Player){ 3, bad == 3 ? nullptr : players },
             (Wheel__Map_d_Player__Int){ bad == 1 ? 1 : bad == 2 ? 3 : 2, pairs }).value;
         uint32_t sum = 0;
         for (size_t i = 0; i < t.p0.len; i++) sum += t.p0.items[i];
