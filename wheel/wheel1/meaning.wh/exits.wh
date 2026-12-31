@@ -12,7 +12,7 @@ use typed
 fn isCalling(x: typed.Expr): Bool
 {
     match x.kind {
-        typed.CallOf(_) ↦ true
+        typed.CallOf(_, _) ↦ true
         typed.Invokes(k) ↦ ¬typed.isActing(k)
         _ ↦ false
     }

@@ -14,6 +14,8 @@ impl proof emptyValue[A](xs: Seq[A]) { auto }
 
 impl proof itemsValue[A](xs: Seq[A]) { auto }
 
+impl proof flatEnds[A, B](xs: Seq[A], f: fn(x: A): Seq[B]) { auto }
+
 impl fn any[A](xs: Seq[A], test: fn(x: A): Bool): Bool {
     if let _: ℕ ≔ position(xs, test) then true else false
 }

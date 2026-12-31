@@ -25,8 +25,8 @@ fn calledRoutine(c: Context, x: typed.Expr, target: names.Place, p: Path): Chose
         if seqs.isEmpty(r.about.signature.generics) then Chosen { routine ≔ r, args ≔ [], path ≔ p }
         else if isInner(c, target) then Chosen { routine ≔ routineHere(c, target), args ≔ argumentsHere(c, target), path ≔ p }
         else
-            let args: Seq[names.Term] ≔ generic.argumentsOf(r.about, typesOf(x.parts), x.ty)?
-            match conditioned(c, r.about, x.parts, args, [], p) {
+            let args: Seq[names.Term] ≔ generic.argumentsOf(r.about, typesOf(typed.argsOf(x)), x.ty)?
+            match conditioned(c, r.about, typed.argsOf(x), args, [], p) {
                 Kinds(known, q) ↦ Chosen { routine ≔ generic.routineWith(r, known), args ≔ known, path ≔ q }
                 _ ↦ none
             }
@@ -38,7 +38,7 @@ fn callIn(c: Context, x: typed.Expr, target: names.Place, p: Path): Step
 {
     if seqs.hasItems(x.evidence) then
         if let k: Chosen ≔ calledRoutine(c, x, target, p) then
-            let Many(xs, q) ≔ received(c, x.parts, k.routine.about.signature.values, "argument", k.path, [])?
+            let Many(xs, q) ≔ received(c, typed.argsOf(x), k.routine.about.signature.values, "argument", k.path, [])?
             let here: names.Place ≔ names.Place { file ≔ c.file, at ≔ x.at }
             let d: Context ≔ c with { leaning ≔ c.leaning ∪ {here} }
             if here ∈ c.leaning then unsupported(c, "a proof given with by that uses the function it is given in", x.at)
@@ -48,7 +48,7 @@ fn callIn(c: Context, x: typed.Expr, target: names.Place, p: Path): Step
         else unsupported(c, "this call", x.at)
     else if let k: Chosen ≔ calledRoutine(c, x, target, p) then
         let r: typing.Routine ≔ k.routine
-        let Many(xs, q) ≔ received(c, x.parts, r.about.signature.values, "argument", k.path, [])?
+        let Many(xs, q) ≔ received(c, typed.argsOf(x), r.about.signature.values, "argument", k.path, [])?
         let args: Seq[ℕ] ≔ valuesOf(xs)
         if let v: ℕ ≔ facts.knownAs(q.known, facts.Called(target), args) then answered(c, x, r, xs, v, q)
         else if c.mode = Assuming then computedOr(c, x, r, xs, q)
@@ -252,10 +252,10 @@ fn endsPlainly(c: Context, x: typed.Expr, p: Path): Step
         Wrong(problem) ↦
             if problem.reason ≠ names.Unsupported ∨ c.ended ≠ [notYet()] then Wrong(problem)
             else match x.kind {
-                typed.CallOf(target) ↦
+                typed.CallOf(target, _) ↦
                     if let k: Chosen ≔ calledRoutine(c, x, target, p) then
                         let r: typing.Routine ≔ k.routine
-                        let Many(xs, q) ≔ received(c, x.parts, r.about.signature.values, "argument", k.path, [])?
+                        let Many(xs, q) ≔ received(c, typed.argsOf(x), r.about.signature.values, "argument", k.path, [])?
                         let v: facts.Valued ≔ facts.build(q.known, facts.Ends(target), valuesOf(xs))
                         condition(knowing(q, v.facts), facts.Is(v.value, true), code.Truth(false))
                     else Wrong(problem)
@@ -287,7 +287,7 @@ fn endsIn(c: Context, x: typed.Expr, p: Path): Step
     fn endedWithin(x: typed.Expr, p: Path): Path
     {
         match x.kind {
-            typed.CallOf(_) ↦ match endsIn(c, x, p) {
+            typed.CallOf(_, _) ↦ match endsIn(c, x, p) {
                 One(_, q) ↦ q
                 _ ↦ p
             }
@@ -297,10 +297,10 @@ fn endsIn(c: Context, x: typed.Expr, p: Path): Step
         }
     }
     match x.kind {
-        typed.CallOf(target) ↦
+        typed.CallOf(target, _) ↦
             if let k: Chosen ≔ calledRoutine(c, x, target, p) then
                 let r: typing.Routine ≔ k.routine
-                let Many(xs, q) ≔ received(c, x.parts, r.about.signature.values, "argument", k.path, [])?
+                let Many(xs, q) ≔ received(c, typed.argsOf(x), r.about.signature.values, "argument", k.path, [])?
                 if hasEnded(q, target, valuesOf(xs)) then truth(q, true, code.Truth(true))
                 else if c.mode = Assuming then truth(ending(q, target, valuesOf(xs)), true, code.Truth(true))
                 else if r.about.module = c.routine.about.module then
@@ -327,7 +327,7 @@ fn endsIn(c: Context, x: typed.Expr, p: Path): Step
                 code.Closure(_, target, _, held) ↦
                     if seqs.hasItems(held) then unsupported(c, "a proof that a call of this function value ends", x.at)
                     else
-                        let named: typed.Expr ≔ x with { kind ≔ typed.CallOf(target), parts ≔ k.args }
+                        let named: typed.Expr ≔ x with { kind ≔ typed.CallOf(target, k.args) }
                         let One(_, s) ≔ endsIn(c, named, q)?
                         truth(ending(s, walk.applied(), args), true, code.Truth(true))
                 _ ↦
@@ -438,9 +438,9 @@ fn expanded(c: Context, x: typed.Expr, r: typing.Routine, xs: Seq[Got], p: Path)
 
 fn argumentsFor(c: Context, d: pairing.Declared, x: typed.Expr, p: Path): Seq[names.Term]
 {
-    let args: Seq[names.Term] ≔ generic.argumentsOf(d, typesOf(x.parts), x.ty) or []
+    let args: Seq[names.Term] ≔ generic.argumentsOf(d, typesOf(typed.argsOf(x)), x.ty) or []
     if isInner(c, d.at) then argumentsHere(c, d.at)
-    else match conditioned(c, d, x.parts, args, [], p) {
+    else match conditioned(c, d, typed.argsOf(x), args, [], p) {
         Kinds(known, _) ↦ known
         _ ↦ args
     }
@@ -510,8 +510,13 @@ fn direct(c: Context, x: typed.Expr, r: typing.Routine, xs: Seq[Got], p: Path): 
             let d: pairing.Routine ≔ c.whole.linked.routines[i]
             if ¬d.proves ∨ d.way ≠ pairing.Declaration ∨ d.about.module ≠ r.about.module then go(i + 1, p)
             else if ¬endsWith(c.whole.routines[i], r.about.at) then go(i + 1, p)
-            else if let args: Seq[names.Term] ≔ generic.argumentsOf(d.about, typesOf(x.parts), names.Untyped) then
-                let s: typing.Routine ≔ generic.routineWith(c.whole.routines[i], args)
+            else if let args: Seq[names.Term] ≔ generic.argumentsOf(d.about, typesOf(typed.argsOf(x)), names.Untyped) then
+                // 前提は、実引数の型の条件を残した型引数について調べる。
+                let known: Seq[names.Term] ≔ match conditioned(c, d.about, typed.argsOf(x), args, [], p) {
+                    Kinds(known, _) ↦ known
+                    _ ↦ args
+                }
+                let s: typing.Routine ≔ generic.routineWith(c.whole.routines[i], known)
                 match suits(c, s, xs, p) {
                     Proven(yes, q) ↦
                         if ¬yes then go(i + 1, q)
@@ -535,7 +540,7 @@ fn endsWith(r: typing.Routine, target: names.Place): Bool
 
 fn isWholeCall(x: typed.Expr, target: names.Place, types: Seq[names.Term]): Bool
 {
-    x.kind = typed.CallOf(target) ∧ inOrder(x.parts, types)
+    typed.isCallTo(x, target) ∧ inOrder(typed.argsOf(x), types)
 }
 
 fn inOrder(xs: Seq[typed.Expr], types: Seq[names.Term]): Bool

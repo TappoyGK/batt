@@ -50,8 +50,8 @@ fn call(c: Context, x: typed.Expr, target: names.Place, p: Path): Step
     if let r: typing.Routine ≔ routineAt(c.whole, target) then
         if seqs.isEmpty(r.about.signature.generics) then callOf(c, x, r, [], p)
         else if isInner(c, target) then callOf(c, x, routineHere(c, target), argumentsHere(c, target), p)
-        else if let args: Seq[names.Term] ≔ generic.argumentsOf(r.about, typesOf(x.parts), x.ty) then
-            let Kinds(known, q) ≔ conditioned(c, r.about, x.parts, args, [], p)?
+        else if let args: Seq[names.Term] ≔ generic.argumentsOf(r.about, typesOf(typed.argsOf(x)), x.ty) then
+            let Kinds(known, q) ≔ conditioned(c, r.about, typed.argsOf(x), args, [], p)?
             let inner: Context ≔ c with { hoped ≔ names.Untyped }
             let tries: Seq[Seq[names.Term]] ≔ if c.plain ∨ c.static then [] else narrowed(c, r.about, args, known)
             if let y: Step ≔ closest(inner, x, r, args, tries, q) then y
@@ -114,7 +114,7 @@ fn conditioned(c: Context, d: pairing.Declared, xs: Seq[typed.Expr], args: Seq[n
                 typed.LocalValue(j) ↦ Typed(if j ∈ indices(c.locals) ∧ seqs.hasItems(c.locals[j].limits) then c.locals[j].limits[0] else xs[i].ty, p)
                 _ ↦ Typed(xs[i].ty, p)
             })?
-            let empty: Bool ≔ xs[i].kind = typed.SequenceOf ∧ seqs.isEmpty(xs[i].parts)
+            let empty: Bool ≔ xs[i].kind = typed.SequenceOf([])
             go(i + 1, if empty then found else found ++ evidence(c, d.signature.values[i], t), q)
     }
     go(0, found, p)
@@ -152,9 +152,9 @@ fn evidenceFrom(c: Context, xs: Seq[names.Term], ys: Seq[names.Term], out: Seq[E
 
 fn callOf(c: Context, x: typed.Expr, r: typing.Routine, args: Seq[names.Term], p: Path): Step
 {
-    let Many(xs, q) ≔ received(c, x.parts, r.about.signature.values, "argument", p, receivers(r.about.signature.effects))?
+    let Many(xs, q) ≔ received(c, typed.argsOf(x), r.about.signature.values, "argument", p, receivers(r.about.signature.effects))?
     callWith(c, x, r.about, Contract {
-        file ≔ r.about.at.file, clauses ≔ r.clauses, backing ≔ seqs.map(x.evidence, e ↦ Backing { call ≔ x, proves ≔ e }), states ≔ []
+        file ≔ r.about.at.file, clauses ≔ r.clauses, backing ≔ seqs.map(x.evidence, e ↦ Backing { args ≔ typed.argsOf(x), shown ≔ e }), states ≔ []
     }, args, xs, q)
 }
 
@@ -197,7 +197,7 @@ fn meetsFailure(c: Context, target: names.Place): Bool ≔ target ∈ c.whole.fa
 
 fn anyFailure(c: Context, xs: Seq[typed.Expr]): Bool
 ≔ seqs.any(xs, x ↦ anyFailure(c, typed.partsOf(x)) ∨ (match x.kind {
-    typed.CallOf(target) ↦ mayFail(c, x) ∨ meetsFailure(c, target)
+    typed.CallOf(target, _) ↦ mayFail(c, x) ∨ meetsFailure(c, target)
     typed.Invokes(_) ↦ c.whole.risky
     _ ↦ false
 }))
@@ -277,11 +277,11 @@ fn failingFrom(rows: Seq[Meeting], found: Set[names.Place]): Set[names.Place]
 fn callWith(c: Context, x: typed.Expr, d: pairing.Declared, contract: Contract, types: Seq[names.Term], xs: Seq[Got], p: Path): Step
 {
     let entities: Seq[ℕ] ≔ match x.kind {
-        typed.Performs(_, given) ↦ heldBy(c, given)
+        typed.Performs(_, given, _) ↦ heldBy(c, given)
         _ ↦ []
     }
     let Next(noticed) ≔ noticing(c, x, d, xs, p)?
-    let joined: Bool ≔ c.within ∧ ¬c.plain ∧ x.kind = typed.CallOf(d.at) ∧ ¬isActing(d) ∧ meetsFailure(c, d.at)
+    let joined: Bool ≔ c.within ∧ ¬c.plain ∧ typed.isCallTo(x, d.at) ∧ ¬isActing(d) ∧ meetsFailure(c, d.at)
     let all: Seq[names.Term] ≔ if joined then types ++ [walk.joined()] else types
     // 本体の中で宣言した関数は、囲む関数と一緒に作る。
     let q0: Path ≔ if isInner(c, d.at) then noticed else wanting(noticed, d.at, all)
@@ -295,7 +295,7 @@ fn callWith(c: Context, x: typed.Expr, d: pairing.Declared, contract: Contract, 
         traces ≔ tracesOf(c, d.at), silent ≔ silent
         at ≔ d.at, how ≔ facts.Called(d.at), contract ≔ contract, types ≔ all, entities ≔ entities, returns ≔ returnsOf(d), optional ≔ isOptional(d)
         // 取引の中では、同じ引数でも取引の外とは違う出口になり得る。
-        acts ≔ isActing(d) ∨ joined ∨ x.kind ≠ typed.CallOf(d.at), joins ≔ seqs.hasItems(entities), ahead ≔ seqs.len(d.signature.effects), self ≔ []
+        acts ≔ isActing(d) ∨ joined ∨ ¬typed.isCallTo(x, d.at), joins ≔ seqs.hasItems(entities), ahead ≔ seqs.len(d.signature.effects), self ≔ []
     }, xs, q)?
     let Next(_) ≔ examinedCall(c, d.at, xs, q)?
     Called(answer, last)

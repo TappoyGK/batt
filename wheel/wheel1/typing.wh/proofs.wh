@@ -69,14 +69,14 @@ fn proofFrom(c: Context, at: source.Pos, xs: Seq[tree.Tree], l: Locals, goals: S
 {
     fn go(i: ℕ, l: Locals, out: Seq[typed.Expr]): Step
     {
-        if i ∉ indices(xs) then One(expr(at, typed.StepsOf(out), names.Untyped, []), begin())
+        if i ∉ indices(xs) then One(expr(at, typed.StepsOf(out), names.Untyped), begin())
         else if isLet(xs[i]) then
             let Bound(y, local, _) ≔ binding(c, xs[i], l, begin())?
             go(i + 1, local, out ++ [y])
         else match xs[i] {
             tree.Take(tree.Quantified(op, ys, among, d, y)) ↦
                 let Finished(z) ≔ truth(c, tree.Quantified(op with { spelling ≔ "∃" }, ys, among, d, y), l)?
-                go(i + 1, introduceAll(l, fieldNames(ys), itemOf(z)), out ++ [expr(z.at, typed.TakesOf(z), names.Untyped, [])])
+                go(i + 1, introduceAll(l, fieldNames(ys), itemOf(z)), out ++ [expr(z.at, typed.TakesOf(z), names.Untyped)])
             _ ↦
                 let Finished(y) ≔ proofStep(c, xs[i], l, goals)?
                 go(i + 1, l, out ++ [y])
@@ -103,15 +103,15 @@ fn proofStep(c: Context, x: tree.Tree, l: Locals, goals: Seq[Goal]): Step
             else
                 let One(z, st) ≔ given(c, y, l, begin(), fits[0].item, false)?
                 let Finished(v) ≔ finish(c, z, st)?
-                Finished(expr(name.start, typed.ShowsOf(fits[0].at, v), names.Untyped, []))
+                Finished(expr(name.start, typed.ShowsOf(fits[0].at, v), names.Untyped))
         tree.Assert(y) ↦
             let Finished(z) ≔ truth(c, y, l)?
-            Finished(expr(z.at, typed.AssertOf(z), names.Untyped, []))
+            Finished(expr(z.at, typed.AssertOf(z), names.Untyped))
         tree.If(at, y, yes, no) ↦
             let Finished(d) ≔ truth(c, y, l)?
             let Finished(a) ≔ proofStep(c, yes, l, goals)?
             let Finished(b) ≔ proofStep(c, no, l, goals)?
-            Finished(expr(at, typed.Choose(typed.Choice { test ≔ d, yes ≔ a, no ≔ b }), names.Untyped, []))
+            Finished(expr(at, typed.Choose(typed.Choice { test ≔ d, yes ≔ a, no ≔ b }), names.Untyped))
         tree.Match(at, y, arms) ↦
             let One(z, st) ≔ value(c, y, l, begin())?
             let Finished(v) ≔ finish(c, z, st)?
@@ -127,9 +127,9 @@ fn proofStep(c: Context, x: tree.Tree, l: Locals, goals: Seq[Goal]): Step
 fn applied(c: Context, f: tree.Tree, args: Seq[tree.Tree], l: Locals, st: State): Step
 {
     let Shape(g) ≔ resolved(c, scope.term(c.within, f, l.env, names.ProofName))?
-    let Many(xs, st1) ≔ values(c, args, l, st, [])?
+    let Many(xs, st1) ≔ arguments(c, args, l, st, [])?
     let Chosen(d, st2) ≔ selected(c, place(c, f), moduleOf(g), nameOf(g), true, [], xs, st1)?
-    called(c, place(c, f), d, typed.Applies(d.at), xs, st2, false)
+    completed(c, d, args, l, [], called(c, place(c, f), d, typed.Applies(d.at, xs), xs, st2, false))
 }
 
 // by で証明を付けた呼び出し x
@@ -141,8 +141,8 @@ fn backed(c: Context, at: source.Pos, x: typed.Expr, evidence: tree.Tree, l: Loc
     }
     let n: ℕ ≔ seqs.len(xs)
     let Headed(types, ready) ≔ (match x.kind {
-        typed.CallOf(target) ↦ headed(c, x, target, n, at, st)
-        typed.Performs(target, _) ↦ headed(c, x, target, n, at, st)
+        typed.CallOf(target, _) ↦ headed(c, x, target, n, at, st)
+        typed.Performs(target, _, _) ↦ headed(c, x, target, n, at, st)
         // 関数の値を呼ぶときは、全称の変数の型を、証明の引数の型から決める。
         typed.Invokes(_) ↦ Headed(solve.variables(st.solved, n), unknowns(st, n, at))
         _ ↦ wrong(c, names.WrongKind, "by", at)
@@ -150,7 +150,7 @@ fn backed(c: Context, at: source.Pos, x: typed.Expr, evidence: tree.Tree, l: Loc
     match y {
         tree.Call(f, args) ↦
             let One(z, more) ≔ applied(c, f, args, introduceNames(l, xs, types, []), ready)?
-            One(x with { evidence ≔ [expr(at, typed.Backs(seqs.map(types, t ↦ known(more, t))), names.Untyped, [z])] }, more)
+            One(x with { evidence ≔ [typed.Proof { at ≔ at, types ≔ seqs.map(types, t ↦ known(more, t)), call ≔ z }] }, more)
         _ ↦ wrong(c, names.WrongKind, "by", at)
     }
 }
@@ -163,7 +163,7 @@ fn headed(c: Context, x: typed.Expr, target: names.Place, n: ℕ, at: source.Pos
         let outer: Context ≔ inClause(plain(c.linked, r.within, r.about.at.at), "pre")
         let m: ℕ ≔ seqs.len(r.about.signature.generics)
         let vars: Seq[names.Term] ≔ solve.variables(st.solved, m)
-        let given: names.Term ≔ names.Node("", typesOf(x.parts))
+        let given: names.Term ≔ names.Node("", typesOf(typed.argsOf(x)))
         let some: solve.Solved ≔ solve.unify(solve.advance(st.solved, m), given, solve.instantiate(valuesOf(r.about.inputs), vars)) or st.solved
         let Limits(types) ≔ headedIn(outer, r.clauses, Locals { env ≔ r.env, shapes ≔ allOf(r.about.inputs) }, n)?
         if seqs.isEmpty(types) then wrong(c, names.Contract, "by", at)
@@ -204,7 +204,7 @@ fn proofArms(c: Context, at: source.Pos, x: typed.Expr, arms: Seq[tree.Tree], l:
     {
         if i ∉ indices(arms) then
             if let p: typed.Pattern ≔ uncovered(c, patternsOf(out), x.ty) then wrong(c, names.LeavesOut, patternText(p), at)
-                else Finished(expr(at, typed.MatchOf(x, out), names.Untyped, []))
+                else Finished(expr(at, typed.MatchOf(x, out), names.Untyped))
         else
             let Taken(p, local) ≔ arm(c, arms[i], x.ty, writtenOf(c, l, x), l, patternsOf(out))?
             let Finished(y) ≔ proofStep(c, armBody(arms[i]), local, goals)?
@@ -323,15 +323,15 @@ fn conditionsOf(xs: Seq[typed.Clause]): Seq[typed.Expr]
 
 fn selectionsIn(file: Text, xs: Seq[typed.Expr], out: Seq[Selection]): Seq[Selection]
 {
-    seqs.reduce(xs, out, (out, x) ↦ selection(file, x, selectionsIn(file, x.evidence, selectionsIn(file, typed.partsOf(x), out))))
+    seqs.reduce(xs, out, (out, x) ↦ selection(file, x, selectionsIn(file, typed.proofsOf(x), selectionsIn(file, typed.partsOf(x), out))))
 }
 
 fn selection(file: Text, x: typed.Expr, out: Seq[Selection]): Seq[Selection]
 {
     match x.kind {
-        typed.CallOf(target) ↦ out ++ [Selection { at ≔ names.Place { file ≔ file, at ≔ x.at }, target ≔ target }]
-        typed.Performs(target, _) ↦ out ++ [Selection { at ≔ names.Place { file ≔ file, at ≔ x.at }, target ≔ target }]
-        typed.Applies(target) ↦ out ++ [Selection { at ≔ names.Place { file ≔ file, at ≔ x.at }, target ≔ target }]
+        typed.CallOf(target, _) ↦ out ++ [Selection { at ≔ names.Place { file ≔ file, at ≔ x.at }, target ≔ target }]
+        typed.Performs(target, _, _) ↦ out ++ [Selection { at ≔ names.Place { file ≔ file, at ≔ x.at }, target ≔ target }]
+        typed.Applies(target, _) ↦ out ++ [Selection { at ≔ names.Place { file ≔ file, at ≔ x.at }, target ≔ target }]
         _ ↦ out
     }
 }

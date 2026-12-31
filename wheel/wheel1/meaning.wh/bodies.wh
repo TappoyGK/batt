@@ -69,8 +69,8 @@ fn valueIn(c: Context, x: typed.Expr, passes: Bool, reach: Reach, p: Path): Step
 fn isCall(x: typed.Kind): Bool
 {
     match x {
-        typed.CallOf(_) ↦ true
-        typed.Performs(_, _) ↦ true
+        typed.CallOf(_, _) ↦ true
+        typed.Performs(_, _, _) ↦ true
         typed.Transacts(_, _, _) ↦ true
         typed.Invokes(_) ↦ true
         _ ↦ false
@@ -81,8 +81,8 @@ fn isCall(x: typed.Kind): Bool
 fn mayFail(c: Context, x: typed.Expr): Bool
 {
     match x.kind {
-        typed.CallOf(target) ↦ ¬isNeverFailing(c, target)
-        typed.Performs(target, _) ↦ ¬isNeverFailing(c, target)
+        typed.CallOf(target, _) ↦ ¬isNeverFailing(c, target)
+        typed.Performs(target, _, _) ↦ ¬isNeverFailing(c, target)
         typed.Transacts(_, _, _) ↦ true
         typed.Invokes(_) ↦ true
         typed.Choose(k) ↦ mayFail(c, k.yes) ∨ mayFail(c, k.no)
@@ -484,8 +484,8 @@ fn tail(given: Context, x: typed.Expr, at: source.Pos, p: Path): Step
     let c: Context ≔ hoping(if repetition.endsOf(x).proceeds then given else given with { folding ≔ [] }, given.routine.returns)
     match x.kind {
         typed.Proceeds(_, xs) ↦ turning(c, x.at, xs, p)
-        typed.CallOf(target) ↦ endCall(c, given, x, target, at, p)
-        typed.Performs(target, _) ↦ endCall(c, given, x, target, at, p)
+        typed.CallOf(target, _) ↦ endCall(c, given, x, target, at, p)
+        typed.Performs(target, _, _) ↦ endCall(c, given, x, target, at, p)
         typed.Transacts(i, j, whole) ↦
             let Called(y, q) ≔ transacted(c, x, i, j, whole, c.routine.returns, p)?
             passExit(c, y, at, q)

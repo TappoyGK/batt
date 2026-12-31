@@ -189,7 +189,7 @@ fn armsFrom(c: Context, at: source.Pos, x: typed.Expr, arms: Seq[tree.Tree], l: 
     {
         if i ∉ indices(arms) then
             if let p: typed.Pattern ≔ uncovered(c, patternsOf(out), x.ty) then wrong(c, names.LeavesOut, patternText(p), at)
-                else One(branching(at, typed.MatchOf(x, out), want, [], anyAbsent(seqs.map(out, a ↦ a.body))), st)
+                else One(branching(at, typed.MatchOf(x, out), want, anyAbsent(seqs.map(out, a ↦ a.body))), st)
         else
             let Taken(p, local) ≔ arm(c, arms[i], x.ty, heldOf(c, l, x), l, patternsOf(out))?
             let One(y, more) ≔ body(c, armBody(arms[i]), local, st, want, omit)?

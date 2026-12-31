@@ -97,44 +97,43 @@ fn place(xs: Seq[Text], x: Text): ℕ or none
     post result ∈ indices(xs)
 ≔ seqs.position(xs, y ↦ y = x)
 
-fn ordered(fields: Seq[Text], written: Seq[Text], xs: Seq[Got], out: Seq[Got]): Seq[Got]
+// 書いた項目 written の値 xs を、宣言した項目 fields の順に並べる。
+fn ordered(fields: Seq[Text], written: Seq[typed.Given], xs: Seq[Got], out: Seq[Got]): Seq[Got]
 {
     seqs.reduce(fields, out, (out, x) ↦
-        if let k: ℕ ≔ place(written, x) then if k ∈ indices(xs) then out ++ [xs[k]] else out
+        if let k: ℕ ≔ place(seqs.map(written, y ↦ y.name), x) then if k ∈ indices(xs) then out ++ [xs[k]] else out
         else out
     )
 }
 
 // 項目の条件は、すべての値がそろってから調べる。
-fn recordOf(c: Context, x: typed.Expr, written: Seq[Text], p: Path): Step
-    pre indices(written) = indices(x.parts)
+fn recordOf(c: Context, x: typed.Expr, fields: Seq[typed.Given], p: Path): Step
 {
-    let fields: Seq[Text] ≔ fieldNames(c.definitions, x.ty, [])
-    if seqs.any(fields, w ↦ isLate(c, fieldType(c, wantedAs(c, x.ty), w))) then
+    let all: Seq[Text] ≔ fieldNames(c.definitions, x.ty, [])
+    if seqs.any(all, w ↦ isLate(c, fieldType(c, wantedAs(c, x.ty), w))) then
         let v: facts.Valued ≔ facts.any(p.known)
-        let Many(zs, q) ≔ filled(c, x, written, v.value, knowing(p, v.facts))?
-        let ys: Seq[Got] ≔ ordered(fields, written, zs, [])
+        let Many(zs, q) ≔ filled(c, x, fields, v.value, knowing(p, v.facts))?
+        let ys: Seq[Got] ≔ ordered(all, fields, zs, [])
         let whole: facts.Valued ≔ facts.build(q.known, facts.RecordOf(moduleOf(x.ty), nameOf(x.ty)), valuesOf(ys))
         let y: Got ≔ plainGot(x.ty, v.value, code.Fields(x.ty, codesOf(ys)))
         let start: Path ≔ knowing(q, facts.unite(whole.facts, v.value, whole.value)) with { regions ≔ seqs.keep(q.regions, r ↦ r.value ≠ v.value) }
-        let Next(r) ≔ partsReceived(c, x.parts, written, zs, y, start)?
+        let Next(r) ≔ partsReceived(c, fields, zs, y, start)?
         stored(c, y, r)
-    else recordFrom(c, x, written, fields, p)
+    else recordFrom(c, x, fields, all, p)
 }
 
-fn recordFrom(c: Context, x: typed.Expr, written: Seq[Text], fields: Seq[Text], p: Path): Step
-    pre indices(written) = indices(x.parts)
+fn recordFrom(c: Context, x: typed.Expr, fields: Seq[typed.Given], all: Seq[Text], p: Path): Step
 {
-    let Many(xs, q) ≔ fieldsMade(c, x, written, 0, p, [])?
-    if anyDepends(c, x.ty, fields) then
+    let Many(xs, q) ≔ fieldsMade(c, x, fields, 0, p, [])?
+    if anyDepends(c, x.ty, all) then
         // 項目の値を先に決め、型の中で使う。関数の値は型を受け取ってから作るので、レコードはすべての項目を調べた後に置く。
         let Many(zs, q) ≔ storedAll(c, xs, q, [])?
-        let ys: Seq[Got] ≔ ordered(fields, written, zs, [])
+        let ys: Seq[Got] ≔ ordered(all, fields, zs, [])
         let v: facts.Valued ≔ facts.build(q.known, facts.RecordOf(moduleOf(x.ty), nameOf(x.ty)), valuesOf(ys))
         let y: Got ≔ plainGot(x.ty, v.value, code.Fields(x.ty, codesOf(ys)))
-        let Next(r) ≔ partsReceived(c, x.parts, written, zs, y, knowing(q, v.facts))?
+        let Next(r) ≔ partsReceived(c, fields, zs, y, knowing(q, v.facts))?
         stored(c, y, r)
-    else recordMade(c, x, written, xs, ordered(fields, written, xs, []), q)
+    else recordMade(c, x, fields, xs, ordered(all, fields, xs, []), q)
 }
 
 // 値を作る式の型 ty。型引数に渡した関数型の契約は、受け取る場所の型にしかないので、形が同じならそちらを使う。
@@ -142,13 +141,12 @@ fn wantedAs(c: Context, ty: names.Term): names.Term
 ≔ if c.hoped ≠ names.Untyped ∧ names.same(shapeOf(c, c.hoped), ty) then c.hoped else ty
 
 // 書いた順の項目の値
-fn fieldsMade(c: Context, x: typed.Expr, written: Seq[Text], i: ℕ, p: Path, out: Seq[Got]): Step
-    pre indices(written) = indices(x.parts)
+fn fieldsMade(c: Context, x: typed.Expr, fields: Seq[typed.Given], i: ℕ, p: Path, out: Seq[Got]): Step
 {
-    if i ∉ indices(written) then Many(out, p)
+    if i ∉ indices(fields) then Many(out, p)
     else
-        let One(y, q) ≔ receivedHere(c, x.parts[i], fieldType(c, wantedAs(c, x.ty), written[i]), p)?
-        fieldsMade(c, x, written, i + 1, q, out ++ [y])
+        let One(y, q) ≔ receivedHere(c, fields[i].value, fieldType(c, wantedAs(c, x.ty), fields[i].name), p)?
+        fieldsMade(c, x, fields, i + 1, q, out ++ [y])
 }
 
 fn storedAll(c: Context, xs: Seq[Got], p: Path, out: Seq[Got]): Step
@@ -163,25 +161,22 @@ fn storedAll(c: Context, xs: Seq[Got], p: Path, out: Seq[Got]): Step
     go(0, p, out)
 }
 
-fn recordMade(c: Context, x: typed.Expr, written: Seq[Text], xs: Seq[Got], ys: Seq[Got], q: Path): Step
-    pre indices(written) = indices(x.parts)
+fn recordMade(c: Context, x: typed.Expr, fields: Seq[typed.Given], xs: Seq[Got], ys: Seq[Got], q: Path): Step
 {
-    let Next(r0) ≔ fieldsReceived(c, x, written, xs, q)?
+    let Next(r0) ≔ fieldsReceived(c, x, fields, xs, q)?
     let r: Path ≔ tied(ys, r0)
     made(r, facts.build(r.known, facts.RecordOf(moduleOf(x.ty), nameOf(x.ty)), valuesOf(ys)), x.ty, code.Fields(x.ty, codesOf(ys)))
 }
 
-fn fieldsReceived(c: Context, x: typed.Expr, written: Seq[Text], xs: Seq[Got], p: Path): Step
-    pre indices(written) = indices(x.parts)
+fn fieldsReceived(c: Context, x: typed.Expr, fields: Seq[typed.Given], xs: Seq[Got], p: Path): Step
 {
     fn go(i: ℕ, p: Path): Step
     {
-        if i ∉ indices(xs) ∨ i ∉ indices(written) then Next(p)
+        if i ∉ indices(xs) ∨ i ∉ indices(fields) then Next(p)
         else
-            let at: typed.Expr ≔ part(x, i)
-            let t: names.Term ≔ fieldType(c, x.ty, written[i])
+            let t: names.Term ≔ fieldType(c, x.ty, fields[i].name)
             // 型引数に渡した関数型の契約は、受け取る場所の型にしかない。そこで受け取るまで残しておく。
-            let Next(q) ≔ (if seqs.any(shape.argumentsOf(x.ty), t ↦ hasArrow(t)) ∧ ¬isPromised(c, t, p) then Next(p) else receive(c, xs[i], t, "field", at.at, [], p))?
+            let Next(q) ≔ (if seqs.any(shape.argumentsOf(x.ty), t ↦ hasArrow(t)) ∧ ¬isPromised(c, t, p) then Next(p) else receive(c, xs[i], t, "field", fields[i].value.at, [], p))?
             go(i + 1, q)
     }
     go(0, p)
@@ -275,8 +270,8 @@ fn fieldValue(c: Context, y: Got, name: Text, p: Path): facts.Valued
 // 選んだ要素を受け取る型から、選ぶ前の集まりを受け取る型を決める。書いた集まりの関数は、要素ごとに受け取る。
 fn pickingFrom(c: Context, x: typed.Expr): Context
 ≔ match x.kind {
-    typed.SequenceOf ↦ if hasArrow(c.hoped) then hoping(c, sequence(c.hoped)) else hoping(c, names.Untyped)
-    typed.MapOf ↦ if hasArrow(c.hoped) then hoping(c, names.Node("⇀", [keyType(x.ty), c.hoped])) else hoping(c, names.Untyped)
+    typed.SequenceOf(_) ↦ if hasArrow(c.hoped) then hoping(c, sequence(c.hoped)) else hoping(c, names.Untyped)
+    typed.MapOf(_) ↦ if hasArrow(c.hoped) then hoping(c, names.Node("⇀", [keyType(x.ty), c.hoped])) else hoping(c, names.Untyped)
     _ ↦ hoping(c, names.Untyped)
 }
 
@@ -598,15 +593,17 @@ fn within(c: Context, x: typed.Expr, set: typed.Expr, positive: Bool, p: Path): 
         let One(xs, r) ≔ eval(c, row, q)?
         let Holds(z, s) ≔ inRange(r, y.value, xs.value)?
         belongs(s, positive, z, code.IsIndex(xs.ty, xs.term, y.term))
-    else if set.kind = typed.SetOf then
-        let One(z, r) ≔ stored(c, y, q)?
-        among(c, z, set.parts, positive, r)
-    else
-        let One(s, r) ≔ eval(c, set, q)?
-        let Proven(yes, t) ≔ proveIn(c, y.value, s.value, inclusionsDecided(s.value, r))?
-        let Holds(z, u) ≔ memberOf(y.value, s.value, t)?
-        belongs(u, positive, if yes then facts.Always(true) else z,
-            code.HasItem(s.ty, s.term, y.term))
+    else match set.kind {
+        typed.SetOf(items) ↦
+            let One(z, r) ≔ stored(c, y, q)?
+            among(c, z, items, positive, r)
+        _ ↦
+            let One(s, r) ≔ eval(c, set, q)?
+            let Proven(yes, t) ≔ proveIn(c, y.value, s.value, inclusionsDecided(s.value, r))?
+            let Holds(z, u) ≔ memberOf(y.value, s.value, t)?
+            belongs(u, positive, if yes then facts.Always(true) else z,
+                code.HasItem(s.ty, s.term, y.term))
+    }
 }
 
 // 条件つきで分かっていた、集合 s についての包含のうち、その条件が後から分かって決まったものを使えるようにする。
@@ -925,14 +922,13 @@ fn withinName(c: Context, x: typed.Expr, k: typed.Quantifier): typed.Expr
 fn fromOutside(x: typed.Expr, n: ℕ): typed.Expr
 ≔ match x.kind {
     typed.Outside(_, _) ↦ x
-    _ ↦ x with { kind ≔ typed.Outside(n, x), parts ≔ [], evidence ≔ [] }
+    _ ↦ x with { kind ≔ typed.Outside(n, x), evidence ≔ [] }
 }
 
 // from 番以降の束縛を、一つ後の番号で指す式
 fn pushed(x: typed.Expr, from: ℕ): typed.Expr
-    post indices(result.parts) = indices(x.parts)
 ≔ if isBefore(x.kind, from) then x
-  else typed.mapped(x, (i, y) ↦ pushed(y, from)) with { kind ≔ pushedKind(x, from), evidence ≔ seqs.map(x.evidence, y ↦ pushed(y, from)) }
+  else typed.mapped(x, (i, y) ↦ pushed(y, from)) with { kind ≔ pushedKind(x, from), evidence ≔ seqs.map(x.evidence, e ↦ e with { call ≔ pushed(e.call, from) }) }
 
 // from 番より前の束縛だけが見える式か
 fn isBefore(kind: typed.Kind, from: ℕ): Bool
@@ -942,10 +938,9 @@ fn isBefore(kind: typed.Kind, from: ℕ): Bool
 }
 
 fn pushedKind(x: typed.Expr, from: ℕ): typed.Kind
-    post typed.isFormed(result, x.parts)
 ≔ match x.kind {
     typed.LocalValue(i) ↦ typed.LocalValue(next(i, from))
-    typed.Performs(target, xs) ↦ typed.Performs(target, seqs.map(xs, i ↦ next(i, from)))
+    typed.Performs(target, given, xs) ↦ typed.Performs(target, seqs.map(given, i ↦ next(i, from)), xs)
     typed.Transacts(i, j, y) ↦ typed.Transacts(next(i, from), next(j, from), y)
     typed.Invokes(k) ↦ typed.Invokes(k with { entities ≔ seqs.map(k.entities, i ↦ next(i, from)), limit ≔ seqs.map(k.limit, t ↦ pushedTerm(t, from)) })
     typed.Written(t, y) ↦ typed.Written(pushedTerm(t, from), y)
@@ -1150,9 +1145,9 @@ fn groupOf(c: Context, t: names.Term, xs: Seq[Got], p: Path): Step
 fn amongType(c: Context, op: Text, t: names.Term, x: typed.Expr): typed.Expr
 {
     let bool: names.Term ≔ names.Word("Bool")
-    let value: typed.Expr ≔ x with { kind ≔ typed.LocalValue(seqs.len(c.locals)), ty ≔ shapeOf(c, t), absent ≔ false, parts ≔ [], evidence ≔ [] }
-    let belongs: typed.Expr ≔ x with { kind ≔ typed.Belongs("∈", t, [], value), ty ≔ bool, absent ≔ false, parts ≔ [], evidence ≔ [] }
-    x with { kind ≔ typed.Binary(if op = "∀" then "⇒" else "∧", belongs, x), ty ≔ bool, absent ≔ false, parts ≔ [], evidence ≔ [] }
+    let value: typed.Expr ≔ x with { kind ≔ typed.LocalValue(seqs.len(c.locals)), ty ≔ shapeOf(c, t), absent ≔ false, evidence ≔ [] }
+    let belongs: typed.Expr ≔ x with { kind ≔ typed.Belongs("∈", t, [], value), ty ≔ bool, absent ≔ false, evidence ≔ [] }
+    x with { kind ≔ typed.Binary(if op = "∀" then "⇒" else "∧", belongs, x), ty ≔ bool, absent ≔ false, evidence ≔ [] }
 }
 
 // 集合 s のすべての部分集合についての量化
@@ -1335,8 +1330,8 @@ fn reached(c: Context, x: typed.Expr, reach: Reach, p: Path): Step
 {
     if reach = Pure then eval(c, x, p)
     else match x.kind {
-        typed.CallOf(target) ↦ reachedCall(c, x, target, p)
-        typed.Performs(target, _) ↦ reachedCall(c, x, target, p)
+        typed.CallOf(target, _) ↦ reachedCall(c, x, target, p)
+        typed.Performs(target, _, _) ↦ reachedCall(c, x, target, p)
         typed.Transacts(i, j, whole) ↦
             let Called(y, q) ≔ transacted(c, x, i, j, whole, x.ty, p)?
             takeValue(c, y, q)
@@ -1368,7 +1363,7 @@ fn passFailure(c: Context, x: typed.Expr, y: Asked, p: Path): Step
 {
     if ¬c.within ∨ c.mended then Called(y, p)
     else
-        let failing: typed.Expr ≔ x with { kind ≔ typed.AbsentOf(tree.Fail), absent ≔ true, parts ≔ [], evidence ≔ [] }
+        let failing: typed.Expr ≔ x with { kind ≔ typed.AbsentOf(tree.Fail), absent ≔ true, evidence ≔ [] }
         let whole: typed.Expr ≔ failing with { kind ≔ typed.ExitOf(tree.Fail, failing with { kind ≔ typed.LocalValue(seqs.len(c.locals)), absent ≔ false }), absent ≔ false }
         let same: Bool ≔ names.same(shapeOf(c, writtenIn(c.routine.returns)), shapeOf(c, x.ty))
         let ways: Seq[typed.Arm] ≔ [if same then typed.Arm { pattern ≔ typed.Named, body ≔ whole } else typed.Arm { pattern ≔ typed.Excluded(typed.Anything), body ≔ failing }]
@@ -1381,10 +1376,10 @@ fn exitOf(c: Context, x: typed.Expr, reach: Reach, p: Path): Step
 {
     if c.plain ∧ isCalling(x) then exitPlainly(c, x, p)
     else match x.kind {
-        typed.CallOf(target) ↦
+        typed.CallOf(target, _) ↦
             let Called(y, q) ≔ call(c, x, target, p)?
             if reach = Pure ∧ ¬y.never then wrong(c, names.MayFail, "", x.at) else passFailure(c, x, y, q)
-        typed.Performs(target, _) ↦
+        typed.Performs(target, _, _) ↦
             if reach = Pure then wrong(c, names.Effects, "!", x.at)
             else
                 let Called(y, q) ≔ call(c, x, target, p)?

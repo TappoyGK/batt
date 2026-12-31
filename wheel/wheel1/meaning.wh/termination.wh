@@ -14,7 +14,7 @@ use typing
 fn noticing(c: Context, x: typed.Expr, d: pairing.Declared, xs: Seq[Got], p: Path): Step
 {
     if c.routine.stopping = ∅ ∨ (c.plain ∧ ¬c.counted) then Next(p)
-    else if x.kind ≠ typed.CallOf(d.at) then Next(noticedAt(c, x.at, true, d.at, [], p))
+    else if ¬typed.isCallTo(x, d.at) then Next(noticedAt(c, x.at, true, d.at, [], p))
     else if d.module = c.routine.about.module then
         let Sized(sizes, q) ≔ sizesOf(c, d.signature.values, xs, p)?
         Next(noticedAt(c, x.at, false, d.at, sizes, q))
@@ -474,9 +474,9 @@ record Visit {
 
 fn callees(xs: Seq[typed.Expr], out: Seq[names.Place]): Seq[names.Place]
 ≔ seqs.reduce(xs, out, (out, x) ↦
-    let more: Seq[names.Place] ≔ callees(x.evidence, callees(typed.partsOf(x), out))
+    let more: Seq[names.Place] ≔ callees(typed.proofsOf(x), callees(typed.partsOf(x), out))
     match x.kind {
-        typed.CallOf(target) ↦ if seqs.contains(more, target) then more else more ++ [target]
+        typed.CallOf(target, _) ↦ if seqs.contains(more, target) then more else more ++ [target]
         _ ↦ more
     }
 )
@@ -544,8 +544,8 @@ fn isDerivedEnding(c: Context, d: typing.Derived): Bool
 fn isActive(x: typed.Kind): Bool
 {
     match x {
-        typed.CallOf(_) ↦ true
-        typed.Performs(_, _) ↦ true
+        typed.CallOf(_, _) ↦ true
+        typed.Performs(_, _, _) ↦ true
         typed.Transacts(_, _, _) ↦ true
         typed.Invokes(_) ↦ true
         _ ↦ false
@@ -620,12 +620,12 @@ fn relied(whole: typing.Program, xs: Seq[names.Place], i: ℕ): Seq[names.Place]
 fn mentioned(x: typed.Expr, all: Bool, out: Seq[names.Place]): Seq[names.Place]
 {
     let target: Seq[names.Place] ≔ if ¬all then [] else match x.kind {
-        typed.CallOf(target) ↦ [target]
+        typed.CallOf(target, _) ↦ [target]
         typed.FunctionOf(target) ↦ [target]
-        typed.Performs(target, _) ↦ [target]
-        typed.Applies(target) ↦ [target]
+        typed.Performs(target, _, _) ↦ [target]
+        typed.Applies(target, _) ↦ [target]
         _ ↦ []
     }
     let inner: Seq[names.Place] ≔ seqs.reduce(typed.partsOf(x), out ++ seqs.keep(target, y ↦ seqs.lacks(out, y)), (out, y) ↦ mentioned(y, all, out))
-    seqs.reduce(x.evidence, inner, (out, y) ↦ mentioned(y, true, out))
+    seqs.reduce(typed.proofsOf(x), inner, (out, y) ↦ mentioned(y, true, out))
 }

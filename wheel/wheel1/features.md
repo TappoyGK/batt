@@ -13,7 +13,7 @@ python3 -B wheel/wheel1/check_features.py tmp/wheel/wheel --write    # 表を書
 - 表の後には、処理系が未対応と答える理由のうち、例が触れていないものを並べる。推論で示せないだけのものと、通常は出ないものを含む。
 
 <!-- ここから check_features.py が書く -->
-規則 181 件のうち、通らない例がある未完成の規則は 0 件。残る 181 件は置いた例が通るだけで、完成とは限らない。例は 772 個のうち 772 個が通る。
+規則 182 件のうち、通らない例がある未完成の規則は 0 件。残る 182 件は置いた例が通るだけで、完成とは限らない。例は 776 個のうち 776 個が通る。
 
 | 仕様 | 規則 | 状態 | 通る例 | 足りないもの |
 | --- | --- | --- | --- | --- |
@@ -163,6 +163,7 @@ python3 -B wheel/wheel1/check_features.py tmp/wheel/wheel --write    # 表を書
 | [08§5](../design/spec/08-contracts.md) | つないだ列の等しさ | 例は通る | 7/7 |  |
 | [08§5](../design/spec/08-contracts.md) | 末尾に一つ加えた列の反復 | 例は通る | 8/8 |  |
 | [08§4](../design/spec/08-contracts.md) | ほかのモジュールの証明を使う | 例は通る | 1/1 |  |
+| [08§4](../design/spec/08-contracts.md) | 関数を受け取る証明を使う | 例は通る | 4/4 |  |
 | [08§4](../design/spec/08-contracts.md) | by で証明を渡す | 例は通る | 2/2 |  |
 | [08§5](../design/spec/08-contracts.md) | 関数の trace | 例は通る | 1/1 |  |
 | [09§2](../design/spec/09-effects.md) | 実体の受け渡しと操作 | 例は通る | 1/1 |  |

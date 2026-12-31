@@ -37,7 +37,7 @@ fn nested(c: Context, xs: Seq[tree.Tree], l: Locals): Step
         {
             if i ∉ indices(some) then
                 let more: Seq[scope.Binding] ≔ [known(env.bindings[i], held, from) | i ∈ indices(env.bindings) ∧ i ∉ indices(l.env.bindings)]
-                Within(d, expr(at, typed.Declares(out), names.Untyped, []), l with { env ≔ l.env with { bindings ≔ l.env.bindings ++ more } })
+                Within(d, expr(at, typed.Declares(out), names.Untyped), l with { env ≔ l.env with { bindings ≔ l.env.bindings ++ more } })
             else if i ∉ indices(held) then wrong(c, names.WrongKind, "fn", at)
             else
                 let Routines(ys) ≔ routine(d.linked, some[i], [])?

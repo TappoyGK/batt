@@ -28,7 +28,7 @@ fn followsTrace(c: Context, v: ℕ, fails: Bool, at: source.Pos, p: Path): Step
 fn traceOf(xs: Seq[typed.Clause], at: source.Pos): typed.Expr
 {
     if seqs.hasItems(xs) then xs[0].condition
-    else typed.Expr { at ≔ at, kind ≔ typed.SequenceOf, ty ≔ names.Untyped, absent ≔ false, parts ≔ [], evidence ≔ [] }
+    else typed.Expr { at ≔ at, kind ≔ typed.SequenceOf([]), ty ≔ names.Untyped, absent ≔ false, evidence ≔ [] }
 }
 
 // 宣言 target の trace
@@ -39,8 +39,8 @@ fn tracesOf(c: Context, target: names.Place): Seq[typed.Clause]
 
 // 呼び出しが、受け取った関数を使わず、必ず終わる純粋な計算だと分かること
 fn isSilent(c: Context, x: typed.Expr, d: pairing.Declared, p: Path): Bool
-≔ x.kind = typed.CallOf(d.at) ∧ ¬isActing(d) ∧ d.at ≠ c.routine.own ∧ seqs.isEmpty(tracesOf(c, d.at))
-    ∧ ¬seqs.any(x.parts, y ↦ mayCall(c, y.ty)) ∧ (match endsIn(inMode(c, Proving(∅)), x, p) {
+≔ typed.isCallTo(x, d.at) ∧ ¬isActing(d) ∧ d.at ≠ c.routine.own ∧ seqs.isEmpty(tracesOf(c, d.at))
+    ∧ ¬seqs.any(typed.argsOf(x), y ↦ mayCall(c, y.ty)) ∧ (match endsIn(inMode(c, Proving(∅)), x, p) {
         One(_, _) ↦ true
         _ ↦ false
     })
@@ -90,8 +90,8 @@ fn namedIn(t: names.Term, out: Seq[names.Term]): Seq[names.Term]
 fn pieces(c: Context, file: Text, x: typed.Expr, inputs: Seq[Got], entities: Seq[Lent], p: Path): Step
 {
     match x.kind {
-        typed.SequenceOf ↦
-            Pieces(seqs.map(x.parts, y ↦ pieceOf(file, y, [], inputs, entities)), p)
+        typed.SequenceOf(items) ↦
+            Pieces(seqs.map(items, y ↦ pieceOf(file, y, [], inputs, entities)), p)
         typed.Build(_, s, item) ↦
             // 範囲は indices(列)
             let Many(xs, q) ≔ evals(inside(c, file, inputs, []), typed.partsOf(s.range), p, [])?

@@ -61,12 +61,6 @@ fn tied(xs: Seq[Got], p: Path): Path
     _ ↦ if x.ty = names.Word("Bool") then knowing(p, facts.assume(p.known, facts.iff(facts.Is(x.value, true), x.formula))) else p
 })
 
-fn unknown(p: Path, y: code.Value): Step
-{
-    let v: facts.Valued ≔ facts.opaque(p.known)
-    condition(knowing(p, v.facts), facts.Is(v.value, true), y)
-}
-
 fn valuesOf(xs: Seq[Got]): Seq[ℕ]
 {
     [xs[i].value | i ∈ indices(xs)]

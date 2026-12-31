@@ -384,7 +384,7 @@ fn readsOf(x: typed.Expr, own: Seq[ℕ], index: ℕ, out: Set[ℕ]): Set[ℕ]
 
 fn changesState(xs: Seq[typed.Expr]): Bool
 ≔ seqs.any(xs, x ↦ changesState(typed.partsOf(x)) ∨ (match x.kind {
-    typed.Performs(_, _) ↦ true
+    typed.Performs(_, _, _) ↦ true
     typed.Invokes(k) ↦ seqs.hasItems(k.entities)
     _ ↦ false
 }))
@@ -567,9 +567,9 @@ fn round(c: Context, f: Folding, r: Rounds, slots: Seq[code.Slot], item: code.Sl
     // trace に現れ得る呼び出しがあるか
     fn asksCalls(xs: Seq[typed.Expr]): Bool
     ≔ seqs.any(xs, x ↦ asksCalls(typed.partsOf(x)) ∨ (match x.kind {
-        typed.Performs(_, _) ↦ true
+        typed.Performs(_, _, _) ↦ true
         typed.Invokes(_) ↦ true
-        typed.CallOf(target) ↦ seqs.hasItems(tracesOf(c, target)) ∨ target = c.routine.own ∨ seqs.any(x.parts, y ↦ mayCall(c, y.ty))
+        typed.CallOf(target, xs) ↦ seqs.hasItems(tracesOf(c, target)) ∨ target = c.routine.own ∨ seqs.any(xs, y ↦ mayCall(c, y.ty))
         _ ↦ false
     }))
     let start: Path ≔ marked(p with { steps ≔ [], slots ≔ p.slots ++ [item] ++ slots, turns ≔ [] }, false, p.asked)
@@ -875,7 +875,7 @@ fn conjuncts(x: typed.Expr): Seq[typed.Expr]
 // 列 rows の添字の範囲を、n 番の束縛より前だけにする。depth は、ここで見える束縛の数。
 fn shortened(x: typed.Expr, rows: Set[ℕ], n: ℕ, depth: ℕ): typed.Expr
 {
-    let index: typed.Expr ≔ expr(x.at, typed.LocalValue(n), names.Word("ℤ"), [])
+    let index: typed.Expr ≔ expr(x.at, typed.LocalValue(n), names.Word("ℤ"))
     match x.kind {
         typed.Combine(op, s, term) ↦
             if op = "∑" ∧ coversRow(s.range, rows) ∧ seqs.isEmpty(s.conditions) ∧ term.kind = typed.Literal("1") then index else shortenedParts(x, rows, n, depth, 1)
@@ -891,7 +891,7 @@ fn shortened(x: typed.Expr, rows: Set[ℕ], n: ℕ, depth: ℕ): typed.Expr
             if w ∉ {"∈", "∉"} ∨ ¬coversRow(b, rows) then shortenedParts(x, rows, n, depth, 0)
             else
                 let item: typed.Expr ≔ shortened(a, rows, n, depth)
-                let zero: typed.Expr ≔ expr(x.at, typed.Literal("0"), names.Word("ℤ"), [])
+                let zero: typed.Expr ≔ expr(x.at, typed.Literal("0"), names.Word("ℤ"))
                 if w = "∈" then joinedBy("∧", joinedBy("≥", item, zero), joinedBy("<", item, index))
                 else joinedBy("∨", joinedBy("<", item, zero), joinedBy("≥", item, index))
         typed.ChooseValue(_, _) ↦ x
@@ -905,14 +905,13 @@ fn shortened(x: typed.Expr, rows: Set[ℕ], n: ℕ, depth: ℕ): typed.Expr
 
 // 二番目からの部分には、束縛が more 個増える。
 fn shortenedParts(x: typed.Expr, rows: Set[ℕ], n: ℕ, depth: ℕ, more: ℕ): typed.Expr
-    post indices(result.parts) = indices(x.parts)
 ≔ typed.mapped(x, (i, y) ↦ shortened(y, rows, n, if i = 0 then depth else depth + more))
 
 fn boundsFrom(at: source.Pos, from: ℕ, count: ℕ, index: typed.Expr): Seq[typed.Expr]
-≔ if count = 0 then [] else [joinedBy("<", expr(at, typed.LocalValue(from), names.Word("ℤ"), []), index)] ++ boundsFrom(at, from + 1, count − 1, index)
+≔ if count = 0 then [] else [joinedBy("<", expr(at, typed.LocalValue(from), names.Word("ℤ")), index)] ++ boundsFrom(at, from + 1, count − 1, index)
 
 fn joinedBy(word: Text, x: typed.Expr, y: typed.Expr): typed.Expr
-≔ expr(x.at, typed.Binary(word, x, y), names.Word("Bool"), [])
+≔ expr(x.at, typed.Binary(word, x, y), names.Word("Bool"))
 
 fn coversRow(x: typed.Expr, rows: Set[ℕ]): Bool
 ≔ if let row: typed.Expr ≔ typed.indexed(x) then (match row.kind {

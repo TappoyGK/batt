@@ -106,7 +106,7 @@ fn plainlyReceived(c: Context, x: typed.Expr, p: Path): Step
 // 式の型から決まり、どこにも書いていない関数型
 fn unwritten(c: Context, t: names.Term): typed.Promise or none
 ≔ if isNode(t, "fn") ∧ t = writtenForm(shapeOf(c, t)) then
-    let never: typed.Expr ≔ expr(c.routine.about.at.at, typed.Literal("false"), names.Word("Bool"), [])
+    let never: typed.Expr ≔ expr(c.routine.about.at.at, typed.Literal("false"), names.Word("Bool"))
     typed.Promise {
         ty ≔ t, module ≔ c.routine.about.module, file ≔ c.file, shapes ≔ [], clauses ≔ [typed.Clause { at ≔ never.at, kind ≔ "failed", condition ≔ never }], traces ≔ []
     }
@@ -193,8 +193,7 @@ fn callValue(c: Context, x: typed.Expr, k: typed.Invocation, p: Path): Step
     if let s: Promised ≔ promisedFrom(c, facts.classOf(q.known, f.value).types, q) then
         let Many(xs, r) ≔ received(c, k.args, s.values, "argument", q, s.ahead ++ receivers(s.effects))?
         // by の証明が示すのは、この位置の関数型の pre
-        let given: typed.Expr ≔ x with { kind ≔ typed.CallOf(walk.applied()), parts ≔ k.args, evidence ≔ [] }
-        let contract: Contract ≔ s.contract with { backing ≔ seqs.map(x.evidence, e ↦ Backing { call ≔ given, proves ≔ e }) }
+        let contract: Contract ≔ s.contract with { backing ≔ seqs.map(x.evidence, e ↦ Backing { args ≔ k.args, shown ≔ e }) }
         let callee: Callee ≔ calleeOf(f, s with { contract ≔ contract }, ownersOf(c, k.entities))
         // 取引の中では、同じ引数でも取引の外とは違う出口になり得る。
         let joined: Bool ≔ c.within ∧ ¬c.plain ∧ ¬neverFails(contract.clauses)
@@ -266,15 +265,14 @@ fn appliedHere(c: Context, x: typed.Expr, w: Waiting, given: Seq[Got], p: Path):
         typed.Lambda(_, y) ↦ bodyValue(inside(w.within, w.within.file, w.within.locals ++ given, w.within.ended) with { mode ≔ d.mode, within ≔ false, depth ≔ c.depth }, typed.linesOf(y), 0, x.at, p)
         typed.FunctionOf(target) ↦
             let inner: Context ≔ withLocals(d with { locals ≔ [] }, given)
-            let args: Seq[typed.Expr] ≔ [expr(x.at, typed.LocalValue(i), given[i].ty, []) | i ∈ indices(given)]
-            callIn(inner, x with { kind ≔ typed.CallOf(target), parts ≔ args }, target, p)
+            let args: Seq[typed.Expr] ≔ [expr(x.at, typed.LocalValue(i), given[i].ty) | i ∈ indices(given)]
+            callIn(inner, x with { kind ≔ typed.CallOf(target, args) }, target, p)
         _ ↦ unsupported(c, "calling this function", x.at)
     }
 }
 
-fn expr(at: source.Pos, kind: typed.Kind, ty: names.Term, parts: Seq[typed.Expr]): typed.Expr
-    pre typed.isFormed(kind, parts)
-≔ typed.Expr { at ≔ at, kind ≔ kind, ty ≔ ty, absent ≔ false, parts ≔ parts, evidence ≔ [] }
+fn expr(at: source.Pos, kind: typed.Kind, ty: names.Term): typed.Expr
+≔ typed.Expr { at ≔ at, kind ≔ kind, ty ≔ ty, absent ≔ false, evidence ≔ [] }
 
 // 名前で選んだ関数の値。groups は、受け取る関数型の部分
 fn functionNamed(c: Context, x: typed.Expr, target: names.Place, groups: Seq[names.Term], p: Path): Step
@@ -517,14 +515,14 @@ fn wrapped(c: Context, x: Got, t: names.Term, at: source.Pos, p: Path): Step or 
     else
         let n: ℕ ≔ seqs.len(c.locals)
         let types: Seq[names.Term] ≔ shape.partsOf(groups[1])
-        let args: Seq[typed.Expr] ≔ [expr(at, typed.LocalValue(n + 1 + i), types[i], []) | i ∈ indices(types)]
-        let call: typed.Expr ≔ (if seqs.hasItems(named) then expr(at, typed.CallOf(named[0]), groups[2], args)
-            else expr(at, typed.Invokes(typed.Invocation { function ≔ expr(at, typed.LocalValue(n), x.ty, []), args ≔ args, entities ≔ [], limit ≔ [] }), groups[2], [])) with { absent ≔ absent }
-        let exit: typed.Expr ≔ expr(at, typed.ExitOf(tree.Tail, call), groups[2], []) with { absent ≔ absent }
-        let whole: typed.Expr ≔ expr(at, typed.BodyOf([exit]), groups[2], []) with { absent ≔ absent }
+        let args: Seq[typed.Expr] ≔ [expr(at, typed.LocalValue(n + 1 + i), types[i]) | i ∈ indices(types)]
+        let call: typed.Expr ≔ (if seqs.hasItems(named) then expr(at, typed.CallOf(named[0], args), groups[2])
+            else expr(at, typed.Invokes(typed.Invocation { function ≔ expr(at, typed.LocalValue(n), x.ty), args ≔ args, entities ≔ [], limit ≔ [] }), groups[2])) with { absent ≔ absent }
+        let exit: typed.Expr ≔ expr(at, typed.ExitOf(tree.Tail, call), groups[2]) with { absent ≔ absent }
+        let whole: typed.Expr ≔ expr(at, typed.BodyOf([exit]), groups[2]) with { absent ≔ absent }
         let One(held, q) ≔ stored(c, x, p)?
         let d: Context ≔ withLocals(c, [held])
-        let One(y, r) ≔ lambda(d, expr(at, typed.Lambda([], whole), x.ty, []), q)?
+        let One(y, r) ≔ lambda(d, expr(at, typed.Lambda([], whole), x.ty), q)?
         let Next(s) ≔ assigned(d, y, t, at, r)?
         One(y, s)
 }
@@ -804,7 +802,7 @@ fn sameTruth(x: Got): ℕ or none
 // 呼び出す関数の契約が、また呼び出しを含むか
 fn callsOnward(c: Context, xs: Seq[typed.Expr]): Bool
 ≔ seqs.any(xs, x ↦ callsOnward(c, typed.partsOf(x)) ∨ (match x.kind {
-    typed.CallOf(target) ↦ if let r: typing.Routine ≔ routineAt(c.whole, target) then hasCall(seqs.map(r.clauses, k ↦ k.condition)) else true
+    typed.CallOf(target, _) ↦ if let r: typing.Routine ≔ routineAt(c.whole, target) then hasCall(seqs.map(r.clauses, k ↦ k.condition)) else true
     _ ↦ isCalling(x.kind)
 }))
 

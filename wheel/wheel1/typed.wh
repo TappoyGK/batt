@@ -4,15 +4,6 @@ use seqs
 use source
 use tree
 
-impl fn isFormed(kind: Kind, xs: Seq[Expr]): Bool
-≔ match kind {
-    Updated ↦ seqs.hasItems(xs)
-    Change(_, way) ↦ seqs.hasItems(xs) ∧ (way ≠ Whole ⇒ seqs.len(xs) ≥ 2)
-    RecordOf(written) ↦ indices(written) = indices(xs)
-    Backs(_) ↦ seqs.hasItems(xs)
-    _ ↦ true
-}
-
 impl fn partsOf(x: Expr): Seq[Expr]
 ≔ match x.kind {
     Choose(k) ↦ choiceParts(k)
@@ -49,7 +40,35 @@ impl fn partsOf(x: Expr): Seq[Expr]
     Combine(_, s, term) ↦ sourceParts(s) ++ [term]
     Build(_, s, item) ↦ sourceParts(s) ++ [item]
     BuildMap(s, key, value) ↦ sourceParts(s) ++ [key, value]
-    _ ↦ x.parts
+    CallOf(_, xs) ↦ xs
+    Performs(_, _, xs) ↦ xs
+    Applies(_, xs) ↦ xs
+    Construct(_, _, _, xs) ↦ xs
+    TupleOf(xs) ↦ xs
+    SequenceOf(xs) ↦ xs
+    SetOf(xs) ↦ xs
+    MapOf(entries) ↦ seqs.flat(entries, e ↦ [e.key, e.value])
+    RecordOf(fields) ↦ [fields[i].value | i ∈ indices(fields)]
+    Updated(y, changes) ↦ [y] ++ changes
+    Change(_, way, y) ↦ keyOf(way) ++ [y]
+    _ ↦ []
+}
+
+impl fn proofsOf(x: Expr): Seq[Expr]
+≔ seqs.map(x.evidence, e ↦ e.call)
+
+impl fn argsOf(x: Expr): Seq[Expr]
+≔ match x.kind {
+    CallOf(_, xs) ↦ xs
+    Performs(_, _, xs) ↦ xs
+    Applies(_, xs) ↦ xs
+    _ ↦ []
+}
+
+impl fn isCallTo(x: Expr, target: names.Place): Bool
+≔ match x.kind {
+    CallOf(own, _) ↦ own = target
+    _ ↦ false
 }
 
 impl fn linesOf(x: Expr): Seq[Expr]
@@ -90,6 +109,21 @@ fn bodiesOf(arms: Seq[Arm]): Seq[Expr]
 // 本体を f で置き換えた枝。from は、先頭の枝の本体の、部分としての番号
 fn armsWith(arms: Seq[Arm], from: ℕ, f: fn(i: ℕ, y: Expr): Expr): Seq[Arm]
 ≔ [arms[i] with { body ≔ f(from + i, arms[i].body) } | i ∈ indices(arms)]
+
+// 変える所を決めるキーか範囲。項目の全体を変えるなら空
+fn keyOf(way: Way): Seq[Expr]
+≔ match way {
+    Whole ↦ []
+    OneKey(y) ↦ [y]
+    EachKey(y) ↦ [y]
+}
+
+fn wayWith(way: Way, f: fn(i: ℕ, y: Expr): Expr): Way
+≔ match way {
+    Whole ↦ Whole
+    OneKey(y) ↦ OneKey(f(0, y))
+    EachKey(y) ↦ EachKey(f(0, y))
+}
 
 fn choiceParts(k: Choice): Seq[Expr]
 ≔ [k.test, k.yes, k.no]
@@ -140,16 +174,23 @@ impl fn mapped(x: Expr, f: fn(i: ℕ, y: Expr): Expr): Expr
     Combine(op, s, term) ↦ x with { kind ≔ Combine(op, sourceWith(s, f), f(beyond(s), term)) }
     Build(kind, s, item) ↦ x with { kind ≔ Build(kind, sourceWith(s, f), f(beyond(s), item)) }
     BuildMap(s, key, value) ↦ x with { kind ≔ BuildMap(sourceWith(s, f), f(beyond(s), key), f(beyond(s) + 1, value)) }
-    _ ↦ x with { parts ≔ [f(i, x.parts[i]) | i ∈ indices(x.parts)] }
+    CallOf(target, xs) ↦ x with { kind ≔ CallOf(target, eachWith(xs, 0, f)) }
+    Performs(target, given, xs) ↦ x with { kind ≔ Performs(target, given, eachWith(xs, 0, f)) }
+    Applies(target, xs) ↦ x with { kind ≔ Applies(target, eachWith(xs, 0, f)) }
+    Construct(module, ty, name, xs) ↦ x with { kind ≔ Construct(module, ty, name, eachWith(xs, 0, f)) }
+    TupleOf(xs) ↦ x with { kind ≔ TupleOf(eachWith(xs, 0, f)) }
+    SequenceOf(xs) ↦ x with { kind ≔ SequenceOf(eachWith(xs, 0, f)) }
+    SetOf(xs) ↦ x with { kind ≔ SetOf(eachWith(xs, 0, f)) }
+    MapOf(entries) ↦ x with { kind ≔ MapOf([Entry { key ≔ f(2 × i, entries[i].key), value ≔ f(2 × i + 1, entries[i].value) } | i ∈ indices(entries)]) }
+    RecordOf(fields) ↦ x with { kind ≔ RecordOf([fields[i] with { value ≔ f(i, fields[i].value) } | i ∈ indices(fields)]) }
+    Updated(y, changes) ↦ x with { kind ≔ Updated(f(0, y), eachWith(changes, 1, f)) }
+    Change(name, way, y) ↦ x with { kind ≔ Change(name, wayWith(way, f), f(seqs.len(keyOf(way)), y)) }
+    _ ↦ x
 }
 
 fn choiceWith(k: Choice, f: fn(i: ℕ, y: Expr): Expr): Choice
 ≔ Choice { test ≔ f(0, k.test), yes ≔ f(1, k.yes), no ≔ f(2, k.no) }
 
 impl proof listed(x: Expr) {
-    auto
-}
-
-impl proof formed(kind: Kind, xs: Seq[Expr]) {
     auto
 }

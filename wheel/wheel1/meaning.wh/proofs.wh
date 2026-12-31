@@ -603,10 +603,10 @@ fn exhibited(c: Context, x: typed.Expr, here: source.Pos, at: source.Pos, p: Pat
 fn exhibitedFor(c: Context, goal: typed.Expr, y: Got, at: source.Pos, p: Path): Step
 ≔ match goal.kind {
     typed.Quantify(k) ↦
-        let name: typed.Expr ≔ expr(at, typed.LocalValue(seqs.len(c.locals)), y.ty, [])
+        let name: typed.Expr ≔ expr(at, typed.LocalValue(seqs.len(c.locals)), y.ty)
         let belongs: typed.Expr ≔ match k.range.kind {
-            typed.TypeRange(t, promises) ↦ expr(at, typed.Belongs("∈", if k.among = "⊆" then setOf(t) else t, promises, name), names.Word("Bool"), [])
-            _ ↦ expr(at, typed.Binary(k.among, name, k.range), names.Word("Bool"), [])
+            typed.TypeRange(t, promises) ↦ expr(at, typed.Belongs("∈", if k.among = "⊆" then setOf(t) else t, promises, name), names.Word("Bool"))
+            _ ↦ expr(at, typed.Binary(k.among, name, k.range), names.Word("Bool"))
         }
         let Next(q) ≔ established(withLocals(c, [y]), belongs, names.Contract, "show", at, p)?
         let Next(r) ≔ established(withLocals(c, [y]), k.body, names.Contract, "show", at, q)?
@@ -624,7 +624,7 @@ fn proofStep(c: Context, x: typed.Expr, p: Path): Step
         typed.AssertOf(y) ↦
             let Next(s) ≔ established(c, y, names.Assertion, "assert", x.at, p)?
             Paths([s])
-        typed.Applies(target) ↦
+        typed.Applies(target, _) ↦
             let Next(q) ≔ applying(c, x, target, p)?
             Paths([q])
         typed.Choose(k) ↦
@@ -673,9 +673,10 @@ fn applying(c: Context, x: typed.Expr, target: names.Place, p: Path): Step
 fn applied(c: Context, x: typed.Expr, target: names.Place, p: Path): Step
 {
     if let d: typing.Routine ≔ routineAt(c.whole, target) then
-        if let args: Seq[names.Term] ≔ generic.argumentsOf(d.about, typesOf(x.parts), x.ty) then
-            let r: typing.Routine ≔ generic.routineWith(d, args)
-            let Many(xs, q) ≔ received(c, x.parts, r.about.signature.values, "argument", p, [])?
+        if let args: Seq[names.Term] ≔ generic.argumentsOf(d.about, typesOf(typed.argsOf(x)), x.ty) then
+            let Kinds(known, start) ≔ conditioned(c, d.about, typed.argsOf(x), args, [], p)?
+            let r: typing.Routine ≔ generic.routineWith(d, known)
+            let Many(xs, q) ≔ received(c, typed.argsOf(x), r.about.signature.values, "argument", start, [])?
             let Next(s) ≔ meets(c, r, xs, x.at, q)?
             let Sized(sizes, u) ≔ sizesOf(c, r.about.signature.values, xs, s)?
             let Next(t) ≔ relying(c, target, sizes, x.at, u)?

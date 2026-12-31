@@ -564,9 +564,9 @@ fn needsIn(c: Context, xs: Seq[typed.Expr], out: Seq[Access]): Step
             // 関数の値を作るだけでは、本体の作用は起きない。取引の本体の作用は、後で一つの組にまとめる。
             let Needed(inner) ≔ needsIn(c, if isLambda then [] else typed.partsOf(xs[i]), out)?
             match xs[i].kind {
-                typed.CallOf(target) ↦ go(i + 1, needsOf(c, target, [], xs[i].parts, xs[i].at, inner))
+                typed.CallOf(target, args) ↦ go(i + 1, needsOf(c, target, [], args, xs[i].at, inner))
                 typed.Invokes(k) ↦ go(i + 1, needsFrom(k.limit, k.entities, 0, xs[i].at, inner))
-                typed.Performs(target, given) ↦ go(i + 1, needsOf(c, target, given, xs[i].parts, xs[i].at, inner))
+                typed.Performs(target, given, args) ↦ go(i + 1, needsOf(c, target, given, args, xs[i].at, inner))
                 typed.Transacts(owner, session, whole) ↦
                     let Needed(own) ≔ needsIn(c, [whole], [])?
                     let Needed(all) ≔ grouped(c, own, owner, session, xs[i].at, [], inner)?

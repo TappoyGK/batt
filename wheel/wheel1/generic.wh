@@ -98,20 +98,17 @@ fn exprsWith(xs: Seq[typed.Expr], args: Seq[names.Term]): Seq[typed.Expr]
 ≔ seqs.map(xs, x ↦ exprWith(x, args))
 
 fn exprWith(x: typed.Expr, args: Seq[names.Term]): typed.Expr
-    post indices(result.parts) = indices(x.parts)
 {
     let y: typed.Expr ≔ typed.mapped(x, (i, z) ↦ exprWith(z, args))
-    y with { kind ≔ kindWith(y, args), ty ≔ solve.instantiate(x.ty, args), evidence ≔ seqs.map(x.evidence, y ↦ exprWith(y, args)) }
+    y with { kind ≔ kindWith(y, args), ty ≔ solve.instantiate(x.ty, args), evidence ≔ seqs.map(x.evidence, e ↦ e with { types ≔ typesWith(e.types, args), call ≔ exprWith(e.call, args) }) }
 }
 
-// 型引数を決めた後の式の種類。部分の数は変わらない。
+// 型引数を決めた後の式の種類
 fn kindWith(x: typed.Expr, args: Seq[names.Term]): typed.Kind
-    post typed.isFormed(result, x.parts)
 {
     match x.kind {
         typed.Belongs(w, t, promises, y) ↦ typed.Belongs(w, solve.instantiate(t, args), promises, y)
         typed.Lambda(needs, y) ↦ typed.Lambda(typesWith(needs, args), y)
-        typed.Backs(types) ↦ typed.Backs(typesWith(types, args))
         typed.Invokes(k) ↦ typed.Invokes(k with { limit ≔ typesWith(k.limit, args) })
         typed.Written(t, y) ↦ typed.Written(solve.instantiate(t, args), y)
         typed.Taken(t, promises, y) ↦ typed.Taken(solve.instantiate(t, args), promises, y)

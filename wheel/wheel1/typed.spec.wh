@@ -4,33 +4,22 @@ use seqs
 use source
 use tree
 
-// 種類 kind の式の部分として、並び xs の数が足りるか。部分を番号で読む所は、これを根拠にする。
-fn isFormed(kind: Kind, xs: Seq[Expr]): Bool
-    post result = (match kind {
-        Updated ↦ seqs.hasItems(xs)
-        Change(_, way) ↦ seqs.hasItems(xs) ∧ (way ≠ Whole ⇒ seqs.len(xs) ≥ 2)
-        RecordOf(written) ↦ indices(written) = indices(xs)
-        Backs(_) ↦ seqs.hasItems(xs)
-        _ ↦ true
-    })
-
-// ほかのモジュールの契約で isFormed を使う根拠
-proof formed(kind: Kind, xs: Seq[Expr])
-    post isFormed(kind, xs)↓
-
 // 型と宣言を決めた式。ty は型の形、absent は値のない出口があり得ること。
-// 部分は、kind のケースが名前を付けて持つか、parts に並ぶ。parts の並びは Kind ごとに決まり、数は isFormed を満たす。
+// 部分は、kind のケースが名前を付けて持つ。
 record Expr {
     at: source.Pos
     kind: Kind
     ty: names.Term
     absent: Bool
-    parts: {xs ∈ Seq[Expr] | isFormed(kind, xs)}
     evidence: Seq[Proof]                  // 呼び出しに by で付けた証明。なければ空
 }
 
-// by で付けた証明の式。先頭の部分が、証明の呼び出し
-type Proof ≔ {e ∈ Expr | seqs.hasItems(e.parts)}
+// by で付けた証明。types は全称で受ける変数の型、call は証明の呼び出し
+record Proof {
+    at: source.Pos
+    types: Seq[names.Term]
+    call: Expr
+}
 
 // 式の部分を、書いた順に並べた列。種類を問わずにたどるときに使う。
 fn partsOf(x: Expr): Seq[Expr]
@@ -41,7 +30,15 @@ proof listed(x: Expr)
 
 // 部分のそれぞれを f で置き換えた式。f には、partsOf での番号も渡す。
 fn mapped(x: Expr, f: fn(i: ℕ, y: Expr): Expr): Expr
-    post indices(result.parts) = indices(x.parts)
+
+// by で付けた証明の呼び出し
+fn proofsOf(x: Expr): Seq[Expr]
+
+// 宣言した関数か証明の呼び出しに渡す実引数。ほかの式なら空
+fn argsOf(x: Expr): Seq[Expr]
+
+// 宣言 target の、作用を伴わない呼び出しか
+fn isCallTo(x: Expr, target: names.Place): Bool
 
 // 本体か証明の行。どちらでもなければ空
 fn linesOf(x: Expr): Seq[Expr]
@@ -77,6 +74,18 @@ record Choice {
     no: Expr
 }
 
+// レコードの項目に書いた値
+record Given {
+    name: Text
+    value: Expr
+}
+
+// 写像に書いたキーと値
+record Entry {
+    key: Expr
+    value: Expr
+}
+
 // match の枝
 record Arm {
     pattern: Pattern
@@ -103,8 +112,8 @@ type Kind ≔
     | LocalValue(ℕ)
     | ResultValue
     | StateOf(Bool)                       // 実体の状態を指す before、after。真なら after
-    | CallOf(names.Place)                 // 選んだ公開宣言か、モジュール内の関数
-    | Performs(names.Place, Seq[ℕ])       // 作用を伴う呼び出し。関数か操作の宣言と、渡す実体の束縛。操作なら受け手が先頭
+    | CallOf(names.Place, Seq[Expr])      // 選んだ公開宣言か、モジュール内の関数。実引数
+    | Performs(names.Place, Seq[ℕ], Seq[Expr])    // 作用を伴う呼び出し。関数か操作の宣言、渡す実体の束縛、実引数。操作なら受け手が先頭
     | Transacts(ℕ, ℕ, Expr)               // 取引。開始前の実体と、開始中の取引の束縛、本体
     | FunctionOf(names.Place)             // 選んだ関数の値
     | Lambda(Seq[names.Term], Expr)       // 匿名関数。本体が必要とする作用と、本体。仮引数は外側に続く番号の束縛
@@ -114,10 +123,10 @@ type Kind ≔
     | Written(names.Term, Expr)           // 型引数を決める実引数の、書いてある型と値
     | Deferred                            // 型が決まってから調べ直す、関数の実引数
     | BuiltIn(Text, Expr)                 // indices、dom、Code と、その引数
-    | Construct(Text, Text, Text)         // ファイル、型、ケース
-    | RecordOf(Seq[Text])                 // parts の順の項目名
-    | Updated                             // 元の値、Change の並び
-    | Change(Text, Way)                   // 項目名。全体なら値、一つのキーならキーと値、範囲なら範囲と値
+    | Construct(Text, Text, Text, Seq[Expr])    // ファイル、型、ケース、中身
+    | RecordOf(Seq[Given])                // 書いた順の項目
+    | Updated(Expr, Seq[Expr])            // 元の値、Change の並び
+    | Change(Text, Way, Expr)             // 項目名、変える所、新しい値
     | FieldOf(Text, Expr)                 // 項目名、元の値
     | IndexOf(Expr, Expr)                 // 列か写像、添字
     | Unary(Text, Expr)                   // ¬ か −
@@ -126,8 +135,8 @@ type Kind ≔
     | Returns(Expr)                       // f(x)↓
     | Bears                               // fresh T。ty は個体の種類
     | IsNew(Expr)                         // created(x)
-    | TupleOf | SequenceOf | SetOf
-    | MapOf                               // キーと値が交互に並ぶ
+    | TupleOf(Seq[Expr]) | SequenceOf(Seq[Expr]) | SetOf(Seq[Expr])
+    | MapOf(Seq[Entry])
     | OrElse(Expr, Expr)                  // 左辺、値がないときの右辺
     | Quantify(Quantifier)
     | Outside(ℕ, Expr)                    // 先頭からこの数の束縛だけが見える所で書いた式。名前を重ねた量化の、内側の範囲に使う
@@ -153,8 +162,7 @@ type Kind ≔
     | AssertOf(Expr)
     | TakesOf(Expr)                       // take。∃ の式。範囲と条件に合う値の束縛を一つ加える
     | ShowsOf(source.Pos, Expr)           // show。証拠を与える結論の位置、証拠の式
-    | Applies(names.Place)                // 選んだ証明の宣言
-    | Backs(Seq[names.Term])              // by の右。全称で受ける変数の型。parts は Applies
+    | Applies(names.Place, Seq[Expr])     // 選んだ証明の宣言、実引数
 
 // 本体の中で宣言した関数。値の仮引数の先頭に、captured の番号の束縛を同じ順で受け取る。
 record Nested {
@@ -200,7 +208,7 @@ record Promise {
     traces: Seq[Clause]                   // trace の節。clauses には入れない
 }
 
-type Way ≔ Whole | OneKey | EachKey
+type Way ≔ Whole | OneKey(Expr) | EachKey(Expr)
 
 // 名前は、書いた順に束縛の番号を一つずつ使う。
 type Pattern ≔

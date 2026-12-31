@@ -50,7 +50,7 @@ record State {
 type Step ≔ One(typed.Expr, State) | Many(Seq[typed.Expr], State) | Next(State) | Within(Context, typed.Expr, Locals) | Lifted(pairing.Routine) | Gathered(Seq[pairing.Routine]) | Bound(typed.Expr, Locals, State) | Drawn(typed.Source, Locals, State)
     | Received(typed.Expr, typed.Pattern, Locals, State) | Taken(typed.Pattern, Locals) | Inside(Seq[typed.Pattern], Locals) | Shape(names.Term) | Chosen(pairing.Declared, State)
     | Annotated(Seq[names.Term], Seq[names.Term], Seq[typed.Promise]) | Written(names.Term, Seq[typed.Promise]) | Promises(Locals, Seq[typed.Promise]) | Limits(Seq[names.Term]) | Goals(Seq[Goal]) | Clauses(Seq[typed.Clause]) | Routines(Seq[Routine]) | Conditions(Seq[typed.Promise])
-    | Finished(typed.Expr) | Converted(Conversions, State) | Paired(typed.Expr, typed.Expr, State) | Computed(pairing.Linked, Seq[Derived]) | Rest(pairing.Linked, Seq[Computing], Seq[Derived], Seq[names.Problem]) | Entities(Seq[ℕ], Seq[names.Term]) | Headed(Seq[names.Term], State) | Needed(Seq[Access]) | Wrong(names.Problem)
+    | Finished(typed.Expr) | Converted(Conversions, State) | Paired(typed.Entry, State) | Entries(Seq[typed.Entry], State) | Computed(pairing.Linked, Seq[Derived]) | Rest(pairing.Linked, Seq[Computing], Seq[Derived], Seq[names.Problem]) | Entities(Seq[ℕ], Seq[names.Term]) | Headed(Seq[names.Term], State) | Needed(Seq[Access]) | Wrong(names.Problem)
 
 fn wrong(c: Context, reason: names.Reason, what: Text, at: source.Pos): Step
 {
@@ -79,17 +79,14 @@ fn listOf(kind: Text, item: names.Term): names.Term
     names.Node("apply", [names.Word(kind), item])
 }
 
-fn expr(at: source.Pos, kind: typed.Kind, ty: names.Term, parts: Seq[typed.Expr]): typed.Expr
-    pre typed.isFormed(kind, parts)
-    post result.parts = parts
+fn expr(at: source.Pos, kind: typed.Kind, ty: names.Term): typed.Expr
 {
-    typed.Expr { at ≔ at, kind ≔ kind, ty ≔ ty, absent ≔ false, parts ≔ parts, evidence ≔ [] }
+    typed.Expr { at ≔ at, kind ≔ kind, ty ≔ ty, absent ≔ false, evidence ≔ [] }
 }
 
-fn simple(at: source.Pos, kind: typed.Kind, ty: names.Term, parts: Seq[typed.Expr], st: State): Step
-    pre typed.isFormed(kind, parts)
+fn simple(at: source.Pos, kind: typed.Kind, ty: names.Term, st: State): Step
 {
-    One(expr(at, kind, ty, parts), st)
+    One(expr(at, kind, ty), st)
 }
 
 // 契約の節か、証明の中か。そこに書いた等式は、同じ値だと示せれば比較を実行しない。
@@ -382,17 +379,10 @@ fn waitsFrom(c: Context, st: State): Step
 ) or Next(st)
 
 fn settled(s: solve.Solved, x: typed.Expr): typed.Expr
-    post indices(result.parts) = indices(x.parts)
 {
-    let y: typed.Expr ≔ typed.mapped(x, (i, z) ↦ settled(s, z))
-    y with { kind ≔ settledKind(s, y), ty ≔ solve.known(s, x.ty), evidence ≔ seqs.map(x.evidence, z ↦ settled(s, z)) }
-}
-
-fn settledKind(s: solve.Solved, x: typed.Expr): typed.Kind
-    post typed.isFormed(result, x.parts)
-≔ match x.kind {
-    typed.Backs(types) ↦ typed.Backs(seqs.map(types, t ↦ solve.known(s, t)))
-    _ ↦ x.kind
+    typed.mapped(x, (i, z) ↦ settled(s, z)) with {
+        ty ≔ solve.known(s, x.ty), evidence ≔ seqs.map(x.evidence, e ↦ e with { types ≔ seqs.map(e.types, t ↦ solve.known(s, t)), call ≔ settled(s, e.call) })
+    }
 }
 
 impl fn requirementsOf(p: Program, d: pairing.Declared): Seq[Bool] {

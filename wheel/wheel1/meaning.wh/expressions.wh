@@ -13,11 +13,6 @@ use typing
 
 // 式
 
-fn part(x: typed.Expr, i: ℕ): typed.Expr
-    pre i ∈ indices(x.parts)
-    post result = x.parts[i]
-≔ x.parts[i]
-
 fn evals(c: Context, xs: Seq[typed.Expr], p: Path, out: Seq[Got]): Step
 {
     fn go(i: ℕ, p: Path, out: Seq[Got]): Step
@@ -46,11 +41,11 @@ fn evaluated(c: Context, x: typed.Expr, p: Path): Step
         typed.LocalValue(i) ↦ if i ∈ indices(c.locals) then One(c.locals[i], p) else unsupported(c, "this name", x.at)
         typed.StateOf(late) ↦ stateRead(c, x, late, p)
         typed.ResultValue ↦ if seqs.isEmpty(c.ended) then unsupported(c, "result", x.at) else One(c.ended[0].given, p)
-        typed.Performs(_, _) ↦ wrong(c, names.Effects, "!", x.at)
+        typed.Performs(_, _, _) ↦ wrong(c, names.Effects, "!", x.at)
         typed.Transacts(_, _, _) ↦ wrong(c, names.Effects, "tx", x.at)
         typed.Bears ↦ wrong(c, names.Effects, "fresh", x.at)
         typed.IsNew(y) ↦ newness(c, x, y, p)
-        typed.CallOf(target) ↦ calledValue(c, x, target, p)
+        typed.CallOf(target, _) ↦ calledValue(c, x, target, p)
         typed.Lambda(_, _) ↦ lambda(c, x, p)
         typed.FunctionOf(target) ↦ functionNamed(c, x, target, shape.partsOf(x.ty), p)
         typed.Limited(_, y) ↦ eval(c, y, p)
@@ -58,8 +53,8 @@ fn evaluated(c: Context, x: typed.Expr, p: Path): Step
         typed.Taken(t, _, y) ↦ takenValue(c, y, t, p)
         typed.Invokes(k) ↦ invokedValue(c, x, k, p)
         typed.BuiltIn(name, y) ↦ builtInValue(c, x, name, y, p)
-        typed.Construct(module, ty, name) ↦ constructed(c, x, module, ty, name, p)
-        typed.RecordOf(written) ↦ recordOf(c, x, written, p)
+        typed.Construct(module, ty, name, xs) ↦ constructed(c, x, module, ty, name, xs, p)
+        typed.RecordOf(fields) ↦ recordOf(c, x, fields, p)
         typed.FieldOf(name, y) ↦ fieldRead(c, x, name, y, p)
         typed.IndexOf(xs, i) ↦ index(c, x, xs, i, p)
         typed.Unary(w, y) ↦ unary(c, x, w, y, p)
@@ -69,7 +64,7 @@ fn evaluated(c: Context, x: typed.Expr, p: Path): Step
             else binary(c, x, w, a, b, p)
         typed.Belongs(w, t, _, y) ↦ belongsTo(c, w, t, y, p)
         typed.Outside(_, y) ↦ eval(whereWritten(c, x), y, p)
-        typed.SequenceOf ↦ sequenceWritten(c, x, p)
+        typed.SequenceOf(xs) ↦ sequenceWritten(c, x, xs, p)
         typed.Choose(k) ↦ pick(c, x, k, false, Pure, p)
         typed.Returns(y) ↦ if c.static then endsIn(c, y, p) else endsPlainly(c, y, p)
         typed.OrElse(a, b) ↦ orElse(c, x, a, b, false, Pure, p)
@@ -77,9 +72,9 @@ fn evaluated(c: Context, x: typed.Expr, p: Path): Step
         typed.Converts(_, _, _) ↦ leaves(c, "fail", x.at)
         typed.MatchOf(of, arms) ↦ matchedValue(c, x, of, arms, p)
         typed.Proceeds(_, xs) ↦ proceeding(c, x.ty, xs, p)
-        typed.TupleOf ↦ tupleWritten(c, x, p)
-        typed.SetOf ↦ setWritten(c, x, p)
-        typed.MapOf ↦ mapWritten(c, x, p)
+        typed.TupleOf(xs) ↦ tupleWritten(c, x, xs, p)
+        typed.SetOf(xs) ↦ setWritten(c, x, xs, p)
+        typed.MapOf(_) ↦ mapWritten(c, x, p)
         typed.Filter(range, condition) ↦ rangeOf(c, typed.Source { range ≔ range, conditions ≔ [condition] }, p)
         typed.Build(kind, s, item) ↦
             let One(y, q) ≔ rangeOf(calm(c), s, p)?
@@ -89,7 +84,7 @@ fn evaluated(c: Context, x: typed.Expr, p: Path): Step
             if key.kind = typed.LocalValue(seqs.len(c.locals)) then gather(c, "→", y, [value], x.ty, q) else keyed(c, x, y, [key, value], q)
         typed.Combine(op, s, term) ↦ combinedFrom(c, x, op, s, term, p)
         typed.Quantify(k) ↦ quantify(c, x, k, p)
-        typed.Updated ↦ updated(c, x, p)
+        typed.Updated(y, changes) ↦ updated(c, x, y, changesIn(changes), p)
         _ ↦ unsupported(c, "this expression", x.at)
     }
 }
@@ -174,11 +169,11 @@ fn builtInValue(c: Context, x: typed.Expr, name: Text, of: typed.Expr, p: Path):
         One(if name = "dom" then domainOf(y, q) else indicesOf(y, q), collected(y, name, q))
 }
 
-fn constructed(c: Context, x: typed.Expr, module: Text, ty: Text, name: Text, p: Path): Step
+fn constructed(c: Context, x: typed.Expr, module: Text, ty: Text, name: Text, parts: Seq[typed.Expr], p: Path): Step
 {
     let types: Seq[names.Term] ≔ payload(c, wantedAs(c, x.ty), module, ty, name)
     // 型引数に渡した関数型の契約は、受け取る場所の型にしかない。そこで受け取るまで残しておく。
-    let Many(xs, q) ≔ (if seqs.any(shape.argumentsOf(x.ty), t ↦ hasArrow(t)) then keptFrom(c, x.parts, types, p, []) else received(c, x.parts, types, "argument", p, []))?
+    let Many(xs, q) ≔ (if seqs.any(shape.argumentsOf(x.ty), t ↦ hasArrow(t)) then keptFrom(c, parts, types, p, []) else received(c, parts, types, "argument", p, []))?
     let r: Path ≔ tied(xs, q)
     made(r, facts.build(r.known, facts.CaseOf(module, ty, name), valuesOf(xs)), x.ty, code.CaseValue(x.ty, name, codesOf(xs)))
 }
@@ -218,12 +213,12 @@ fn hopedItem(c: Context, ty: names.Term): names.Term
 fn gatheredAs(c: Context, y: Got, t: names.Term, p: Path): Path
 ≔ if hasArrow(y.ty) ∧ isTaken(c, y.value, t, p) then knowing(p, facts.asMember(p.known, y.value, t)) else p
 
-fn sequenceWritten(c: Context, x: typed.Expr, p: Path): Step
+fn sequenceWritten(c: Context, x: typed.Expr, items: Seq[typed.Expr], p: Path): Step
 {
     let item: names.Term ≔ hopedItem(c, x.ty)
-    let Many(xs, q) ≔ (if hasArrow(x.ty) then partsWritten(c, x.parts, seqs.map(x.parts, y ↦ item), p) else evals(hoping(c, item), x.parts, p, []))?
+    let Many(xs, q) ≔ (if hasArrow(x.ty) then partsWritten(c, items, seqs.map(items, y ↦ item), p) else evals(hoping(c, item), items, p, []))?
     let v: facts.Valued ≔ facts.build(q.known, facts.ListOf, valuesOf(xs))
-    let n: facts.Valued ≔ facts.constant(v.facts, facts.integer(seqs.len(x.parts)))
+    let n: facts.Valued ≔ facts.constant(v.facts, facts.integer(seqs.len(items)))
     let y: Got ≔ plainGot(x.ty, v.value, code.Items(x.ty, codesOf(xs)))
     One(y, gatheredAs(c, y, if item = names.Untyped then writtenForm(x.ty) else sequence(item), knowing(q, withLength(n.facts, v.value, n.value))))
 }
@@ -345,17 +340,17 @@ fn partsWritten(c: Context, xs: Seq[typed.Expr], types: Seq[names.Term], p: Path
     go(0, p, [])
 }
 
-fn tupleWritten(c: Context, x: typed.Expr, p: Path): Step
+fn tupleWritten(c: Context, x: typed.Expr, parts: Seq[typed.Expr], p: Path): Step
 {
     let types: Seq[names.Term] ≔ if isNode(c.hoped, "tuple") then shape.partsOf(c.hoped) else []
-    let Many(xs, q) ≔ partsWritten(c, x.parts, types, p)?
+    let Many(xs, q) ≔ partsWritten(c, parts, types, p)?
     let r: Path ≔ tied(xs, q)
     made(r, facts.build(r.known, facts.RecordOf("", "tuple"), valuesOf(xs)), x.ty, code.Fields(x.ty, codesOf(xs)))
 }
 
-fn setWritten(c: Context, x: typed.Expr, p: Path): Step
+fn setWritten(c: Context, x: typed.Expr, items: Seq[typed.Expr], p: Path): Step
 {
-    let Many(xs, q) ≔ evals(hoping(c, hopedItem(c, x.ty)), x.parts, p, [])?
+    let Many(xs, q) ≔ evals(hoping(c, hopedItem(c, x.ty)), items, p, [])?
     made(q, facts.build(q.known, facts.SetOf, valuesOf(xs)), x.ty, code.Group(x.ty, codesOf(xs)))
 }
 
@@ -363,8 +358,9 @@ fn mapWritten(c: Context, x: typed.Expr, p: Path): Step
 {
     // 鍵に関数は置けないので、値の型だけを届ける。
     let item: names.Term ≔ hopedItem(c, x.ty)
-    let Many(xs, q) ≔ (if hasArrow(x.ty) then partsWritten(c, x.parts, seqs.map(x.parts, y ↦ if hasArrow(y.ty) then item else names.Untyped), p) else evals(hoping(c, item), x.parts, p, []))?
-    let One(y, r) ≔ pairsOf(c, x, xs, q)?
+    let parts: Seq[typed.Expr] ≔ typed.partsOf(x)
+    let Many(xs, q) ≔ (if hasArrow(x.ty) then partsWritten(c, parts, seqs.map(parts, y ↦ if hasArrow(y.ty) then item else names.Untyped), p) else evals(hoping(c, item), parts, p, []))?
+    let One(y, r) ≔ pairsOf(c, x.at, x.ty, xs, q)?
     One(y, gatheredAs(c, y, if item = names.Untyped then writtenForm(x.ty) else names.Node("⇀", [keyType(x.ty), item]), r))
 }
 
@@ -426,7 +422,7 @@ fn calledPlainly(c: Context, x: typed.Expr, target: names.Place, p: Path): Step
     if c.counted ∧ isOwnModule(c, target) then
         // 止まることは、集めた呼び出しの全体で調べる。
         if let k: Chosen ≔ calledRoutine(c, x, target, p) then
-            let Many(xs, q) ≔ received(c, x.parts, k.routine.about.signature.values, "argument", k.path, [])?
+            let Many(xs, q) ≔ received(c, typed.argsOf(x), k.routine.about.signature.values, "argument", k.path, [])?
             let Next(r) ≔ noticing(c, x, k.routine.about, xs, q)?
             // 同じ経路で終わった同じ呼び出しは、その値を使う。
             if let v: ℕ ≔ facts.knownAs(r.known, facts.Called(target), valuesOf(xs)) then One(plainGot(x.ty, v, code.Truth(false)), r)
@@ -456,7 +452,7 @@ fn calledPlainly(c: Context, x: typed.Expr, target: names.Place, p: Path): Step
 fn valueCalled(c: Context, x: typed.Expr, target: names.Place, p: Path): Step
 {
     if let k: Defining ≔ meaningOf(c, x, target) then
-        let Many(xs, q) ≔ received(c, x.parts, k.routine.about.signature.values, "argument", p, [])?
+        let Many(xs, q) ≔ received(c, typed.argsOf(x), k.routine.about.signature.values, "argument", p, [])?
         eval(readingClause(c, contractOf(k.routine), xs, notYet(), true), k.value, q)
     else
         let Called(y, q) ≔ call(c, x, target, p)?
@@ -476,7 +472,7 @@ fn meaningOf(c: Context, x: typed.Expr, target: names.Place): Defining or none
     let said: Seq[typed.Clause] ≔ seqs.keep(r.clauses, k ↦ ¬neverFails([k]))
     let only: typed.Clause ≔ seqs.head(said)?
     let value: typed.Expr ≔ definition(only)?
-    let plain: Bool ≔ x.kind = typed.CallOf(target) ∧ seqs.isEmpty(x.evidence) ∧ x.ty = names.Word("Bool") ∧ ¬isInner(c, target)
+    let plain: Bool ≔ typed.isCallTo(x, target) ∧ seqs.isEmpty(x.evidence) ∧ x.ty = names.Word("Bool") ∧ ¬isInner(c, target)
     if plain ∧ seqs.len(said) = 1 ∧ neverFails(r.clauses) ∧ ¬isOptional(r.about) ∧ ¬isActing(r.about) ∧ ¬branches([value]) then Defining { routine ≔ r, value ≔ value } else none
 }
 
@@ -513,7 +509,7 @@ fn leaning(c: Context, x: typed.Expr, r: typing.Routine, xs: Seq[Got], p: Path):
     // 停止だけを調べるときと、確かめた結論を使うときは、pre を問わない。
     if seqs.isEmpty(x.evidence) ∨ isStopping(c) ∨ c.mode = Assuming then Next(p)
     else
-        let contract: Contract ≔ Contract { file ≔ r.about.at.file, clauses ≔ r.clauses, backing ≔ seqs.map(x.evidence, e ↦ Backing { call ≔ x, proves ≔ e }), states ≔ [] }
+        let contract: Contract ≔ Contract { file ≔ r.about.at.file, clauses ≔ r.clauses, backing ≔ seqs.map(x.evidence, e ↦ Backing { args ≔ typed.argsOf(x), shown ≔ e }), states ≔ [] }
         let Covered(done, q) ≔ covered(c, contract, xs, p)?
         leaningOn(c, contract, xs, done, q)
 }
@@ -539,13 +535,13 @@ fn exitHere(c: Context, x: typed.Expr, p: Path): Step
     // 停止だけを調べるときは、出口を問わない。pre に違反すれば、そこで止まる。
     let loose: Bool ≔ c.mode = Assuming ∨ isStopping(c)
     match x.kind {
-        typed.CallOf(target) ↦
+        typed.CallOf(target, _) ↦
             if ¬c.static then
                 let Called(y, r) ≔ call(c, x, target, q)?
                 Called(y, r)
             else if let k: Chosen ≔ calledRoutine(c, x, target, q) then
                 let r: typing.Routine ≔ k.routine
-                let Many(xs, s0) ≔ received(c, x.parts, r.about.signature.values, "argument", k.path, [])?
+                let Many(xs, s0) ≔ received(c, typed.argsOf(x), r.about.signature.values, "argument", k.path, [])?
                 let Next(s) ≔ leaning(c, x, r, xs, s0)?
                 // 確かめた結論を使うところでは、呼び出しの pre も成り立っている。
                 let contract: Contract ≔ Contract {
@@ -882,8 +878,8 @@ fn computing(c: Context, x: typed.Expr): Seq[typing.Derived]
 fn isEndingHere(c: Context, x: typed.Kind, open: Set[names.Place]): Bool
 {
     match x {
-        typed.CallOf(target) ↦ isEnding(c, target, open)
-        typed.Performs(_, _) ↦ false
+        typed.CallOf(target, _) ↦ isEnding(c, target, open)
+        typed.Performs(_, _, _) ↦ false
         typed.Transacts(_, _, _) ↦ false
         typed.Invokes(_) ↦ false
         _ ↦ true
@@ -896,7 +892,7 @@ fn hasCall(xs: Seq[typed.Expr]): Bool
 fn isCalling(x: typed.Kind): Bool
 {
     match x {
-        typed.CallOf(_) ↦ true
+        typed.CallOf(_, _) ↦ true
         typed.Invokes(_) ↦ true
         _ ↦ false
     }

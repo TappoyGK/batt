@@ -96,7 +96,7 @@ fn ownerOf(whole: typing.Program, at: names.Place): typing.Routine or none
         ∨ (clauseFile(whole, r) = at.file ∧ seqs.any(clausesFor(whole, r), k ↦ k.at = at.at ∨ holdsPlace(k.condition, at.at)))))
 
 fn holdsPlace(x: typed.Expr, at: source.Pos): Bool
-≔ x.at = at ∨ seqs.any(typed.partsOf(x), y ↦ holdsPlace(y, at)) ∨ seqs.any(x.evidence, y ↦ holdsPlace(y, at)) ∨ seqs.any(nestedIn(x), y ↦ holdsPlace(y.body, at) ∨ seqs.any(y.clauses, k ↦ k.at = at ∨ holdsPlace(k.condition, at)))
+≔ x.at = at ∨ seqs.any(typed.partsOf(x), y ↦ holdsPlace(y, at)) ∨ seqs.any(typed.proofsOf(x), y ↦ holdsPlace(y, at)) ∨ seqs.any(nestedIn(x), y ↦ holdsPlace(y.body, at) ∨ seqs.any(y.clauses, k ↦ k.at = at ∨ holdsPlace(k.condition, at)))
 
 fn declares(x: typed.Expr, at: names.Place): Bool
 ≔ seqs.any(nestedIn(x), y ↦ y.routine.about.at = at ∨ declares(y.body, at)) ∨ seqs.any(typed.partsOf(x), y ↦ declares(y, at))
@@ -136,7 +136,7 @@ fn spottedIn(s: Search, x: typed.Expr, until: Seq[ℕ], given: Seq[Excerpt]): Sp
     let parts: Seq[typed.Expr] ≔ typed.partsOf(x)
     if seqs.hasItems(s.ends) ∧ x.at = s.ends[0] ∧ (seqs.len(s.ends) < 2 ∨ lastPlace(x) = s.ends[1]) then Spotted { file ≔ s.file, of ≔ x, until ≔ until, given ≔ given }
     else if let y: Spotted ≔ seqs.firstOf([i | i ∈ indices(parts)], i ↦ if i ∉ indices(parts) then none else spottedIn(s, parts[i], untilAt(parts, i, until), given ++ knownWithin(s.whole, s.file, x, i, s.through))) then y
-    else if let y: Spotted ≔ seqs.firstOf(x.evidence, y ↦ spottedIn(s, y, until, given)) then y
+    else if let y: Spotted ≔ seqs.firstOf(typed.proofsOf(x), y ↦ spottedIn(s, y, until, given)) then y
     else seqs.firstOf(nestedIn(x), y ↦
         let pres: Seq[Excerpt] ≔ seqs.map(seqs.keep(y.clauses, k ↦ k.kind = "pre"), k ↦ excerpt(s.file, k.condition, []))
         let ended: Seq[Excerpt] ≔ pres ++ knownAfter(s.whole, s.file, y.body, [], s.through)
@@ -201,7 +201,7 @@ fn knownAfter(whole: typing.Program, file: Text, x: typed.Expr, until: Seq[ℕ],
     ≔ seqs.flat([i | i ∈ indices(parts)], i ↦ if i ∈ indices(parts) ∧ i > 0 ∧ isPassed(parts[i]) then knownWithin(whole, file, x, i, through) ++ knownAfter(whole, file, parts[i], untilAt(parts, i, until), through) else [])
     match x.kind {
         typed.LetOf(_, _, y) ↦ [excerpt(file, x, []) with { at ≔ x.at }] ++ conclusionsOf(whole, y)
-        typed.Applies(_) ↦ [excerpt(file, x, [])] ++ conclusionsOf(whole, x)
+        typed.Applies(_, _) ↦ [excerpt(file, x, [])] ++ conclusionsOf(whole, x)
         typed.AssertOf(y) ↦ [excerpt(file, y, [])]
         typed.TakesOf(y) ↦ [excerpt(file, y, [])]
         typed.ShowsOf(_, _) ↦ [excerpt(file, x, [])]
@@ -229,9 +229,9 @@ fn conclusionsOf(whole: typing.Program, x: typed.Expr): Seq[Excerpt]
     fn posts(target: names.Place): Seq[Excerpt]
     ≔ if let r: typing.Routine ≔ routineAt(whole, target) then seqs.map(seqs.keep(clausesFor(whole, r), k ↦ k.kind = "post"), k ↦ excerpt(clauseFile(whole, r), k.condition, [])) else []
     match x.kind {
-        typed.Applies(target) ↦ posts(target)
-        typed.CallOf(target) ↦ posts(target)
-        typed.Performs(target, _) ↦ posts(target)
+        typed.Applies(target, _) ↦ posts(target)
+        typed.CallOf(target, _) ↦ posts(target)
+        typed.Performs(target, _, _) ↦ posts(target)
         _ ↦ []
     }
 }

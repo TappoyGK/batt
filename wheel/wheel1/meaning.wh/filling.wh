@@ -112,48 +112,47 @@ fn outOfTurn(): Text
 
 // 書いた順の項目の値。v は、組み立てているレコードの値
 // 受け取る型が分かってから関数の値を計算すると、選んだ枝ごとに契約を示せる。それで違反の順が変わるなら、書いた順に計算する。
-fn filled(c: Context, x: typed.Expr, written: Seq[Text], v: ℕ, p: Path): Step
-    pre indices(written) = indices(x.parts)
-≔ match filledIn(c, x, written, v, false, p) {
-    Wrong(problem) ↦ if isOutOfTurn(problem) then filledIn(c, x, written, v, true, p) else Wrong(problem)
+fn filled(c: Context, x: typed.Expr, fields: Seq[typed.Given], v: ℕ, p: Path): Step
+≔ match filledIn(c, x, fields, v, false, p) {
+    Wrong(problem) ↦ if isOutOfTurn(problem) then filledIn(c, x, fields, v, true, p) else Wrong(problem)
     y ↦ y
 }
 
 // early なら、関数を作るだけではない式を、書いた順に計算する。
-fn filledIn(c: Context, x: typed.Expr, written: Seq[Text], v: ℕ, early: Bool, p: Path): Step
-    pre indices(written) = indices(x.parts)
+fn filledIn(c: Context, x: typed.Expr, fields: Seq[typed.Given], v: ℕ, early: Bool, p: Path): Step
 {
+    let written: Seq[Text] ≔ seqs.map(fields, w ↦ w.name)
     // skipped は、続けて後に回した項目の数
     fn go(rest: Seq[ℕ], skipped: ℕ, held: Seq[Early], done: Seq[Filled], p: Path): Step
     {
-        if seqs.isEmpty(rest) then Many(seqs.flat(written, w ↦ seqs.map(seqs.keep(done, y ↦ y.name = w), y ↦ y.value)), p)
-        else if rest[0] ∉ indices(written) then Many([], p)
+        if seqs.isEmpty(rest) then Many(seqs.flat(fields, w ↦ seqs.map(seqs.keep(done, y ↦ y.name = w.name), y ↦ y.value)), p)
+        else if rest[0] ∉ indices(fields) then Many([], p)
         else
             let i: ℕ ≔ rest[0]
-            let t: names.Term ≔ fieldType(c, wantedAs(c, x.ty), written[i])
+            let t: names.Term ≔ fieldType(c, wantedAs(c, x.ty), fields[i].name)
             let late: Bool ≔ isLate(c, t)
-            let ready: Bool ≔ late ∧ isReady(c, x.ty, written[i], t, done)
+            let ready: Bool ≔ late ∧ isReady(c, x.ty, fields[i].name, t, done)
             let isHeld: Bool ≔ seqs.any(held, y ↦ y.place = i)
-            if early ∧ late ∧ ¬ready ∧ ¬isHeld ∧ ¬isMade(x.parts[i]) then
-                let One(y, q) ≔ computedEarly(c, x.parts[i], p)?
+            if early ∧ late ∧ ¬ready ∧ ¬isHeld ∧ ¬isMade(fields[i].value) then
+                let One(y, q) ≔ computedEarly(c, fields[i].value, p)?
                 let One(z, r) ≔ stored(c, y, q)?
                 go(seqs.tail(rest) ++ [i], 0, held ++ [Early { place ≔ i, value ≔ z, silent ≔ isSilentSince(p, r) }], done, r)
             else if late ∧ ¬ready ∧ skipped + 1 ∈ indices(rest) then go(seqs.tail(rest) ++ [i], skipped + 1, held, done, p)
             else
                 let One(y, q) ≔ (if let old: Early ≔ seqs.first(held, y ↦ y.place = i) then
                         // 決まっていない項目を使うなら、レコードができてから調べる。
-                        if ready then lateHeld(c, x.ty, v, old.value, t, x.parts[i].at, done, p) else One(old.value, p)
-                    else if ready then lateReceived(c, x.ty, v, x.parts[i], t, done, p)
-                    else keptField(c, x.parts[i], t, p))?
+                        if ready then lateHeld(c, x.ty, v, old.value, t, fields[i].value.at, done, p) else One(old.value, p)
+                    else if ready then lateReceived(c, x.ty, v, fields[i].value, t, done, p)
+                    else keptField(c, fields[i].value, t, p))?
                 let silent: Bool ≔ isSilentSince(p, q)
                 // 書いた順に計算したときと、先に示す違反が変わらないこと
                 if ¬silent ∧ (seqs.any(done, z ↦ ¬z.silent ∧ isAfter(written, z.name, i)) ∨ seqs.any(held, z ↦ ¬z.silent ∧ z.place > i)) then
-                    unsupported(c, outOfTurn(), x.parts[i].at)
+                    unsupported(c, outOfTurn(), fields[i].value.at)
                 else
-                    let one: Filled ≔ Filled { name ≔ written[i], value ≔ y, silent ≔ silent }
+                    let one: Filled ≔ Filled { name ≔ fields[i].name, value ≔ y, silent ≔ silent }
                     go(seqs.tail(rest), 0, held, done ++ [one], filling(v, one, q))
     }
-    go([i | i ∈ indices(written)], 0, [], [], p)
+    go([i | i ∈ indices(fields)], 0, [], [], p)
 }
 
 // p から q までに加えた手順が、違反にも異常終了にもならないか

@@ -192,9 +192,9 @@ fn reachable(c: Context, xs: Seq[names.Place], i: ℕ): Step
             else
                 let Places(inner) ≔ calledIn(typed.partsOf(xs[i]), out)?
                 let target: Seq[names.Place] ≔ match xs[i].kind {
-                    typed.CallOf(target) ↦ [target]
+                    typed.CallOf(target, _) ↦ [target]
                     typed.FunctionOf(target) ↦ [target]
-                    typed.Performs(target, _) ↦ [target]
+                    typed.Performs(target, _, _) ↦ [target]
                     _ ↦ []
                 }
                 if seqs.isEmpty(target) then go(i + 1, inner)

@@ -6,13 +6,13 @@ use typed
 // 束縛の番号
 
 fn readsIn(xs: Seq[typed.Expr]): Set[ℕ]
-≔ ⋃(i ∈ indices(xs)) (readsOf(xs[i].kind) ∪ readsIn(typed.partsOf(xs[i]) ++ xs[i].evidence))
+≔ ⋃(i ∈ indices(xs)) (readsOf(xs[i].kind) ∪ readsIn(typed.partsOf(xs[i]) ++ typed.proofsOf(xs[i])))
 
 fn readsOf(x: typed.Kind): Set[ℕ]
 {
     match x {
         typed.LocalValue(i) ↦ {i}
-        typed.Performs(_, given) ↦ { given[i] | i ∈ indices(given) }
+        typed.Performs(_, given, _) ↦ { given[i] | i ∈ indices(given) }
         typed.Transacts(i, _, _) ↦ {i}
         typed.Invokes(k) ↦ { k.entities[i] | i ∈ indices(k.entities) } ∪ localsIn(k.limit)
         typed.Written(t, _) ↦ localsIn([t])
@@ -43,7 +43,7 @@ fn localsIn(xs: Seq[names.Term]): Set[ℕ]
 // 何度計算しても同じ値になり、外部の操作をしない式か
 fn isPure(x: typed.Expr): Bool
 ≔ (match x.kind {
-    typed.Performs(_, _) ↦ false
+    typed.Performs(_, _, _) ↦ false
     typed.Transacts(_, _, _) ↦ false
     typed.Invokes(_) ↦ false
     typed.Bears ↦ false

@@ -119,6 +119,14 @@ fn remaining(h: ℕ, hits: Set[ℕ], power: hits → ℕ): ℕ
 """
 
 
+# 渡した関数が止まるなら止まる関数と、それを使う関数
+ENDING = {
+    "m.spec.wh": "fn g(n: ℕ): ℕ\n\nproof ends(n: ℕ)\n    post g(n)↓\n",
+    "k.spec.wh": "fn ap[A](x: A, f: fn(x: A): A): A\n\nproof apEnds[A](x: A, f: fn(x: A): A)\n    pre ∀y ∈ A. f(y)↓\n    post ap(x, f)↓\n",
+    "k.wh": "impl fn ap[A](x: A, f: fn(x: A): A): A\n≔ f(x)\n\nimpl proof apEnds[A](x: A, f: fn(x: A): A) {\n    auto\n}\n"}
+ENDED = "use k\n\nimpl fn g(n: ℕ): ℕ\n≔ k.ap(n, x ↦ x + 1)\n\n"
+
+
 # 型引数が伸び続ける型と、その値を作る関数
 GROWING = "type Tree[T] ≔ Branch(Tree[Seq[T]]) | Leaf(T)\n"
 NEST = "fn nest[T](n: ℕ, x: T): Tree[T]\n    failed ⇔ false\n≔ if n = 0 then Leaf(x) else Branch(nest(n − 1, [x, x]))\n"
@@ -1104,6 +1112,11 @@ FEATURES = [
     ("08§4", "ほかのモジュールの証明を使う", [
         ({"m.spec.wh": "use k\n\nproof p(n: ℤ)\n    pre n > 1\n    post k.g(n) > 2\n", "m.wh": "use k\n\nimpl proof p(n: ℤ) {\n    k.q(n)\n}\n", "k.spec.wh": f"fn g(n: ℤ): ℤ\n    {FAILS}\n\nproof q(n: ℤ)\n    post g(n)↓\n    post g(n) = n + 1\n",
           "k.wh": "impl fn g(n: ℤ): ℤ ≔ n + 1\n\nimpl proof q(n: ℤ) {\n    assert n = n\n}\n"}, (), "accept")]),
+    ("08§4", "関数を受け取る証明を使う", [
+        ({**ENDING, "m.wh": ENDED + "impl proof ends(n: ℕ) {\n    auto\n}\n"}, (), "accept"),
+        ({**ENDING, "m.wh": ENDED + "impl proof ends(n: ℕ) {\n    k.apEnds(n, x ↦ x + 1)\n}\n"}, (), "accept"),
+        ({**ENDING, "m.wh": "use k\n\nfn next(x: ℕ): ℕ\n≔ x + 1\n\nimpl fn g(n: ℕ): ℕ\n≔ k.ap(n, next)\n\nimpl proof ends(n: ℕ) {\n    k.apEnds(n, next)\n}\n"}, (), "accept"),
+        ({**ENDING, "m.wh": "use k\n\nfn next(x: ℕ): ℕ\n≔ next(x + 1)\n\nimpl fn g(n: ℕ): ℕ\n≔ k.ap(n, next)\n\nimpl proof ends(n: ℕ) {\n    auto\n}\n"}, (), "reject")]),
     ("08§4", "by で証明を渡す", [
         f("n: ℤ", "ℤ", "need(n) by p(n)", ("2", "ret 2"), more="fn need(n: ℤ): ℤ\n    pre n × n ≥ 0\n    failed ⇔ false\n≔ n\nproof p(n: ℤ)\n    post n × n ≥ 0\n{\n    if n ≥ 0 then assert n × n ≥ 0 else assert n × n ≥ 0\n}\n"),
         f("n: ℤ", "ℤ", "need(n) by (a, b) ↦ p(a + b)", ("2", "ret 2"), more="fn need(n: ℤ): ℤ\n    pre ∀a, b ∈ ℤ. (a + b) × (a + b) ≥ 0\n    failed ⇔ false\n≔ n\nproof p(n: ℤ)\n    post n × n ≥ 0\n{\n    if n ≥ 0 then assert n × n ≥ 0 else assert n × n ≥ 0\n}\n")]),

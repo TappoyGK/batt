@@ -40,10 +40,10 @@ record Exit {
     terms: Seq[code.Value]
 }
 
-// by で証明を付けた呼び出しの式と、その証明
+// by で証明を付けた呼び出しの実引数と、その証明
 record Backing {
-    call: typed.Expr
-    proves: {e ∈ typed.Expr | seqs.hasItems(e.parts)}
+    args: Seq[typed.Expr]
+    shown: typed.Proof
 }
 
 // 契約の節と、それを宣言したファイル。backing は、by で証明を付けた呼び出しでなければ空。
