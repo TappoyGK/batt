@@ -233,7 +233,7 @@ def meant(program, base):
     for c in x["checks"]:
         rows.append(("check", name_of(c), c["kind"], shown(c["ty"]), c["at"]["file"], c["at"]["at"]["byte"]))
     for c in x["kept"]:
-        rows.append(("contract", name_of(c), c["kind"], c["at"]["file"], c["at"]["at"]["byte"]))
+        rows.append(("spared" if c["spared"] else "contract", name_of(c), c["kind"], c["at"]["file"], c["at"]["at"]["byte"]))
     return "accept", rows, x
 
 

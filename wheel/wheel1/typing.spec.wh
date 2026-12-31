@@ -70,6 +70,8 @@ record Program {
     trial: Seq[Trial]
     extent: Extent
     sight: Sight
+    // 受理した後で、残る検査を省けるかを調べ直しているか。同じモジュールの補助関数の本体も使う。
+    sparing: Bool
 }
 
 // 前に調べた版から変わらない関数を除いて調べる範囲。関数は本体のある宣言の位置で表す。

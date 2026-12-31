@@ -302,9 +302,9 @@ fn definition(c: Context, k: layout.Kind, out: Text): Text
                 ++ (if keyOf(c, item) = "int" then "WH_TALLY(" ++ k.key ++ ")\n" else "")
         layout.Members(xs) ↦
             let equal: Text ≔ equalFields(c, typesOf(xs), "a.", "b.", 1, equalHead(k.key, out))
-            let tuple: Bool ≔ shortName(k.ty) = "?"
+            let tuple: Bool ≔ names.isTuple(k.ty)
             let print: Text ≔ line(printHead(k.key, closed(equal)), 1,
-                "printf(" ++ spelling.quoted(if tuple then "(" else shortName(k.ty) ++ " { ") ++ ");")
+                "printf(" ++ spelling.quoted(if let name: Text ≔ writtenName(k.ty) then name ++ " { " else "(") ++ ");")
             let fields: Text ≔ printDerived(c, k.ty, seqs.hasItems(xs), printFields(c, xs, tuple, print))
             line(line(fields, 1, if tuple then "printf(\")\");" else "printf(\" }\");"), 0, "}")
         layout.Variants(xs) ↦
@@ -335,12 +335,11 @@ fn closed(out: Text): Text
     line(line(out, 1, "return true;"), 0, "}")
 }
 
-fn shortName(ty: names.Term): Text
-{
-    match shape.headOf(ty) {
-        names.Named(_, _, name) ↦ name
-        _ ↦ "?"
-    }
+// 宣言した型の、値を書くときの名前。組にはない。
+fn writtenName(ty: names.Term): Text or none
+≔ match shape.headOf(ty) {
+    names.Named(_, _, name) ↦ name
+    _ ↦ none
 }
 
 fn equalFields(c: Context, xs: Seq[names.Term], a: Text, b: Text, d: ℕ, out: Text): Text

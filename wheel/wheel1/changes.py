@@ -157,3 +157,21 @@ ASIDE = {
     "m.spec.wh": "fn f(n: ℤ): ℤ\n",
     "m.wh": "fn h(x: ℤ): ℤ ≔ x + 1\nfn g(x: ℤ): ℤ ≔ x\nimpl fn f(n: ℤ): ℤ {\n    let y: ℤ ≔ h(n)\n    g(n)\n}\n"}
 change("呼ぶ関数の仮引数の型を狭める", ASIDE, swapped(ASIDE, "m.wh", "g(x: ℤ)", "g(x: ℕ)"))
+
+# 呼ぶ関数の本体を見て省いた検査は、その本体が変われば残る。
+SPARED = {
+    "m.spec.wh": "fn f(n: ℤ): ℤ\n    post result ≥ 5\n",
+    "m.wh": "fn low(n: ℤ): ℤ ≔ n × n + 5\nfn h(n: ℤ): ℤ ≔ low(n)\nimpl fn f(n: ℤ): ℤ ≔ h(n)\n"}
+UNSPARED = ("low(n: ℤ): ℤ ≔ n × n + 5", "low(n: ℤ): ℤ ≔ n × 2 + 5")
+change("省いた検査が見る本体", SPARED, swapped(SPARED, "m.wh", *UNSPARED), swapped(SPARED, "m.wh", "≔ low(n)", "≔ n"))
+SPARED = SPARED | swapped(SPARED, "m.wh", *UNSPARED)
+change("本体が変わって検査を省ける", SPARED, swapped(SPARED, "m.wh", *reversed(UNSPARED)))
+
+# f には契約がないので、省いた検査の行だけが、h の本体を見たことを伝える。
+SPARED = {
+    "m.spec.wh": "fn f(n: ℤ): ℤ\n",
+    "m.wh": "fn h(n: ℤ): ℤ ≔ n × n\nfn g(n: ℤ): ℤ\n    pre n ≥ 0\n≔ n\nimpl fn f(n: ℤ): ℤ ≔ g(h(n))\n"}
+UNSPARED = ("ℤ ≔ n × n", "ℤ ≔ n × 2")
+change("契約のない関数で省いた検査が見る本体", SPARED, swapped(SPARED, "m.wh", *UNSPARED))
+SPARED = SPARED | swapped(SPARED, "m.wh", *UNSPARED)
+change("契約のない関数で本体が変わって検査を省ける", SPARED, swapped(SPARED, "m.wh", *reversed(UNSPARED)))

@@ -48,10 +48,13 @@ def tried(compiler, folder, example, searched):
         return "unsupported", "check", why(err, out)
     if (code == 0) != (want != "reject") or code not in (0, 1):
         return "wrong", "check", f"{want} is expected: {out.strip().splitlines()[0] if out.strip() else code} {err.strip()[:200]}"
-    # proved は、受け入れるだけでなく、実行時に調べる契約が残らないこと。
+    # proved は、受け入れるだけでなく、実行時に調べる契約が残らないこと。spared は、残る検査を補助関数の本体から省けること。
     left = [x for x in out.splitlines() if x.startswith("contract ")]
     if want == "proved" and left:
         return "wrong", "check", f"no check is expected to remain: {left[0]}"
+    spared = [x for x in out.splitlines() if x.startswith("spared ")]
+    if want == "spared" and (not spared or any(x.startswith(("contract ", "check ")) for x in out.splitlines())):
+        return "wrong", "check", f"every check is expected to be spared: {out.strip()[:200]}"
     if searched:
         code, out, err = run(compiler, "search", target, folder / "in")
         return ("ok", "", "") if code == 0 else ("unsupported" if code == 3 else "wrong", "search", why(err, out))

@@ -6,7 +6,7 @@ use shape
 use spelling
 
 impl fn accepted(p: meaning.Program): Text {
-    birthsFrom(p.births, outsideFrom(p.outside, proofsFrom(p.proofs, keptFrom(p.kept, checksFrom(p.checks, "accept\n")))))
+    birthsFrom(p.births, outsideFrom(p.outside, proofsFrom(p.proofs, keptFrom("spared ", seqs.keep(p.kept, x ↦ x.spared), keptFrom("contract ", seqs.keep(p.kept, x ↦ ¬x.spared), checksFrom(p.checks, "accept\n"))))))
 }
 
 fn proofsFrom(xs: Seq[meaning.Proof], out: Text): Text
@@ -41,10 +41,10 @@ fn checksFrom(xs: Seq[meaning.Check], out: Text): Text
     )
 }
 
-fn keptFrom(xs: Seq[meaning.Kept], out: Text): Text
+fn keptFrom(word: Text, xs: Seq[meaning.Kept], out: Text): Text
 {
     seqs.reduce(xs, out, (out, x) ↦
-        out ++ "contract " ++ spelling.moduleOf(x.module) ++ "." ++ x.name ++ " " ++ x.kind ++ " "
+        out ++ word ++ spelling.moduleOf(x.module) ++ "." ++ x.name ++ " " ++ x.kind ++ " "
             ++ x.at.file ++ " " ++ spelling.decimal(x.at.at.byte) ++ "\n"
     )
 }

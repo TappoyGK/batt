@@ -52,7 +52,7 @@ fn keepPremises(c: Context, contract: Contract, xs: Seq[Got], done: Set[ℕ], at
             else
                 let place: names.Place ≔ names.Place { file ≔ contract.file, at ≔ k.at }
                 let r: Path ≔ does(doubting(c, q, y.formula), code.Keep(0, role.Pre, y.term, place))
-                let note: Kept ≔ Kept { module ≔ c.routine.about.module, name ≔ c.routine.about.name, kind ≔ "pre", at ≔ place }
+                let note: Kept ≔ Kept { module ≔ c.routine.about.module, name ≔ c.routine.about.name, kind ≔ "pre", at ≔ place, spared ≔ false }
                 let Next(s) ≔ follow(c, y.formula, assume(if seqs.contains(r.kept, note) then r else noted(r, note), y.formula))?
                 go(i + 1, s)
     }
@@ -558,7 +558,7 @@ fn keepClause(c: Context, k: typed.Clause, e: Exit, more: Bool, p: Path): Step
     else
         let at: names.Place ≔ names.Place { file ≔ c.file, at ≔ k.at }
         let s: Path ≔ does(doubting(c, r, claim.formula), code.Keep(e.id, k.kind, y.term, at))
-        let note: Kept ≔ Kept { module ≔ c.routine.about.module, name ≔ c.routine.about.name, kind ≔ role.word(k.kind), at ≔ at }
+        let note: Kept ≔ Kept { module ≔ c.routine.about.module, name ≔ c.routine.about.name, kind ≔ role.word(k.kind), at ≔ at, spared ≔ false }
         // 先に破れる入力があるかもしれない。
         let next: Path ≔ passed()
         let t: Path ≔ marked(s with { known ≔ next.known, sets ≔ next.sets, numbers ≔ next.numbers, wanted ≔ next.wanted, regions ≔ p.regions, slots ≔ p.slots, waiting ≔ p.waiting, standing ≔ p.standing }, false, s.asked)
@@ -568,8 +568,10 @@ fn keepClause(c: Context, k: typed.Clause, e: Exit, more: Bool, p: Path): Step
 // 決まっていないキーが同じ場合と違う場合に分けて調べる。場合の数は倍々に増えるので、4 回までにする。
 fn holdsByCases(c: Context, k: typed.Clause, depth: ℕ, p: Path): Bool
 {
-    let split: facts.Formula ≔ if k.kind ≠ role.Post ∨ depth ≥ 4 then facts.Always(true) else undecidedKey(p)
-    split ≠ facts.Always(true) ∧ holdsWhere(c, k, split, depth, p) ∧ holdsWhere(c, k, facts.negation(split), depth, p)
+    if k.kind ≠ role.Post ∨ depth ≥ 4 then false
+    else if let split: facts.Formula ≔ undecidedKey(p) then
+        holdsWhere(c, k, split, depth, p) ∧ holdsWhere(c, k, facts.negation(split), depth, p)
+    else false
 }
 
 fn holdsWhere(c: Context, k: typed.Clause, x: facts.Formula, depth: ℕ, p: Path): Bool

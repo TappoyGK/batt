@@ -720,7 +720,7 @@ fn operated(c: Context, x: typed.Expr, w: Text, left: typed.Expr, right: typed.E
         made(s, facts.quotient(s.known, a.value, b.value), x.ty, y)
     else if w = "+" then made(r, facts.sum(f, a.value, b.value, 1), x.ty, y)
     else if w = "−" then made(r, facts.sum(f, a.value, b.value, −1), x.ty, y)
-    else if w = "×" then made(r, if c.static then facts.multiplied(f, a.value, b.value) else facts.expanded(f, a.value, b.value), x.ty, y)
+    else if w = "×" then made(r, if c.static ∧ ¬c.whole.sparing then facts.multiplied(f, a.value, b.value) else facts.expanded(f, a.value, b.value), x.ty, y)
     else if w = "++" then
         let v: facts.Valued ≔ if c.static then concatenated(f, a.value, b.value, ∅) else facts.build(f, facts.JoinOf, [a.value, b.value])
         let m: facts.Valued ≔ length(v.facts, a.value)
@@ -868,7 +868,7 @@ fn retained(c: Context, test: code.Value, kind: Text, at: source.Pos, p: Path): 
 {
     let place: names.Place ≔ names.Place { file ≔ c.file, at ≔ at }
     let q: Path ≔ does(p, code.Keep(0, role.Pre, test, place))
-    let note: Kept ≔ Kept { module ≔ c.routine.about.module, name ≔ c.routine.about.name, kind ≔ kind, at ≔ place }
+    let note: Kept ≔ Kept { module ≔ c.routine.about.module, name ≔ c.routine.about.name, kind ≔ kind, at ≔ place, spared ≔ false }
     if seqs.contains(q.kept, note) then q else noted(q, note)
 }
 
@@ -1336,13 +1336,13 @@ fn refreshed(c: Context, made: Seq[facts.Made], p: Path): Path
     )
 }
 
-// 置き換えたキーと同じかどうかが決まっていない、読んだキー
-fn undecidedKey(p: Path): facts.Formula
-≔ seqs.reduce(p.known.made, facts.Always(true), (out, x) ↦
-    if out ≠ facts.Always(true) ∨ x.how ≠ facts.ValueAt ∨ seqs.len(x.args) < 2 then out
-    else seqs.reduce(keysUnder(p, x.args[0], 0), out, (out, k) ↦
+// 読んだキーと置き換えたキーのうち、同じかどうかが決まっていない最初の二つが同じこと
+fn undecidedKey(p: Path): facts.Formula or none
+≔ seqs.firstOf(p.known.made, x ↦
+    if x.how ≠ facts.ValueAt ∨ seqs.len(x.args) < 2 then none
+    else seqs.firstOf(keysUnder(p, x.args[0], 0), k ↦
         let same: facts.Formula ≔ facts.Same(x.args[1], k, true, false)
-        if out ≠ facts.Always(true) ∨ isSame(p, x.args[1], k) ∨ facts.proves(p.known, facts.negation(same)) then out else same
+        if isSame(p, x.args[1], k) ∨ facts.proves(p.known, facts.negation(same)) then none else same
     )
 )
 

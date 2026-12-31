@@ -98,10 +98,10 @@ fn renewed(last: Version, files: Seq[package.File], now: Seq[Cut]): Checked or n
     within(scopeOf(parts, x.touched, x.faces, false))
 }
 
-// 出力の行のうち、検査の残った関数
+// 出力の行のうち、検査の残った関数と、呼び出す関数の本体を見て検査を省いた関数
 fn doubted(all: Seq[Writer], lines: Seq[Text]): Seq[Part]
 {
-    let names: Set[Text] ≔ { wordOf(lines[i], 1) | i ∈ indices(lines) ∧ wordOf(lines[i], 0) ∈ {"check", "contract"} }
+    let names: Set[Text] ≔ { wordOf(lines[i], 1) | i ∈ indices(lines) ∧ wordOf(lines[i], 0) ∈ {"check", "contract", "spared"} }
     seqs.map(seqs.keep(all, x ↦ x.name ∈ names), x ↦ x.part)
 }
 
@@ -172,7 +172,7 @@ fn remade(last: Version, files: Seq[package.File], now: Seq[Cut], units: Seq[Tex
 fn openLines(all: Seq[Writer], p: meaning.Program): Seq[Text]
 {
     let lines: Seq[Text] ≔ spelling.linesIn(report.accepted(p))
-    let names: Set[Text] ≔ { wordOf(lines[i], 1) | i ∈ indices(lines) ∧ wordOf(lines[i], 0) ∈ {"check", "contract"} }
+    let names: Set[Text] ≔ { wordOf(lines[i], 1) | i ∈ indices(lines) ∧ wordOf(lines[i], 0) ∈ {"check", "contract", "spared"} }
     seqs.map(seqs.keep(all, x ↦ x.name ∈ names), x ↦ x.part.file ++ " check " ++ x.name)
 }
 
@@ -632,7 +632,7 @@ fn joinedLines(last: Text, old: Seq[Part], out: Text, at: Placing, order: Seq[na
     let all: Seq[Line] ≔ kept ++ news
     let owners: Set[names.Place] ≔ { all[i].owner | i ∈ indices(all) }
     let some: Seq[names.Place] ≔ seqs.keep(order, x ↦ x ∈ owners)
-    "accept\n" ++ seqs.flat(["check", "contract", "proof", "effect", "fresh"], w ↦ seqs.flat(some, x ↦ seqs.flat(seqs.keep(all, y ↦ y.word = w ∧ y.owner = x), y ↦ y.text)))
+    "accept\n" ++ seqs.flat(["check", "contract", "spared", "proof", "effect", "fresh"], w ↦ seqs.flat(some, x ↦ seqs.flat(seqs.keep(all, y ↦ y.word = w ∧ y.owner = x), y ↦ y.text)))
 }
 
 // 出力 out の行のうち、settled の関数のもの、または settled でない関数のもの。from は、その出力を書いた版の宣言

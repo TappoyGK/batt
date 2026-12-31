@@ -76,7 +76,7 @@ fn directoryOf(x: pairing.Linked): Directory
 
 fn declared(open: pairing.Linked, part: Bool, extent: Extent): Typed
 {
-    let start: Program ≔ Program { linked ≔ open, routines ≔ [], places ≔ directoryOf(open), derived ≔ [], promises ≔ [], sought ≔ [], given ≔ [], asked ≔ [], ended ≔ [], failing ≔ ∅, risky ≔ false, joining ≔ ∅, borrows ≔ false, trial ≔ [], extent ≔ extent, sight ≔ Everything }
+    let start: Program ≔ Program { linked ≔ open, routines ≔ [], places ≔ directoryOf(open), derived ≔ [], promises ≔ [], sought ≔ [], given ≔ [], asked ≔ [], ended ≔ [], failing ≔ ∅, risky ≔ false, joining ≔ ∅, borrows ≔ false, trial ≔ [], extent ≔ extent, sight ≔ Everything, sparing ≔ false }
     let (linked: pairing.Linked, derived: Seq[Derived]) ≔ match derivedFrom(open, computedIn(open), []) {
         Computed(linked, xs) ↦ (linked, xs)
         Wrong(problem) ↦

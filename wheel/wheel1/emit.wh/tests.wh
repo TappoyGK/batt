@@ -201,9 +201,9 @@ fn parser(c: Context, k: layout.Kind, out: Text): Text
         layout.Elements(item) ↦ line(out, 0, "WH_PARSE_SET(" ++ k.key ++ ", " ++ typeOf(c, item) ++ ", " ++ keyOf(c, item) ++ ")")
         layout.Pairs(key, item) ↦ line(out, 0, "WH_PARSE_MAP(" ++ k.key ++ ", " ++ keyOf(c, key) ++ ", " ++ keyOf(c, item) ++ ")")
         layout.Members(xs) ↦
-            let tuple: Bool ≔ shortName(k.ty) = "?"
+            let tuple: Bool ≔ names.isTuple(k.ty)
             let start: Text ≔ line(out, 0, parserHead(k.key) ++ " {")
-            let open: Text ≔ if tuple then expected("(", start) else expected("{", expectedWord(shortName(k.ty), start))
+            let open: Text ≔ if let name: Text ≔ writtenName(k.ty) then expected("{", expectedWord(name, start)) else expected("(", start)
             let body: Text ≔ parseFields(c, xs, tuple, open)
             line(line(body, 1, "return wh_token(s, " ++ spelling.quoted(if tuple then ")" else "}") ++ ");"), 0, "}")
         layout.Variants(xs) ↦

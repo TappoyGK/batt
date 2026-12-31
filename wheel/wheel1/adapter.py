@@ -46,8 +46,8 @@ def checked(code, output, inspect):
                 match line:
                     case ["check", function, kind, typ, file, byte]:
                         checks.append({"function": function, "kind": kind, "type": typ, "file": file, "byte": int(byte)})
-                    case ["contract", _, _, _, _]:
-                        pass  # 適合例の checks は所属の検査だけを並べる
+                    case ["contract" | "spared", _, _, _, _]:
+                        pass  # 適合例の checks は、残る所属の検査だけを並べる
                     case ["proof", name, _, _]:
                         verified.append(name)
                     case ["effect", function, receiver, operation, _, _]:

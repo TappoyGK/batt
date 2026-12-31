@@ -15,12 +15,14 @@ record Check {
     at: names.Place
 }
 
-// 実行時に出口で調べる契約の節。at は宣言した節の位置。
+// 契約から示せない節と所属。at は宣言した節か、調べる式の位置。
+// spared なら、呼び出す関数の本体から成り立つと分かったので、実行時には調べない。
 record Kept {
     module: Text
     name: Text
     kind: Text
     at: names.Place
+    spared: Bool
 }
 
 // 検査した証明。at は公開宣言の位置で、非公開なら証明自身の位置。

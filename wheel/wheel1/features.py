@@ -506,6 +506,13 @@ FEATURES = [
         f("n: ℤ", "ℤ", "two(mk(n), x ↦ x > n)(3)", ("1", "ret 4"), contract="failed ⇔ false; post result ≥ 3 + n", want="proved", more=PASSED),
         f("n: ℤ", "ℤ", "match pack(n) {\n    N ↦ 3 + n\n    S(g) ↦ id(g)(3)\n}", ("1", "ret 4"), contract="failed ⇔ false; post result ≥ 3 + n", want="proved", more=PASSED),
         f("n: ℤ", "ℤ", "id(box(n).v)(3)", ("1", "ret 4"), contract="failed ⇔ false; post result ≥ 3 + n", want="proved", more=PASSED)]),
+    ("08§5", "受理した後で、補助関数の本体から成り立つと分かった検査を省くこと。受理するかどうかは変えない", [
+        f("n: ℤ", "ℤ", "h(n)", ("2", "ret 9"), ("-2", "ret 9"), more="fn h(n: ℤ): ℤ ≔ n × n + 5\n", contract="post result ≥ 5", want="spared"),
+        f("n: ℤ", "ℤ", "h(n)", ("2", "ret 7"), more="fn k(n: ℤ): ℤ ≔ 6\nfn h(n: ℤ): ℤ ≔ k(n) + 1\n", contract="post result = 7", want="spared"),
+        f("xs: Seq[ℤ]", "ℤ", "h(xs, 0)", ("[3]", "ret 7"), more="fn h(xs: Seq[ℤ], i: ℕ): ℤ ≔ if i ∉ indices(xs) then 8 else 7\n", contract="pre xs = [3]; post result = 7", want="spared"),
+        f("n: ℤ", "ℤ", "g(h(n))", ("2", "ret 5"), more="fn h(n: ℤ): ℤ ≔ 5\nfn g(n: ℤ): ℤ\n    pre n > 2\n≔ n\n", want="spared"),
+        f("n: ℤ", "ℤ", "h(n)", ("2", "ret 7"), more="fn h(n: ℤ): ℤ ≔ if n > 5 then 8 else 7\n", contract="post result = 7"),
+        proof("fn h(n: ℤ): ℤ ≔ n × n\nproof p(n: ℤ)\n    post h(n) ≥ 0\n", "reject")]),
     ("05§5", "型引数へ渡す関数の型が一致しなければ、契約を外した共通の型を作らずに拒否すること", [
         f("n: ℤ", "ℤ", "pick(mk(n), mk(n), x ↦ x > n)(3)", ("1", "ret 4"), ("5", "ret 8"), more=PASSED),
         f("n: ℤ", "ℤ", "pick(y ↦ y + n + 1, mk(n), x ↦ x > n)(3)", ("1", "ret 5"), ("5", "ret 8"), more=PASSED),

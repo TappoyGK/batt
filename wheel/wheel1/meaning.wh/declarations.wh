@@ -56,7 +56,7 @@ fn functionsFrom(whole: typing.Program, out: Seq[code.Function], checks: Seq[Che
             if inner ∨ seqs.isEmpty(whole.routines[i].body) ∨ whole.routines[i].proves ∨ ¬isTried(whole, whole.routines[i]) ∨ isSettled(whole, whole.routines[i].about.at) then go(i + 1, out, checks, kept, wanted, edges)
             else
                 let open: Bool ≔ seqs.hasItems(whole.routines[i].about.signature.generics)
-                let Functions(one, some, held, more, _, _) ≔ examined(watching(whole, whole.routines[i].about.at), whole.routines[i], whole.routines[i].body[0])?
+                let Functions(one, some, held, more, _, _) ≔ spared(watching(whole, whole.routines[i].about.at), whole.routines[i], whole.routines[i].body[0])?
                 // 型引数のある関数は、どの型でも成り立つことをここで一度調べ、使う型ごとに後で作る。
                 go(i + 1, if open then out else out ++ one, checks ++ some, kept ++ held, if open then wanted else wanted ++ more, if open then edges ++ edgesOf(whole, whole.routines[i].about.at, more) else edges)
     }
@@ -188,6 +188,30 @@ fn function(whole: typing.Program, r: typing.Routine, body: typed.Expr, args: Se
         One(_, r) ↦ r.wanted
         _ ↦ []
     }), q.doubts, q.sites)
+}
+
+// 受理した関数に検査が残っていれば、呼び出す関数の本体も使って調べ直し、成り立つと分かった検査を省く。
+// 本体から分かったことで受理を変えてはいけないので、調べ直した答えは、検査を減らすときだけ使う（設計 08 章 4 節、13 章）。
+// 型引数のある関数の C は、使う型ごとに作り直すので省かない。
+fn spared(whole: typing.Program, r: typing.Routine, body: typed.Expr): Step
+{
+    let first: Step ≔ examined(whole, r, body)
+    // 本体の見える関数を呼ぶか
+    fn asksOwn(): Bool
+    ≔ seqs.any(callees([body], []), at ↦ at ≠ r.about.at ∧ (if let d: typing.Routine ≔ routineAt(whole, at) then d.about.module = r.about.module else false))
+    match first {
+        Functions(_, checks, kept, _, doubts, _) ↦
+            if (seqs.isEmpty(checks) ∧ seqs.isEmpty(kept)) ∨ ¬asksOwn() ∨ seqs.hasItems(r.about.signature.generics) ∨ isTrial(whole) then first
+            else match function(whole with { sparing ≔ true }, r, body, [], [], ∅) {
+                Functions(made, fewer, less, wanted, _, sites) ↦
+                    let gone: Seq[Kept] ≔ seqs.map(seqs.keep(checks, x ↦ ¬seqs.contains(fewer, x)), x ↦ Kept { module ≔ x.module, name ≔ x.name, kind ≔ x.kind, at ≔ x.at, spared ≔ true })
+                        ++ seqs.map(seqs.keep(kept, x ↦ ¬seqs.contains(less, x)), x ↦ x with { spared ≔ true })
+                    let within: Bool ≔ seqs.all(fewer, x ↦ seqs.contains(checks, x)) ∧ seqs.all(less, x ↦ seqs.contains(kept, x))
+                    if within ∧ seqs.hasItems(gone) then Functions(made, fewer, less ++ gone, wanted, doubts, sites) else first
+                _ ↦ first
+            }
+        _ ↦ first
+    }
 }
 
 // 示せずに検査を残した条件があれば、それを破る入力を探す。反例は、その入力が必ず届いて条件が偽になるものだけ。

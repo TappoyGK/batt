@@ -329,7 +329,8 @@ fn callWith(c: Context, x: typed.Expr, d: pairing.Declared, contract: Contract, 
     let q0: Path ≔ if isInner(c, d.at) then noticed else wanting(noticed, d.at, all)
     let silent: Bool ≔ seqs.hasItems(c.routine.traces) ∧ ¬c.plain ∧ isSilent(c, x, d, q0)
     // 同じモジュールの補助関数の値は、実装の本体からも分かる。
-    let q: Path ≔ if ¬silent then q0 else match callIn(inMode(c, Proving(∅)), x, d.at, q0) {
+    let opens: Bool ≔ silent ∨ (c.whole.sparing ∧ ¬c.plain ∧ ¬isActing(d) ∧ typed.isCallTo(x, d.at) ∧ d.at ≠ c.routine.own ∧ d.module = c.routine.about.module)
+    let q: Path ≔ if ¬opens then q0 else match callIn(inMode(c, Proving(∅)), x, d.at, q0) {
         One(_, r) ↦ quiet(q0, r)
         _ ↦ q0
     }

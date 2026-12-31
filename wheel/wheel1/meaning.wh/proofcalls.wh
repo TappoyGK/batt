@@ -87,16 +87,19 @@ fn isStopping(c: Context): Bool
 }
 
 // 本体を計算できない呼び出しは、どの入力でも違反なく終わると分かれば、契約だけで決まる値として使う。other は、そうでないときの答え。
+// 受理した後で検査を省けるかを調べるときは、呼び出しが値を返した後のことだけが要るので、終わるかは調べない。
 fn totalOr(c: Context, x: typed.Expr, r: typing.Routine, xs: Seq[Got], other: Step, p: Path): Step
 {
+    fn answering(wanted: Seq[Instance]): Step
+    ≔ match premisesHold(c, r, xs, p) {
+        Proven(yes, q) ↦ if yes then assumed(c, x, r, xs, withWanted(quiet(p, q), p.wanted ++ wanted)) else other
+        _ ↦ other
+    }
     if isOptional(r.about) ∨ ¬neverFails(r.clauses) then other
+    else if c.whole.sparing then answering([])
     else
         let found: Ending ≔ endingOf(c, r.about.at)
-        if ¬found.ends ∨ ¬found.safe then other
-        else match premisesHold(c, r, xs, p) {
-            Proven(yes, q) ↦ if yes then assumed(c, x, r, xs, withWanted(quiet(p, q), p.wanted ++ found.wanted)) else other
-            _ ↦ other
-        }
+        if found.ends ∧ found.safe then answering(found.wanted) else other
 }
 
 // 本体を計算して、止まることだけを示す。
