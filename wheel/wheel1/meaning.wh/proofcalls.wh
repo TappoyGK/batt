@@ -50,7 +50,7 @@ fn callIn(c: Context, x: typed.Expr, target: names.Place, p: Path): Step
         let r: typing.Routine ≔ k.routine
         let Many(xs, q) ≔ received(c, x.parts, r.about.signature.values, "argument", k.path, [])?
         let args: Seq[ℕ] ≔ valuesOf(xs)
-        if let v: ℕ ≔ facts.knownAs(q.known, facts.Called(target), args) then One(plainGot(x.ty, v, code.Truth(false)), q)
+        if let v: ℕ ≔ facts.knownAs(q.known, facts.Called(target), args) then answered(c, x, r, xs, v, q)
         else if c.mode = Assuming then computedOr(c, x, r, xs, q)
         else if isStopping(c) then
             let One(_, s) ≔ endsIn(c, x, q)?
@@ -60,10 +60,21 @@ fn callIn(c: Context, x: typed.Expr, target: names.Place, p: Path): Step
             if isUnsupported(y) then totalOr(c, x, r, xs, y, q) else y
         else
             let Next(s) ≔ direct(c, x, r, xs, q)?
-            if let v: ℕ ≔ facts.knownAs(s.known, facts.Called(target), args) then One(plainGot(x.ty, v, code.Truth(false)), s)
+            if let v: ℕ ≔ facts.knownAs(s.known, facts.Called(target), args) then answered(c, x, r, xs, v, s)
             else unsupported(c, "a call in a proof that no public proof of its module gives a value", x.at)
     else unsupported(c, "this call", x.at)
 }
+
+// 値 v を渡すと分かっている呼び出しの値
+fn answered(c: Context, x: typed.Expr, r: typing.Routine, xs: Seq[Got], v: ℕ, p: Path): Step
+{
+    let yes: facts.Valued ≔ facts.constant(p.known, facts.Truth(true))
+    let no: facts.Valued ≔ facts.constant(yes.facts, facts.Truth(false))
+    definedValue(c, contractOf(r), xs, returning(plainGot(x.ty, v, code.Truth(false)), yes.value, no.value), false, knowing(p, no.facts))
+}
+
+fn contractOf(r: typing.Routine): Contract
+≔ Contract { file ≔ r.about.at.file, clauses ≔ r.clauses, backing ≔ [], states ≔ [] }
 
 fn isStopping(c: Context): Bool
 {
@@ -384,8 +395,11 @@ fn assumed(c: Context, x: typed.Expr, r: typing.Routine, xs: Seq[Got], p: Path):
     let Typed(t, q) ≔ settle(c, returnsOf(r.about), xs, [], knowing(p, facts.remember(no.facts, facts.Called(r.about.at), valuesOf(xs), v.value)))?
     let Next(s) ≔ learn(c, v.value, t, q)?
     let plain: Context ≔ inMode(c, Running)
-    let Next(u) ≔ useContract(plain, Contract { file ≔ r.about.at.file, clauses ≔ r.clauses, backing ≔ [], states ≔ [] }, xs, returning(y, yes.value, no.value), true, 0, s)?
-    One(y, marked(u, false, false))
+    let contract: Contract ≔ contractOf(r)
+    let e: Exit ≔ returning(y, yes.value, no.value)
+    let One(z, u) ≔ definedValue(plain, contract, xs, e, false, s)?
+    let Next(w) ≔ useContract(plain, contract, xs, e with { given ≔ z }, true, 0, u)?
+    One(z with { value ≔ facts.leading(w.known, z.value) }, marked(w, false, false))
 }
 
 // 同じモジュールの関数は、実装の本体を計算する。戻り型と契約を守ることもここで示す。

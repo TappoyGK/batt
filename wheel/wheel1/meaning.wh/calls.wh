@@ -364,14 +364,15 @@ fn calledWith(c: Context, ty: names.Term, at: source.Pos, f: Callee, xs: Seq[Got
     let Typed(returns, s0) ≔ settle(c, f.returns, xs, [],
         knowing(absent, if f.acts then present else facts.remember(present, f.how, args, v.value)))?
     let Next(s) ≔ learn(c, v.value, returns, s0)?
-    let Next(t0) ≔ (if used then Next(s) else useContract(c, f.contract, xs, e, true, 0, s))?
+    let One(value, s1) ≔ definedValue(c, f.contract, xs, e, used, s)?
+    let Next(t0) ≔ (if used then Next(s1) else useContract(c, f.contract, xs, e with { given ≔ value }, true, 0, s1))?
     let t1: Path ≔ if used ∨ ¬pure then t0 else knowing(t0, facts.remember(t0.known, facts.Promised(f.at, f.types, c.depth < 2), args, v.value))
     // 契約が約束することは、必ず成り立つ。取り込んでも、届く入力は減らない。
     // この経路は、失敗せずに値を渡したときのもの。契約からそうと分かるときだけ、必ず届く。
     let sure: Bool ≔ (neverFails(f.contract.clauses) ∨ facts.proves(absent.known, facts.Is(e.fails, false))) ∧ (¬f.optional ∨ facts.proves(absent.known, facts.Is(e.has, true)))
     let t: Path ≔ marked(t1, q.reached ∧ sure ∧ ¬t1.known.impossible, t1.asked)
     Called(Asked {
-        exit ≔ e, optional ≔ f.optional, never ≔ neverFails(f.contract.clauses), target ≔ f.at, types ≔ f.types, entities ≔ f.entities, args ≔ given, arrived ≔ q.reached
+        exit ≔ e with { given ≔ value }, optional ≔ f.optional, never ≔ neverFails(f.contract.clauses), target ≔ f.at, types ≔ f.types, entities ≔ f.entities, args ≔ given, arrived ≔ q.reached
         absent ≔ marked(absent, q.reached ∧ facts.proves(absent.known, facts.Is(e.has, false)), absent.asked)
     }, t)
 }

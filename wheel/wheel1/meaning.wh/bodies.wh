@@ -599,7 +599,7 @@ fn handed(c: Context, y: Asked, at: source.Pos, q: Path): Step
 {
     let Next(r) ≔ receive(c, y.exit.given, c.routine.returns, "tail", at, [y.exit.id], q)?
     // defined と failed の節は、値がない出口でも守る。
-    let start: Path ≔ marked(if y.optional then knowingOnly(r, y.absent.known) else r, y.arrived, r.asked)
+    let start: Path ≔ marked(if y.optional then withoutAnswer(y, r) else r, y.arrived, r.asked)
     let Next(s) ≔ keepContract(c, ownExit(c, y.exit), false, start)?
     let Next(t) ≔ keepContract(c, ownExit(c, y.exit), true, if y.optional then presentAfter(y, knowingOnly(s, r.known)) else s)?
     let Next(u) ≔ followsTrace(c, y.exit.given.value, false, at, t)?

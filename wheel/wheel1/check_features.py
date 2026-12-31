@@ -46,14 +46,18 @@ def tried(compiler, folder, example, searched):
     code, out, err = run(compiler, "check", folder / "in")
     if code == 3:
         return "unsupported", "check", why(err, out)
-    if (code == 0) != (want == "accept") or code not in (0, 1):
+    if (code == 0) != (want != "reject") or code not in (0, 1):
         return "wrong", "check", f"{want} is expected: {out.strip().splitlines()[0] if out.strip() else code} {err.strip()[:200]}"
+    # proved は、受け入れるだけでなく、実行時に調べる契約が残らないこと。
+    left = [x for x in out.splitlines() if x.startswith("contract ")]
+    if want == "proved" and left:
+        return "wrong", "check", f"no check is expected to remain: {left[0]}"
     if searched:
         code, out, err = run(compiler, "search", target, folder / "in")
         return ("ok", "", "") if code == 0 else ("unsupported" if code == 3 else "wrong", "search", why(err, out))
     if not calls:
         # 呼び出しのない例も、emit か、C と接続する app で C にできることを見る。
-        if want != "accept":
+        if want == "reject":
             return "ok", "", ""
         code, out, err = run(compiler, "app" if any(".platform." in x for x in sources) else "emit", folder / "in")
         return ("ok", "", "") if code == 0 else ("unsupported" if code == 3 else "wrong", "C", why(err, out))

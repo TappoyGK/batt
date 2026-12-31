@@ -62,8 +62,21 @@ fn functionsFrom(whole: typing.Program, out: Seq[code.Function], checks: Seq[Che
     go(0, out, checks, kept, wanted, edges)
 }
 
-fn isWanted(xs: Seq[Instance], x: Instance, end: ℕ): Bool
-≔ ∃i ∈ indices(xs). i < end ∧ xs[i].target = x.target ∧ names.allSame(xs[i].args, x.args)
+// もう調べた関数と、その型引数の組
+record Seen {
+    of: names.Place ⇀ Seq[Seq[names.Term]]
+}
+
+fn seenIn(xs: Seq[Instance]): Seen
+≔ Seen { of ≔ {p ↦ [xs[k].args | k ∈ indices(xs) ∧ xs[k].target = p] | p ∈ {xs[k].target | k ∈ indices(xs)}} }
+
+fn isSeenIn(s: Seen, x: Instance): Bool
+≔ x.target ∈ dom(s.of) ∧ seqs.any(s.of[x.target], ys ↦ names.allSame(ys, x.args))
+
+fn including(s: Seen, x: Instance): Seen
+≔ if isSeenIn(s, x) then s
+  else if x.target ∈ dom(s.of) then s with { of[x.target] ≔ s.of[x.target] ++ [x.args] }
+  else Seen { of ≔ s.of ∪ {x.target ↦ [x.args]} }
 
 // target の宣言か、それを実装する宣言のうち、本体のあるもの
 fn implementationOf(whole: typing.Program, target: names.Place): typing.Routine or none
@@ -94,21 +107,25 @@ fn edgesOf(whole: typing.Program, at: names.Place, wanted: Seq[Instance]): Seq[u
 fn unified(grown: Seq[uniform.Spot], xs: Seq[Instance]): Seq[Instance]
 ≔ if 0 ∉ indices(grown) then xs else seqs.map(xs, x ↦ x with { args ≔ uniform.unified(grown, uniform.placeKey(x.target), x.args) })
 
+// wanted の i 番から後の関数。それより前は、もう調べてある。
 fn instancesFrom(whole: typing.Program, grown: Seq[uniform.Spot], i: ℕ, out: Seq[code.Function], checks: Seq[Check], kept: Seq[Kept], wanted: Seq[Instance]): Step
+≔ instancesAfter(whole, grown, i, seenIn([wanted[k] | k ∈ indices(wanted) ∧ k < i]), out, checks, kept, wanted)
+
+fn instancesAfter(whole: typing.Program, grown: Seq[uniform.Spot], i: ℕ, seen: Seen, out: Seq[code.Function], checks: Seq[Check], kept: Seq[Kept], wanted: Seq[Instance]): Step
 {
     if i ∉ indices(wanted) then Functions(out, checks, kept, wanted, [], [])
-    else if isWanted(wanted, wanted[i], i) then instancesFrom(whole, grown, i + 1, out, checks, kept, wanted)
+    else if isSeenIn(seen, wanted[i]) then instancesAfter(whole, grown, i + 1, seen, out, checks, kept, wanted)
     else
         if let d: typing.Routine ≔ implementationOf(whole, wanted[i].target) then
-            if isUnending(wanted[i]) then instancesFrom(whole, grown, i + 1, out, checks, kept, wanted)
+            if isUnending(wanted[i]) then instancesAfter(whole, grown, i + 1, including(seen, wanted[i]), out, checks, kept, wanted)
             else
                 let r: typing.Routine ≔ generic.routineWith(d, wanted[i].args)
                 // 証明は実行しない。
-                if 0 ∉ indices(r.body) ∨ r.proves then instancesFrom(whole, grown, i + 1, out, checks, kept, wanted)
+                if 0 ∉ indices(r.body) ∨ r.proves then instancesAfter(whole, grown, i + 1, including(seen, wanted[i]), out, checks, kept, wanted)
                 else
                     let Functions(one, _, _, more, _, _) ≔ function(watching(whole, r.about.at), r, r.body[0], wanted[i].args, [], ∅)?
-                    instancesFrom(whole, grown, i + 1, out ++ one, checks, kept, wanted ++ unified(grown, more))
-        else instancesFrom(whole, grown, i + 1, out, checks, kept, wanted)
+                    instancesAfter(whole, grown, i + 1, including(seen, wanted[i]), out ++ one, checks, kept, wanted ++ unified(grown, more))
+        else instancesAfter(whole, grown, i + 1, including(seen, wanted[i]), out, checks, kept, wanted)
 }
 
 // 引数と、その値で決まる戻り値の型。前の Path は引数だけを受け取った所、後の Path は型も決めた所
@@ -151,8 +168,8 @@ fn function(whole: typing.Program, r: typing.Routine, body: typed.Expr, args: Se
     let Done(b, q) ≔ block(inner, body, start)?
     let Next(_) ≔ plainSteps(inner, b, q)?
     let types: Seq[names.Term] ≔ r.about.signature.values
-    // 外から直接呼べる関数だけが、引数を確かめる。型引数を決めて作った関数は、反例を探すときだけ外から呼ぶ。
-    let accepted: Step ≔ if (0 ∈ indices(public) ∧ 0 ∉ indices(args)) ∨ isOpenIn(whole.sought, r.about.at)
+    // 外から直接呼べる関数だけが、引数を確かめる。型引数を決めて作った関数は、反例を探すときだけ外から呼ぶ。停止だけを調べるときは要らない。
+    let accepted: Step ≔ if stopping = ∅ ∧ ((0 ∈ indices(public) ∧ 0 ∉ indices(args)) ∨ isOpenIn(whole.sought, r.about.at))
         then acceptedAll(inner, acceptsFrom(inner, types, afterReceivers(inputs, effects, []), code.Truth(true), p with {
             slots ≔ slots(afterReceivers(inputs, effects, []))
             // 探索では、引数を調べる側でも関数を作る。本体で作ったものと番号が重ならないようにする。

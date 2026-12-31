@@ -498,7 +498,7 @@ fn normally(c: Context, x: typed.Expr, y: Asked, p: Path): Step
 
 // 値があるかどうかを決める前の経路で、値があると分かるか
 fn isThereIn(y: Asked, p: Path): Bool
-≔ shows(knowing(withSteps(p, []), y.absent.known), facts.Is(y.exit.has, true))
+≔ shows(withoutAnswer(y, withSteps(p, [])), facts.Is(y.exit.has, true))
 
 // 契約と証明の中の、値がないことのある呼び出し。止まり、異常終了しないと示せるものに限る。
 fn exitPlainly(c: Context, x: typed.Expr, p: Path): Step
@@ -585,7 +585,7 @@ fn computedExit(c: Context, x: typed.Expr, r: typing.Routine, xs: Seq[Got], y: A
         let body: Seq[typed.Expr] ≔ bodyIn(generic.routineWith(whole, argumentsFor(c, whole.about, x, p)))
         let base: Context ≔ inMode(inside(c with { nests ≔ [] }, whole.about.at.file, xs, []), Proving(open ∪ {r.about.at}))
         if 0 ∉ indices(body) then Called(y, p)
-        else match bodyExit(base, x.ty, body[0].parts, 0, [], knowing(p, y.absent.known)) {
+        else match bodyExit(base, x.ty, body[0].parts, 0, [], withoutAnswer(y, p)) {
             Called(z, q) ↦
                 // 本体の出口は、契約から分かる出口と同じもの。
                 let start: facts.Facts ≔ facts.unite(facts.unite(z.absent.known, z.exit.has, y.exit.has), z.exit.fails, y.exit.fails)
@@ -692,7 +692,7 @@ fn arriveWith(c: Context, ty: names.Term, v: Got, from: Seq[Asked], onward: Seq[
         let rest: Seq[After] ≔ [onward[i] | i ∈ indices(onward) ∧ i > 0]
         let there: facts.Formula ≔ if 0 ∈ indices(from) then facts.Is(from[0].exit.has, true) else facts.Always(true)
         let open: Bool ≔ 0 ∈ indices(from) ∧ from[0].optional
-        let known: Path ≔ if open then knowing(p, from[0].absent.known) else p
+        let known: Path ≔ if open then withoutAnswer(from[0], p) else p
         match onward[0] {
             Leaves(fails) ↦
                 if ¬open ∨ shows(known, there) then exitWith(c, ty, [v], fails, p)
@@ -797,7 +797,7 @@ fn convertArrived(c: Context, ty: names.Term, v: Got, from: Seq[Asked], onward: 
     else
         let not: facts.Formula ≔ facts.Is(from[0].exit.fails, false)
         let fault: facts.Formula ≔ facts.Is(from[0].exit.fails, true)
-        let start: Path ≔ knowing(p, from[0].absent.known)
+        let start: Path ≔ withoutAnswer(from[0], p)
         if from[0].never ∨ shows(start, not) then arrive(c, ty, settled(from[0], not), onward, at, p)
         else if shows(start, fault) then failing(c, ty, start)
         else

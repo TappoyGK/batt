@@ -283,6 +283,9 @@ fn askingOf(f: Facts, v: ℕ): Asking or none
 
 fn knownAs(f: Facts, how: How, args: Seq[ℕ]): ℕ or none
 
+// v と等しいと分かっている値の代表。条件はこの番号で書く。
+fn leading(f: Facts, v: ℕ): ℕ
+
 fn remember(f: Facts, how: How, args: Seq[ℕ], v: ℕ): Facts
     pre isFilled(how, args)
 

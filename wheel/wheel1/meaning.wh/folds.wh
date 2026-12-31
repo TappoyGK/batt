@@ -405,7 +405,7 @@ fn atomsOf(c: Context, xs: Seq[Got], depth: ℕ, p: Path, out: Seq[Got]): Step
             let how: facts.How ≔ if tuple then facts.RecordOf("", "tuple") else facts.RecordOf(moduleOf(ty), nameOf(ty))
             if depth ≥ 3 ∨ 0 ∉ indices(types) then go(i + 1, p, out ++ [xs[i]])
             else
-                let Many(ys, q) ≔ partsOf(c, xs[i], how, types, if tuple then p else splitFields(c, xs[i], how, fields, p))?
+                let Many(ys, q) ≔ partsOf(c, xs[i], how, types, if tuple then p else splitFields(c, xs[i], fields, p))?
                 let Next(r) ≔ (if tuple then Next(q) else fieldsLearnt(c, xs[i], fields, ys, q))?
                 let Many(more, s) ≔ atomsOf(c, ys, depth + 1, r, out)?
                 go(i + 1, s, more)
@@ -414,8 +414,9 @@ fn atomsOf(c: Context, xs: Seq[Got], depth: ℕ, p: Path, out: Seq[Got]): Step
 }
 
 // 前に読んだ項目の値を、そのままレコードの部分にする。
-fn splitFields(c: Context, x: Got, how: facts.How, fields: Seq[Text], p: Path): Path
+fn splitFields(c: Context, x: Got, fields: Seq[Text], p: Path): Path
 {
+    let how: facts.How ≔ facts.RecordOf(moduleOf(x.ty), nameOf(x.ty))
     if let _: Seq[ℕ] ≔ facts.partsOf(p.known, x.value, how) then p
     else
         let all: Fresh ≔ seqs.reduce(fields, Fresh { values ≔ [], known ≔ p.known }, (out, y) ↦

@@ -779,18 +779,63 @@ fn useContract(c: Context, contract: Contract, xs: Seq[Got], e: Exit, given: Boo
     else
         let k: typed.Clause ≔ contract.clauses[i]
         let calls: Bool ≔ hasCall([k.condition])
-        let plain: Context ≔ inside(c, contract.file, xs, [e]) with { waits ≔ given ∧ ¬c.sampled }
+        let plain: Context ≔ readingClause(c, contract, xs, e, given)
         let inner: Context ≔ if calls then atDepth(inMode(plain, Assuming), c.depth + 1) else plain
         // pre は、呼び出す前に調べた。呼び出しを含む節から導けないことは、使わないでおく。
-        // 節の中の呼び出しの契約が、また呼び出しを含むことがある。二段より内側の契約は使わない。
+        // 節の中の呼び出しの契約が、また呼び出しを含むなら、二段より内側の契約は使わない。
         // 正常に戻った後の状態は、値のある出口を調べるときに使う。
-        if k.kind = "pre" ∨ (calls ∧ c.depth ≥ 2) ∨ (¬given ∧ k.kind = "post" ∧ asksState([k.condition])) then useContract(c, contract, xs, e, given, i + 1, p)
+        if k.kind = "pre" ∨ (c.depth ≥ 2 ∧ callsOnward(c, [k.condition])) ∨ (¬given ∧ k.kind = "post" ∧ asksState([k.condition])) then useContract(c, contract, xs, e, given, i + 1, p)
         else
-            let y0: Step ≔ eval(inner, k.condition, renewed(c, p))
+            // 値を決める式は、もう計算してある。
+            let y0: Step ≔ if given ∧ e.given.formula ≠ facts.Is(e.given.value, true) ∧ defines(k)
+                then Holds(facts.iff(facts.Is(e.given.value, true), e.given.formula), p)
+                else eval(inner, k.condition, renewed(c, p))
             // 値のない出口では、値がその型に属することは分からない。
             if (calls ∨ ¬given) ∧ isUnsupported(y0) then useContract(c, contract, xs, e, given, i + 1, p)
             else useClause(c, contract, xs, e, given, i, k.kind, y0, p)
 }
+
+// 呼び出す関数の契約が、また呼び出しを含むか
+fn callsOnward(c: Context, xs: Seq[typed.Expr]): Bool
+≔ seqs.any(xs, x ↦ callsOnward(c, x.parts) ∨ (match x.kind {
+    typed.CallOf(target) ↦ if let r: typing.Routine ≔ routineAt(c.whole, target) then hasCall(seqs.map(r.clauses, k ↦ k.condition)) else true
+    _ ↦ isCalling(x.kind)
+}))
+
+fn readingClause(c: Context, contract: Contract, xs: Seq[Got], e: Exit, given: Bool): Context
+≔ inside(c, contract.file, xs, [e]) with { waits ≔ given ∧ ¬c.sampled }
+
+// 値を渡した出口 e の値。契約が post result ⇔ 式 と決めていれば、真になる条件は式の条件と同じ。
+// 式の条件は引数だけで決まるので、この呼び出しをした枝の外でも使える。契約から分かることは useContract が加える。
+// used なら、契約から分かることはもう加えてある。場合分けや量化のある式は、計算し直さない。
+fn definedValue(c: Context, contract: Contract, xs: Seq[Got], e: Exit, used: Bool, p: Path): Step
+≔ if e.given.ty ≠ names.Word("Bool") then One(e.given, p)
+  else if let x: typed.Expr ≔ seqs.firstOf(contract.clauses, k ↦ definition(k)) then
+      if used ∧ branches([x]) then One(e.given, p)
+      else match eval(readingClause(c, contract, xs, e, true), x, renewed(c, p)) {
+          One(y, q) ↦ One(e.given with { formula ≔ y.formula }, withWanted(quiet(p, q), p.wanted))
+          _ ↦ One(e.given, p)
+      }
+  else One(e.given, p)
+
+// 節が結果を決める式。式の中では、結果も呼び出しも使わない。
+fn definition(k: typed.Clause): typed.Expr or none
+≔ match k.condition.kind {
+    typed.Operator(w) ↦
+        if k.kind = "post" ∧ w ∈ {"⇔", "="} ∧ part(k.condition, 0).kind = typed.ResultValue ∧ ¬usesResult([part(k.condition, 1)]) ∧ ¬hasCall([part(k.condition, 1)])
+        then part(k.condition, 1) else none
+    _ ↦ none
+}
+
+fn defines(k: typed.Clause): Bool
+≔ if let _: typed.Expr ≔ definition(k) then true else false
+
+fn branches(xs: Seq[typed.Expr]): Bool
+≔ seqs.any(xs, x ↦ (match x.kind {
+    typed.MatchOf(_) ↦ true
+    typed.Quantify(_, _, _) ↦ true
+    _ ↦ false
+}) ∨ branches(x.parts))
 
 fn isUnsupported(x: Step): Bool
 {
@@ -802,7 +847,10 @@ fn isUnsupported(x: Step): Bool
 
 fn useClause(c: Context, contract: Contract, xs: Seq[Got], e: Exit, given: Bool, i: ℕ, kind: Text, clause: Step, p: Path): Step
 {
-    let One(y, evaluated) ≔ clause?
+    let One(y, evaluated) ≔ (match clause {
+        Holds(x, q) ↦ One(truthOf(code.Truth(true)) with { formula ≔ x }, q)
+        _ ↦ clause
+    })?
     let q1: Path ≔ withWanted(quiet(p, evaluated), p.wanted)
     // 出口と条件の真偽は、いつも一致する。
     let q: Path ≔ if kind ∈ {"defined", "failed"} ∧ ¬isValue(y) then assume(q1, facts.iff(facts.Is(if kind = "defined" then e.has else e.fails, true), y.formula)) else q1
@@ -845,7 +893,8 @@ fn takeValue(c: Context, x: Asked, p: Path): Step
 fn taking(x: Asked, absent: Seq[code.Block], p: Path): Step
 {
     let q: Path ≔ numbered(p)
-    One(plainGot(x.exit.given.ty, x.exit.given.value, code.Variable(q.numbers)),
+    // 契約が結果を式で決めていれば、代表は式の値になる。その意味は、この呼び出しをした枝の外でも変わらない。
+    One(x.exit.given with { value ≔ facts.leading(p.known, x.exit.given.value), term ≔ code.Variable(q.numbers) },
         does(q, code.Take(x.exit.id, code.Slot { id ≔ q.numbers, ty ≔ x.exit.given.ty }, absent)))
 }
 

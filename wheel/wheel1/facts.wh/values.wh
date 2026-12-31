@@ -67,6 +67,8 @@ fn find(f: Facts, v: ℕ): ℕ
     if v ∈ indices(f.roots) then f.roots[v] else v
 }
 
+impl fn leading(f: Facts, v: ℕ): ℕ ≔ find(f, v)
+
 impl fn classOf(f: Facts, v: ℕ): Class {
     let i: ℕ ≔ find(f, v)
     table.at(f.classes, i) or blank()

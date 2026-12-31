@@ -68,6 +68,11 @@ fn knowingOnly(p: Path, f: facts.Facts): Path
     Watching(_, _, _) ↦ knowing(p, facts.leave(f, p.known))
 }
 
+// 呼び出し y が値を渡さなかった枝へ、p から進む。
+// 値を渡した側で加わった定義は、この枝にない値の番号を指すので、持ち込まない。番号はこの枝で別の値に使う。
+fn withoutAnswer(y: Asked, p: Path): Path
+≔ knowingOnly(p, y.absent.known) with { sets ≔ y.absent.sets, regions ≔ y.absent.regions, waiting ≔ y.absent.waiting }
+
 // p の条件に戻る。記録した出口は残す。
 fn watchedOn(p: Path, later: Path): Watch
 ≔ match (p.watch, later.watch) {

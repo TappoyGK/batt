@@ -135,7 +135,7 @@ fn present(x: Asked): Asked
 // 値がなかった経路。steps は残さない。
 fn absentAfter(x: Asked, p: Path): Path
 {
-    let q: Path ≔ knowingOnly(withSteps(p, []), x.absent.known)
+    let q: Path ≔ withoutAnswer(x, withSteps(p, []))
     let no: facts.Valued ≔ facts.constant(q.known, facts.Truth(false))
     marked(knowing(q, facts.unite(no.facts, x.exit.has, no.value)), x.arrived ∧ isGone(x, p), p.asked)
 }
@@ -249,8 +249,8 @@ fn pickValue(c: Context, x: typed.Expr, pattern: typed.Pattern, whole: Bool, rea
         let Called(y, q) ≔ exitOf(calm(c), subject, reach, p)?
         let Opened(more, r) ≔ openedThere(c, x, y, pattern, if c.plain ∧ isThereIn(y, q) then q else enter(q, facts.Always(true)))?
         if c.plain ∧ isThereIn(y, q) then restOf(withLocals(c, more), x, Body(part(x, 1)), whole, reach, r)
-        else if c.plain ∧ isGone(y, q) then restOf(c, x, Body(part(x, 2)), whole, reach, knowingOnly(q, y.absent.known))
-        else parted(c, x, isThere(y), restOf(withLocals(c, more), x, Body(part(x, 1)), whole, reach, r), Body(part(x, 2)), whole, reach, knowingOnly(q, y.absent.known))
+        else if c.plain ∧ isGone(y, q) then restOf(c, x, Body(part(x, 2)), whole, reach, withoutAnswer(y, q))
+        else parted(c, x, isThere(y), restOf(withLocals(c, more), x, Body(part(x, 1)), whole, reach, r), Body(part(x, 2)), whole, reach, withoutAnswer(y, q))
 }
 
 // if let の値がある枝での名前。枝の中に、外側の値を引数で受け取る関数へ切り出すものがあれば、値を変数に入れる。
@@ -287,7 +287,7 @@ fn isThere(y: Asked): Got
 
 // 値がないと分かっている出口
 fn isGone(y: Asked, p: Path): Bool
-≔ shows(knowing(withSteps(p, []), y.absent.known), facts.Is(y.exit.has, false))
+≔ shows(withoutAnswer(y, withSteps(p, [])), facts.Is(y.exit.has, false))
 
 // 左辺の値か、なければ右辺の値
 fn orElse(c: Context, x: typed.Expr, whole: Bool, reach: Reach, p: Path): Step
@@ -297,8 +297,8 @@ fn orElse(c: Context, x: typed.Expr, whole: Bool, reach: Reach, p: Path): Step
     let start: Path ≔ enter(q, facts.Always(true))
     // 条件の中では、値があるかどうかが分かっていれば、使う方だけを計算する。
     if c.plain ∧ isThereIn(y, q) then (if whole then Called(present(y), q) else takenAs(c, present(y), x.at, q))
-    else if c.plain ∧ isGone(y, q) then resultOf(c, part(x, 1), whole, reach, knowingOnly(q, y.absent.known))
-    else parted(c, x, isThere(y), if whole then Called(present(y), start) else takenAs(c, y, x.at, start), Whole(part(x, 1)), whole, reach, knowingOnly(q, y.absent.known))
+    else if c.plain ∧ isGone(y, q) then resultOf(c, part(x, 1), whole, reach, withoutAnswer(y, q))
+    else parted(c, x, isThere(y), if whole then Called(present(y), start) else takenAs(c, y, x.at, start), Whole(part(x, 1)), whole, reach, withoutAnswer(y, q))
 }
 
 // 条件 d で分かれる二つの道の結果を合わせる。first は d が真の道の結果、p は分かれる前の経路。

@@ -198,6 +198,18 @@ def proof(text, want="accept"):
     return {"m.spec.wh": "", "m.wh": text + "{ auto }\n"}, (), want
 
 
+LENGTHS = {
+    "seqs.spec.wh": "// 要素の数\nfn len[A](xs: Seq[A]): ℕ\n    post result = ∑(i ∈ indices(xs)) 1\nfn isEmpty[A](xs: Seq[A]): Bool\n    post result ⇔ 0 ∉ indices(xs)\n"
+        "proof lenValue[A](xs: Seq[A])\n    post len(xs)↓\n    post len(xs) = ∑(i ∈ indices(xs)) 1\nproof emptyValue[A](xs: Seq[A])\n    post isEmpty(xs)↓\n    post isEmpty(xs) = (0 ∉ indices(xs))\n",
+    "seqs.wh": "impl fn len[A](xs: Seq[A]): ℕ ≔ ∑(i ∈ indices(xs)) 1\nimpl fn isEmpty[A](xs: Seq[A]): Bool ≔ 0 ∉ indices(xs)\nimpl proof lenValue[A](xs: Seq[A]) { auto }\nimpl proof emptyValue[A](xs: Seq[A]) { auto }\n",
+}
+
+
+def sized(text, want="proved"):
+    """別のモジュールの seqs.len と seqs.isEmpty を使う、公開しない宣言だけのモジュール。"""
+    return {**LENGTHS, "m.spec.wh": "", "m.wh": "use seqs\n\n" + text + "\n"}, (), want
+
+
 def induction(text, step, want="accept"):
     return {"m.spec.wh": "", "m.wh": text + "{\n" + step + "}\n"}, (), want
 
@@ -1183,6 +1195,19 @@ FEATURES = [
         ({'m.spec.wh': 'type T ≔ A | B(ℕ)\nfn f(n: ℕ): ℤ\n    failed ⇔ false\n', 'm.wh': 'impl fn f(n: ℕ): ℤ ≔ nd(B(n)) by sq(B(n))\nproof sq(t: T)\n    post match t {\n        A ↦ true\n        B(k) ↦ k ≥ 0\n    }\n{\n    match t {\n        A ↦ assert true\n        B(k) ↦ assert k ≥ 0\n    }\n}\nfn nd(u: T): ℤ\n    pre match u {\n        A ↦ true\n        B(j) ↦ j ≥ 0\n    }\n    failed ⇔ false\n≔ 1\n'}, (('3', 'ret 1'),), 'accept'),
         ({'m.spec.wh': 'type T ≔ A | B(ℕ)\nfn f(n: ℕ): ℤ\n    failed ⇔ false\n', 'm.wh': 'impl fn f(n: ℕ): ℤ ≔ nd(B(n)) by sq(B(n))\nproof sq(t: T)\n    post match t {\n        A ↦ true\n        B(k) ↦ k ≥ 0\n    }\n{\n    match t {\n        A ↦ assert true\n        B(k) ↦ assert k ≥ 0\n    }\n}\nfn nd(u: T): ℤ\n    pre match u {\n        A ↦ true\n        B(j) ↦ j ≥ 1\n    }\n    failed ⇔ false\n≔ 1\n'}, (), 'reject'),
         ({'m.spec.wh': 'fn f(n: ℕ): ℤ\n    failed ⇔ false\n', 'm.wh': 'impl fn f(n: ℕ): ℤ ≔ nd(n) by sq(n)\nproof sq(n: ℕ)\n    post n + 1 ≥ n\n{\n    assert true\n}\nfn nd(n: ℤ): ℤ\n    pre n × n ≥ n\n    failed ⇔ false\n≔ n\n'}, (), 'reject')]),
+    ("08§2", "契約で値が決まる関数を、条件や別の契約で使っても、示せることが変わらない", [
+        sized("fn h(a: Seq[ℤ]): Bool\n    post result ⇒ seqs.len(a) ≥ 2\n≔ seqs.len(a) = 2\nfn f(a: Seq[ℤ], ks: Seq[ℤ]): Bool\n≔ (∃k ∈ indices(ks). h(a)) ∧ a[1] = 3"),
+        sized("fn f(g: Seq[ℤ], m: Bool, k: Bool): Bool\n    post result = (m ∧ (seqs.isEmpty(g) ∨ k))\n≔ m ∧ (0 ∉ indices(g) ∨ k)"),
+        sized("fn f(ps: Seq[ℤ], xs: Seq[ℤ], m: Bool): Bool\n    post result = (m ⇒ seqs.len(ps) + 1 ∈ indices(xs))\n≔ m ⇒ seqs.len(ps) + 1 ∈ indices(xs)"),
+        sized("fn g(xs: Seq[ℤ], m: Bool): ℤ\n    pre seqs.len(xs) ≥ 2 ∧ (m ⇒ seqs.len(xs) ≥ 3)\n≔ 0\nfn f(r: ℤ, cs: Seq[ℤ], z: ℤ): ℤ\n≔ g([r] ++ cs ++ [z], ¬seqs.isEmpty(cs))"),
+        sized("proof f(g: Seq[ℤ], m: Bool, k: Bool)\n    pre m ∧ (seqs.isEmpty(g) ∨ k)\n    post m ∧ (0 ∉ indices(g) ∨ k)\n{ auto }"),
+        sized("proof f(g: Seq[ℤ], m: Bool, k: Bool)\n    pre m ∧ (seqs.isEmpty(g) ∨ k)\n    post k\n{ auto }", want="reject"),
+        sized("type K ≔ A | B | Q(Text)\nrecord E {\n    kind: K\n    parts: { ps ∈ Seq[E] | formed(kind, ps) }\n}\nfn formed(k: K, xs: Seq[E]): Bool\n    post result = (match k {\n        A ↦ ¬seqs.isEmpty(xs)\n        Q(w) ↦ ¬seqs.isEmpty(xs) ∧ (w ∉ {\"a\", \"b\"} ⇒ seqs.len(xs) ≥ 2)\n        _ ↦ true\n    })\n≔ match k {\n    A ↦ ¬seqs.isEmpty(xs)\n    Q(w) ↦ ¬seqs.isEmpty(xs) ∧ (w ∉ {\"a\", \"b\"} ⇒ seqs.len(xs) ≥ 2)\n    _ ↦ true\n}\nfn go(x: E): E\n≔ x with { parts ≔ [go(x.parts[i]) | i ∈ indices(x.parts)] }")]),
+    ("08§1", "値がなかった枝では、値について約束したことを使わない", [
+        f("n: ℕ, h: H, q: Q", "ℕ", "if let _: Seq[ℕ] ≔ found(n, h) then 0 else q.nums[5]", ("4, J, Q { a ≔ 1, nums ≔ [7] }", "violation pre"), ("4, J, Q { a ≔ 1, nums ≔ [0, 1, 2, 3, 4, 9] }", "ret 9"), ("3, J, Q { a ≔ 1, nums ≔ [] }", "ret 0"),
+          types="type H ≔ L | R | J\nrecord Q {\n    a: ℕ\n    nums: Seq[ℕ]\n}\n",
+          more="fn formed(h: H, xs: Seq[ℕ]): Bool\n    post result = (match h {\n        L ↦ 0 ∈ indices(xs)\n        J ↦ 5 ∈ indices(xs)\n        _ ↦ true\n    })\n≔ match h {\n    L ↦ 0 ∈ indices(xs)\n    J ↦ 5 ∈ indices(xs)\n    _ ↦ true\n}\n"
+               "fn found(n: ℕ, h: H): Seq[ℕ] or none\n    post formed(h, result)\n≔ if n = 3 then [1, 2, 3, 4, 5, 6, 7] else none\n")]),
     ("08§1", "異常終了の既定と may fail", [
         ({"m.spec.wh": "fn f(n: ℤ): ℤ\n    post result = n + 1\n", "m.wh": "impl fn f(n: ℤ): ℤ ≔ n + 1\n"}, (("3", "ret 4"),), "accept"),
         ({"m.spec.wh": "fn f(n: ℤ): ℤ\n", "m.wh": "impl fn f(n: ℤ): ℤ ≔ if n < 0 then fail n else n\n"}, (), "reject"),
