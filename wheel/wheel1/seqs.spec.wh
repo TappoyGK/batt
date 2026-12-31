@@ -66,6 +66,9 @@ fn pairs[A, B](xs: Seq[A], ys: Seq[B]): Seq[(A, B)]
 fn map[A, B](xs: Seq[A], f: fn(x: A): B): Seq[B]
     post indices(result) = indices(xs)
 
+// f を適用した値の列。値を返さない要素があれば none
+fn mapAll[A, B](xs: Seq[A], f: fn(x: A): B or none): Seq[B] or none
+
 // 条件に合う要素だけを、元の順に並べる。
 fn keep[A](xs: Seq[A], test: fn(x: A): Bool): Seq[A]
 

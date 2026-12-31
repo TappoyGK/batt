@@ -38,8 +38,6 @@ fn isFormed(kind: Kind, xs: Seq[Expr]): Bool
         Build(kind, more) ↦ seqs.len(xs) ≥ 2 ∧ (more ∨ kind = "→" ⇒ seqs.len(xs) ≥ 3) ∧ (more ∧ kind = "→" ⇒ seqs.len(xs) ≥ 4)
         Repeats(_) ↦ seqs.len(xs) ≥ 2
         Transacts(_, _) ↦ seqs.hasItems(xs)
-        Choose ↦ seqs.len(xs) ≥ 2 ∧ seqs.len(xs) ≥ 3
-        ChooseValue(_) ↦ seqs.len(xs) ≥ 2 ∧ seqs.len(xs) ≥ 3
         _ ↦ true
     })
 
@@ -48,7 +46,7 @@ proof formed(kind: Kind, xs: Seq[Expr])
     post isFormed(kind, xs)↓
 
 // 型と宣言を決めた式。ty は型の形、absent は値のない出口があり得ること。
-// parts の並びは Kind ごとに決まり、数は isFormed を満たす。
+// 部分は、kind のケースが名前を付けて持つか、parts に並ぶ。parts の並びは Kind ごとに決まり、数は isFormed を満たす。
 record Expr {
     at: source.Pos
     kind: Kind
@@ -60,6 +58,24 @@ record Expr {
 
 // by で付けた証明の式。先頭の部分が、証明の呼び出し
 type Proof ≔ {e ∈ Expr | seqs.hasItems(e.parts)}
+
+// 式の部分を、書いた順に並べた列。種類を問わずにたどるときに使う。
+fn partsOf(x: Expr): Seq[Expr]
+
+// ほかのモジュールの契約で partsOf を使う根拠
+proof listed(x: Expr)
+    post partsOf(x)↓
+
+// 部分のそれぞれを f で置き換えた式。f には、partsOf での番号も渡す。
+fn mapped(x: Expr, f: fn(i: ℕ, y: Expr): Expr): Expr
+    post indices(result.parts) = indices(x.parts)
+
+// 二つから選ぶ式の部分。test は条件か、if let の右辺
+record Choice {
+    test: Expr
+    yes: Expr
+    no: Expr
+}
 
 type Kind ≔
     Literal(Text)
@@ -97,8 +113,8 @@ type Kind ≔
     | Filter(Text)                        // 集まりの種類。範囲、条件
     | Build(Text, Bool)                   // 範囲、導入に続く条件、要素。写像ならキーと値
     | TypeRange(names.Term, Seq[Promise])        // 量化の範囲に書いた型。型の中の条件
-    | Choose                              // 条件、二つの本体
-    | ChooseValue(Pattern)                // if let の右辺、二つの本体
+    | Choose(Choice)
+    | ChooseValue(Pattern, Choice)        // if let
     | MatchOf(Seq[Pattern])               // 対象、各枝の本体
     | Converts(Seq[Pattern], Seq[Pattern])    // 呼び出し、値のある失敗の各枝、値のない失敗の枝。枝の本体は fail の出口
     | Repeats(Walk)                       // 本体の行。状態の束縛を、その番号のまま、反復した後の値に置き換える。parts は、位置をたどる列と一段の本体

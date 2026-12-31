@@ -254,22 +254,23 @@ fn agreesIn(c: Context, p: Path, x: typed.Expr, a: Seq[Meant], y: typed.Expr, b:
         else false
     else if let u: Walked ≔ walkedIn(x) then
         if let w: Walked ≔ walkedIn(y) then u.pace = w.pace ∧ u.proceeds = w.proceeds ∧ agreesWalk(c, p, x, u, a, y, w, b, n) else false
-    else if x.kind ≠ y.kind then false
-    else match x.kind {
-        // 枝ごとに、パターンの変数の数だけ束縛が増える。
-        typed.MatchOf(patterns) ↦ agreesAll(c, p, [part(x, 0)], a, [part(y, 0)], b, n) ∧ (∀i ∈ indices(patterns). agreesWith(c, p, x, a, y, b, i + 1, namesOf([patterns[i]]), n))
-        typed.ChooseValue(pattern) ↦ agreesAll(c, p, [part(x, 0)], a, [part(y, 0)], b, n) ∧ agreesWith(c, p, x, a, y, b, 1, namesOf([pattern]), n) ∧ agreesWith(c, p, x, a, y, b, 2, 0, n)
-        typed.Lambda(_) ↦ agreesWith(c, p, x, a, y, b, 0, inputsOf(x.ty), n)
-        typed.BodyOf ↦ agreesBody(c, p, x.parts, a, y.parts, b, n)
-        _ ↦ agreesAll(c, p, x.parts, a, y.parts, b, n)
+    else match (x.kind, y.kind) {
+        (typed.Choose(k), typed.Choose(m)) ↦ agreesAll(c, p, [k.test, k.yes, k.no], a, [m.test, m.yes, m.no], b, n)
+        (typed.ChooseValue(pattern, k), typed.ChooseValue(other, m)) ↦
+            pattern = other ∧ agreesAll(c, p, [k.test, k.no], a, [m.test, m.no], b, n) ∧ agreesWith(c, p, k.yes, a, m.yes, b, namesOf([pattern]), n)
+        _ ↦ x.kind = y.kind ∧ (match x.kind {
+            // 枝ごとに、パターンの変数の数だけ束縛が増える。
+            typed.MatchOf(patterns) ↦ agreesAll(c, p, [part(x, 0)], a, [part(y, 0)], b, n) ∧ (∀i ∈ indices(patterns). agreesWith(c, p, part(x, i + 1), a, part(y, i + 1), b, namesOf([patterns[i]]), n))
+            typed.Lambda(_) ↦ agreesWith(c, p, part(x, 0), a, part(y, 0), b, inputsOf(x.ty), n)
+            typed.BodyOf ↦ agreesBody(c, p, x.parts, a, y.parts, b, n)
+            _ ↦ agreesAll(c, p, x.parts, a, y.parts, b, n)
+        })
     }
 }
 
-// i 番の部分が、more 個の束縛を加えて同じか
-fn agreesWith(c: Context, p: Path, x: typed.Expr, a: Seq[Meant], y: typed.Expr, b: Seq[Meant], i: ℕ, more: ℕ, n: ℕ): Bool
-    pre i ∈ indices(x.parts)
-    pre i ∈ indices(y.parts)
-≔ agreesAll(c, p, [part(x, i)], a ++ boundFrom(n, more), [part(y, i)], b ++ boundFrom(n, more), n + more)
+// more 個の束縛を加えて同じか
+fn agreesWith(c: Context, p: Path, x: typed.Expr, a: Seq[Meant], y: typed.Expr, b: Seq[Meant], more: ℕ, n: ℕ): Bool
+≔ agreesAll(c, p, [x], a ++ boundFrom(n, more), [y], b ++ boundFrom(n, more), n + more)
 
 // let の並びと出口。束縛は後の部分から見える。
 fn agreesBody(c: Context, p: Path, xs: Seq[typed.Expr], a: Seq[Meant], ys: Seq[typed.Expr], b: Seq[Meant], n: ℕ): Bool
@@ -393,7 +394,8 @@ fn isComparable(c: Context, x: typed.Kind): Bool
         typed.Filter(_) ↦ true
         typed.Build(_, _) ↦ true
         typed.MatchOf(_) ↦ true
-        typed.ChooseValue(_) ↦ true
+        typed.Choose(_) ↦ true
+        typed.ChooseValue(_, _) ↦ true
         typed.Lambda(_) ↦ true
         typed.LetOf(_, _) ↦ true
         typed.Repeats(_) ↦ true
@@ -407,12 +409,12 @@ fn isComparable(c: Context, x: typed.Kind): Bool
         typed.Limited(_) ↦ true
         typed.Written(_) ↦ true
         typed.Taken(_, _) ↦ true
-        _ ↦ x ∈ {typed.IndexOf, typed.Returns, typed.TupleOf, typed.SequenceOf, typed.SetOf, typed.MapOf, typed.OrElse, typed.Choose}
+        _ ↦ x ∈ {typed.IndexOf, typed.Returns, typed.TupleOf, typed.SequenceOf, typed.SetOf, typed.MapOf, typed.OrElse}
     }
 }
 
 fn isCompared(c: Context, xs: Seq[typed.Expr]): Bool
-≔ seqs.all(xs, x ↦ isComparable(c, x.kind) ∧ isCompared(c, x.parts))
+≔ seqs.all(xs, x ↦ isComparable(c, x.kind) ∧ isCompared(c, typed.partsOf(x)))
 
 // 停止を約束する全称の前提を、使うときに値を選べるように保つ。within は、その条件の中の束縛
 fn takePledge(within: Context, k: typed.Expr, p: Path): Step
@@ -494,7 +496,7 @@ fn checksForever(c: Context, k: typed.Clause): Bool
 
 // 等しさを計算できない型の等式があること。実行時の検査には残せない。
 fn comparesUnknown(c: Context, xs: Seq[typed.Expr]): Bool
-≔ seqs.any(xs, x ↦ comparesUnknown(c, x.parts) ∨ (match x.kind {
+≔ seqs.any(xs, x ↦ comparesUnknown(c, typed.partsOf(x)) ∨ (match x.kind {
     typed.Operator(w) ↦ w ∈ {"=", "≠"} ∧ seqs.any(x.parts, y ↦ ¬typing.isComparable(c.whole, typing.requirementsOf(c.whole, c.routine.about), y.ty))
     _ ↦ false
 }))

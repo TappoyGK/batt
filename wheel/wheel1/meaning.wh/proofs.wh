@@ -627,16 +627,16 @@ fn proofStep(c: Context, x: typed.Expr, p: Path): Step
         typed.Applies(target) ↦
             let Next(q) ≔ applying(c, x, target, p)?
             Paths([q])
-        typed.Choose ↦
-            let One(d, q) ≔ eval(c, part(x, 0), p)?
+        typed.Choose(k) ↦
+            let One(d, q) ≔ eval(c, k.test, p)?
             let not: facts.Formula ≔ facts.negation(d.formula)
-            if facts.proves(q.known, d.formula) then proofStep(c, part(x, 1), entering(c, part(x, 1), q))
-            else if facts.proves(q.known, not) then proofStep(c, part(x, 2), entering(c, part(x, 2), q))
+            if facts.proves(q.known, d.formula) then proofStep(c, k.yes, entering(c, k.yes, q))
+            else if facts.proves(q.known, not) then proofStep(c, k.no, entering(c, k.no, q))
             else
-                let Next(start) ≔ follow(c, d.formula, entering(c, part(x, 1), assume(q, d.formula)))?
-                let Paths(yes) ≔ proofStep(c, part(x, 1), start)?
-                let Next(again) ≔ follow(c, not, entering(c, part(x, 2), assume(q, not)))?
-                let Paths(no) ≔ proofStep(c, part(x, 2), again)?
+                let Next(start) ≔ follow(c, d.formula, entering(c, k.yes, assume(q, d.formula)))?
+                let Paths(yes) ≔ proofStep(c, k.yes, start)?
+                let Next(again) ≔ follow(c, not, entering(c, k.no, assume(q, not)))?
+                let Paths(no) ≔ proofStep(c, k.no, again)?
                 Paths(yes ++ no)
         typed.MatchOf(patterns) ↦
             let One(y, q) ≔ eval(c, part(x, 0), p)?

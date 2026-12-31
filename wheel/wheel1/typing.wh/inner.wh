@@ -206,7 +206,7 @@ fn nestedWithin(xs: Seq[typed.Expr], out: Seq[typed.Nested]): Seq[typed.Nested]
 ≔ seqs.reduce(xs, out, (out, y) ↦
     match y.kind {
         typed.Declares(ys) ↦ seqs.reduce(ys, out, (out, x) ↦ nestedWithin([x.body], out ++ [x]))
-        _ ↦ nestedWithin(y.parts, out)
+        _ ↦ nestedWithin(typed.partsOf(y), out)
     }
 )
 

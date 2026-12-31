@@ -96,10 +96,10 @@ fn ownerOf(whole: typing.Program, at: names.Place): typing.Routine or none
         ∨ (clauseFile(whole, r) = at.file ∧ seqs.any(clausesFor(whole, r), k ↦ k.at = at.at ∨ holdsPlace(k.condition, at.at)))))
 
 fn holdsPlace(x: typed.Expr, at: source.Pos): Bool
-≔ x.at = at ∨ seqs.any(x.parts, y ↦ holdsPlace(y, at)) ∨ seqs.any(x.evidence, y ↦ holdsPlace(y, at)) ∨ seqs.any(nestedIn(x), y ↦ holdsPlace(y.body, at) ∨ seqs.any(y.clauses, k ↦ k.at = at ∨ holdsPlace(k.condition, at)))
+≔ x.at = at ∨ seqs.any(typed.partsOf(x), y ↦ holdsPlace(y, at)) ∨ seqs.any(x.evidence, y ↦ holdsPlace(y, at)) ∨ seqs.any(nestedIn(x), y ↦ holdsPlace(y.body, at) ∨ seqs.any(y.clauses, k ↦ k.at = at ∨ holdsPlace(k.condition, at)))
 
 fn declares(x: typed.Expr, at: names.Place): Bool
-≔ seqs.any(nestedIn(x), y ↦ y.routine.about.at = at ∨ declares(y.body, at)) ∨ seqs.any(x.parts, y ↦ declares(y, at))
+≔ seqs.any(nestedIn(x), y ↦ y.routine.about.at = at ∨ declares(y.body, at)) ∨ seqs.any(typed.partsOf(x), y ↦ declares(y, at))
 
 fn nestedIn(x: typed.Expr): Seq[typed.Nested]
 ≔ match x.kind {
@@ -133,8 +133,9 @@ fn spotted(whole: typing.Program, ends: Seq[names.Place], through: Seq[names.Pla
 
 fn spottedIn(s: Search, x: typed.Expr, until: Seq[ℕ], given: Seq[Excerpt]): Spotted or none
 {
+    let parts: Seq[typed.Expr] ≔ typed.partsOf(x)
     if seqs.hasItems(s.ends) ∧ x.at = s.ends[0] ∧ (seqs.len(s.ends) < 2 ∨ lastPlace(x) = s.ends[1]) then Spotted { file ≔ s.file, of ≔ x, until ≔ until, given ≔ given }
-    else if let y: Spotted ≔ seqs.firstOf([i | i ∈ indices(x.parts)], i ↦ if i ∉ indices(x.parts) then none else spottedIn(s, x.parts[i], untilAt(x, i, until), given ++ knownWithin(s.whole, s.file, x, i, s.through))) then y
+    else if let y: Spotted ≔ seqs.firstOf([i | i ∈ indices(parts)], i ↦ if i ∉ indices(parts) then none else spottedIn(s, parts[i], untilAt(parts, i, until), given ++ knownWithin(s.whole, s.file, x, i, s.through))) then y
     else if let y: Spotted ≔ seqs.firstOf(x.evidence, y ↦ spottedIn(s, y, until, given)) then y
     else seqs.firstOf(nestedIn(x), y ↦
         let pres: Seq[Excerpt] ≔ seqs.map(seqs.keep(y.clauses, k ↦ k.kind = "pre"), k ↦ excerpt(s.file, k.condition, []))
@@ -144,32 +145,33 @@ fn spottedIn(s: Search, x: typed.Expr, until: Seq[ℕ], given: Seq[Excerpt]): Sp
     )
 }
 
-// i 番の部分が終わる位置の上限。後ろに別の部分があれば、その前まで
-fn untilAt(x: typed.Expr, i: ℕ, until: Seq[ℕ]): Seq[ℕ]
-    pre i ∈ indices(x.parts)
+// 部分の並び parts の i 番が終わる位置の上限。後ろに別の部分があれば、その前まで
+fn untilAt(parts: Seq[typed.Expr], i: ℕ, until: Seq[ℕ]): Seq[ℕ]
+    pre i ∈ indices(parts)
 {
-    let from: ℕ ≔ lastByte(part(x, i))
-    let next: Seq[ℕ] ≔ seqs.keep([firstByte(x.parts[j]) | j ∈ indices(x.parts) ∧ j > i], b ↦ b > from)
+    let from: ℕ ≔ lastByte(parts[i])
+    let next: Seq[ℕ] ≔ seqs.keep([firstByte(parts[j]) | j ∈ indices(parts) ∧ j > i], b ↦ b > from)
     if seqs.isEmpty(next) then until else [next[0]]
 }
 
 // x の i 番の部分で、x から仮定できること
 fn knownWithin(whole: typing.Program, file: Text, x: typed.Expr, i: ℕ, through: Seq[names.Place]): Seq[Excerpt]
-    pre i ∈ indices(x.parts)
+    pre i ∈ indices(typed.partsOf(x))
 {
+    let parts: Seq[typed.Expr] ≔ typed.partsOf(x)
     fn condition(k: ℕ): Excerpt
-        pre k ∈ indices(x.parts)
-    ≔ excerpt(file, part(x, k), untilAt(x, k, []))
+        pre k ∈ indices(parts)
+    ≔ excerpt(file, parts[k], untilAt(parts, k, []))
     // 値に名前を付ける部分と、それに続く条件。k は最後の条件の番号
     fn introduction(k: ℕ): Excerpt
-        pre k ∈ indices(x.parts)
-    ≔ Excerpt { file ≔ file, at ≔ firstPlace(part(x, 0)), last ≔ lastByte(part(x, k)), until ≔ untilAt(x, k, []), sense ≔ Plainly, introduced ≔ true }
+        pre k ∈ indices(parts)
+    ≔ Excerpt { file ≔ file, at ≔ firstPlace(parts[0]), last ≔ lastByte(parts[k]), until ≔ untilAt(parts, k, []), sense ≔ Plainly, introduced ≔ true }
     // 選んだ枝の前に書いたパターン
     fn arm(): Seq[Excerpt]
-        pre seqs.hasItems(x.parts)
+        pre seqs.hasItems(parts)
     {
-        let at: source.Pos ≔ firstPlace(part(x, i))
-        [excerpt(file, part(x, 0), untilAt(x, 0, [])) with { at ≔ x.at }, Excerpt { file ≔ file, at ≔ at, last ≔ at.byte, until ≔ [at.byte], sense ≔ Plainly, introduced ≔ true }]
+        let at: source.Pos ≔ firstPlace(parts[i])
+        [excerpt(file, parts[0], untilAt(parts, 0, [])) with { at ≔ x.at }, Excerpt { file ≔ file, at ≔ at, last ≔ at.byte, until ≔ [at.byte], sense ≔ Plainly, introduced ≔ true }]
     }
     match x.kind {
         typed.Operator(w) ↦ if i = 0 ∨ w ∉ {"∧", "⇒", "∨"} then [] else [condition(0) with { sense ≔ if w = "∨" then Denied else Plainly }]
@@ -177,13 +179,13 @@ fn knownWithin(whole: typing.Program, file: Text, x: typed.Expr, i: ℕ, through
         typed.Filter(_) ↦ if i = 0 then [] else [introduction(i − 1)]
         typed.Build(_, more) ↦ if i = 0 then [] else [introduction(if more ∧ i > 1 then 1 else 0)]
         typed.Combine(_, more) ↦ if i = 0 then [] else [introduction(if more ∧ i > 1 then 1 else 0)]
-        typed.Choose ↦ if i = 0 then [] else [condition(0) with { sense ≔ if i = 2 then Denied else Plainly }]
-        typed.ChooseValue(_) ↦ if i = 0 then [] else if i = 1 then [introduction(0)] else [condition(0) with { sense ≔ Absent }]
+        typed.Choose(_) ↦ if i = 0 then [] else [condition(0) with { sense ≔ if i = 2 then Denied else Plainly }]
+        typed.ChooseValue(_, _) ↦ if i = 0 then [] else if i = 1 then [introduction(0)] else [condition(0) with { sense ≔ Absent }]
         typed.OrElse ↦ if i = 0 then [] else [condition(0) with { sense ≔ Absent }]
         typed.MatchOf(_) ↦ if i = 0 then [] else arm()
         typed.Converts(_, _) ↦ if i = 0 then [] else arm()
-        typed.BodyOf ↦ seqs.flat([x.parts[j] | j ∈ indices(x.parts) ∧ j < i], y ↦ knownAfter(whole, file, y, [], through))
-        typed.StepsOf ↦ seqs.flat([x.parts[j] | j ∈ indices(x.parts) ∧ j < i], y ↦ knownAfter(whole, file, y, [], through))
+        typed.BodyOf ↦ seqs.flat([parts[j] | j ∈ indices(parts) ∧ j < i], y ↦ knownAfter(whole, file, y, [], through))
+        typed.StepsOf ↦ seqs.flat([parts[j] | j ∈ indices(parts) ∧ j < i], y ↦ knownAfter(whole, file, y, [], through))
         _ ↦ []
     }
 }
@@ -191,10 +193,11 @@ fn knownWithin(whole: typing.Program, file: Text, x: typed.Expr, i: ℕ, through
 // 本体の行か証明の手順 x を終えた後に分かること。until は、x が終わる位置の上限
 fn knownAfter(whole: typing.Program, file: Text, x: typed.Expr, until: Seq[ℕ], through: Seq[names.Place]): Seq[Excerpt]
 {
+    let parts: Seq[typed.Expr] ≔ typed.partsOf(x)
     fn isPassed(y: typed.Expr): Bool
     ≔ seqs.any(through, z ↦ z.file = file ∧ holdsPlace(y, z.at))
     fn passed(): Seq[Excerpt]
-    ≔ seqs.flat([i | i ∈ indices(x.parts)], i ↦ if i ∈ indices(x.parts) ∧ i > 0 ∧ isPassed(x.parts[i]) then knownWithin(whole, file, x, i, through) ++ knownAfter(whole, file, x.parts[i], untilAt(x, i, until), through) else [])
+    ≔ seqs.flat([i | i ∈ indices(parts)], i ↦ if i ∈ indices(parts) ∧ i > 0 ∧ isPassed(parts[i]) then knownWithin(whole, file, x, i, through) ++ knownAfter(whole, file, parts[i], untilAt(parts, i, until), through) else [])
     match x.kind {
         typed.LetOf(_, _) ↦ [excerpt(file, x, []) with { at ≔ x.at }] ++ seqs.flat(x.parts, y ↦ conclusionsOf(whole, y))
         typed.Applies(_) ↦ [excerpt(file, x, [])] ++ conclusionsOf(whole, x)
@@ -213,8 +216,8 @@ fn knownAfter(whole: typing.Program, file: Text, x: typed.Expr, until: Seq[ℕ],
 
 fn isBranching(x: typed.Expr): Bool
 ≔ match x.kind {
-    typed.Choose ↦ true
-    typed.ChooseValue(_) ↦ true
+    typed.Choose(_) ↦ true
+    typed.ChooseValue(_, _) ↦ true
     typed.MatchOf(_) ↦ true
     _ ↦ false
 }
@@ -250,7 +253,7 @@ fn excerpt(file: Text, x: typed.Expr, until: Seq[ℕ]): Excerpt
 
 // 内包表記の範囲と条件をつなぐ演算の位置は、左の式より後にある。
 fn firstPlace(x: typed.Expr): source.Pos
-≔ seqs.reduce(x.parts, x.at, (out, y) ↦
+≔ seqs.reduce(typed.partsOf(x), x.at, (out, y) ↦
     let z: source.Pos ≔ firstPlace(y)
     if z.byte < out.byte then z else out
 )
@@ -262,7 +265,7 @@ fn lastByte(x: typed.Expr): ℕ
 ≔ lastPlace(x).byte
 
 fn lastPlace(x: typed.Expr): source.Pos
-≔ seqs.reduce(x.parts, x.at, (out, y) ↦
+≔ seqs.reduce(typed.partsOf(x), x.at, (out, y) ↦
     let z: source.Pos ≔ lastPlace(y)
     if z.byte > out.byte then z else out
 )

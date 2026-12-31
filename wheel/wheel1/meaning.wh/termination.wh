@@ -474,7 +474,7 @@ record Visit {
 
 fn callees(xs: Seq[typed.Expr], out: Seq[names.Place]): Seq[names.Place]
 ≔ seqs.reduce(xs, out, (out, x) ↦
-    let more: Seq[names.Place] ≔ callees(x.evidence, callees(x.parts, out))
+    let more: Seq[names.Place] ≔ callees(x.evidence, callees(typed.partsOf(x), out))
     match x.kind {
         typed.CallOf(target) ↦ if seqs.contains(more, target) then more else more ++ [target]
         _ ↦ more
@@ -486,7 +486,7 @@ fn endingFrom(c: Context, xs: Seq[names.Place], i: ℕ, calls: Seq[descent.Call]
 {
     // 本体に書いた呼び出しが、すべて記録にあること
     fn areNoticed(xs: Seq[typed.Expr], sites: Seq[Site]): Bool
-    ≔ seqs.all(xs, x ↦ (¬isActive(x.kind) ∨ seqs.any(sites, y ↦ y.at = x.at)) ∧ areNoticed(x.parts, sites) ∧ areNoticed(innerBodies(x), sites) ∧ isRead(x, computing(c, x), sites))
+    ≔ seqs.all(xs, x ↦ (¬isActive(x.kind) ∨ seqs.any(sites, y ↦ y.at = x.at)) ∧ areNoticed(typed.partsOf(x), sites) ∧ areNoticed(innerBodies(x), sites) ∧ isRead(x, computing(c, x), sites))
     // 輪になる項目は、読むことを呼び出しとして記録する。
     fn isRead(x: typed.Expr, xs: Seq[typing.Derived], sites: Seq[Site]): Bool
     ≔ seqs.all(xs, d ↦ if d.circles then d.module ≠ c.routine.about.module ∨ seqs.any(sites, y ↦ y.at = x.at) else areNoticed([d.value], sites))
@@ -626,6 +626,6 @@ fn mentioned(x: typed.Expr, all: Bool, out: Seq[names.Place]): Seq[names.Place]
         typed.Applies(target) ↦ [target]
         _ ↦ []
     }
-    let inner: Seq[names.Place] ≔ seqs.reduce(x.parts, out ++ seqs.keep(target, y ↦ seqs.lacks(out, y)), (out, y) ↦ mentioned(y, all, out))
+    let inner: Seq[names.Place] ≔ seqs.reduce(typed.partsOf(x), out ++ seqs.keep(target, y ↦ seqs.lacks(out, y)), (out, y) ↦ mentioned(y, all, out))
     seqs.reduce(x.evidence, inner, (out, y) ↦ mentioned(y, true, out))
 }

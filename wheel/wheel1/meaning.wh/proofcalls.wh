@@ -128,7 +128,7 @@ fn undecided(): Text
 fn isPledged(x: typed.Expr): Bool
 {
     match x.kind {
-        typed.Quantify(op, _, _) ↦ op = "∀" ∧ (isOverType(part(x, 0)) ∨ asksEnding(x.parts) ∨ isPledged(part(x, 1)))
+        typed.Quantify(op, _, _) ↦ op = "∀" ∧ (isOverType(part(x, 0)) ∨ asksEnding(typed.partsOf(x)) ∨ isPledged(part(x, 1)))
         _ ↦ false
     }
 }
@@ -185,7 +185,7 @@ fn chosenFor(asked: Seq[Seq[typed.Expr]], v: ℕ, args: Seq[ℕ]): ℕ or none
 // 条件の中で停止を問う、関数の値の呼び出しの部分
 fn askedIn(xs: Seq[typed.Expr]): Seq[Seq[typed.Expr]]
 ≔ seqs.reduce(xs, [], (out, x) ↦
-    if x.kind ≠ typed.Returns then out ++ askedIn(x.parts)
+    if x.kind ≠ typed.Returns then out ++ askedIn(typed.partsOf(x))
     else match part(x, 0).kind {
         typed.Invokes(_, _) ↦ out ++ [part(x, 0).parts]
         _ ↦ out
@@ -269,11 +269,11 @@ fn endsPlainly(c: Context, x: typed.Expr, p: Path): Step
 
 // 停止の命題は、実行時に調べられない。
 fn asksEnding(xs: Seq[typed.Expr]): Bool
-≔ seqs.any(xs, x ↦ x.kind = typed.Returns ∨ asksEnding(x.parts))
+≔ seqs.any(xs, x ↦ x.kind = typed.Returns ∨ asksEnding(typed.partsOf(x)))
 
 // 外部の状態も、契約を調べるために読み直すことはない。
 fn asksState(xs: Seq[typed.Expr]): Bool
-≔ seqs.any(xs, x ↦ x.kind = typed.StateOf(false) ∨ x.kind = typed.StateOf(true) ∨ asksState(x.parts))
+≔ seqs.any(xs, x ↦ x.kind = typed.StateOf(false) ∨ x.kind = typed.StateOf(true) ∨ asksState(typed.partsOf(x)))
 
 // 停止だけを問う f(x)↓
 fn endsIn(c: Context, x: typed.Expr, p: Path): Step

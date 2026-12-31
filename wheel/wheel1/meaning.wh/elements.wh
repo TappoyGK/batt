@@ -346,7 +346,7 @@ fn outside(x: typed.Expr, n: ℕ): Bool
 {
     match x.kind {
         typed.LocalValue(i) ↦ i < n
-        _ ↦ ¬seqs.any(x.parts, y ↦ ¬outside(y, n))
+        _ ↦ ¬seqs.any(typed.partsOf(x), y ↦ ¬outside(y, n))
     }
 }
 
@@ -835,7 +835,7 @@ fn rowAfter(c: Context, x: typed.Expr, one: Bool, old: Got, k: Got, y: Got, p: P
     let same: typed.Expr ≔ expr(x.at, typed.Operator(if one then "=" else "∈"), names.Word("Bool"), [here, chosen])
     let new: typed.Expr ≔ if one then given else expr(x.at, typed.IndexOf, item, [given, here])
     let kept: typed.Expr ≔ expr(x.at, typed.IndexOf, item, [expr(x.at, typed.LocalValue(n), old.ty, []), here])
-    gather(withLocals(c, [old, k, y]), "Seq", indicesOf(old, p), [expr(x.at, typed.Choose, item, [same, alone(new), alone(kept)])], old.ty, p)
+    gather(withLocals(c, [old, k, y]), "Seq", indicesOf(old, p), [expr(x.at, typed.Choose(typed.Choice { test ≔ same, yes ≔ alone(new), no ≔ alone(kept) }), item, [])], old.ty, p)
 }
 
 // name の項目を変える部分の位置。先頭の部分は、変える前のレコード。

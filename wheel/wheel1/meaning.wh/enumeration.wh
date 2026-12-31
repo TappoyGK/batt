@@ -190,7 +190,7 @@ fn reachable(c: Context, xs: Seq[names.Place], i: ℕ): Step
         {
             if i ∉ indices(xs) then Places(out)
             else
-                let Places(inner) ≔ calledIn(xs[i].parts, out)?
+                let Places(inner) ≔ calledIn(typed.partsOf(xs[i]), out)?
                 let target: Seq[names.Place] ≔ match xs[i].kind {
                     typed.CallOf(target) ↦ [target]
                     typed.FunctionOf(target) ↦ [target]

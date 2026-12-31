@@ -196,7 +196,7 @@ fn returned(f: facts.Facts, how: facts.How, args: Seq[ℕ]): facts.Valued
 fn meetsFailure(c: Context, target: names.Place): Bool ≔ target ∈ c.whole.failing
 
 fn anyFailure(c: Context, xs: Seq[typed.Expr]): Bool
-≔ seqs.any(xs, x ↦ anyFailure(c, x.parts) ∨ (match x.kind {
+≔ seqs.any(xs, x ↦ anyFailure(c, typed.partsOf(x)) ∨ (match x.kind {
     typed.CallOf(target) ↦ mayFail(c, x) ∨ meetsFailure(c, target)
     typed.Invokes(_, _) ↦ c.whole.risky
     _ ↦ false
@@ -230,7 +230,7 @@ fn transacts(x: typed.Expr): Bool
 ≔ (match x.kind {
     typed.Transacts(_, _) ↦ true
     _ ↦ false
-}) ∨ seqs.any(x.parts, y ↦ transacts(y))
+}) ∨ seqs.any(typed.partsOf(x), y ↦ transacts(y))
 
 // r の本体が、取引の中から呼び得る関数。関数の値は、どこで呼ばれるか分からない。
 fn joinedBy(r: typing.Routine): Set[names.Place]

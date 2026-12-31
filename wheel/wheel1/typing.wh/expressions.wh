@@ -322,7 +322,7 @@ fn transaction(c: Context, at: source.Pos, owner: tree.Tree, name: tree.Tree, y:
             let Needed(_) ≔ neededIn(inner, [expr(at, kind, want, [z])])?
             if z.absent ∧ ¬omit then wrong(c, names.NeedValue, "tx", at)
             else
-                let gone: Bool ≔ z.absent ∨ endsAbsent(z.parts)
+                let gone: Bool ≔ z.absent ∨ endsAbsent(typed.partsOf(z))
                 if gone ∧ ¬omit then wrong(c, names.NeedValue, "tx", at)
                 else One(typed.Expr { at ≔ at, kind ≔ kind, ty ≔ want, absent ≔ gone, parts ≔ [z], evidence ≔ [] }, more)
 }
@@ -335,7 +335,7 @@ fn endsAbsent(xs: Seq[typed.Expr]): Bool
     // 別のケースを渡す ? は、値のある出口になる。
     typed.LetOf(_, passes) ↦ (passes ∧ seqs.hasItems(x.parts) ∧ x.parts[0].absent) ∨ endsAbsent(x.parts)
     typed.ExitOf(way) ↦ (way ≠ tree.Tail ∧ (x.absent ∨ seqs.isEmpty(x.parts) ∨ (seqs.hasItems(x.parts) ∧ x.parts[0].absent))) ∨ endsAbsent(x.parts)
-    _ ↦ endsAbsent(x.parts)
+    _ ↦ endsAbsent(typed.partsOf(x))
 })
 
 // 本体の作用を、開始前の実体の一つの組にまとめる。生成した個体は、外側の上限にも要求する。

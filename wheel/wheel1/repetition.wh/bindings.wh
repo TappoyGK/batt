@@ -20,7 +20,7 @@ fn readsOf(x: typed.Kind): Set[ℕ]
         typed.Belongs(_, t, _) ↦ localsIn([t])
         typed.TypeRange(t, _) ↦ localsIn([t])
         typed.LetOf(p, _) ↦ typesRead([p])
-        typed.ChooseValue(p) ↦ typesRead([p])
+        typed.ChooseValue(p, _) ↦ typesRead([p])
         typed.MatchOf(ps) ↦ typesRead(ps)
         typed.Declares(ys) ↦ ⋃(i ∈ indices(ys)) { ys[i].captured[k] | k ∈ indices(ys[i].captured) }
         _ ↦ ∅
@@ -48,4 +48,4 @@ fn isPure(x: typed.Expr): Bool
     typed.Invokes(_, _) ↦ false
     typed.Bears ↦ false
     _ ↦ true
-}) ∧ seqs.all(x.parts, y ↦ isPure(y))
+}) ∧ seqs.all(typed.partsOf(x), y ↦ isPure(y))

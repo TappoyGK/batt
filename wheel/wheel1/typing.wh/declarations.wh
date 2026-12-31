@@ -27,10 +27,10 @@ fn promisedAmong(xs: Seq[typed.Promise], out: Seq[typed.Promise]): Seq[typed.Pro
 fn promisedBy(xs: Seq[typed.Expr], out: Seq[typed.Promise]): Seq[typed.Promise]
 {
     seqs.reduce(xs, out, (out, x) ↦
-        let inner: Seq[typed.Promise] ≔ promisedBy(x.parts, out)
+        let inner: Seq[typed.Promise] ≔ promisedBy(typed.partsOf(x), out)
         match x.kind {
             typed.LetOf(typed.Declared(_, _, more), _) ↦ promisedAmong(more, inner)
-            typed.ChooseValue(typed.Declared(_, _, more)) ↦ promisedAmong(more, inner)
+            typed.ChooseValue(typed.Declared(_, _, more), _) ↦ promisedAmong(more, inner)
             typed.Taken(_, more) ↦ promisedAmong(more, inner)
             typed.Belongs(_, _, more) ↦ promisedAmong(more, inner)
             typed.TypeRange(_, more) ↦ promisedAmong(more, inner)
@@ -389,7 +389,7 @@ record Used {
 
 fn usedIn(xs: Seq[typed.Expr], wide: Bool, out: Seq[Used]): Seq[Used]
 ≔ seqs.reduce(xs, out, (out, x) ↦
-    let more: Seq[Used] ≔ usedIn(x.parts, wide, out)
+    let more: Seq[Used] ≔ usedIn(typed.partsOf(x), wide, out)
     match x.kind {
         typed.FieldOf(name) ↦
             if seqs.hasItems(x.parts) ∧ (wide ∨ x.parts[0].kind = typed.LocalValue(0)) then more ++ [Used { owner ≔ x.parts[0].ty, field ≔ name }] else more
@@ -562,7 +562,7 @@ fn needsIn(c: Context, xs: Seq[typed.Expr], out: Seq[Access]): Step
                 _ ↦ false
             }
             // 関数の値を作るだけでは、本体の作用は起きない。取引の本体の作用は、後で一つの組にまとめる。
-            let Needed(inner) ≔ needsIn(c, if isLambda then [] else xs[i].parts, out)?
+            let Needed(inner) ≔ needsIn(c, if isLambda then [] else typed.partsOf(xs[i]), out)?
             match xs[i].kind {
                 typed.CallOf(target) ↦ go(i + 1, needsOf(c, target, [], xs[i].parts, xs[i].at, inner))
                 typed.Invokes(given, limit) ↦ go(i + 1, needsFrom(limit, given, 0, xs[i].at, inner))

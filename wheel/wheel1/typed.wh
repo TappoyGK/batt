@@ -37,9 +37,31 @@ impl fn isFormed(kind: Kind, xs: Seq[Expr]): Bool
     Build(kind, more) ↦ seqs.len(xs) ≥ 2 ∧ (more ∨ kind = "→" ⇒ seqs.len(xs) ≥ 3) ∧ (more ∧ kind = "→" ⇒ seqs.len(xs) ≥ 4)
     Repeats(_) ↦ seqs.len(xs) ≥ 2
     Transacts(_, _) ↦ seqs.hasItems(xs)
-    Choose ↦ seqs.len(xs) ≥ 2 ∧ seqs.len(xs) ≥ 3
-    ChooseValue(_) ↦ seqs.len(xs) ≥ 2 ∧ seqs.len(xs) ≥ 3
     _ ↦ true
+}
+
+impl fn partsOf(x: Expr): Seq[Expr]
+≔ match x.kind {
+    Choose(k) ↦ choiceParts(k)
+    ChooseValue(_, k) ↦ choiceParts(k)
+    _ ↦ x.parts
+}
+
+fn choiceParts(k: Choice): Seq[Expr]
+≔ [k.test, k.yes, k.no]
+
+impl fn mapped(x: Expr, f: fn(i: ℕ, y: Expr): Expr): Expr
+≔ match x.kind {
+    Choose(k) ↦ x with { kind ≔ Choose(choiceWith(k, f)) }
+    ChooseValue(p, k) ↦ x with { kind ≔ ChooseValue(p, choiceWith(k, f)) }
+    _ ↦ x with { parts ≔ [f(i, x.parts[i]) | i ∈ indices(x.parts)] }
+}
+
+fn choiceWith(k: Choice, f: fn(i: ℕ, y: Expr): Expr): Choice
+≔ Choice { test ≔ f(0, k.test), yes ≔ f(1, k.yes), no ≔ f(2, k.no) }
+
+impl proof listed(x: Expr) {
+    auto
 }
 
 impl proof formed(kind: Kind, xs: Seq[Expr]) {

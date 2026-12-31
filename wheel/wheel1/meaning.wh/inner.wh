@@ -171,7 +171,7 @@ fn innerPlaces(xs: Seq[typed.Expr], out: Seq[names.Place]): Seq[names.Place]
 ≔ seqs.reduce(xs, out, (out, x) ↦
     match x.kind {
         typed.Declares(ys) ↦ innerPlaces(innerBodies(x), out ++ seqs.map(ys, y ↦ y.routine.about.at))
-        _ ↦ innerPlaces(x.parts, out)
+        _ ↦ innerPlaces(typed.partsOf(x), out)
     }
 )
 

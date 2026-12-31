@@ -46,6 +46,17 @@ impl fn firstOf[A, B](xs: Seq[A], f: fn(x: A): B or none): B or none {
     from(0)
 }
 
+impl fn mapAll[A, B](xs: Seq[A], f: fn(x: A): B or none): Seq[B] or none {
+    fn from(i: ℕ, out: Seq[B]): Seq[B] or none
+    {
+        if i ∉ indices(xs) then out
+        else
+            let y: B ≔ f(xs[i])?
+            from(i + 1, out ++ [y])
+    }
+    from(0, [])
+}
+
 impl fn position[A](xs: Seq[A], test: fn(x: A): Bool): ℕ or none {
     fn from(i: ℕ): ℕ or none
         post result ∈ indices(xs)

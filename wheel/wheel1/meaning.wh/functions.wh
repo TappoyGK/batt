@@ -340,10 +340,10 @@ fn resultHeld(c: Context, x: typed.Expr, p: Path): Step
 }
 
 fn readsExit(xs: Seq[typed.Expr]): Bool
-≔ seqs.any(xs, x ↦ x.kind = typed.Literal("failed") ∨ x.kind = typed.Literal("defined") ∨ readsExit(x.parts))
+≔ seqs.any(xs, x ↦ x.kind = typed.Literal("failed") ∨ x.kind = typed.Literal("defined") ∨ readsExit(typed.partsOf(x)))
 
 fn usesResult(xs: Seq[typed.Expr]): Bool
-≔ seqs.any(xs, x ↦ x.kind = typed.ResultValue ∨ usesResult(x.parts))
+≔ seqs.any(xs, x ↦ x.kind = typed.ResultValue ∨ usesResult(typed.partsOf(x)))
 
 fn waitingAt(xs: Seq[Waiting], v: ℕ): Waiting or none
 ≔ seqs.first(xs, x ↦ x.value = v)
@@ -719,7 +719,7 @@ fn limitWithin(t: names.Term): Seq[names.Term]
 }
 
 fn namesEntity(xs: Seq[typed.Expr]): Bool
-≔ seqs.any(xs, x ↦ namesEntity(x.parts) ∨ (match x.kind {
+≔ seqs.any(xs, x ↦ namesEntity(typed.partsOf(x)) ∨ (match x.kind {
     typed.Invokes(given, _) ↦ seqs.hasItems(given)
     _ ↦ false
 }))
@@ -764,7 +764,7 @@ fn limitsFailure(xs: Seq[typed.Clause]): Bool
 ≔ seqs.any(xs, x ↦ x.kind = "failed" ∨ readsFailed([x.condition]))
 
 fn readsFailed(xs: Seq[typed.Expr]): Bool
-≔ seqs.any(xs, x ↦ x.kind = typed.Literal("failed") ∨ readsFailed(x.parts))
+≔ seqs.any(xs, x ↦ x.kind = typed.Literal("failed") ∨ readsFailed(typed.partsOf(x)))
 
 fn neverFails(xs: Seq[typed.Clause]): Bool
 ≔ seqs.any(xs, x ↦ (x.kind = "failed" ∧ x.condition.kind = typed.Literal("false"))
@@ -808,7 +808,7 @@ fn sameTruth(x: Got): ℕ or none
 
 // 呼び出す関数の契約が、また呼び出しを含むか
 fn callsOnward(c: Context, xs: Seq[typed.Expr]): Bool
-≔ seqs.any(xs, x ↦ callsOnward(c, x.parts) ∨ (match x.kind {
+≔ seqs.any(xs, x ↦ callsOnward(c, typed.partsOf(x)) ∨ (match x.kind {
     typed.CallOf(target) ↦ if let r: typing.Routine ≔ routineAt(c.whole, target) then hasCall(seqs.map(r.clauses, k ↦ k.condition)) else true
     _ ↦ isCalling(x.kind)
 }))
@@ -846,7 +846,7 @@ fn branches(xs: Seq[typed.Expr]): Bool
     typed.MatchOf(_) ↦ true
     typed.Quantify(_, _, _) ↦ true
     _ ↦ false
-}) ∨ branches(x.parts))
+}) ∨ branches(typed.partsOf(x)))
 
 fn isUnsupported(x: Step): Bool
 {

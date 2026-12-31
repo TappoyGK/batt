@@ -364,7 +364,7 @@ fn isTied(xs: Seq[typed.Expr]): Bool
 ≔ readsExit(xs) ∨ usesResult(xs) ∨ asksState(xs) ∨ namesLocals(xs)
 
 fn namesLocals(xs: Seq[typed.Expr]): Bool
-≔ seqs.any(xs, x ↦ namesLocals(x.parts) ∨ (match x.kind {
+≔ seqs.any(xs, x ↦ namesLocals(typed.partsOf(x)) ∨ (match x.kind {
     typed.Written(t) ↦ depends(t)
     typed.Taken(t, _) ↦ depends(t)
     typed.Belongs(_, t, _) ↦ depends(t)
@@ -382,11 +382,11 @@ fn readsOf(x: typed.Expr, own: Seq[ℕ], index: ℕ, out: Set[ℕ]): Set[ℕ]
             typed.LocalValue(i) ↦ out ∪ {i}
             _ ↦ out
         }
-        seqs.reduce(x.parts, more, (out, y) ↦ readsOf(y, own, index, out))
+        seqs.reduce(typed.partsOf(x), more, (out, y) ↦ readsOf(y, own, index, out))
 }
 
 fn changesState(xs: Seq[typed.Expr]): Bool
-≔ seqs.any(xs, x ↦ changesState(x.parts) ∨ (match x.kind {
+≔ seqs.any(xs, x ↦ changesState(typed.partsOf(x)) ∨ (match x.kind {
     typed.Performs(_, _) ↦ true
     typed.Invokes(entities, _) ↦ seqs.hasItems(entities)
     _ ↦ false
@@ -569,7 +569,7 @@ fn round(c: Context, f: Folding, r: Rounds, slots: Seq[code.Slot], item: code.Sl
 {
     // trace に現れ得る呼び出しがあるか
     fn asksCalls(xs: Seq[typed.Expr]): Bool
-    ≔ seqs.any(xs, x ↦ asksCalls(x.parts) ∨ (match x.kind {
+    ≔ seqs.any(xs, x ↦ asksCalls(typed.partsOf(x)) ∨ (match x.kind {
         typed.Performs(_, _) ↦ true
         typed.Invokes(_, _) ↦ true
         typed.CallOf(target) ↦ seqs.hasItems(tracesOf(c, target)) ∨ target = c.routine.own ∨ seqs.any(x.parts, y ↦ mayCall(c, y.ty))
@@ -889,7 +889,7 @@ fn shortened(x: typed.Expr, rows: Set[ℕ], n: ℕ, depth: ℕ): typed.Expr
             else
                 let bounds: Seq[typed.Expr] ≔ boundsFrom(x.at, depth, count, index)
                 let word: Text ≔ if op = "∀" then "⇒" else "∧"
-                y with { parts ≔ [y.parts[0], seqs.reduce(bounds, y.parts[1], (out, x) ↦ joinedBy(word, x, out))] }
+                x with { parts ≔ [y.parts[0], seqs.reduce(bounds, y.parts[1], (out, x) ↦ joinedBy(word, x, out))] }
         typed.Filter(_) ↦ shortenedParts(x, rows, n, depth, 1)
         typed.Build(_, _) ↦ shortenedParts(x, rows, n, depth, 1)
         typed.Operator(w) ↦
@@ -900,7 +900,7 @@ fn shortened(x: typed.Expr, rows: Set[ℕ], n: ℕ, depth: ℕ): typed.Expr
                 let zero: typed.Expr ≔ expr(x.at, typed.Literal("0"), names.Word("ℤ"), [])
                 if w = "∈" then joinedBy("∧", joinedBy("≥", item, zero), joinedBy("<", item, index))
                 else joinedBy("∨", joinedBy("<", item, zero), joinedBy("≥", item, index))
-        typed.ChooseValue(_) ↦ x
+        typed.ChooseValue(_, _) ↦ x
         typed.MatchOf(_) ↦ x
         typed.Lambda(_) ↦ x
         typed.Repeats(_) ↦ x
@@ -911,8 +911,8 @@ fn shortened(x: typed.Expr, rows: Set[ℕ], n: ℕ, depth: ℕ): typed.Expr
 
 // 二番目からの部分には、束縛が more 個増える。
 fn shortenedParts(x: typed.Expr, rows: Set[ℕ], n: ℕ, depth: ℕ, more: ℕ): typed.Expr
-    post result.kind = x.kind ∧ indices(result.parts) = indices(x.parts)
-≔ x with { parts ≔ [shortened(x.parts[i], rows, n, if i = 0 then depth else depth + more) | i ∈ indices(x.parts)] }
+    post indices(result.parts) = indices(x.parts)
+≔ typed.mapped(x, (i, y) ↦ shortened(y, rows, n, if i = 0 then depth else depth + more))
 
 fn boundsFrom(at: source.Pos, from: ℕ, count: ℕ, index: typed.Expr): Seq[typed.Expr]
 ≔ if count = 0 then [] else [joinedBy("<", expr(at, typed.LocalValue(from), names.Word("ℤ"), []), index)] ++ boundsFrom(at, from + 1, count − 1, index)

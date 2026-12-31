@@ -383,7 +383,10 @@ fn waitsFrom(c: Context, st: State): Step
 
 fn settled(s: solve.Solved, x: typed.Expr): typed.Expr
     post indices(result.parts) = indices(x.parts)
-≔ x with { kind ≔ settledKind(s, x), ty ≔ solve.known(s, x.ty), parts ≔ settledAll(s, x.parts), evidence ≔ seqs.map(x.evidence, y ↦ settled(s, y)) }
+{
+    let y: typed.Expr ≔ typed.mapped(x, (i, z) ↦ settled(s, z))
+    y with { kind ≔ settledKind(s, y), ty ≔ solve.known(s, x.ty), evidence ≔ seqs.map(x.evidence, z ↦ settled(s, z)) }
+}
 
 fn settledKind(s: solve.Solved, x: typed.Expr): typed.Kind
     post typed.isFormed(result, x.parts)
@@ -391,10 +394,6 @@ fn settledKind(s: solve.Solved, x: typed.Expr): typed.Kind
     typed.Backs(types) ↦ typed.Backs(seqs.map(types, t ↦ solve.known(s, t)))
     _ ↦ x.kind
 }
-
-fn settledAll(s: solve.Solved, xs: Seq[typed.Expr]): Seq[typed.Expr]
-    post indices(result) = indices(xs)
-≔ seqs.map(xs, x ↦ settled(s, x))
 
 impl fn requirementsOf(p: Program, d: pairing.Declared): Seq[Bool] {
     let s: scope.Signature ≔ d.signature

@@ -344,9 +344,9 @@ fn limitAt(returned: Seq[names.Term]): Seq[names.Term]
 fn limitOfValue(c: Context, l: Locals, x: typed.Expr): Step
 {
     match x.kind {
-        typed.Choose ↦ limitOfAny(c, l, tailOf(x.parts))
-        typed.ChooseValue(_) ↦ limitOfAny(c, l, tailOf(x.parts))
-        typed.MatchOf(_) ↦ limitOfAny(c, l, tailOf(x.parts))
+        typed.Choose(k) ↦ limitOfAny(c, l, [k.yes, k.no])
+        typed.ChooseValue(_, k) ↦ limitOfAny(c, l, [k.yes, k.no])
+        typed.MatchOf(_) ↦ limitOfAny(c, l, seqs.tail(x.parts))
         typed.OrElse ↦ limitOfAny(c, l, x.parts)
         typed.BodyOf ↦ if let y: typed.Expr ≔ seqs.last(x.parts) then limitOfValue(c, l, y) else Limits([])
         // ほかの出口は、ここへ値を渡さない。
@@ -377,9 +377,6 @@ fn limitOfAny(c: Context, l: Locals, xs: Seq[typed.Expr]): Step
     }
     go(0, [])
 }
-
-fn tailOf(xs: Seq[typed.Expr]): Seq[typed.Expr]
-≔ seqs.tail(xs)
 
 // 書いた列か写像の、要素の式
 fn itemsIn(x: typed.Expr): Seq[typed.Expr]
@@ -583,14 +580,14 @@ fn declaredIn(c: Context, x: typed.Expr): typed.Expr
                 // 型引数のある関数の型は、使う所で決まる。
                 _ ↦ x
             }
-        _ ↦ if isMade(x) ∨ isChosen(x) then x with { parts ≔ seqs.map(x.parts, y ↦ declaredIn(c, y)) } else x
+        _ ↦ if isMade(x) ∨ isChosen(x) then typed.mapped(x, (i, y) ↦ declaredIn(c, y)) else x
     }
 }
 
 // 名前の関数を中に持つ値を、書いてある型で受け取る。項目や添字を読む前の値から受け取り、中のどの関数にも契約が付くようにする。
 fn declaredWhole(c: Context, l: Locals, x: typed.Expr): typed.Expr
 {
-    if isPicked(x) then x with { parts ≔ [if i = 0 then declaredWhole(c, l, x.parts[i]) else x.parts[i] | i ∈ indices(x.parts)] }
+    if isPicked(x) then typed.mapped(x, (i, y) ↦ if i = 0 then declaredWhole(c, l, y) else y)
     else
         let y: typed.Expr ≔ declaredIn(c, x)
         let t: names.Term ≔ heldOf(c, l, y)
@@ -613,7 +610,7 @@ fn declaredBy(c: Context, l: Locals, x: typed.Expr, st: State): Step
 }
 
 fn holdsTaken(x: typed.Expr): Bool
-≔ isTaken(x) ∨ seqs.any(x.parts, y ↦ holdsTaken(y))
+≔ isTaken(x) ∨ seqs.any(typed.partsOf(x), y ↦ holdsTaken(y))
 
 fn isTaken(x: typed.Expr): Bool
 ≔ match x.kind {
@@ -643,8 +640,8 @@ fn isMade(x: typed.Expr): Bool
 // 部分に書いた値から一つを選ぶ式か
 fn isChosen(x: typed.Expr): Bool
 ≔ match x.kind {
-    typed.Choose ↦ true
-    typed.ChooseValue(_) ↦ true
+    typed.Choose(_) ↦ true
+    typed.ChooseValue(_, _) ↦ true
     typed.MatchOf(_) ↦ true
     typed.OrElse ↦ true
     typed.BodyOf ↦ true
@@ -676,9 +673,9 @@ fn heldOf(c: Context, l: Locals, x: typed.Expr): names.Term
             else
                 let whole: names.Term ≔ heldOf(c, l, x.parts[0])
                 if isMap(whole) then typeAt(shape.partsOf(whole), 1) else itemOf(whole, "Seq") or names.Untyped
-        typed.Choose ↦ heldByAll(c, l, tailOf(x.parts))
-        typed.ChooseValue(_) ↦ heldByAll(c, l, tailOf(x.parts))
-        typed.MatchOf(_) ↦ heldByAll(c, l, tailOf(x.parts))
+        typed.Choose(k) ↦ heldByAll(c, l, [k.yes, k.no])
+        typed.ChooseValue(_, k) ↦ heldByAll(c, l, [k.yes, k.no])
+        typed.MatchOf(_) ↦ heldByAll(c, l, seqs.tail(x.parts))
         typed.OrElse ↦ heldByAll(c, l, x.parts)
         typed.BodyOf ↦ if let y: typed.Expr ≔ seqs.last(x.parts) then heldOf(c, l, y) else names.Untyped
         typed.ExitOf(way) ↦ if way = tree.Tail then heldByAll(c, l, x.parts) else names.Untyped

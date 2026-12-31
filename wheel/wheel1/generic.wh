@@ -100,7 +100,8 @@ fn exprsWith(xs: Seq[typed.Expr], args: Seq[names.Term]): Seq[typed.Expr]
 fn exprWith(x: typed.Expr, args: Seq[names.Term]): typed.Expr
     post indices(result.parts) = indices(x.parts)
 {
-    x with { kind ≔ kindWith(x, args), ty ≔ solve.instantiate(x.ty, args), parts ≔ exprsWith(x.parts, args), evidence ≔ seqs.map(x.evidence, y ↦ exprWith(y, args)) }
+    let y: typed.Expr ≔ typed.mapped(x, (i, z) ↦ exprWith(z, args))
+    y with { kind ≔ kindWith(y, args), ty ≔ solve.instantiate(x.ty, args), evidence ≔ seqs.map(x.evidence, y ↦ exprWith(y, args)) }
 }
 
 // 型引数を決めた後の式の種類。部分の数は変わらない。
@@ -116,7 +117,7 @@ fn kindWith(x: typed.Expr, args: Seq[names.Term]): typed.Kind
         typed.Taken(t, promises) ↦ typed.Taken(solve.instantiate(t, args), promises)
         typed.Limited(limit) ↦ typed.Limited(typesWith(limit, args))
         typed.TypeRange(t, promises) ↦ typed.TypeRange(solve.instantiate(t, args), promises)
-        typed.ChooseValue(p) ↦ typed.ChooseValue(patternWith(p, args))
+        typed.ChooseValue(p, k) ↦ typed.ChooseValue(patternWith(p, args), k)
         typed.LetOf(p, passes) ↦ typed.LetOf(patternWith(p, args), passes)
         typed.Repeats(w) ↦ typed.Repeats(w with { types ≔ typesWith(w.types, args) })
         typed.Proceeds(w) ↦ typed.Proceeds(w with { types ≔ typesWith(w.types, args) })

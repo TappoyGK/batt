@@ -361,13 +361,13 @@ fn choose(c: Context, at: source.Pos, condition: tree.Tree, yes: tree.Tree, no: 
             let Finished(z) ≔ finish(c, y, st2)?
             let One(a, st3) ≔ body(c, yes, local, restored(st, st2), want, omit)?
             let One(b, st4) ≔ body(c, no, l, st3, want, omit)?
-            One(branching(at, typed.ChooseValue(p), want, [z, a, b], a.absent ∨ b.absent), st4)
+            One(branching(at, typed.ChooseValue(p, typed.Choice { test ≔ z, yes ≔ a, no ≔ b }), want, [], a.absent ∨ b.absent), st4)
         _ ↦
             let One(d, st1) ≔ given(c, condition, l, isolated(st), word("Bool"), false)?
             let Finished(e) ≔ finish(c, d, st1)?
             let One(a, st2) ≔ body(c, yes, l, restored(st, st1), want, omit)?
             let One(b, st3) ≔ body(c, no, l, st2, want, omit)?
-            One(branching(at, typed.Choose, want, [e, a, b], a.absent ∨ b.absent), st3)
+            One(branching(at, typed.Choose(typed.Choice { test ≔ e, yes ≔ a, no ≔ b }), want, [], a.absent ∨ b.absent), st3)
     }
 }
 

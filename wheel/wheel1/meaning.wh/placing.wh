@@ -46,7 +46,7 @@ fn makesFunctions(x: typed.Expr): Bool
     typed.Declares(_) ↦ true
     typed.Transacts(_, _) ↦ true
     _ ↦ false
-}) ∨ seqs.any(x.parts, y ↦ makesFunctions(y))
+}) ∨ seqs.any(typed.partsOf(x), y ↦ makesFunctions(y))
 
 fn isLoop(x: typed.Expr): Bool
 {
@@ -63,7 +63,7 @@ fn exitsEarly(x: typed.Expr): Bool
     typed.LetOf(_, passes) ↦ passes
     typed.Repeats(_) ↦ repetition.endsOf(part(x, 1)).leaves
     _ ↦ false
-}) ∨ seqs.any(x.parts, y ↦ exitsEarly(y))
+}) ∨ seqs.any(typed.partsOf(x), y ↦ exitsEarly(y))
 
 // 呼び先の本体を調べる文脈。実引数を受け取り、呼び先の実体の番号から、この関数の実体の番号を引けるようにする。
 fn entering(c: Context, x: typed.Expr, r: typing.Routine, p: Path): Step

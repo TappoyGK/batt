@@ -36,8 +36,8 @@ fn calm(c: Context): Context
 fn isChoosing(x: typed.Expr): Bool
 {
     match x.kind {
-        typed.Choose ↦ true
-        typed.ChooseValue(_) ↦ true
+        typed.Choose(_) ↦ true
+        typed.ChooseValue(_, _) ↦ true
         typed.MatchOf(_) ↦ true
         typed.OrElse ↦ true
         typed.Build(_, _) ↦ true
@@ -212,18 +212,17 @@ fn foreseen(p: Path, x: Got): Got
 }
 
 // 値を選ぶ if
-fn pick(c: Context, x: typed.Expr, whole: Bool, reach: Reach, p: Path): Step
-    pre seqs.len(x.parts) ≥ 3
+fn pick(c: Context, x: typed.Expr, k: typed.Choice, whole: Bool, reach: Reach, p: Path): Step
 {
-    let One(asked, q) ≔ reached(calm(c), part(x, 0), reach, p)?
+    let One(asked, q) ≔ reached(calm(c), k.test, reach, p)?
     let d: Got ≔ if c.plain then asked else foreseen(q, asked)
     let not: facts.Formula ≔ facts.negation(d.formula)
     // 条件の中では、この経路で使う枝が決まっていればその値を使う。
-    if c.plain ∧ shows(q, d.formula) then restOf(c, x, Body(part(x, 1)), whole, reach, q)
-    else if c.plain ∧ shows(q, not) then restOf(c, x, Body(part(x, 2)), whole, reach, q)
+    if c.plain ∧ shows(q, d.formula) then restOf(c, x, Body(k.yes), whole, reach, q)
+    else if c.plain ∧ shows(q, not) then restOf(c, x, Body(k.no), whole, reach, q)
     else
         let Next(start) ≔ followAll(c, d.formula, q, chosen(taken(q, d.formula), d.formula))?
-        parted(c, x, d, restOf(c, x, Body(part(x, 1)), whole, reach, start), Body(part(x, 2)), whole, reach, q)
+        parted(c, x, d, restOf(c, x, Body(k.yes), whole, reach, start), Body(k.no), whole, reach, q)
 }
 
 fn pickCase(c: Context, x: typed.Expr, patterns: Seq[typed.Pattern], whole: Bool, reach: Reach, p: Path): Step
@@ -236,31 +235,28 @@ fn pickCase(c: Context, x: typed.Expr, patterns: Seq[typed.Pattern], whole: Bool
 }
 
 // 値を選ぶ if let。値がなければ else の枝を選ぶ。
-fn pickValue(c: Context, x: typed.Expr, pattern: typed.Pattern, whole: Bool, reach: Reach, p: Path): Step
-    pre seqs.len(x.parts) ≥ 3
+fn pickValue(c: Context, x: typed.Expr, pattern: typed.Pattern, k: typed.Choice, whole: Bool, reach: Reach, p: Path): Step
 {
-    let subject: typed.Expr ≔ part(x, 0)
-    if ¬subject.absent then
-        let One(y, q) ≔ reached(calm(c), subject, reach, p)?
+    if ¬k.test.absent then
+        let One(y, q) ≔ reached(calm(c), k.test, reach, p)?
         let One(z, r) ≔ stored(c, y, q)?
         let Opened(more, s) ≔ opened(c, z, pattern, x.at, r)?
-        restOf(withLocals(c, more), x, Body(part(x, 1)), whole, reach, s)
+        restOf(withLocals(c, more), x, Body(k.yes), whole, reach, s)
     else
-        let Called(y, q) ≔ exitOf(hoping(calm(c), declaredType(pattern) or names.Untyped), subject, reach, p)?
-        let Opened(more, r) ≔ openedThere(c, x, y, pattern, if c.plain ∧ isThereIn(y, q) then q else enter(q, facts.Always(true)))?
-        if c.plain ∧ isThereIn(y, q) then restOf(withLocals(c, more), x, Body(part(x, 1)), whole, reach, r)
-        else if c.plain ∧ isGone(y, q) then restOf(c, x, Body(part(x, 2)), whole, reach, withoutAnswer(y, q))
-        else parted(c, x, isThere(y), restOf(withLocals(c, more), x, Body(part(x, 1)), whole, reach, r), Body(part(x, 2)), whole, reach, withoutAnswer(y, q))
+        let Called(y, q) ≔ exitOf(hoping(calm(c), declaredType(pattern) or names.Untyped), k.test, reach, p)?
+        let Opened(more, r) ≔ openedThere(c, k.yes, y, pattern, x.at, if c.plain ∧ isThereIn(y, q) then q else enter(q, facts.Always(true)))?
+        if c.plain ∧ isThereIn(y, q) then restOf(withLocals(c, more), x, Body(k.yes), whole, reach, r)
+        else if c.plain ∧ isGone(y, q) then restOf(c, x, Body(k.no), whole, reach, withoutAnswer(y, q))
+        else parted(c, x, isThere(y), restOf(withLocals(c, more), x, Body(k.yes), whole, reach, r), Body(k.no), whole, reach, withoutAnswer(y, q))
 }
 
-// if let の値がある枝での名前。枝の中に、外側の値を引数で受け取る関数へ切り出すものがあれば、値を変数に入れる。
-fn openedThere(c: Context, x: typed.Expr, y: Asked, pattern: typed.Pattern, p: Path): Step
-    pre seqs.len(x.parts) ≥ 2
+// if let の値がある枝 yes での名前。枝の中に、外側の値を引数で受け取る関数へ切り出すものがあれば、値を変数に入れる。
+fn openedThere(c: Context, yes: typed.Expr, y: Asked, pattern: typed.Pattern, at: source.Pos, p: Path): Step
 {
-    if c.plain ∨ ¬(hasArrow(y.exit.given.ty) ∨ keepsOuter([part(x, 1)])) then opened(c, y.exit.given, pattern, x.at, p)
+    if c.plain ∨ ¬(hasArrow(y.exit.given.ty) ∨ keepsOuter([yes])) then opened(c, y.exit.given, pattern, at, p)
     else
         let One(z, q) ≔ taking(y, [], p)?
-        opened(c, z, pattern, x.at, q)
+        opened(c, z, pattern, at, q)
 }
 
 // 匿名関数か取引の本体があるか
@@ -268,7 +264,7 @@ fn keepsOuter(xs: Seq[typed.Expr]): Bool
 ≔ seqs.any(xs, x ↦ (match x.kind {
     typed.Lambda(_) ↦ true
     typed.Transacts(_, _) ↦ true
-    _ ↦ keepsOuter(x.parts)
+    _ ↦ keepsOuter(typed.partsOf(x))
 }))
 
 // or の左辺の値。選んだ関数を受け取る型が決まっていれば、その型として受け取る。

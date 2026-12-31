@@ -111,7 +111,7 @@ fn proofStep(c: Context, x: tree.Tree, l: Locals, goals: Seq[Goal]): Step
             let Finished(d) ≔ truth(c, y, l)?
             let Finished(a) ≔ proofStep(c, yes, l, goals)?
             let Finished(b) ≔ proofStep(c, no, l, goals)?
-            Finished(expr(at, typed.Choose, names.Untyped, [d, a, b]))
+            Finished(expr(at, typed.Choose(typed.Choice { test ≔ d, yes ≔ a, no ≔ b }), names.Untyped, []))
         tree.Match(at, y, arms) ↦
             let One(z, st) ≔ value(c, y, l, begin())?
             let Finished(v) ≔ finish(c, z, st)?
@@ -324,7 +324,7 @@ fn conditionsOf(xs: Seq[typed.Clause]): Seq[typed.Expr]
 
 fn selectionsIn(file: Text, xs: Seq[typed.Expr], out: Seq[Selection]): Seq[Selection]
 {
-    seqs.reduce(xs, out, (out, x) ↦ selection(file, x, selectionsIn(file, x.evidence, selectionsIn(file, x.parts, out))))
+    seqs.reduce(xs, out, (out, x) ↦ selection(file, x, selectionsIn(file, x.evidence, selectionsIn(file, typed.partsOf(x), out))))
 }
 
 fn selection(file: Text, x: typed.Expr, out: Seq[Selection]): Seq[Selection]
