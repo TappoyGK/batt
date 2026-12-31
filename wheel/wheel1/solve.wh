@@ -32,6 +32,7 @@ fn unifyKnown(s: Solved, a: names.Term, b: names.Term): Solved or none
         (_, names.Var(i)) ↦ assign(s, i, a)
         (names.SeqOf(x), names.SeqOf(y)) ↦ unify(s, x, y)
         (names.SetOf(x), names.SetOf(y)) ↦ unify(s, x, y)
+        (names.Applied(g, xs), names.Applied(h, ys)) ↦ unifyParts(s, [g] ++ xs, [h] ++ ys)
         (names.TupleOf(xs), names.TupleOf(ys)) ↦ unifyParts(s, xs, ys)
         (names.Node(tag, xs), names.Node(other, ys)) ↦ if tag = other then unifyParts(s, xs, ys) else none
         (names.Unordered(_, _), _) ↦ none

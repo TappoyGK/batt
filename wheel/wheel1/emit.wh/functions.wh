@@ -101,7 +101,7 @@ fn stepKeeps(l: layout.Layout, x: code.Step, id: ℕ): Bool
 {
     match x {
         code.Call(slot, _, _, _, _) ↦
-            let t: names.Term ≔ layout.exitOf(slot.ty) or slot.ty
+            let t: names.Term ≔ names.exitOf(slot.ty) or slot.ty
             walk.stepUses(x, id) ∧ holdsFunction(l, [t], 0)
         code.Pick(_, a, yes, no) ↦ walk.valueUses(a, id) ∨ sideKeeps(l, yes, id) ∨ sideKeeps(l, no, id)
         code.Leave(a, b) ↦ walk.valueUses(a, id) ∨ blockKeeps(l, b, id)
@@ -218,7 +218,7 @@ fn bodyOf(whole: Context, f: code.Function, b: code.Block, i: ℕ, own: Text, ou
 // 取引の本体は、開始中の取引を受け取る。
 fn startedAll(f: code.Function): Seq[names.Term]
 {
-    if f.opens then seqs.map(f.entities, x ↦ names.Node("active", [x])) else f.entities
+    if f.opens then seqs.map(f.entities, x ↦ names.Active(x)) else f.entities
 }
 
 // 取引を開始して本体を呼び、出口に従って確定か取り消しを一度だけ要求する。求めた結果を確かめてから出口を渡す。
@@ -228,7 +228,7 @@ fn transactionOf(c: Context, f: code.Function, i: ℕ, own: Text, out: Text): Te
     if seqs.isEmpty(f.entities) then out
     else
         let ty: names.Term ≔ f.entities[0]
-        let active: Text ≔ border.typeName(names.Node("active", [ty]))
+        let active: Text ≔ border.typeName(names.Active(ty))
         let label: Text ≔ "f" ++ spelling.decimal(i) ++ own
         let shown: Text ≔ report.shown(ty)
         let undo: Text ≔ line(out ++ "\n", 0, "static void " ++ label ++ "undo(void *s) { (void)" ++ border.endingName(ty, "rollback") ++ "(s); }")

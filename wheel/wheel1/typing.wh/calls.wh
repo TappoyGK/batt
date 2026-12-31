@@ -430,7 +430,7 @@ fn calledAs(c: Context, l: Locals, x: typed.Expr): names.Term
 {
     let t: names.Term ≔ match x.kind {
         typed.CallOf(target, xs) ↦ if let r: pairing.Routine ≔ pairing.routineAt(c.linked, target) then
-                (if seqs.hasItems(r.about.signature.generics) ∨ seqs.isEmpty(r.about.signature.returned) then unaliased(c, instantiatedReturn(c, l, target, xs) or names.Untyped) else unaliased(c, present(r.about.signature.returned[0])))
+                (if seqs.hasItems(r.about.signature.generics) ∨ seqs.isEmpty(r.about.signature.returned) then unaliased(c, instantiatedReturn(c, l, target, xs) or names.Untyped) else unaliased(c, names.present(r.about.signature.returned[0])))
             else names.Untyped
         typed.Invokes(k) ↦ unaliased(c, returnedAs(c, l, k.function) or names.Untyped)
         typed.OrElse(y, _) ↦ calledAs(c, l, y)
@@ -450,7 +450,7 @@ fn returnedAs(c: Context, l: Locals, f: typed.Expr): names.Term or none
     if seqs.len(groups) < 3 then none
     else
         let returned: names.Term ≔ seqs.head(names.partsOf(groups[2]))?
-        present(returned)
+        names.present(returned)
 }
 
 // 型引数のある関数が渡す、関数の入った値の型。
@@ -467,7 +467,7 @@ fn instantiatedReturn(c: Context, l: Locals, target: names.Place, xs: Seq[typed.
     if seqs.isEmpty(r.about.signature.returned) then none
     else
         let args: Seq[names.Term] ≔ declaredArguments(c, r.about, xs, l)
-        let returned: names.Term ≔ present(r.about.signature.returned[0])
+        let returned: names.Term ≔ names.present(r.about.signature.returned[0])
         let open: Bool ≔ ∃i ∈ indices(args). args[i] = names.Untyped ∧ mentions(returned, i)
         let t: names.Term ≔ solve.instantiate(returned, args)
         if ¬open ∧ holdsArrow(t) then t else none
@@ -488,7 +488,7 @@ fn returnedBy(x: pairing.Linked, target: names.Place): names.Term or none
     if let r: pairing.Routine ≔ pairing.routineAt(x, target) then
         let s: scope.Signature ≔ r.about.signature
         if seqs.hasItems(s.generics) ∨ seqs.isEmpty(s.returned) then none
-        else if readsInput([s.returned[0]]) then none else present(s.returned[0])
+        else if readsInput([s.returned[0]]) then none else names.present(s.returned[0])
     else none
 }
 
@@ -551,7 +551,7 @@ fn invoked(c: Context, at: source.Pos, f: typed.Expr, entities: Seq[ℕ], types:
             let Limits(limit) ≔ limitOfValue(c, l, f)?
             let groups: Seq[names.Term] ≔ names.partsOf(t)
             let returned: Seq[names.Term] ≔ if seqs.len(groups) ≥ 3 then names.partsOf(groups[2]) else []
-            let optional: Bool ≔ seqs.hasItems(returned) ∧ isOptional(returned[0])
+            let optional: Bool ≔ seqs.hasItems(returned) ∧ names.isOptional(returned[0])
             if ¬marked ∧ (seqs.hasItems(limit) ∨ seqs.hasItems(names.partsOf(parts[0]))) then wrong(c, names.Effects, "", at)
             else if optional ∧ ¬omit then wrong(c, names.NeedValue, "", at)
             else
@@ -713,7 +713,7 @@ fn applied(c: Context, l: Locals, ty: names.Term, xs: Seq[typed.Expr], wants: Se
     let args: Seq[names.Term] ≔ argsOf(ty)
     let own: Seq[names.Term] ≔ seqs.map(xs, y ↦ heldOf(c, l, y))
     if seqs.isEmpty(args) then ty
-    else names.Node("apply", [names.Named(names.TypeName, moduleOf(ty), nameOf(ty))] ++ [standingIn(k, wants, own) or (if holdsArrow(args[k]) then names.Untyped else args[k]) | k ∈ indices(args)])
+    else names.Applied(shape.headOf(ty), [standingIn(k, wants, own) or (if holdsArrow(args[k]) then names.Untyped else args[k]) | k ∈ indices(args)])
 }
 
 // 同じ型で宣言した関数の、その型と契約
@@ -740,7 +740,7 @@ fn writtenType(r: pairing.Routine): names.Term or none
 
 fn operated(c: Context, at: source.Pos, owner: names.Term, name: Text, given: Seq[ℕ], types: Seq[names.Term], args: Seq[tree.Tree], l: Locals, st: State, omit: Bool): Step
 {
-    let ty: names.Term ≔ if isUnstarted(c, owner) then ret wrong(c, names.Effects, name, at) else startedFrom(owner)
+    let ty: names.Term ≔ if isUnstarted(c, owner) then ret wrong(c, names.Effects, name, at) else names.startedOf(owner) or owner
     let Many(xs, st1) ≔ values(c, args, l, st, [])?
     let Chosen(d, st2) ≔ selected(c, at, moduleOf(ty), nameOf(ty) ++ "!" ++ name, false, types, xs, st1)?
     called(c, at, d, typed.Performs(d.at, given, xs), xs, st2, omit)
@@ -792,13 +792,7 @@ fn isUnstarted(c: Context, t: names.Term): Bool
 
 // 開始中の取引の型 tx T
 fn isActive(c: Context, t: names.Term): Bool
-≔ isNode(t, "active") ∧ isUnstarted(c, startedFrom(t))
-
-fn startedFrom(t: names.Term): names.Term
-{
-    let xs: Seq[names.Term] ≔ names.partsOf(t)
-    if isNode(t, "active") ∧ seqs.hasItems(xs) then xs[0] else t
-}
+≔ if let owner: names.Term ≔ names.startedOf(t) then isUnstarted(c, owner) else false
 
 fn isOffered(c: Context, t: names.Term, category: package.Category): Bool
 {
@@ -877,13 +871,13 @@ fn called(c: Context, at: source.Pos, d: pairing.Declared, kind: typed.Kind, xs:
     let inputs: names.Term ≔ solve.instantiate(valuesOf(d.inputs), vars)
     let returned: names.Term ≔ seqs.head(d.signature.returned) or names.Untyped
     let empty: Locals ≔ Locals { env ≔ scope.empty(), shapes ≔ allOf(d.inputs) }
-    if isOptional(returned) ∧ ¬omit then wrong(c, names.NeedValue, d.name, at)
+    if names.isOptional(returned) ∧ ¬omit then wrong(c, names.NeedValue, d.name, at)
     else
         let Next(st0) ≔ limitsFree(c, unknowns(st, n, at), d.signature, vars, at)?
         let Next(st1) ≔ meet(c, st0, names.Node("", typesOf(xs)), inputs, at)?
-        let Shape(ty) ≔ shapeOf(c, empty, present(returned), at)?
+        let Shape(ty) ≔ shapeOf(c, empty, names.present(returned), at)?
         One(typed.Expr {
-            at ≔ at, kind ≔ kind, ty ≔ solve.instantiate(ty, vars), absent ≔ isOptional(returned), evidence ≔ []
+            at ≔ at, kind ≔ kind, ty ≔ solve.instantiate(ty, vars), absent ≔ names.isOptional(returned), evidence ≔ []
         }, comparing(st1, required(c, d.signature.generics, d.inputs, ty, []), vars, at))
 }
 
@@ -904,8 +898,8 @@ fn requires(c: Context, t: names.Term, i: ℕ, seen: Seq[names.Term]): Bool
     else if names.isMap(t) then mentions(xs[0], i) ∨ anyRequires(c, xs, i, seen)
     else if isDeclared(t) then
         // 宣言の中身では、型引数が i 番を使うかどうかだけを区別する。再帰先で型引数の綴りが伸び続けても、組は有限個になる。
-        let args: Seq[names.Term] ≔ seqs.map(rest(xs, 1), x ↦ if mentions(x, i) then names.Generic(i) else names.Integer)
-        let one: names.Term ≔ names.Node("apply", [xs[0]] ++ args)
+        let args: Seq[names.Term] ≔ seqs.map(argsOf(t), x ↦ if mentions(x, i) then names.Generic(i) else names.Integer)
+        let one: names.Term ≔ names.Applied(shape.headOf(t), args)
         anyRequires(c, xs, i, seen) ∨ (¬holds(seen, one) ∧ requiresParts(c, moduleOf(t), nameOf(t), args, i, seen ++ [one]))
     else anyRequires(c, xs, i, seen)
 }
@@ -932,20 +926,4 @@ fn comparing(st: State, generics: Seq[Bool], vars: Seq[names.Term], at: source.P
         else if generics[i] then go(i + 1, waiting(st, vars[i], Comparable, at)) else go(i + 1, st)
     }
     go(0, st)
-}
-
-fn isOptional(t: names.Term): Bool
-{
-    match t {
-        names.Node(tag, _) ↦ tag = "or"
-        _ ↦ false
-    }
-}
-
-fn present(t: names.Term): names.Term
-{
-    match t {
-        names.Node(tag, xs) ↦ if tag = "or" ∧ seqs.hasItems(xs) then xs[0] else t
-        _ ↦ t
-    }
 }

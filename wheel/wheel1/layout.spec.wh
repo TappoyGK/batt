@@ -77,6 +77,3 @@ fn testAt(l: Layout, ty: names.Term): ℕ or none
 fn subsetAt(l: Layout, ty: names.Term): ℕ or none
 
 fn derivedAt(l: Layout, ty: names.Term, field: Text): ℕ or none
-
-// 出口を選ぶ変数の型 Node("exit", [T]) なら、T
-fn exitOf(ty: names.Term): names.Term or none

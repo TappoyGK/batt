@@ -412,10 +412,10 @@ impl fn typeName(ty: names.Term): Text {
         names.Natural ↦ "Wheel_Int"
         names.Named(_, module, name) ↦ stem(module) ++ "_" ++ name ++ argumentNames(shape.argumentsOf(ty))
         names.Node(tag, xs) ↦
-            if tag = "active" ∧ seqs.hasItems(xs) then typeName(xs[0]) ++ "__Tx"
-            else if tag = "ranged" then wordAt(xs, 0) ++ "_t"
+            if tag = "ranged" then wordAt(xs, 0) ++ "_t"
             else if tag = "pair" then "Wheel" ++ withinAll(xs, "__Map") ++ "__Pair"
             else "Wheel" ++ within(ty)
+        names.Active(owner) ↦ typeName(owner) ++ "__Tx"
         names.Subset(base, _, _) ↦ typeName(base)
         names.Grid(base, _) ↦ typeName(base)
         _ ↦ "Wheel" ++ within(ty)
@@ -609,7 +609,7 @@ fn modulesFrom(xs: Seq[names.Term], out: Seq[Text]): Seq[Text]
     seqs.reduce(xs, out, (out, x) ↦
         match x {
             names.Named(_, module, _) ↦ withModule(out, module)
-            names.Node(tag, ys) ↦ if tag = "active" then modulesFrom(ys, out) else out
+            names.Active(owner) ↦ modulesFrom([owner], out)
             _ ↦ out
         }
     )
@@ -663,18 +663,12 @@ impl fn header(p: meaning.Program, file: Text): Header {
 
 // このファイルで宣言した取引の、開始中の型
 fn activeIn(xs: Seq[names.Term], file: Text): Seq[names.Term]
-≔ seqs.keep(xs, x ↦ match x {
-    names.Node(_, _) ↦ isOf(x, file)
-    _ ↦ false
-})
+≔ seqs.keep(xs, x ↦ names.isActive(x) ∧ isOf(x, file))
 
 // 開始、確定、取り消し。確定と取り消しは、開始中の取引を消費する。
 fn endingsFrom(xs: Seq[names.Term], out: Text): Text
 ≔ seqs.reduce(xs, out, (out, x) ↦
-    let owner: names.Term ≔ match x {
-        names.Node(_, ys) ↦ seqs.head(ys) or x
-        _ ↦ x
-    }
+    let owner: names.Term ≔ names.startedOf(x) or x
     out ++ "\n" ++ typeName(x) ++ " *" ++ endingName(owner, "begin") ++ "(" ++ typeName(owner) ++ " *self);\n"
         ++ "Wheel_Outcome " ++ endingName(owner, "commit") ++ "(" ++ typeName(x) ++ " *self);\n"
         ++ "Wheel_Outcome " ++ endingName(owner, "rollback") ++ "(" ++ typeName(x) ++ " *self);\n"
@@ -838,7 +832,7 @@ fn isOf(ty: names.Term, file: Text): Bool
 {
     match ty {
         names.Named(_, module, _) ↦ module = file
-        names.Node(tag, xs) ↦ tag = "active" ∧ seqs.hasItems(xs) ∧ isOf(xs[0], file)
+        names.Active(owner) ↦ isOf(owner, file)
         _ ↦ false
     }
 }

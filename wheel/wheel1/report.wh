@@ -60,6 +60,7 @@ impl fn shown(ty: names.Term): Text {
         names.SetOf(item) ↦ "Set[" ++ shown(item) ++ "]"
         // 値の集合を型に使ったところは、書いた名前で示す。
         names.InSet(_, _, written) ↦ shown(written)
+        names.Applied(head, args) ↦ shown(head) ++ "[" ++ shownFrom(args, 0, "") ++ "]"
         names.TupleOf(xs) ↦ "(" ++ shownFrom(xs, 0, "") ++ ")"
         names.PartialMap(key, item) ↦ shown(key) ++ "⇀" ++ shown(item)
         names.TotalMap(key, item) ↦ shown(key) ++ "→" ++ shown(item)
@@ -82,7 +83,6 @@ fn shownNode(tag: Text, xs: Seq[names.Term]): Text
             ++ (if seqs.isEmpty(returned) then "" else ": " ++ shown(returned[0]))
     else if tag = "." then shown(xs[0]) ++ "." ++ shown(xs[1])
     else if tag = "call" then shown(xs[0]) ++ "(" ++ shown(xs[1]) ++ ")"
-    else if tag = "apply" then shown(xs[0]) ++ "[" ++ shownFrom(xs, 1, "") ++ "]"
     else "?"
 }
 

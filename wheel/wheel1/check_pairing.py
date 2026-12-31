@@ -99,6 +99,12 @@ def term(x):
             return ("grid", term(base), size)
         case ("Unordered", tag, xs):
             return (tag, frozenset(map(term, xs)))
+        case ("Applied", head, args):
+            return ("apply", term(head), *map(term, args))
+        case ("Optional", item):
+            return ("or", term(item), "none")
+        case ("Active", owner):
+            return ("active", term(owner))
         case ("Subset", base, condition, level):
             return ("subset", term(base), term(condition), level)
         case ("Node", "with" | "record", (head, *fields)):

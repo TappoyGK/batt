@@ -450,29 +450,22 @@ fn isOperator(r: Routine): Bool
     let xs: Seq[names.Term] ≔ r.about.signature.values
     let ys: Seq[names.Term] ≔ r.about.signature.returned
     if seqs.hasItems(r.about.signature.effects) ∨ seqs.len(xs) < 2 ∨ seqs.len(xs) ≥ 3 ∨ seqs.len(ys) < 2 then false
-    else if ¬isOwn(r.about) ∨ isOptional(ys[0]) ∨ ys[1] ≠ names.Unordered("limit", []) then false
+    else if ¬isOwn(r.about) ∨ names.isOptional(ys[0]) ∨ ys[1] ≠ names.Unordered("limit", []) then false
     else r.way = Supply ∨ neverFails(r.clauses)
 }
 
 fn isOwn(d: Declared): Bool
 ≔ if let module: Text ≔ ownerOf(d.inputs) then module = d.module else false
 
-fn isOptional(x: names.Term): Bool
-{
-    match x {
-        names.Node(tag, _) ↦ tag = "or"
-        _ ↦ false
-    }
-}
-
 // 左の入力型の宣言元。組み込みの型なら none
 fn ownerOf(x: names.Term): Text or none
 {
     match x {
         names.Named(_, module, _) ↦ module
+        names.Applied(head, _) ↦ ownerOf(head)
         names.Node(tag, xs) ↦
             if tag = "inputs" ∧ seqs.len(xs) ≥ 2 then ownerOf(xs[1])
-            else if tag ∈ {"", "apply"} ∧ seqs.hasItems(xs) then ownerOf(xs[0])
+            else if tag = "" ∧ seqs.hasItems(xs) then ownerOf(xs[0])
             else none
         _ ↦ none
     }

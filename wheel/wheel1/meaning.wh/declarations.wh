@@ -141,7 +141,7 @@ fn received(c: Context, r: typing.Routine, samples: Seq[Sample]): Step
 }
 
 fn borrowedIn(effects: Seq[names.Term]): Seq[names.Term]
-≔ seqs.keep(effects, x ↦ isNode(x, "active") ∧ seqs.hasItems(names.partsOf(x)))
+≔ seqs.keep(effects, x ↦ names.isActive(x))
 
 // args は、型引数を置き換えた関数ならその型。samples は、反例を探すときの入力。
 fn function(whole: typing.Program, r: typing.Routine, body: typed.Expr, args: Seq[names.Term], samples: Seq[Sample], stopping: Set[names.Place]): Step
@@ -981,7 +981,7 @@ fn receiverType(all: pairing.Linked, d: pairing.Declared): names.Term
     let name: Text ≔ receiverOf(d.name, "")
     let ty: names.Term ≔ names.Named(names.TypeName, d.module, name)
     let lasting: Bool ≔ seqs.hasItems(all.scopes) ∧ seqs.any(package.symbolsOf(all.scopes[0].whole, d.module, name), x ↦ x.category = package.LastingType)
-    if lasting then names.Node("active", [ty]) else ty
+    if lasting then names.Active(ty) else ty
 }
 
 // 操作の名前 Fs!readFile の、! の前
@@ -1005,7 +1005,7 @@ fn resourcesFrom(xs: Seq[package.Symbol]): Seq[names.Term]
 ≔ seqs.reduce(xs, [], (out, x) ↦
     let ty: names.Term ≔ names.Named(names.TypeName, x.module, x.name)
     if x.category = package.EffectType then out ++ [ty]
-    else if x.category = package.LastingType then out ++ [ty, names.Node("active", [ty])]
+    else if x.category = package.LastingType then out ++ [ty, names.Active(ty)]
     else out
 )
 

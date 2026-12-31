@@ -86,7 +86,7 @@ impl fn unified(grown: Seq[Spot], key: Text, args: Seq[names.Term]): Seq[names.T
 impl fn canonical(grown: Seq[Spot], t: names.Term): names.Term {
     if seqs.isEmpty(grown) then t
     else if let key: Text ≔ declaredIn(t) then
-        names.Node("apply", [shape.headOf(t)] ++ seqs.map(unified(grown, key, shape.argumentsOf(t)), x ↦ canonical(grown, x)))
+        names.applied(shape.headOf(t), seqs.map(unified(grown, key, shape.argumentsOf(t)), x ↦ canonical(grown, x)))
     else names.mapped(t, x ↦ canonical(grown, x))
 }
 
@@ -94,7 +94,8 @@ impl fn general(t: names.Term): names.Term {
     match t {
         names.Node(tag, xs) ↦
             if tag = "fn" then names.Node(tag, [if i = 1 then names.Node("", seqs.map(names.partsOf(xs[i]), x ↦ anything())) else if i = 2 then anything() else xs[i] | i ∈ indices(xs)])
-            else names.Node(tag, [if i = 0 ∧ tag = "apply" then xs[i] else anything() | i ∈ indices(xs)])
+            else names.mapped(t, x ↦ anything())
+        names.Applied(head, args) ↦ names.Applied(head, seqs.map(args, x ↦ anything()))
         _ ↦ names.mapped(t, x ↦ anything())
     }
 }
@@ -194,7 +195,7 @@ fn call(b: Bridge, top: ℕ, slot: code.Slot, target: names.Place, types: Seq[na
             let not: code.Slot ≔ code.Slot { id ≔ n + 2, ty ≔ slot.ty }
             [
                 code.Call(code.Slot { id ≔ n, ty ≔ from }, target, whole, entities, given),
-                code.Pick(slot with { ty ≔ names.Node("exit", [slot.ty]) }, code.ExitDefined(n),
+                code.Pick(slot with { ty ≔ names.Exit(slot.ty) }, code.ExitDefined(n),
                     code.Side { steps ≔ [code.Make(has, code.ExitFailed(n), [code.Recast(from, slot.ty, code.ExitValue(n))])], value ≔ code.ExitWhole(n + 1) },
                     code.Side { steps ≔ [code.Make(not, code.ExitFailed(n), [])], value ≔ code.ExitWhole(n + 2) })
             ]

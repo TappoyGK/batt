@@ -43,7 +43,7 @@ def shown(ty):
             return f"Seq[{shown(item)}]"
         case ("SetOf", item):
             return f"Set[{shown(item)}]"
-        case ("Node", "apply", [head, item]):
+        case ("Applied", head, [item]):
             return f"{shown(head)}[{shown(item)}]"
         case ("InSet", _, _, written):
             return shown(written)
@@ -179,7 +179,7 @@ class Machine:
             case ("Replaced", _, a, b):
                 return f"Group({{**{v(a)}, **{v(b)}}})"
             case ("Fields", ty, xs):
-                head = ty[2][0] if ty[:2] == ("Node", "apply") else ty
+                head = ty[1] if ty[0] == "Applied" else ty
                 names = [str(i) for i in range(len(xs))] if ty[0] == "TupleOf" else self.fields.get(head[2:], [])
                 assert len(names) == len(xs)
                 return f"Record({{{', '.join(f'{n!r}: {v(a)}' for n, a in zip(names, xs))}}})"
@@ -254,7 +254,7 @@ class Machine:
                 case ("Set", slot, a):
                     self.put(depth, f"v{slot['id']} = {v(a)}")
                 case ("Pick", slot, c, yes, no):
-                    to = "e" if slot["ty"][:2] == ("Node", "exit") else "v"
+                    to = "e" if slot["ty"][0] == "Exit" else "v"
                     for head, side in ((f"if {v(c)}:", yes), ("else:", no)):
                         self.put(depth, head)
                         self.steps(side["steps"], depth + 1)

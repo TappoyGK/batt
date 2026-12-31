@@ -24,6 +24,10 @@ type Term ≔
     | PartialMap(Term, Term)       // K ⇀ V
     | TotalMap(Term, Term)         // K → V
     | Grid(Term, Size)             // 刻みの基底型 ℤ か ℚ と、大きさ
+    | Applied(Term, Seq[Term])     // 宣言した型と、型引数
+    | Optional(Term)               // 戻り型の T or none
+    | Active(Term)                 // 開始中の取引
+    | Exit(Term)                   // 出口を選ぶ変数。渡す値の型
     | Subset(Term, Term, ℕ)        // 部分型。元の型、条件、条件の中での値の束縛の番号
     // 次の三つは、型を書いた場所での値を使う型。意味層だけが作る
     | InSet(ℕ, Term, Term)         // 集合に属する値。集合の番号、要素の型、書いた型
@@ -63,6 +67,22 @@ fn isTuple(t: Term): Bool
 fn isMap(t: Term): Bool
 
 fn isTotalMap(t: Term): Bool
+
+// 型引数を付けた型。なければ、宣言した型そのもの
+fn applied(head: Term, args: Seq[Term]): Term
+
+fn isOptional(t: Term): Bool
+
+// or none を外した型
+fn present(t: Term): Term
+
+// 出口を選ぶ変数の型なら、渡す値の型
+fn exitOf(t: Term): Term or none
+
+// 開始中の取引なら、その実体の型
+fn startedOf(t: Term): Term or none
+
+fn isActive(t: Term): Bool
 
 // 値の集合を型にしたものなら、その集合の番号
 fn regionOf(t: Term): ℕ or none

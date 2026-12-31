@@ -117,7 +117,7 @@ fn calledValue(c: Context, x: typed.Expr, target: names.Place, p: Path): Step
 fn resultIn(t: names.Term): names.Term
 {
     let xs: Seq[names.Term] ≔ names.partsOf(t)
-    if seqs.isEmpty(xs) then t else valueType(xs[0])
+    if seqs.isEmpty(xs) then t else names.present(xs[0])
 }
 
 // 型 t の書いてある値。型引数のある関数を選んだのなら、その型引数を t から決める。

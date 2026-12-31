@@ -19,12 +19,7 @@ impl fn argumentsOf(d: pairing.Declared, given: Seq[names.Term], returned: names
     else
         // 実引数から決まらない型引数は、受け取る型から決める。
         let t: names.Term ≔ d.signature.returned[0]
-        let xs: Seq[names.Term] ≔ names.partsOf(t)
-        let held: names.Term ≔ match t {
-            names.Node(tag, _) ↦ if tag = "or" ∧ seqs.hasItems(xs) then xs[0] else t
-            _ ↦ t
-        }
-        let more: solve.Solved ≔ solve.unify(some, returned, solve.instantiate(held, vars))?
+        let more: solve.Solved ≔ solve.unify(some, returned, solve.instantiate(names.present(t), vars))?
         solved(more, d.signature, vars, [])
 }
 

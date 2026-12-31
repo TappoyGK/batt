@@ -151,20 +151,11 @@ fn select(s: Scope, x: tree.Tree, t: lexer.Token, e: Env, space: names.Space): F
         One(names.Node(".", [y, names.Word(t.spelling)]))
 }
 
-// 開始中の取引の型 active(T) なら、T
-fn started(t: names.Term): names.Term
-{
-    match t {
-        names.Node(tag, xs) ↦ if tag = "active" ∧ seqs.hasItems(xs) then xs[0] else t
-        _ ↦ t
-    }
-}
-
 // 取引。束縛した名前は、開始中の取引として本体の中だけで見える。
 fn transaction(s: Scope, x: tree.Tree, name: tree.Tree, y: tree.Tree, e: Env): Found
 {
     let One(owner) ≔ value(s, x, e)?
-    let ty: names.Term ≔ names.Node("active", [typeOf(e.bindings, owner) or names.Untyped])
+    let ty: names.Term ≔ names.Active(typeOf(e.bindings, owner) or names.Untyped)
     let One(b) ≔ value(s, y, bind(e, spelling(name), names.Local(e.next), [ty]))?
     One(names.Node("tx", [owner, b]))
 }
@@ -173,7 +164,9 @@ fn transaction(s: Scope, x: tree.Tree, name: tree.Tree, y: tree.Tree, e: Env): F
 fn operation(s: Scope, x: tree.Tree, t: lexer.Token, e: Env): Found
 {
     let One(y) ≔ value(s, x, e)?
-    let offered: Bool ≔ match started(typeOf(e.bindings, y) or names.Untyped) {
+    let ty: names.Term ≔ typeOf(e.bindings, y) or names.Untyped
+    let owner: names.Term ≔ names.startedOf(ty) or ty
+    let offered: Bool ≔ match owner {
         names.Named(_, module, receiver) ↦ package.hasOperation(s.whole, module, receiver, t.spelling)
         _ ↦ false
     }
@@ -252,7 +245,9 @@ impl fn term(s: Scope, x: tree.Tree, e: Env, space: names.Space): Found {
         tree.If(_, c, yes, no) ↦ conditional(s, c, yes, no, e)
         tree.Match(_, y, arms) ↦ cases(s, "match", y, arms, e, false)
         tree.Transaction(_, x, name, y) ↦ transaction(s, x, name, y, e)
-        tree.Active(y) ↦ node(s, "active", [y], e, names.TypeName)
+        tree.Active(y) ↦
+            let One(x) ≔ annotation(s, y, e)?
+            One(names.Active(x))
         tree.Created(y) ↦ values(s, "created", [y], e)
         tree.Fresh(y) ↦ node(s, "fresh", [y], e, names.TypeName)
         tree.Tuple(xs) ↦
@@ -396,7 +391,7 @@ fn appliedTo(head: names.Term, args: Seq[names.Term]): names.Term
     let item: names.Term ≔ seqs.head(args) or names.Untyped
     if head = names.Word("Seq") then names.SeqOf(item)
     else if head = names.Word("Set") then names.SetOf(item)
-    else names.Node("apply", [head] ++ args)
+    else names.Applied(head, args)
 }
 
 fn apply(s: Scope, f: tree.Tree, args: Seq[tree.Tree], e: Env): Found
@@ -417,7 +412,7 @@ fn gives(s: Scope, x: tree.Tree, optional: Bool, limit: tree.Tree, e: Env): Foun
 {
     let One(y) ≔ annotation(s, x, e)?
     let One(l) ≔ value(s, limit, e)?
-    One(names.Node("returns", [if optional then names.Node("or", [y, names.Word("none")]) else y, l]))
+    One(names.Node("returns", [if optional then names.Optional(y) else y, l]))
 }
 
 fn limitName(s: Scope, t: lexer.Token, e: Env): Found

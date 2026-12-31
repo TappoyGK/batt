@@ -195,10 +195,7 @@ fn ownerLocals(module: Text, name: Text, generics: Seq[tree.Tree], members: Seq[
 
 // 宣言の中で見る、宣言した型そのもの
 fn ownType(module: Text, name: Text, generics: Seq[tree.Tree]): names.Term
-{
-    let ty: names.Term ≔ names.Named(names.TypeName, module, name)
-    if seqs.isEmpty(generics) then ty else names.Node("apply", [ty] ++ [names.Generic(i) | i ∈ indices(generics)])
-}
+≔ names.applied(names.Named(names.TypeName, module, name), [names.Generic(i) | i ∈ indices(generics)])
 
 fn genericNames(xs: Seq[tree.Tree], out: Seq[scope.Binding]): Seq[scope.Binding]
 {
@@ -440,11 +437,11 @@ fn routine(linked: pairing.Linked, r: pairing.Routine, out: Seq[Routine]): Step
         let Next(_) ≔ permissions(base, limitOf(r.about), r.about)?
         let Next(_) ≔ grounded(base, s.effects, limitOf(r.about), r.about.at.at)?
         let Shape(_) ≔ regular(base, r.about.inputs, r.about.at.at)?
-        let Shape(ty) ≔ shapeOf(base, l, present(returned), r.about.at.at)?
+        let Shape(ty) ≔ shapeOf(base, l, names.present(returned), r.about.at.at)?
         let c: Context ≔ Context {
             within ≔ base.within, linked ≔ linked
             generics ≔ if seqs.isEmpty(s.generics) then [] else required(base, s.generics, r.about.inputs, ty, [])
-            returned ≔ if r.proves then [] else [ty], optional ≔ isOptional(returned), clause ≔ "type", judged ≔ [], judging ≔ "body", awaits ≔ returned, outcome ≔ present(returned)
+            returned ≔ if r.proves then [] else [ty], optional ≔ names.isOptional(returned), clause ≔ "type", judged ≔ [], judging ≔ "body", awaits ≔ returned, outcome ≔ names.present(returned)
             state ≔ if r.way = pairing.OperationWay then [names.Named(names.TypeName, r.about.module, receiverName(r.about.name, ""))] else []
         }
         let Conditions(some) ≔ signatureConditions(c, r.source, l)?

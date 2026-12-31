@@ -32,13 +32,16 @@ impl fn labelAt(all: scope.Definitions, ty: names.Term, label: Text): ℕ or non
     seqs.position(labels, x ↦ x = label)
 }
 
-impl fn headOf(t: names.Term): names.Term {
-    let xs: Seq[names.Term] ≔ names.partsOf(t)
-    if isApplied(t) ∧ seqs.hasItems(xs) then xs[0] else t
+impl fn headOf(t: names.Term): names.Term
+≔ match t {
+    names.Applied(head, _) ↦ if isNamed(head) then head else t
+    _ ↦ t
 }
 
-impl fn argumentsOf(t: names.Term): Seq[names.Term] {
-    if isApplied(t) then restOf(names.partsOf(t), 1) else []
+impl fn argumentsOf(t: names.Term): Seq[names.Term]
+≔ match t {
+    names.Applied(head, args) ↦ if isNamed(head) then args else []
+    _ ↦ []
 }
 
 fn restOf(xs: Seq[names.Term], from: ℕ): Seq[names.Term]
@@ -52,14 +55,6 @@ impl fn isLimit(x: scope.Signature, i: ℕ): Bool {
 
 fn hasLimit(xs: Seq[names.Term], x: names.Term): Bool
 ≔ seqs.any(xs, y ↦ y = x ∨ hasLimit(names.partsOf(y), x))
-
-fn isApplied(t: names.Term): Bool
-{
-    match t {
-        names.Node(tag, xs) ↦ tag = "apply" ∧ seqs.hasItems(xs) ∧ isNamed(xs[0])
-        _ ↦ false
-    }
-}
 
 fn isNamed(t: names.Term): Bool
 {
@@ -103,6 +98,12 @@ fn shape(k: Known, t: names.Term, seen: Seq[names.Term]): Shaped
         names.Local(_) ↦ element(k, t, seen)
         names.Member(_, _, _) ↦ element(k, t, seen)
         names.Node(tag, xs) ↦ nodeShape(k, t, tag, xs, seen)
+        names.Applied(head, args) ↦
+            if ¬isAlias(k, head) then shapedWithin(k, t, seen)
+            // 型引数を持つ部分型
+            else if seqs.contains(seen, t) then Unclear("type") else shape(k, solve.instantiate(aliasOf(k, head), args), seen ++ [t])
+        names.Optional(_) ↦ shapedWithin(k, t, seen)
+        names.Active(_) ↦ shapedWithin(k, t, seen)
         names.InSet(_, item, _) ↦ One(item)
         names.Subset(base, _, _) ↦ shape(k, base, seen)
         names.SubsetWith(base, _, _) ↦ shape(k, base, seen)
@@ -143,14 +144,11 @@ fn element(k: Known, t: names.Term, seen: Seq[names.Term]): Shaped
 
 fn nodeShape(k: Known, t: names.Term, tag: Text, xs: Seq[names.Term], seen: Seq[names.Term]): Shaped
 {
-    if tag = "apply" ∧ seqs.hasItems(xs) ∧ isAlias(k, xs[0]) then
-        // 型引数を持つ部分型
-        if seqs.contains(seen, t) then Unclear("type") else shape(k, solve.instantiate(aliasOf(k, xs[0]), restOf(xs, 1)), seen ++ [t])
-    else if tag = "fn" ∧ seqs.len(xs) ≥ 4 then functionShape(k, names.partsOf(xs[0]), names.partsOf(xs[1]), names.partsOf(xs[2]))
+    if tag = "fn" ∧ seqs.len(xs) ≥ 4 then functionShape(k, names.partsOf(xs[0]), names.partsOf(xs[1]), names.partsOf(xs[2]))
     // 契約を除いた後の形
     else if tag = "fn" then One(t)
     else if tag = "call" ∧ seqs.len(xs) ≥ 2 ∧ xs[0] = names.Word("indices") then One(names.Integer)
-    else if tag ∈ {"", "apply", "or", "case", "active", "inputs", "returns", "effects", "variable"} then shapedWithin(k, t, seen)
+    else if tag ∈ {"", "case", "inputs", "returns", "effects", "variable"} then shapedWithin(k, t, seen)
     // 残りは値の式。値が集合なら、その要素の型として使う。
     else element(k, t, seen)
 }
@@ -186,22 +184,13 @@ fn functionShape(k: Known, effects: Seq[names.Term], values: Seq[names.Term], re
     let given: Seq[names.Term] ≔ k.assigned ++ joinedParts(groups)
     if seqs.isEmpty(returned) then One(names.Node("fn", groups))
     else
-        let One(r) ≔ shape(k with { assigned ≔ given }, present(returned[0]), [])?
+        let One(r) ≔ shape(k with { assigned ≔ given }, names.present(returned[0]), [])?
         One(names.Node("fn", groups ++ [r]))
 }
 
 fn joinedParts(groups: Seq[names.Term]): Seq[names.Term]
 {
     if seqs.len(groups) ≥ 2 then names.partsOf(groups[0]) ++ names.partsOf(groups[1]) else []
-}
-
-// or none を外した型
-fn present(x: names.Term): names.Term
-{
-    match x {
-        names.Node(tag, xs) ↦ if tag = "or" ∧ seqs.hasItems(xs) then xs[0] else x
-        _ ↦ x
-    }
 }
 
 fn keys(k: Known, x: names.Term, seen: Seq[names.Term]): Shaped

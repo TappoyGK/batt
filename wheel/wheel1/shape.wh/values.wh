@@ -299,7 +299,7 @@ fn constructed(k: Known, module: Text, name: Text, args: Seq[names.Term]): Shape
     else if let d: scope.Definition ≔ scope.caseOf(k.all, module, name) then
         let ty: names.Term ≔ names.Named(names.TypeName, module, d.name)
         let n: ℕ ≔ parametersOf(k, ty)
-        let whole: names.Term ≔ if n = 0 then ty else names.Node("apply", [ty] ++ solve.variables(solve.Solved { all ≔ [], next ≔ 0 }, n))
+        let whole: names.Term ≔ names.applied(ty, solve.variables(solve.Solved { all ≔ [], next ≔ 0 }, n))
         fitted(k with { opened ≔ k.opened ++ [self] }, n, names.partsOf(d.body), args, whole) or Unclear("")
     else Undecided("")
 }
@@ -321,7 +321,7 @@ fn recorded(k: Known, t: names.Term, fields: Seq[names.Term], seen: Seq[names.Te
             else
                 let wants: Seq[names.Term] ≔ seqs.map(fields, x ↦ definitionOf(k.all, module, name, wordOf(targetOf(x)), scope.Stored) or names.Untyped)
                 let args: Seq[names.Term] ≔ seqs.map(fields, x ↦ if isLambda(givenTo(x)) then names.Untyped else typeOr(valueType(k, givenTo(x), seen)))
-                fitted(k, n, wants, args, names.Node("apply", [t] ++ solve.variables(solve.Solved { all ≔ [], next ≔ 0 }, n))) or Unclear(name)
+                fitted(k, n, wants, args, names.Applied(t, solve.variables(solve.Solved { all ≔ [], next ≔ 0 }, n))) or Unclear(name)
         _ ↦ Unclear("")
     }
 }
@@ -384,7 +384,7 @@ fn returnedBy(k: Known, s: scope.Signature, args: Seq[names.Term]): Shaped or no
     if seqs.hasItems(s.effects) ∨ seqs.isEmpty(s.returned) then none
     else
         let n: ℕ ≔ seqs.len(s.generics)
-        fitted(k, n, s.values, args, present(s.returned[0]))
+        fitted(k, n, s.values, args, names.present(s.returned[0]))
 }
 
 // n 個の型引数を持つ宣言の、入力の型 wants に args を合わせたときの、型 t の形。合わなければ none。

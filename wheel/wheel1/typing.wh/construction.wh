@@ -23,10 +23,7 @@ fn isCase(c: Context, module: Text, name: Text): Bool
 }
 
 fn dataType(module: Text, name: Text, args: Seq[names.Term]): names.Term
-{
-    let head: names.Term ≔ names.Named(names.TypeName, module, name)
-    if seqs.isEmpty(args) then head else names.Node("apply", [head] ++ args)
-}
+≔ names.applied(names.Named(names.TypeName, module, name), args)
 
 fn construct(c: Context, at: source.Pos, module: Text, name: Text, args: Seq[tree.Tree], l: Locals, st: State, want: Seq[names.Term]): Step
 {

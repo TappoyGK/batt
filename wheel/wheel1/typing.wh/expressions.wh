@@ -190,7 +190,7 @@ fn functionNamed(c: Context, at: source.Pos, module: Text, name: Text, want: Seq
         let n: ℕ ≔ seqs.len(d.signature.generics)
         let vars: Seq[names.Term] ≔ solve.variables(st1.solved, n)
         let returned: names.Term ≔ seqs.head(d.signature.returned) or names.Untyped
-        let Shape(r) ≔ shapeOf(c, Locals { env ≔ scope.empty(), shapes ≔ allOf(d.inputs) }, present(returned), at)?
+        let Shape(r) ≔ shapeOf(c, Locals { env ≔ scope.empty(), shapes ≔ allOf(d.inputs) }, names.present(returned), at)?
         let ty: names.Term ≔ names.Node("fn", names.partsOf(solve.instantiate(d.inputs, vars)) ++ [solve.instantiate(r, vars)])
         let Next(st2) ≔ limitsFree(c, unknowns(st1, n, at), d.signature, vars, at)?
         One(expr(at, typed.FunctionOf(d.at), ty), st2)
@@ -224,7 +224,7 @@ fn lambda(c: Context, at: source.Pos, xs: Seq[tree.Tree], y: tree.Tree, l: Local
             let own: Seq[names.Term] ≔ names.partsOf(unaliased(c, c.awaits))
             let gives: Seq[names.Term] ≔ if seqs.len(own) ≥ 3 then names.partsOf(own[2]) else []
             let outer: Locals ≔ Locals { env ≔ l.env, shapes ≔ [if isEffect(c, l.shapes[i]) then names.Untyped else l.shapes[i] | i ∈ indices(l.shapes)] }
-            let inner: Context ≔ c with { returned ≔ [parts[2]], optional ≔ true, clause ≔ "body", judged ≔ if c.clause = "post" then c.returned else c.judged, judging ≔ if c.clause ≠ "body" ∧ seqs.hasItems(c.returned) then c.clause else c.judging, awaits ≔ present(typeAt(gives, 0)) }
+            let inner: Context ≔ c with { returned ≔ [parts[2]], optional ≔ true, clause ≔ "body", judged ≔ if c.clause = "post" then c.returned else c.judged, judging ≔ if c.clause ≠ "body" ∧ seqs.hasItems(c.returned) then c.clause else c.judging, awaits ≔ names.present(typeAt(gives, 0)) }
             let One(z, more) ≔ body(inner, y, introduceNames(outer, xs, types, names.partsOf(typeAt(own, 1))), st, parts[2], true)?
             let Needed(needs) ≔ neededIn(inner, [settled(more.solved, z)])?
             One(expr(at, typed.Lambda([limitFor(needs[i]) | i ∈ indices(needs)], z), want), more)
@@ -315,7 +315,7 @@ fn transaction(c: Context, at: source.Pos, owner: tree.Tree, name: tree.Tree, y:
         if seqs.isEmpty(given) ∨ seqs.isEmpty(types) then wrong(c, names.Effects, "tx", at)
         else if ¬isUnstarted(c, types[0]) then wrong(c, names.Effects, "tx", at)
         else
-            let session: names.Term ≔ names.Node("active", [types[0]])
+            let session: names.Term ≔ names.Active(types[0])
             let inner: Context ≔ c with { returned ≔ [want], optional ≔ true }
             let One(z, more) ≔ body(inner, y, introduce(l, boundName(name) or "_", [session], [session]), st, want, true)?
             let whole: typed.Expr ≔ expr(at, typed.Transacts(given[0], l.env.next, z), want)
@@ -428,7 +428,7 @@ fn borrowedState(c: Context, x: tree.Tree, t: lexer.Token, l: Locals): names.Ter
 {
     if c.clause = "body" ∨ seqs.hasItems(c.state) ∨ ¬(isWord(x, "before") ∨ isWord(x, "after")) then none
     else match scope.term(c.within, tree.Leaf(t), l.env, names.ValueName) {
-        scope.One(names.Local(i)) ↦ if i ∈ indices(l.shapes) ∧ isActive(c, l.shapes[i]) then startedFrom(l.shapes[i]) else none
+        scope.One(names.Local(i)) ↦ if i ∈ indices(l.shapes) ∧ isActive(c, l.shapes[i]) then names.startedOf(l.shapes[i]) else none
         _ ↦ none
     }
 }
@@ -505,7 +505,7 @@ fn isDeclared(t: names.Term): Bool
 {
     match t {
         names.Named(_, _, _) ↦ true
-        names.Node(tag, xs) ↦ tag = "apply" ∧ seqs.hasItems(xs) ∧ isDeclared(xs[0])
+        names.Applied(head, _) ↦ isDeclared(head)
         _ ↦ false
     }
 }
@@ -516,7 +516,7 @@ fn moduleOf(t: names.Term): Text
 {
     match t {
         names.Named(_, module, _) ↦ module
-        names.Node(tag, xs) ↦ if tag = "apply" ∧ seqs.hasItems(xs) then moduleOf(xs[0]) else ""
+        names.Applied(head, _) ↦ moduleOf(head)
         _ ↦ ""
     }
 }
@@ -525,7 +525,7 @@ fn nameOf(t: names.Term): Text
 {
     match t {
         names.Named(_, _, name) ↦ name
-        names.Node(tag, xs) ↦ if tag = "apply" ∧ seqs.hasItems(xs) then nameOf(xs[0]) else ""
+        names.Applied(head, _) ↦ nameOf(head)
         _ ↦ ""
     }
 }
@@ -533,7 +533,7 @@ fn nameOf(t: names.Term): Text
 fn argsOf(t: names.Term): Seq[names.Term]
 {
     match t {
-        names.Node(_, xs) ↦ rest(xs, 1)
+        names.Applied(_, args) ↦ args
         _ ↦ []
     }
 }

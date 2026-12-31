@@ -775,10 +775,10 @@ fn isRestricted(c: Context, t: names.Term, seen: Set[names.Term]): Bool
     else if t ∈ seen then false
     else match t {
         names.Grid(_, _) ↦ true
-        names.Node(tag, xs) ↦
-            if tag = "apply" then seqs.any(xs, x ↦ isRestricted(c, x, seen)) ∨ (seqs.hasItems(shape.argumentsOf(t)) ∧ holdsRestrictedApart(c, xs, seen))
+        names.Applied(head, args) ↦ seqs.any(names.partsOf(t), x ↦ isRestricted(c, x, seen)) ∨ (seqs.hasItems(shape.argumentsOf(t)) ∧ holdsRestrictedApart(c, head, args, seen))
+        names.Node(tag, _) ↦
             // 探索では、選ぶ関数に契約を結び付ける。
-            else tag ≠ "fn" ∨ seqs.hasItems(c.whole.sought)
+            tag ≠ "fn" ∨ seqs.hasItems(c.whole.sought)
         names.FunctionWith(_, _) ↦ seqs.hasItems(c.whole.sought)
         names.InSet(_, _, _) ↦ true
         names.Subset(_, _, _) ↦ true
@@ -791,9 +791,9 @@ fn isRestricted(c: Context, t: names.Term, seen: Set[names.Term]): Bool
 }
 
 // 型引数にはどれも調べることがない。綴りを区別しなければ、再帰先で伸び続けても同じ型に戻る。
-fn holdsRestrictedApart(c: Context, xs: Seq[names.Term], seen: Set[names.Term]): Bool
+fn holdsRestrictedApart(c: Context, head: names.Term, args: Seq[names.Term], seen: Set[names.Term]): Bool
 {
-    let t: names.Term ≔ names.Node("apply", [if i = 0 then xs[i] else names.Boolean | i ∈ indices(xs)])
+    let t: names.Term ≔ names.Applied(head, seqs.map(args, x ↦ names.Boolean))
     t ∉ seen ∧ holdsRestricted(c, t, seen ∪ {t})
 }
 

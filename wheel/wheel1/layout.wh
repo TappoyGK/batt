@@ -98,7 +98,7 @@ fn shapeOf(l: Layout, ty: names.Term): names.Term
 
 fn add(l: Layout, ty: names.Term): Layout
 {
-    if let inner: names.Term ≔ exitOf(ty) then add(l, inner)
+    if let inner: names.Term ≔ names.exitOf(ty) then add(l, inner)
     else if hasKind(l.kinds, ty) then l
     else if ty = uniform.anything() then withKind(l, builtin(ty, "any"))
     else if ¬names.same(uniform.canonical(l.grown, ty), ty) then
@@ -120,13 +120,6 @@ fn add(l: Layout, ty: names.Term): Layout
             let more: Layout ≔ add(l, base)
             let x: Kind ≔ kindOf(more, base)
             withKind(more, x with { ty ≔ ty, own ≔ false })
-}
-
-impl fn exitOf(ty: names.Term): names.Term or none {
-    match ty {
-        names.Node(tag, xs) ↦ if tag = "exit" ∧ seqs.hasItems(xs) then xs[0] else none
-        _ ↦ none
-    }
 }
 
 // 項目とケースの型。置いた後で加えるので、再帰する型でも終わる。

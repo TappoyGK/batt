@@ -315,7 +315,7 @@ fn answerTested(inner: Context, ty: names.Term, inputs: Seq[Got], first: ℕ, p:
     let empty: Path ≔ numbered(some)
     let p2: Path ≔ numbered(empty)
     let failing: code.Value ≔ code.Variable(first)
-    let exit: code.Step ≔ code.Pick(code.Slot { id ≔ p2.numbers, ty ≔ names.Node("exit", [ty]) }, code.Variable(first + 1),
+    let exit: code.Step ≔ code.Pick(code.Slot { id ≔ p2.numbers, ty ≔ names.Exit(ty) }, code.Variable(first + 1),
         code.Side { steps ≔ [code.Make(code.Slot { id ≔ some.numbers, ty ≔ ty }, failing, [code.Variable(first + 2)])], value ≔ code.ExitWhole(some.numbers) },
         code.Side { steps ≔ [code.Make(code.Slot { id ≔ empty.numbers, ty ≔ ty }, failing, [])], value ≔ code.ExitWhole(empty.numbers) })
     let e: Exit ≔ Exit {

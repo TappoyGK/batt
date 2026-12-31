@@ -124,7 +124,7 @@ fn promisedBy(c: Context, t: names.Term, p: Path): Promised or none
     else if seqs.len(groups) < 2 then none
     else Promised {
         contract ≔ Contract { file ≔ x.file, clauses ≔ x.clauses, backing ≔ [], states ≔ [] }, ahead ≔ ahead, effects ≔ names.partsOf(groups[0]), values ≔ names.partsOf(groups[1])
-        returns ≔ valueType(returned[0]), optional ≔ isNode(returned[0], "or"), limit ≔ limitFrom(returned), traces ≔ x.traces
+        returns ≔ names.present(returned[0]), optional ≔ names.isOptional(returned[0]), limit ≔ limitFrom(returned), traces ≔ x.traces
     }
 }
 
@@ -618,7 +618,7 @@ fn transacted(c: Context, x: typed.Expr, owner: ℕ, session: ℕ, whole: typed.
         let Next(state) ≔ anyState(c, c.locals[owner].ty, p)?
         let Typed(ty, q0) ≔ settle(c, returns, c.locals, [], state)?
         let q: Path ≔ watching(place, q0 with { steps ≔ [], waiting ≔ [] })
-        let inner: Context ≔ withLocals(c, [entityGot(names.Node("active", [c.locals[owner].ty]))]) with {
+        let inner: Context ≔ withLocals(c, [entityGot(names.Active(c.locals[owner].ty))]) with {
             session ≔ [session], within ≔ true, mended ≔ false, folding ≔ [], goal ≔ [], awaited ≔ [], ended ≔ []
             routine ≔ c.routine with {
                 own ≔ place, contract ≔ Contract { file ≔ c.file, clauses ≔ [], backing ≔ [], states ≔ [] }, returns ≔ ty, optional ≔ x.absent, traces ≔ []

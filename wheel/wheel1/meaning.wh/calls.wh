@@ -31,18 +31,12 @@ fn routineAt(whole: typing.Program, at: names.Place): typing.Routine or none
 
 fn returnsOf(d: pairing.Declared): names.Term
 {
-    if seqs.isEmpty(d.signature.returned) then names.Untyped else valueType(d.signature.returned[0])
-}
-
-fn valueType(t: names.Term): names.Term
-{
-    let xs: Seq[names.Term] ≔ names.partsOf(t)
-    if isNode(t, "or") ∧ seqs.hasItems(xs) then xs[0] else t
+    if seqs.isEmpty(d.signature.returned) then names.Untyped else names.present(d.signature.returned[0])
 }
 
 fn isOptional(d: pairing.Declared): Bool
 {
-    seqs.hasItems(d.signature.returned) ∧ isNode(d.signature.returned[0], "or")
+    seqs.hasItems(d.signature.returned) ∧ names.isOptional(d.signature.returned[0])
 }
 
 fn call(c: Context, x: typed.Expr, target: names.Place, p: Path): Step
@@ -90,7 +84,7 @@ fn narrowed(c: Context, d: pairing.Declared, args: Seq[names.Term], known: Seq[n
 fn naturals(t: names.Term): names.Term
 ≔ match t {
     names.Integer ↦ names.Natural
-    names.Node(tag, _) ↦ if tag = "apply" then names.mapped(t, x ↦ naturals(x)) else t
+    names.Node(_, _) ↦ t
     _ ↦ if names.isMap(t) then t else names.mapped(t, x ↦ naturals(x))
 }
 
@@ -224,7 +218,7 @@ fn withFailing(whole: typing.Program): typing.Program
 
 // 取引を始めるか、開始中の取引を借りる関数か
 fn borrowsIn(r: typing.Routine): Bool
-≔ seqs.any(r.about.signature.effects, t ↦ isNode(t, "active")) ∨ seqs.any(r.body, x ↦ transacts(x))
+≔ seqs.any(r.about.signature.effects, t ↦ names.isActive(t)) ∨ seqs.any(r.body, x ↦ transacts(x))
 
 fn transacts(x: typed.Expr): Bool
 ≔ (match x.kind {
@@ -234,7 +228,7 @@ fn transacts(x: typed.Expr): Bool
 
 // r の本体が、取引の中から呼び得る関数。関数の値は、どこで呼ばれるか分からない。
 fn joinedBy(r: typing.Routine): Set[names.Place]
-≔ if seqs.any(r.about.signature.effects, t ↦ isNode(t, "active")) then setOfPlaces(callees(r.body, []))
+≔ if seqs.any(r.about.signature.effects, t ↦ names.isActive(t)) then setOfPlaces(callees(r.body, []))
 else ⋃(i ∈ indices(r.body)) joinedIn(r.body[i])
 
 fn joinedIn(x: typed.Expr): Set[names.Place]

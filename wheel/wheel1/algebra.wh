@@ -439,12 +439,7 @@ fn zero(): Term
 
 // 出口を選ぶなら、その値の型
 fn givenBy(ty: names.Term): names.Term
-{
-    match ty {
-        names.Node(tag, xs) ↦ if tag = "exit" ∧ seqs.hasItems(xs) then xs[0] else ty
-        _ ↦ ty
-    }
-}
+≔ names.exitOf(ty) or ty
 
 fn chosen(ty: names.Term, c: Term, yes: Term, no: Term): Term
 {

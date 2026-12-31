@@ -32,7 +32,7 @@ fn step(c: Context, x: code.Step, d: ℕ, out: Text): Text
         code.Bear(slot) ↦ line(out, d, declared(c, slot) ++ " = wh_bear();")
         code.Pick(slot, a, yes, no) ↦
             let head: Text ≔ line(line(out, d, declared(c, slot) ++ ";"), d, "if (" ++ value(c, a) ++ ") {")
-            let to: Text ≔ if let _: names.Term ≔ layout.exitOf(slot.ty) then exit(slot.id) else variable(slot.id)
+            let to: Text ≔ if let _: names.Term ≔ names.exitOf(slot.ty) then exit(slot.id) else variable(slot.id)
             let first: Text ≔ line(side(c, yes, to, d + 1, head), d, "} else {")
             line(side(c, no, to, d + 1, first), d, "}")
         code.Leave(a, b) ↦ line(block(c, b, d + 1, line(out, d, "if (!" ++ value(c, a) ++ ") {")), d, "}")
@@ -596,7 +596,7 @@ fn gathered(key: Text, kind: Text, to: Text, item: Text, index: Text, x: Text): 
 
 fn declared(c: Context, slot: code.Slot): Text
 {
-    if let ty: names.Term ≔ layout.exitOf(slot.ty) then "[[maybe_unused]] " ++ exitOf(c, ty) ++ " " ++ exit(slot.id)
+    if let ty: names.Term ≔ names.exitOf(slot.ty) then "[[maybe_unused]] " ++ exitOf(c, ty) ++ " " ++ exit(slot.id)
     else "[[maybe_unused]] " ++ typeOf(c, slot.ty) ++ " " ++ variable(slot.id)
 }
 
@@ -851,7 +851,7 @@ fn heldBy(x: code.Step): Seq[Held]
         code.Fold(slot, _, _, _, _, _, _, _) ↦ variableOf(slot)
         code.Tally(slot, _) ↦ variableOf(slot)
         code.Spread(slot, _, _, _, _) ↦ variableOf(slot)
-        code.Pick(slot, _, _, _) ↦ if let ty: names.Term ≔ layout.exitOf(slot.ty) then [Held { id ≔ slot.id, ty ≔ ty, exit ≔ true }] else variableOf(slot)
+        code.Pick(slot, _, _, _) ↦ if let ty: names.Term ≔ names.exitOf(slot.ty) then [Held { id ≔ slot.id, ty ≔ ty, exit ≔ true }] else variableOf(slot)
         _ ↦ []
     }
 }

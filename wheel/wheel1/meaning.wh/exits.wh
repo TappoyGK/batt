@@ -575,7 +575,7 @@ fn withTypes(c: Context, f: facts.Facts, v: ℕ, xs: Seq[names.Term], other: ℕ
 fn pickedExit(c: Context, ty: names.Term, test: code.Value, here: facts.Formula, not: facts.Formula, a: Asked, first: Path, b: Asked, second: Path, r: Path): Step
 {
     let s: Path ≔ numbered(left(r, second))
-    let slot: code.Slot ≔ code.Slot { id ≔ s.numbers, ty ≔ names.Node("exit", [ty]) }
+    let slot: code.Slot ≔ code.Slot { id ≔ s.numbers, ty ≔ names.Exit(ty) }
     let optional: Bool ≔ a.optional ∨ b.optional
     let never: Bool ≔ failsNever(a) ∧ failsNever(b)
     let yes: facts.Valued ≔ facts.constant(s.known, facts.Truth(true))

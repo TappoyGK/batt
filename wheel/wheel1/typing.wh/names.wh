@@ -188,25 +188,20 @@ fn regular(c: Context, t: names.Term, at: source.Pos): Step
 {
     match t {
         names.Named(_, module, name) ↦ if parameters(c, module, name) = 0 then Shape(t) else wrong(c, names.Arity, name, at)
-        names.Node(tag, xs) ↦
-            if tag ≠ "apply" then
-                let Shape(_) ≔ regularFrom(c, xs, 0, at)?
-                Shape(t)
-            else if seqs.isEmpty(xs) then Shape(t)
-            else
-                let Shape(_) ≔ regularFrom(c, xs, 1, at)?
-                applied(c, t, xs[0], xs, at)
+        names.Applied(head, args) ↦
+            let Shape(_) ≔ regularFrom(c, args, 0, at)?
+            applied(c, t, head, args, at)
         _ ↦
             let Shape(_) ≔ regularFrom(c, names.partsOf(t), 0, at)?
             Shape(t)
     }
 }
 
-fn applied(c: Context, t: names.Term, head: names.Term, xs: Seq[names.Term], at: source.Pos): Step
+fn applied(c: Context, t: names.Term, head: names.Term, args: Seq[names.Term], at: source.Pos): Step
 {
     match head {
         names.Named(_, module, name) ↦
-            if parameters(c, module, name) + 1 = seqs.len(xs) then Shape(t) else wrong(c, names.Arity, name, at)
+            if parameters(c, module, name) = seqs.len(args) then Shape(t) else wrong(c, names.Arity, name, at)
         names.Untyped ↦ Shape(t)
         // 型引数は型を表す。型引数を取るものは表せない。
         _ ↦ wrong(c, names.Arity, "", at)
@@ -323,8 +318,8 @@ fn promise(c: Context, f: tree.Tree, clauses: Seq[tree.Tree], t: names.Term, l: 
         let xs: Seq[names.Term] ≔ names.partsOf(whole)
         let local: Locals ≔ Locals { env ≔ env, shapes ≔ l.shapes ++ allOf(whole) }
         let inner: Context ≔ c with {
-            returned ≔ if seqs.len(xs) ≥ 3 then [xs[2]] else [], optional ≔ seqs.hasItems(s.returned) ∧ isOptional(s.returned[0]), clause ≔ "type", judged ≔ [], judging ≔ "body", awaits ≔ names.Untyped
-            outcome ≔ if seqs.isEmpty(s.returned) then names.Untyped else present(s.returned[0])
+            returned ≔ if seqs.len(xs) ≥ 3 then [xs[2]] else [], optional ≔ seqs.hasItems(s.returned) ∧ names.isOptional(s.returned[0]), clause ≔ "type", judged ≔ [], judging ≔ "body", awaits ≔ names.Untyped
+            outcome ≔ if seqs.isEmpty(s.returned) then names.Untyped else names.present(s.returned[0])
         }
         let Clauses(cs) ≔ clausesFrom(inner, scope.effective(clauses, place(c, f)), local, [])?
         Promises(local, [promised(c, t, l, traces(cs, false), traces(cs, true))])
@@ -385,7 +380,7 @@ impl fn requirementsOf(p: Program, d: pairing.Declared): Seq[Bool] {
     let s: scope.Signature ≔ d.signature
     if seqs.isEmpty(s.generics) ∨ seqs.isEmpty(p.linked.scopes) then s.generics
     else
-        let written: names.Term ≔ present(seqs.head(s.returned) or names.Untyped)
+        let written: names.Term ≔ names.present(seqs.head(s.returned) or names.Untyped)
         let returned: names.Term ≔ match shape.of(p.linked.definitions, allOf(d.inputs), written) {
             shape.One(t) ↦ t
             _ ↦ written
@@ -423,7 +418,7 @@ fn comparableData(c: Context, t: names.Term, module: Text, name: Text, args: Seq
 {
     // 型引数は、比較できるかどうかだけで区別する。再帰先で型引数の綴りが伸び続けても、組は有限個になる。
     let plain: Seq[names.Term] ≔ seqs.map(args, x ↦ if comparable(c, x, seen) then names.Integer else names.Node("fn", []))
-    let one: names.Term ≔ if seqs.isEmpty(plain) then t else names.Node("apply", [t] ++ plain)
+    let one: names.Term ≔ names.applied(t, plain)
     holds(seen, one) ∨ comparableParts(c, module, name, plain, seen ++ [one])
 }
 
