@@ -113,7 +113,7 @@ fn eachFrom(c: Context, out: Text): Text
 
 fn itemMember(c: Context, ty: names.Term): Text
 {
-    if let item: names.Term ≔ layout.itemOf(ty) then member(c, item, "a.items[i]") else "true"
+    if let item: names.Term ≔ layout.itemOf(ty) then member(c, item, "a.items[i]") else "missing"
 }
 
 // 入口
@@ -123,72 +123,124 @@ fn bytesType(): names.Term
     sequenceOf(names.Word("ℤ"))
 }
 
-fn readers(c: Context, out: Text): Text
+fn readers(c: Context, all: Seq[code.Function], out: Text): Text
 {
     let bytes: layout.Kind ≔ layout.kindOf(c.plan, bytesType())
     let files: layout.Kind ≔ layout.kindOf(c.plan, sequenceOf(bytesType()))
-    let parsers: Text ≔ parsersFrom(c, c.plan.kinds, parserHeads(c, c.plan.kinds, out))
-    if bytes.form = layout.Missing then parsers
-    else
-        let start: Text ≔ line(parsers, 0, "WH_BYTES(" ++ bytes.key ++ ")")
-        if files.form = layout.Missing then start else line(start, 0, "WH_FILES(" ++ files.key ++ ", " ++ bytes.key ++ ")")
+    let loads: Text ≔
+        if bytes.form = layout.Missing then out
+        else
+            let start: Text ≔ line(out, 0, "WH_BYTES(" ++ bytes.key ++ ")")
+            if files.form = layout.Missing then start else line(start, 0, "WH_FILES(" ++ files.key ++ ", " ++ bytes.key ++ ")")
+    let given: Set[Text] ≔ givenKeys(c, all)
+    let kinds: Seq[layout.Kind] ≔ seqs.keep(c.plan.kinds, x ↦ x.own ∧ x.key ∈ given)
+    parsersFrom(c, kinds, parserHeads(kinds, loads))
+}
+
+// コマンドの引数に現れる型の key。読み取る関数は、これらの型にだけ作る。
+fn givenKeys(c: Context, all: Seq[code.Function]): Set[Text]
+≔ seqs.reduce(all, ∅, (out, f) ↦ if isCallable(c, f) then seqs.reduce(f.params, out, (out, x) ↦ keysIn(c, x.ty, out)) else out)
+
+// ty と、その値の中に現れる型の key を seen に足す。
+fn keysIn(c: Context, ty: names.Term, seen: Set[Text]): Set[Text]
+{
+    let k: layout.Kind ≔ layout.kindOf(c.plan, ty)
+    if k.key ∈ seen then seen else seqs.reduce(typesWithin(k), seen ∪ {k.key}, (out, x) ↦ keysIn(c, x, out))
+}
+
+fn typesWithin(k: layout.Kind): Seq[names.Term]
+{
+    match k.form {
+        layout.Items(item) ↦ [item]
+        layout.Elements(item) ↦ [item]
+        layout.Pairs(key, item) ↦ [key, item]
+        layout.Members(xs) ↦ typesOf(xs)
+        layout.Variants(xs) ↦ seqs.reduce(xs, [], (out, x) ↦ out ++ x.parts)
+        _ ↦ []
+    }
 }
 
 // 引数の綴りから読める型。表示と同じ形で書き、計算で決まる項目は書かない。
-fn isParsed(c: Context, ty: names.Term, within: Set[names.Term]): Bool
+// 関数と、型を消した値は読めない。それらを中に持つ型も読めない。
+fn hiddenFrom(l: layout.Layout): Set[Text]
 {
-    let x: layout.Kind ≔ layout.kindOf(c.plan, ty)
-    match x.form {
-        layout.Plain ↦ x.key ∉ {"char", "any"}
-        layout.Elements(item) ↦ isParsed(c, item, within)
-        layout.Pairs(key, item) ↦ isParsed(c, key, within) ∧ isParsed(c, item, within)
-        layout.Members(xs) ↦ if ty ∈ within then false else areParsed(c, xs, within ∪ {ty})
-        _ ↦ false
+    let rows: Seq[(Text, Seq[Text])] ≔ seqs.map(l.kinds, k ↦ (k.key, seqs.map(typesWithin(k), x ↦ layout.kindOf(l, x).key)))
+    fn go(hidden: Set[Text]): Set[Text]
+    {
+        let more: Set[Text] ≔ seqs.reduce(rows, hidden, (out, row) ↦
+            let (key: Text, parts: Seq[Text]) ≔ row
+            if seqs.any(parts, x ↦ x ∈ out) then out ∪ {key} else out
+        )
+        if more = hidden then hidden else go(more)
     }
+    go(seqs.reduce(l.kinds, {"any", "missing"}, (out, k) ↦ if k.form = layout.Function then out ∪ {k.key} else out))
 }
 
 fn isAmong(types: Seq[names.Term], t: names.Term): Bool
 ≔ seqs.any(types, x ↦ names.same(x, t))
-
-fn areParsed(c: Context, xs: Seq[layout.Member], within: Set[names.Term]): Bool
-≔ seqs.all(xs, x ↦ isParsed(c, x.ty, within))
 
 fn parserHead(key: Text): Text
 {
     "[[maybe_unused]] static bool wh_parse_" ++ key ++ "(const char **s, wh_t" ++ key ++ " *out)"
 }
 
-fn parserHeads(c: Context, xs: Seq[layout.Kind], out: Text): Text
-{
-    seqs.reduce(xs, out, (out, x) ↦
-        if ¬x.own ∨ ¬isParsed(c, x.ty, ∅) then out
-        else line(out, 0, parserHead(x.key) ++ ";")
-    )
-}
+fn parserHeads(xs: Seq[layout.Kind], out: Text): Text
+≔ seqs.reduce(xs, out, (out, x) ↦ line(out, 0, parserHead(x.key) ++ ";"))
 
 fn parsersFrom(c: Context, xs: Seq[layout.Kind], out: Text): Text
-{
-    seqs.reduce(xs, out, (out, x) ↦
-        if ¬x.own ∨ ¬isParsed(c, x.ty, ∅) then out
-        else
-            let key: Text ≔ x.key
-            line(parser(c, x, out), 0, "WH_READ(" ++ key ++ ", wh_t" ++ key ++ ")")
-    )
-}
+≔ seqs.reduce(xs, out, (out, x) ↦
+    line(parser(c, x, out), 0, (if isFile(c, x.key) then "WH_READ_FILE(" else "WH_READ(") ++ x.key ++ ", wh_t" ++ x.key ++ ")")
+)
 
 fn parser(c: Context, k: layout.Kind, out: Text): Text
 {
     match k.form {
+        layout.Items(item) ↦
+            if keyOf(c, item) = "char" then line(out, 0, "WH_PARSE_TEXT(" ++ k.key ++ ")")
+            else line(out, 0, "WH_PARSE_SEQ(" ++ k.key ++ ", " ++ typeOf(c, item) ++ ", " ++ keyOf(c, item) ++ ")")
         layout.Elements(item) ↦ line(out, 0, "WH_PARSE_SET(" ++ k.key ++ ", " ++ typeOf(c, item) ++ ", " ++ keyOf(c, item) ++ ")")
         layout.Pairs(key, item) ↦ line(out, 0, "WH_PARSE_MAP(" ++ k.key ++ ", " ++ keyOf(c, key) ++ ", " ++ keyOf(c, item) ++ ")")
         layout.Members(xs) ↦
             let tuple: Bool ≔ shortName(k.ty) = "?"
             let start: Text ≔ line(out, 0, parserHead(k.key) ++ " {")
-            let open: Text ≔ if tuple then expected("(", start) else expected("{", expected(shortName(k.ty), start))
+            let open: Text ≔ if tuple then expected("(", start) else expected("{", expectedWord(shortName(k.ty), start))
             let body: Text ≔ parseFields(c, xs, tuple, open)
             line(line(body, 1, "return wh_token(s, " ++ spelling.quoted(if tuple then ")" else "}") ++ ");"), 0, "}")
+        layout.Variants(xs) ↦
+            let start: Text ≔ line(out, 0, parserHead(k.key) ++ " {")
+            line(line(parseCases(c, k.key, xs, start), 1, "return false;"), 0, "}")
         _ ↦ out
     }
+}
+
+// ケースの名前で分けて読む。
+fn parseCases(c: Context, key: Text, xs: Seq[layout.Variant], out: Text): Text
+{
+    seqs.reduceAt(xs, out, (out, i, x) ↦
+        let n: Text ≔ spelling.decimal(i)
+        let start: Text ≔ line(out, 1, "if (wh_word(s, " ++ spelling.quoted(x.label) ++ ")) {")
+        let body: Text ≔
+            if 0 ∉ indices(x.parts) then line(start, 2, "*out = (wh_t" ++ key ++ "){ .which = " ++ n ++ " };")
+            else
+                let held: Text ≔ line(start, 2, "wh_t" ++ key ++ "_" ++ n ++ " x;")
+                let read: Text ≔ line(parseParts(c, x.parts, held), 2, "if (!wh_token(s, \")\")) return false;")
+                let args: Text ≔ spelling.joined(["x.p" ++ spelling.decimal(j) | j ∈ indices(x.parts)], ", ")
+                line(read, 2, "*out = wh_case_" ++ key ++ "_" ++ n ++ "(" ++ args ++ ");")
+        line(line(body, 2, "return true;"), 1, "}")
+    )
+}
+
+fn parseParts(c: Context, xs: Seq[names.Term], out: Text): Text
+{
+    seqs.reduceAt(xs, out, (out, i, x) ↦
+        let open: Text ≔ if i = 0 then "(" else ","
+        line(out, 2, "if (!wh_token(s, " ++ spelling.quoted(open) ++ ") || !wh_parse_" ++ keyOf(c, x) ++ "(s, &x.p" ++ spelling.decimal(i) ++ ")) return false;")
+    )
+}
+
+fn expectedWord(word: Text, out: Text): Text
+{
+    line(out, 1, "if (!wh_word(s, " ++ spelling.quoted(word) ++ ")) return false;")
 }
 
 fn expected(token: Text, out: Text): Text
@@ -200,7 +252,7 @@ fn parseFields(c: Context, xs: Seq[layout.Member], tuple: Bool, out: Text): Text
 {
     seqs.reduceAt(xs, out, (out, i, x) ↦
         let comma: Text ≔ if i = 0 then out else expected(",", out)
-        let named: Text ≔ if tuple then comma else expected("≔", expected(x.label, comma))
+        let named: Text ≔ if tuple then comma else expected("≔", expectedWord(x.label, comma))
         line(named, 1, "if (!wh_parse_" ++ keyOf(c, x.ty) ++ "(s, &out->p" ++ spelling.decimal(i) ++ ")) return false;")
     )
 }
@@ -245,15 +297,9 @@ fn callsFrom(c: Context, xs: Seq[code.Function], out: Text): Text
     )
 }
 
-// コマンドの引数から読める型。ℤ の列はファイルのバイト、その列は一覧に書いた複数のファイル。
-fn isReadableType(c: Context, ty: names.Term): Bool
-{
-    let x: layout.Kind ≔ layout.kindOf(c.plan, ty)
-    isParsed(c, ty, ∅) ∨ isFile(c, x.key) ∨ isChoice(variantsOf(x))
-}
-
+// ℤ の列は、@ を付けたファイルのバイトでも渡せる。その列は、@ を付けた一覧に書いた複数のファイルでも渡せる。
 fn isReadable(c: Context, xs: Seq[code.Slot]): Bool
-≔ seqs.all(xs, x ↦ isReadableType(c, x.ty))
+≔ seqs.all(xs, x ↦ keyOf(c, x.ty) ∉ c.hidden)
 
 fn isFile(c: Context, key: Text): Bool
 {

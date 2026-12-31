@@ -39,7 +39,8 @@ def emit(compiler, folder, target):
 
 
 def command(source, target, flags):
-    subprocess.run([*CC, *flags, "-DWHEEL_HOST", "-include", source, "-o", target, HERE / "host.c"], check=True)
+    subprocess.run([*CC, *flags, "-DWHEEL_HOST", "-include", source, "-o", target, HERE / "host.c",
+                    "-Wl,-stack_size,0x10000000"], check=True)  # Makefile と同じ大きさのスタック
 
 
 def as_module(files, name):

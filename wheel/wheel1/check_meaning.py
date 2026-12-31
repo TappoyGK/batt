@@ -248,7 +248,8 @@ def given(compiler, base, roots):
     if not lines:
         return "crash", done.stderr.decode()
     if lines[0][0] == "accept":
-        return "accept", [(*x[:-1], int(x[-1])) for x in lines[1:]]
+        # 証明の行は、残した検査ではない。
+        return "accept", [(*x[:-1], int(x[-1])) for x in lines[1:] if x[0] != "proof"]
     return (lines[0][1], (lines[0][2], int(lines[0][3]))) if lines[0][0] == "reject" else ("unsupported", done.stderr.decode())
 
 

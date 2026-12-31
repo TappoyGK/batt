@@ -311,7 +311,7 @@ fn definition(c: Context, k: layout.Kind, out: Text): Text
             let fields: Text ≔ printDerived(c, k.ty, 0 ∈ indices(xs), printFields(c, xs, tuple, print))
             line(line(fields, 1, if tuple then "printf(\")\");" else "printf(\" }\");"), 0, "}")
         layout.Variants(xs) ↦
-            let start: Text ≔ if isChoice(xs) then reader(k.key, xs, out) else casesFrom(c, k.key, xs, out)
+            let start: Text ≔ casesFrom(c, k.key, xs, out)
             let equal: Text ≔ line(equalHead(k.key, start), 1, "if (a.which != b.which) return false;")
             line(printCases(c, k.key, xs, printHead(k.key, closed(equalCases(c, k.key, xs, equal)))), 0, "}")
         // 関数の値は比べられない。等しさは、関数を含む型の補助の関数から参照されるだけで、呼ばれない。
@@ -376,25 +376,6 @@ fn printFields(c: Context, xs: Seq[layout.Member], tuple: Bool, out: Text): Text
         let label: Text ≔ (if i = 0 then "" else ", ") ++ (if tuple then "" else x.label ++ " ≔ ")
         let start: Text ≔ if label = "" then out else line(out, 1, "printf(" ++ spelling.quoted(label) ++ ");")
         line(start, 1, "wh_print_" ++ keyOf(c, x.ty) ++ "(a.p" ++ spelling.decimal(i) ++ ");")
-    )
-}
-
-fn isChoice(xs: Seq[layout.Variant]): Bool
-{
-    0 ∈ indices(xs) ∧ seqs.all(xs, x ↦ 0 ∉ indices(x.parts))
-}
-
-fn reader(key: Text, xs: Seq[layout.Variant], out: Text): Text
-{
-    let start: Text ≔ line(out, 0, "[[maybe_unused]] static bool wh_read_" ++ key ++ "(const char *s, wh_t" ++ key ++ " *out) {")
-    line(line(choicesFrom(key, xs, start), 1, "return false;"), 0, "}")
-}
-
-fn choicesFrom(key: Text, xs: Seq[layout.Variant], out: Text): Text
-{
-    seqs.reduceAt(xs, out, (out, i, x) ↦
-        line(out, 1, "if (strcmp(s, " ++ spelling.quoted(x.label) ++ ") == 0) return *out = (wh_t" ++ key ++ "){ .which = "
-                ++ spelling.decimal(i) ++ " }, true;")
     )
 }
 

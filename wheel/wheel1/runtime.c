@@ -1,4 +1,5 @@
 // The part of every generated program that does not depend on the source.
+#include <ctype.h>
 #include <errno.h>
 #include <stdckdint.h>
 #include <stddef.h>
@@ -841,6 +842,14 @@ static inline uint64_t wh_mix(uint64_t h, uint64_t x) {
     return true;
 }
 
+// The same for a name, which does not go on after the token.
+[[maybe_unused]] static bool wh_word(const char **s, const char *name) {
+    const char *start = *s;
+    if (wh_token(s, name) && !isalnum((unsigned char)**s) && **s != '_') return true;
+    *s = start;
+    return false;
+}
+
 [[maybe_unused]] static bool wh_parse_int(const char **s, wh_int *out) {
     const char *p = *s + strspn(*s, " ");
     size_t n = (*p == '-') + strspn(p + (*p == '-'), "0123456789");
@@ -876,8 +885,8 @@ static inline uint64_t wh_mix(uint64_t h, uint64_t x) {
 }
 
 [[maybe_unused]] static bool wh_parse_bool(const char **s, bool *out) {
-    *out = wh_token(s, "true");
-    return *out || wh_token(s, "false");
+    *out = wh_word(s, "true");
+    return *out || wh_word(s, "false");
 }
 
 [[maybe_unused]] static bool wh_parse_entity(const char **s, wh_entity *out) {
@@ -893,6 +902,44 @@ static inline uint64_t wh_mix(uint64_t h, uint64_t x) {
     [[maybe_unused]] static bool wh_read_##N(const char *s, T *out) { \
         return wh_parse_##N(&s, out) && s[strspn(s, " ")] == 0; \
     }
+// A name that starts with '@' is that of a file.
+#define WH_READ_FILE(N, T) \
+    [[maybe_unused]] static bool wh_read_##N(const char *s, T *out) { \
+        return *s == '@' ? wh_load_##N(s, out) : wh_parse_##N(&s, out) && s[strspn(s, " ")] == 0; \
+    }
+
+// One letter of a text, as wh_print_text writes it.
+[[maybe_unused]] static bool wh_parse_letter(const char **s, wh_char *out) {
+    const unsigned char *p = (const unsigned char *)*s;
+    if (*p == '\\') {
+        const char *from = "0nrt\"\\", *at = p[1] != 0 ? strchr(from, p[1]) : nullptr;
+        if (at == nullptr) return false;
+        *out = (wh_char)"\0\n\r\t\"\\"[at - from];
+        *s += 2;
+        return true;
+    }
+    size_t more = *p < 0x80 ? 0 : *p >= 0xC2 && *p < 0xE0 ? 1 : *p >= 0xE0 && *p < 0xF0 ? 2 : *p >= 0xF0 && *p < 0xF5 ? 3 : 4;
+    if (*p == 0 || more == 4) return false;
+    wh_char c = more == 0 ? *p : *p & (0x3Fu >> more);
+    for (size_t i = 1; i <= more; i++) {
+        if ((p[i] & 0xC0) != 0x80) return false;
+        c = c << 6 | (p[i] & 0x3F);
+    }
+    if ((more == 2 && c < 0x800) || (more == 3 && c < 0x10000) || c > 0x10FFFF || (c >= 0xD800 && c < 0xE000)) return false;
+    *out = c;
+    *s += more + 1;
+    return true;
+}
+
+[[maybe_unused]] static bool wh_parse_char(const char **s, wh_char *out) {
+    wh_int n;
+    if (!wh_word(s, "Code") || !wh_token(s, "(") || !wh_parse_int(s, &n) || !wh_token(s, ")") || wh_is_big(n)) return false;
+    if (n.small < 0 || n.small > 0x10FFFF || (n.small >= 0xD800 && n.small < 0xE000)) return false;
+    *out = (wh_char)n.small;
+    return true;
+}
+
+WH_READ(char, wh_char)
 WH_READ(entity, wh_entity)
 WH_READ(ratio, wh_ratio)
 
@@ -1416,6 +1463,30 @@ typedef struct { uint64_t first, len; } wh_run;
     }
 
 // As they are printed. An item or a key that is there twice is an error.
+#define WH_PARSE_SEQ(N, T, K) \
+    [[maybe_unused]] static bool wh_parse_##N(const char **s, wh_t##N *out) { \
+        *out = (wh_t##N){ .len = 0 }; \
+        if (!wh_token(s, "[")) return false; \
+        if (wh_token(s, "]")) return true; \
+        do { \
+            T x; \
+            if (!wh_parse_##K(s, &x)) return false; \
+            *out = wh_push_##N(*out, x); \
+        } while (wh_token(s, ",")); \
+        return wh_token(s, "]"); \
+    }
+#define WH_PARSE_TEXT(N) \
+    [[maybe_unused]] static bool wh_parse_##N(const char **s, wh_t##N *out) { \
+        *out = (wh_t##N){ .len = 0 }; \
+        if (!wh_token(s, "\"")) return false; \
+        while (**s != '"') { \
+            wh_char x; \
+            if (!wh_parse_letter(s, &x)) return false; \
+            *out = wh_push_##N(*out, x); \
+        } \
+        ++*s; \
+        return true; \
+    }
 #define WH_PARSE_SET(N, T, K) \
     [[maybe_unused]] static bool wh_parse_##N(const char **s, wh_t##N *out) { \
         *out = (wh_t##N){ .len = 0 }; \
@@ -1452,7 +1523,7 @@ typedef struct { uint64_t first, len; } wh_run;
         room->at = wh_here.at; \
         return (wh_bytes){ len, items, room }; \
     } \
-    [[maybe_unused]] static bool wh_read_##N(const char *s, wh_t##N *out) { \
+    [[maybe_unused]] static bool wh_load_##N(const char *s, wh_t##N *out) { \
         *out = (wh_t##N){ .len = 0 }; \
         FILE *f = *s == '@' ? fopen(s + 1, "rb") : nullptr; \
         if (f == nullptr) return false; \
@@ -1468,7 +1539,7 @@ typedef struct { uint64_t first, len; } wh_run;
     [[maybe_unused]] static wh_files wh_files_and(wh_files all, wh_bytes one) { \
         return wh_join_##N(all, wh_seq_##N(1, &one)); \
     } \
-    [[maybe_unused]] static bool wh_read_##N(const char *s, wh_t##N *out) { \
+    [[maybe_unused]] static bool wh_load_##N(const char *s, wh_t##N *out) { \
         *out = (wh_t##N){ .len = 0 }; \
         FILE *f = *s == '@' ? fopen(s + 1, "rb") : nullptr; \
         if (f == nullptr) return false; \
@@ -1485,7 +1556,7 @@ typedef struct { uint64_t first, len; } wh_run;
             if (c == EOF && len == 1) break; \
             name[len] = 0; \
             wh_t##M bytes; \
-            ok = wh_read_##M(name, &bytes); \
+            ok = wh_load_##M(name, &bytes); \
             if (ok) *out = wh_join_##N(*out, wh_seq_##N(1, (wh_t##M[]){ bytes })); \
             len = 1; \
         } \

@@ -27,6 +27,7 @@ record Context {
     params: Seq[code.Slot]
     label: Text                    // 計数と注釈に書く、囲む関数の名前
     hashed: Set[names.Term]        // 集合の要素か写像のキーになる型
+    hidden: Set[Text]              // コマンドの引数から読めない型の key
     sought: Seq[Goal]              // 入力を列挙する関数
     outside: Bool                  // 外から受け取った引数を調べている
     quick: Bool                    // 普段の形だけを扱うループの中。外れたら break で抜け、同じ要素を一般の形でやり直す
@@ -113,7 +114,7 @@ fn growing(): Text
 fn contextOf(l: layout.Layout, all: Seq[code.Function], sought: Seq[Goal]): Context
 {
     Context {
-        plan ≔ l, targets ≔ targetsFrom(all, []), params ≔ [], label ≔ "", hashed ≔ hashedFrom(l, l.kinds, ∅), sought ≔ sought
+        plan ≔ l, targets ≔ targetsFrom(all, []), params ≔ [], label ≔ "", hashed ≔ hashedFrom(l, l.kinds, ∅), hidden ≔ hiddenFrom(l), sought ≔ sought
         outside ≔ false, quick ≔ false, flat ≔ false, tested ≔ [], writes ≔ [], places ≔ [], near ≔ [], steady ≔ ∅, live ≔ [], later ≔ ∅, clears ≔ false, made ≔ false, states ≔ [], keeps ≔ Holds, share ≔ Alone
     }
 }
@@ -168,7 +169,7 @@ fn whole(c: Context, all: Seq[code.Function], functions: Seq[code.Function], ent
 fn declarations(c: Context, all: Seq[code.Function]): Text
 {
     let types: Text ≔ defineTypes(c, declareTypes(c, ""))
-    let tests: Text ≔ readers(c, defineTests(c, defineLiterals(c, "")))
+    let tests: Text ≔ readers(c, all, defineTests(c, defineLiterals(c, "")))
     types ++ tests ++ closuresFrom(c, all, headsFrom(c, all, ""))
 }
 

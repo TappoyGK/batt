@@ -621,11 +621,9 @@ fn testOf(c: Context, x: Got, t: names.Term, within: Seq[names.Term], p: Path): 
     else if let item: names.Term ≔ elementOf(t) then testAll(c, x.ty, x.term, item, within, p)
     else if isMap(t) then testMap(c, x, shape.partsOf(t), isNode(t, "→"), within, p)
     else if isNode(t, "tuple") then testTuple(c, x, shape.partsOf(t), within, code.Truth(true), p)
-    else match t {
-
-        names.Named(_, _, _) ↦ testRecord(c, x, t, within, p)
-        _ ↦ if 0 ∈ indices(shape.argumentsOf(t)) then testRecord(c, x, t, within, p) else One(truthOf(code.Truth(true)), p)
-    }
+    else if isDeclared(t) then testRecord(c, x, t, within, p)
+    else if isBare(c, t) then One(truthOf(code.Truth(true)), p)
+    else unsupported(c, "a check of this type", c.routine.about.at.at)
 }
 
 // 型引数を持たない名前の付いた部分型。所属を調べる関数を一つ作る。

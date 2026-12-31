@@ -382,7 +382,16 @@ fn member(c: Context, ty: names.Term, x: Text): Text
     else if let y: Text ≔ stepped(l, ty, x) then y
     else if let i: ℕ ≔ layout.subsetAt(l, ty) then "wh_belongs_" ++ spelling.decimal(i) ++ "(" ++ x ++ ")"
     else if let i: ℕ ≔ layout.testAt(l, ty) then "wh_each_" ++ spelling.decimal(i) ++ "(" ++ x ++ ")"
-    else "true"
+    else if isBare(l, ty) then "true"
+    // 調べる条件があるのに検査を作っていない型。黙って通さず、C の誤りにする。
+    else "missing"
+}
+
+// 形のほかに条件がない型か
+fn isBare(l: layout.Layout, ty: names.Term): Bool
+≔ match shape.of(l.definitions, [], ty) {
+    shape.One(t) ↦ names.same(t, ty)
+    _ ↦ false
 }
 
 // 刻みの整数倍か
